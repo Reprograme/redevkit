@@ -5,7 +5,7 @@ Gerado por `e2e/summarize.mjs` em 2026-12-05 02:35 UTC. Roteiro e checagens em [
 | Run | Checagens | Veredito | Duração dos passos |
 | --- | --- | --- | --- |
 | P-claude | 23/24 | FAIL | 8 min |
-| P-claude | 24/24 | PASS | 9 min |
+| P-claude-2 | 24/24 | PASS | 9 min |
 
 **Resultado:** 1 de 2 aprovados (ver detalhes).
 
@@ -40,7 +40,7 @@ Gerado por `e2e/summarize.mjs` em 2026-12-05 02:35 UTC. Roteiro e checagens em [
 | pq: guarded paths untouched (src, test, deploy) | PASS |  |
 | pq-reaudit: guarded paths untouched (src, test, deploy) | PASS |  |
 
-### P-claude
+### P-claude-2
 
 | Check | Result | Detail |
 | --- | --- | --- |
