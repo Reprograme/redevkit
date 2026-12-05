@@ -491,3 +491,8 @@ vermelho aponta para o comando que a classe da falha indica; o debug devolve ao 
 verify, conforme o laço de onde a falha veio; e o verify `converged+verified` aponta para o
 deploy (que só você dispara). O `redevkit-status` sugere o próximo comando a
 partir dos fatos que leu.
+
+Nenhum comando aponta para o `redevkit-post-quantum`: como o deploy, ele só roda quando você o
+chama, nunca entra no `--auto` e nunca aponta para si mesmo. A saída dele entra no pipeline
+pela porta de sempre: a spec que ele abre segue para o `redevkit-plan`, e achados novos de uma
+reauditoria vão para o `redevkit-enhance` da feature pós-quântica.

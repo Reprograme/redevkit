@@ -8,9 +8,9 @@ import { checkPack, packFiles } from "./pack-check.mjs";
 
 const kit = loadKit(KIT_ROOT);
 
-test("kit inventory matches the plan (11 commands, 1 memory, 18 phases, 39 knowledge, 19 personas)", () => {
+test("kit inventory matches the plan (12 commands, 1 memory, 18 phases, 39 knowledge, 19 personas)", () => {
   const count = (k) => kit.skills.filter((s) => s.kind === k).length;
-  assert.equal(count("command"), 11);
+  assert.equal(count("command"), 12);
   assert.equal(count("memory"), 1);
   assert.equal(count("phase"), 18);
   assert.equal(count("knowledge"), 39);
@@ -27,19 +27,21 @@ test("kit validates: no errors in source or in any rendered target/language", ()
   for (const [k, b] of Object.entries(blocks)) assert.ok(b.bytes <= 8192 && b.lines <= 150, `AGENTS block ${k}`);
 });
 
-test("catalog entries per target: Claude 88, Codex 69", () => {
+test("catalog entries per target: Claude 89, Codex 70", () => {
   const { perTarget } = renderAll({ targets: ["claude", "codex"], lang: "en", kit });
   const skills = (map, re) => [...map.keys()].filter((k) => re.test(k)).length;
-  assert.equal(skills(perTarget.claude, /^\.claude\/skills\/[^/]+\/SKILL\.md$/), 88);
-  assert.equal(skills(perTarget.codex, /^\.agents\/skills\/[^/]+\/SKILL\.md$/), 69);
+  assert.equal(skills(perTarget.claude, /^\.claude\/skills\/[^/]+\/SKILL\.md$/), 89);
+  assert.equal(skills(perTarget.codex, /^\.agents\/skills\/[^/]+\/SKILL\.md$/), 70);
   assert.equal(skills(perTarget.codex, /^\.codex\/agents\/[^/]+\.toml$/), 19);
 });
 
-test("no persona preloads more than 3 skills; deploy is user-only on both targets (D28)", () => {
+test("no persona preloads more than 3 skills; deploy and post-quantum are user-only on both targets (D28)", () => {
   for (const p of kit.personas) assert.ok(asList(p.data.skills).length <= 3, p.file);
   const { perTarget } = renderAll({ targets: ["claude", "codex"], lang: "en", kit });
   assert.match(perTarget.claude.get(".claude/skills/redevkit-deploy/SKILL.md"), /disable-model-invocation: true/);
   assert.match(perTarget.codex.get(".agents/skills/redevkit-deploy/agents/openai.yaml"), /allow_implicit_invocation: false/);
+  assert.match(perTarget.claude.get(".claude/skills/redevkit-post-quantum/SKILL.md"), /disable-model-invocation: true/);
+  assert.match(perTarget.codex.get(".agents/skills/redevkit-post-quantum/agents/openai.yaml"), /allow_implicit_invocation: false/);
 });
 
 test("both template languages ship the same file set (D52)", () => {

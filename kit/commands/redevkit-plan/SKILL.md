@@ -10,7 +10,9 @@ argument-hint: "[--auto] <feature description>"
 **Input:** {{ARGS}}
 
 Flags: `--auto` adopts recommendations and continues to the create command after approval.
-The rest of the input is the feature description (or the brief from a brainstorm `decision.md`). Write
+The rest of the input is the feature description (or the brief from a brainstorm `decision.md`,
+or the path of a parked post-quantum audit in `.redevkit/post-quantum/`, whose brief the
+specify phase uses). Write
 every artifact in {{LANG}}; answer the user in the user's language.
 
 ## Purpose
@@ -72,7 +74,12 @@ Follow `{{SKILL:redevkit-route}}` for each part of the feature (UI, API, data, g
 security, …). Announce the choice in one line per part (persona + skills + references). Load
 the chosen knowledge skills for the plan. Consult domain personas for their part (for example
 {{DELEGATE:database-architect}} for the data model); they return findings, never questions.
-Record the routing table in `plan.md` › Domain Routing.
+Record the routing table in `plan.md` › Domain Routing. When the feature folder holds
+`pqc-audit.md` (a post-quantum migration), route it as security and load
+`{{SKILLDIR:vulnerability-scanner}}/references/post-quantum.md` for the plan and the tasks:
+every task that fixes a finding cites its ID, follows the rules of § 5 there, and gets a
+VERIFY such as `.redevkit/audits/pqc_audit.py . --only <path> --profile <profile> --fail-on
+<severity>` or a handshake check that shows the negotiated group.
 
 ### 3. Plan
 

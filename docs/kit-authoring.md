@@ -17,7 +17,7 @@ validate-kit` enforces most of the rules below.
 
 | Path | Content | Rendered to (Claude / Codex) |
 | --- | --- | --- |
-| `kit/commands/redevkit-<cmd>/SKILL.md` | 11 pipeline commands | `.claude/skills/…` / `.agents/skills/…` |
+| `kit/commands/redevkit-<cmd>/SKILL.md` | 12 commands | `.claude/skills/…` / `.agents/skills/…` |
 | `kit/phases/redevkit-<phase>/SKILL.md` | 18 internal phases | same, hidden in Claude, `[internal]` in Codex |
 | `kit/memory/redevkit-memanager/SKILL.md` | memory skill | same |
 | `kit/skills/<name>/SKILL.md` | 39 knowledge skills | same |
@@ -49,7 +49,7 @@ description: Plan a feature end to end - spec, routing, plan, DESIGN.md gate, TD
 short-description: Plan a feature (spec to tasks)   # optional, <= 60 chars; Codex metadata
 argument-hint: "[--auto] <feature description>"      # optional; commands only (Claude)
 paths: "**/*.tsx, **/*.css"                          # optional; knowledge only (Claude)
-invocation: user-only                                # only redevkit-deploy
+invocation: user-only                                # only redevkit-deploy and redevkit-post-quantum
 ---
 ```
 
@@ -145,7 +145,7 @@ Template names (both languages ship the same set):
 ```text
 spec.md  plan.md  tasks.md  constitution.md  checklist.md  design.md
 reports/test-report.md  reports/verification.md  reports/deploy.md
-reports/bug-assessment.md  reports/bug-fix.md  reports/bug-test.md
+reports/bug-assessment.md  reports/bug-fix.md  reports/bug-test.md  reports/pqc-audit.md
 assess/intake.md  assess/research.md  assess/definition.md  assess/shape.md  assess/decision.md
 memory/MEMORY.md  memory/project.md  memory/system.md  memory/tech.md
 memory/active.md  memory/changelog.md  memory/user.md  memory/topic.md
@@ -157,9 +157,9 @@ Templates use `[FIELD]` or `<FIELD>` for fill-in fields, never `{{...}}`.
 
 ## 7. Skill names (closed set)
 
-Commands (11): `redevkit-new`, `redevkit-brainstorm`, `redevkit-plan`, `redevkit-create`,
+Commands (12): `redevkit-new`, `redevkit-brainstorm`, `redevkit-plan`, `redevkit-create`,
 `redevkit-enhance`, `redevkit-test`, `redevkit-debug`, `redevkit-verify`,
-`redevkit-preview`, `redevkit-deploy`, `redevkit-status`.
+`redevkit-preview`, `redevkit-deploy`, `redevkit-status`, `redevkit-post-quantum`.
 
 Memory (1): `redevkit-memanager`.
 

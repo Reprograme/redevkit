@@ -374,3 +374,101 @@ test("the second-audit rules survive rendering on both targets and languages", (
     }
   }
 });
+
+// 1.4.0: redevkit-post-quantum (user-only audit that opens a spec; the pipeline implements it).
+const PQ = "commands/redevkit-post-quantum/SKILL.md";
+const PQ_KNOWLEDGE = "skills/vulnerability-scanner/references/post-quantum.md";
+
+test("1.4.0 PQ: post-quantum is user-only, never chained by --auto, never a handoff target, never a handoff to itself", () => {
+  const pq = read(PQ);
+  assert.match(raw(PQ), /^invocation: user-only$/m);
+  assert.match(pq, /Only the user starts it: it is never invoked by the model, never part of an `--auto` chain and never the handoff of another command/);
+  assert.match(pq, /Never chained by `--auto`, and never a handoff to itself/);
+  const kit = loadKit(KIT_ROOT);
+  for (const s of kit.skills) {
+    if (s.data.name === "redevkit-post-quantum") continue;
+    const handoff = s.body.includes("## Handoff") ? s.body.slice(s.body.indexOf("## Handoff")) : "";
+    assert.doesNotMatch(handoff, /\{\{CMD:redevkit-post-quantum\}\}/, `${s.data.name} hands off to the user-only post-quantum command`);
+  }
+});
+
+test("1.4.0 PQ: the audit never implements, commits or opens pull requests; fixes go through the pipeline", () => {
+  const pq = read(PQ);
+  assert.match(pq, /never edits application code, never commits, branches, pushes or opens pull requests/);
+  assert.match(pq, /Spec opened → `\{\{CMD:redevkit-plan\}\}`/);
+  assert.match(pq, /New `FIX` findings are a change to that feature: they go to `\{\{CMD:redevkit-enhance\}\}`, never to a second spec/);
+  assert.match(pq, /Never create a second open PQC spec for the same scope/);
+});
+
+test("1.4.0 PQ: work in progress is never displaced silently; non-interactive runs park the audit", () => {
+  const step6 = section(PQ, "### 6. Open the spec", "### 7. Report");
+  assert.match(step6, /Park the audit \(Recommended\)/);
+  assert.match(step6, /Non-interactive: park/);
+  assert.match(step6, /goes to `- Unverified:` by the specify rules/);
+  assert.match(read("phases/redevkit-specify/SKILL.md"), /a parked report is MOVED \(never copied\) to `specs\/NNN-short-name\/pqc-audit\.md`/);
+  assert.ok(statusHandoffRow(/parked post-quantum audit/).i > statusHandoffRow(/pending assessment/).i);
+});
+
+test("1.4.0 PQ review: one definition of an unfinished PQC feature; a finished one starts a new wave, never a re-audit", () => {
+  const pq = read(PQ);
+  assert.match(pq, /It is \*\*unfinished\*\* while it is the active feature with open tasks or without a `converged\+verified` verify, or while it is listed on `active\.md` › `- Unverified:`; otherwise it is \*\*finished\*\*/);
+  assert.match(pq, /Whether the code changed since is irrelevant here/);
+  assert.match(pq, /\*\*Finished PQC feature\*\* \(step 1\): this run is a new wave/);
+  assert.match(pq, /enhance it later \(Recommended; the delta waits in `pqc-audit\.md`\)/);
+  assert.match(read("phases/redevkit-specify/SKILL.md"), /A post-quantum brief never updates a finished post-quantum feature/);
+});
+
+test("1.4.0 PQ review: parked, none and superseded reports are told apart, and status offers a parked audit after a verify", () => {
+  const pq = read(PQ);
+  assert.match(pq, /whose Feature line is `parked` and that has no `- \*\*Superseded by\*\*:` line is a \*\*parked\*\* audit/);
+  assert.match(pq, /with the Feature line `none` \(history only: never parked, never proposed for planning\)/);
+  assert.match(statusHandoffRow(/`converged\+verified` on the current code/).row, /parked post-quantum audit/);
+  for (const lang of LANGS) assert.match(raw(`templates/${lang}/reports/pqc-audit.md`), /"Superseded by"/);
+});
+
+test("1.4.0 PQ review: the rest of the pipeline loads the PQC knowledge and keeps success criteria technology-agnostic", () => {
+  assert.match(read("commands/redevkit-plan/SKILL.md"), /When the feature folder holds `pqc-audit\.md` \(a post-quantum migration\), route it as security and load/);
+  assert.match(raw("phases/redevkit-route/SKILL.md"), /\| Security \|[^\n]*crypto, TLS, certificate, signing, post-quantum/);
+  const step5 = section(PQ, "### 5. Build the spec brief", "### 6. Open the spec");
+  assert.match(step5, /technology-agnostic, as the specify phase requires/);
+  assert.match(read(PQ), /--report \.redevkit\/tmp\/pqc-scan\.json/);
+});
+
+test("1.4.0 PQ: approval items are never assumed and lanes respect the orchestration budget", () => {
+  const pq = read(PQ);
+  assert.match(pq, /the approval of `FIX_WITH_APPROVAL` items is never assumed/);
+  assert.match(pq, /at most 3 subagents at once, depth 1/);
+  for (const persona of ["security-auditor", "devops-engineer"]) assert.match(pq, new RegExp(`\{\{DELEGATE:${persona}\}\}`));
+});
+
+test("1.4.0 PQ: one owner per check: key files here, keys pasted in code in security_scan, the inventory out of the verify audits", () => {
+  assert.match(read(PQ), /A private-key or SSH private-key FILE not ignored by git is a `critical` finding \(`PQ115`\) of this scanner, because `security_scan\.py` does not read key files; a key pasted into source code stays with `security_scan\.py`/);
+  assert.match(read("skills/vulnerability-scanner/SKILL.md"), /never part of the verify audits/);
+  assert.doesNotMatch(raw("audits/verify_all.py"), /pqc_audit/);
+  assert.doesNotMatch(raw("audits/checklist.py"), /pqc_audit/);
+  // The ordinary security checklist does not pull a post-quantum review into every feature.
+  assert.match(read("skills/vulnerability-scanner/references/checklists.md"), /a full post-quantum review is `redevkit-post-quantum`, run only when the user asks/);
+});
+
+test("1.4.0 PQ: the knowledge never attributes the commercial profile to the NSA nor claims compliance from a scan", () => {
+  const k = read(PQ_KNOWLEDGE);
+  assert.match(k, /Never attribute it to the NSA/);
+  assert.match(k, /Never claim compliance/);
+  assert.match(k, /never tell the user that an NSA deadline applies to them/i);
+  for (const lang of LANGS) assert.match(raw(`templates/${lang}/reports/pqc-audit.md`), /\| Tree fingerprint \|/);
+});
+
+test("1.4.0 PQ: the command renders on both targets and languages without leftovers", () => {
+  for (const lang of LANGS) {
+    const { perTarget, files } = renderAll({ targets: ["claude", "codex"], lang });
+    for (const [target, root] of [["claude", ".claude/skills"], ["codex", ".agents/skills"]]) {
+      for (const p of ["redevkit-post-quantum/SKILL.md", "redevkit-post-quantum/references/lanes.md", "vulnerability-scanner/references/post-quantum.md"]) {
+        const text = perTarget[target].get(`${root}/${p}`);
+        assert.ok(text, `${target}: ${root}/${p} not rendered`);
+        assert.doesNotMatch(text, /\{\{/, `${target} ${lang} ${p}`);
+      }
+    }
+    assert.ok(files.has(".redevkit/templates/reports/pqc-audit.md"));
+    assert.ok(files.has(".redevkit/audits/pqc_audit.py"));
+  }
+});

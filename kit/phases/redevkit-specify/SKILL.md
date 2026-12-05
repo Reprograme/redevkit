@@ -20,6 +20,14 @@ Write the spec in the project language ({{LANG}}). Answer the user in their lang
 - `--auto` flag, if the command runs in auto mode.
 - Optional: an assessment brief from `.redevkit/assessments/<slug>/decision.md` (after a
   `go` in `{{CMD:redevkit-brainstorm}}`).
+- Optional: a post-quantum audit brief, either from `{{CMD:redevkit-post-quantum}}` directly
+  or from a parked report `.redevkit/post-quantum/<file>.md` (its "Brief for redevkit-plan"
+  section, "Brief para o redevkit-plan" in Portuguese artifacts, given to
+  `{{CMD:redevkit-plan}}`). After step 4, a parked report is MOVED (never copied) to
+  `specs/NNN-short-name/pqc-audit.md`: set its Feature line to the new folder and remove that
+  brief section. The report keeps one home. A post-quantum brief never updates a finished
+  post-quantum feature (rule in `{{SKILL:redevkit-post-quantum}}` step 1), even when it is
+  still the active one: it opens a new feature.
 
 One invocation creates at most one feature. If `.redevkit/memory/active.md` already points to
 a feature with the same intent, update that spec instead of creating a new one.
