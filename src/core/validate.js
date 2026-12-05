@@ -8,7 +8,7 @@ import { asList, parseFrontmatter } from "./frontmatter.js";
 import { renderAgentsBlock, renderAll, TARGET_IDS } from "./render.js";
 
 export const NAMES = {
-  command: ["redevkit-new", "redevkit-brainstorm", "redevkit-plan", "redevkit-create", "redevkit-enhance", "redevkit-test", "redevkit-debug", "redevkit-verify", "redevkit-preview", "redevkit-deploy", "redevkit-status"],
+  command: ["redevkit-new", "redevkit-brainstorm", "redevkit-plan", "redevkit-create", "redevkit-enhance", "redevkit-test", "redevkit-debug", "redevkit-verify", "redevkit-preview", "redevkit-deploy", "redevkit-status", "redevkit-post-quantum"],
   memory: ["redevkit-memanager"],
   phase: [
     "redevkit-constitution", "redevkit-specify", "redevkit-clarify", "redevkit-tasks", "redevkit-analyze", "redevkit-checklist", "redevkit-implement", "redevkit-converge",

@@ -75,7 +75,7 @@ Triggers are examples in English and Portuguese, not an exhaustive list.
 | Mobile | React Native, Flutter, iOS, Android, Expo | `mobile-developer` | `mobile-design` |
 | Backend/API | API, endpoint, server, Express, FastAPI, servidor | `backend-specialist` | `api-patterns`, `nodejs-best-practices`, `python-patterns` |
 | Database | schema, migration, SQL, Prisma, query, migração | `database-architect` | `database-design` |
-| Security | auth, login, JWT, password, vulnerability, senha, vulnerabilidade | `security-auditor` | `vulnerability-scanner`, `api-patterns` |
+| Security | auth, login, JWT, password, vulnerability, crypto, TLS, certificate, signing, post-quantum, senha, vulnerabilidade, criptografia, certificado, assinatura | `security-auditor` | `vulnerability-scanner`, `api-patterns` |
 | Offensive security | pentest, exploit, red team | `penetration-tester` | `red-team-tactics`, `vulnerability-scanner` |
 | Testing | test, coverage, e2e, Playwright, teste, cobertura | `test-engineer`, `qa-automation-engineer` | `testing-patterns`, `tdd-workflow`, `webapp-testing` |
 | Bugs | bug, error, crash, failure, erro, falha | `debugger` | `systematic-debugging` |

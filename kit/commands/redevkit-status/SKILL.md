@@ -50,6 +50,7 @@ Collect each fact from its source; show the source when it is not obvious.
 | Code changed since last test and since last verify | Compare the Tree fingerprint of the latest test run and of the latest verify run with the current code per `{{SKILLDIR:redevkit-test}}/references/code-state.md` § Compare (read-only script); `unknown (reason)` when it cannot be computed |
 | Open bugs | `active.md` › Known issues lines `- Bug <slug>: open` (a fact; they close at the next `converged+verified` verify); also list `.redevkit/bugs/<slug>/` folders without `test.md` as interrupted debugs |
 | Pending assessments | `.redevkit/assessments/<slug>/` without `decision.md`, or with `needs-clarification` |
+| Parked post-quantum audits | `.redevkit/post-quantum/*.md` whose Feature line is `parked` and that have no `- **Superseded by**:` line (a planned one was moved into its feature folder; `none` means nothing to fix) |
 | Pending interview markers | Count of `<PENDING INTERVIEW` / `<PENDENTE DE ENTREVISTA` per file in `.redevkit/memory/` |
 | Latest deploy | Newest file in `.redevkit/deploys/`: date, environment, verdict |
 | Branch | `git branch --show-current` |
@@ -90,6 +91,7 @@ Suggest one next command from the facts, with the reason. The first row that mat
 | No memory | `{{CMD:redevkit-new}}` |
 | G5 reached, not answered | Answer the G5 question (`{{CMD:redevkit-test}}` presents it again for the Test cycle, `{{CMD:redevkit-verify}}` for the Correction cycle) |
 | No active feature, pending assessment | `{{CMD:redevkit-brainstorm}}` |
+| No active feature, parked post-quantum audit | `{{CMD:redevkit-plan}}` with the parked report's path |
 | No active feature | `{{CMD:redevkit-plan}}` |
 | Plan not approved | `{{CMD:redevkit-plan}}` |
 | Open `[ ]` tasks that can run (any phase, including Enhancement and Convergence) | `{{CMD:redevkit-create}}` |
@@ -99,5 +101,5 @@ Suggest one next command from the facts, with the reason. The first row that mat
 | Latest test on the current code is `FAIL` | By its failure class: `environment` → fix it, then `{{CMD:redevkit-test}}`; `not-implemented` → `{{CMD:redevkit-create}}`; `product-defect` → `{{CMD:redevkit-debug}}` |
 | Failing scope `spec` or `global` and the code changed after that run (a debug ran) | `{{CMD:redevkit-test}}` for `spec`, `{{CMD:redevkit-verify}}` for `global` |
 | No test on the current code | `{{CMD:redevkit-test}}` |
-| `converged+verified` on the current code, not `invalidated`, and no Unverified feature | `{{CMD:redevkit-deploy}}` (user-triggered), or `{{CMD:redevkit-plan}}` for the next feature |
+| `converged+verified` on the current code, not `invalidated`, and no Unverified feature | `{{CMD:redevkit-deploy}}` (user-triggered), or `{{CMD:redevkit-plan}}` for the next feature (with the parked post-quantum audit's path when one exists) |
 | Test `PASS` on the current code | `{{CMD:redevkit-verify}}` (the only way to the deploy), or `{{CMD:redevkit-plan}}` for the next feature |

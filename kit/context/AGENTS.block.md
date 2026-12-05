@@ -41,6 +41,7 @@ In Codex invoke them as `$redevkit-<name>`.
 | `redevkit-preview` | Start, stop or check the local dev server |
 | `redevkit-deploy` | Deploy (only when the user invokes it) |
 | `redevkit-status` | Show facts: active feature, progress, last test and verify |
+| `redevkit-post-quantum` | Audit cryptography against the NSA post-quantum actions and open a fix spec (only when the user invokes it) |
 
 Every command ends with a handoff: the next command and why. With `--auto` the chain
 new → plan → create/enhance → test → verify runs on its own. The test runs the active spec's

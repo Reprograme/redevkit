@@ -13,6 +13,7 @@ PROJECT_AUDITS = (
     "api_validator", "schema_validator", "accessibility_checker", "ux_audit", "geo_checker",
     "i18n_checker", "lint_runner", "type_coverage", "mobile_audit", "react_performance_checker",
     "bundle_analyzer", "seo_checker", "test_runner", "dependency_analyzer",
+    "pqc_audit",  # post-quantum inventory, run only by redevkit-post-quantum (test_pq1_pqc_audit.py)
 )
 EXPECTED_SCRIPTS = set(PROJECT_AUDITS) | {
     "security_scan", "lighthouse_audit", "playwright_runner", "checklist", "verify_all", "validation_runner",
@@ -22,7 +23,7 @@ HELPER_MODULES = {"audit_common"}  # imported by the audits, never run directly
 
 
 class TestSkippedContract(unittest.TestCase):
-    def test_kit_ships_exactly_the_twenty_scripts_and_the_shared_helper(self):
+    def test_kit_ships_exactly_the_expected_scripts_and_the_shared_helper(self):
         shipped = {path.stem for path in AUDITS_DIR.glob("*.py")}
         self.assertEqual(shipped, EXPECTED_SCRIPTS | HELPER_MODULES)
         self.assertFalse((AUDITS_DIR / "convert_rules.py").exists())  # S6

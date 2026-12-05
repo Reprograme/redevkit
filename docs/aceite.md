@@ -351,3 +351,40 @@ do kit:
 | B21: cenário automatizável `MISSING` sem próxima etapa | É `test-defect` (teste ausente): mais uma tentativa de gerar e, persistindo, uma pergunta ao usuário | `redevkit-test` passo 4 e Handoff; `redevkit-verify` Handoff; templates `test-report.md` |
 | N03: a Fix policy do verify contradizia o `SKILL.md` | Mesmas classes, destinos e ordem do Handoff do verify | `redevkit-verify/references/execution.md` § Fix policy |
 | N04: o template `verification.md` não tinha próximo passo para `test-defect` | Opção acrescentada nas duas línguas | `templates/{en,pt-BR}/reports/verification.md` |
+
+## 10. Auditoria pós-quântica (1.4.0, 2026-12-04)
+
+Origem: o advisory PP-26-4956 da NSA (2 de dezembro de 2026) e uma skill de migração externa,
+revisada contra o kit antes de entrar. O que mudou em relação a ela, e por quê:
+
+| Na skill externa | No kit | Por quê |
+| --- | --- | --- |
+| Abria branches, commits e pull requests, com agentes próprios de correção e revisão | O comando abre uma spec; as correções seguem plan → create → test → verify | Um só caminho até o código; o pipeline nunca faz commit nem push |
+| Seis subagentes numa mensagem | Três frentes somente leitura (L1, L2, L3) cobrindo as seis ações | Orçamento do `redevkit-orchestrate`: no máximo 3 ao mesmo tempo, profundidade 1 |
+| Script salvo fora do repositório a cada execução | `kit/audits/pqc_audit.py`, com o filtro de caminhos comum | Todo script do kit fica em `kit/audits/`; respeita `.gitignore` e `audit-ignore` |
+| Varria comentários, documentos e lockfiles; chamava de "versionado" um arquivo ignorado pelo git | Comentários e documentos fora; lockfiles só listados; arquivos ignorados fora | Menos falso positivo; nenhuma afirmação falsa |
+| Classificava chave privada versionada, inclusive arquivos que o git ignora | Arquivo de chave não ignorado pelo git é `critical` no `pqc_audit.py`; chave colada no código continua com o `security_scan.py` | O `security_scan.py` não lê arquivos `.pem`/`.key`/`id_*`: um dono por verificação, sem severidade dupla |
+| Disparada pelo modelo ao ouvir "PQC" | `invocation: user-only` | Pedido do usuário: só por comando, nunca automático |
+| Relatórios em `docs/security/pqc/` | `specs/NNN-nome/pqc-audit.md`, ou `.redevkit/post-quantum/` quando estacionado | Um lugar só por relatório; decisão do usuário: versionado, com o aviso de sensibilidade |
+
+Decisões do usuário (2026-12-04): só spec, o pipeline corrige; inventário versionado na pasta
+da spec; com trabalho em andamento, perguntar (estacionar é o recomendado e o padrão não
+interativo); a 1.4.0 vai até branch e PR com CI verde.
+
+Evidência: `test-audits/test_pq1_pqc_audit.py` (19 testes do scanner); `test/kit-rules.test.js`
+§ 1.4.0 PQ (10 guardas: só por invocação do usuário, nenhum handoff para ele, sem PR, sem segunda
+spec, estacionar no modo não interativo, aprovação nunca presumida, fora das auditorias do
+verify); `test/kit.test.js` (12 comandos, catálogo Claude 89 e Codex 70, user-only nos dois
+alvos); instalação real num fixture com `redevkit init --target both` e `redevkit doctor` sem
+erros.
+
+Uma revisão independente (agente sem o contexto da implementação) achou 12 defeitos, todos
+corrigidos com teste: a reauditoria reabria uma feature PQC terminada porque dependia do
+fingerprint (agora "inacabada" é definida pela feature ativa e pela lista Unverified);
+chaves privadas eram entregues a um scanner que não lê arquivos de chave; `SHA1withRSA`, DES
+simples e ML-KEM-768 no perfil `cnsa2` escapavam do scanner; DES/3DES/RC4 eram `high` contra
+`critical` no conhecimento; `--only ./src` não achava nada; o status nunca sugeria uma
+auditoria estacionada; faltava lugar para "nada a corrigir"; o plan não carregava o
+conhecimento PQC; `.redevkit/tmp/` podia não existir (agora `--report`); títulos só em inglês
+num fluxo pt-BR; status `fixed-in-code`/`observed` contraditórios; falsos positivos com
+`ssl_ecdh_curve auto` e listas de grupos em várias linhas.

@@ -6,6 +6,57 @@ All notable changes to REDEVKIT are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-04
+
+A post-quantum cryptography audit, built on NSA advisory PP-26-4956 ("Immediate Actions to Push
+Toward Post-Quantum", 2 December 2026), that feeds the existing pipeline instead of running a
+second one.
+
+### Added
+
+- **`redevkit-post-quantum`** (12th command, user-only like the deploy:
+  `disable-model-invocation: true` in Claude Code, `allow_implicit_invocation: false` in Codex;
+  never part of `--auto`, never the handoff of another command, never a handoff to itself).
+  It scans the project, runs three read-only audit lanes in parallel through
+  `redevkit-orchestrate` (L1 inventory and legacy, L2 transport and platform, L3 trust and
+  signing: the six NSA actions within the 3-subagent budget), ranks every finding, gives it one
+  disposition (`FIX`, `FIX_WITH_APPROVAL`, `MITIGATE`, `VENDOR_ACTION`, `PLATFORM_CHANGE`,
+  `TRACK_ONLY`) and opens a spec through `redevkit-specify`. The fixes follow plan → create →
+  test → verify; the command never edits code, commits or opens pull requests.
+  - With another feature in progress it asks to park the audit in `.redevkit/post-quantum/`
+    (recommended; the default when non-interactive) or to switch now (the current feature goes
+    to Unverified). `redevkit-plan` opens a parked audit later and the specify phase moves the
+    report into the feature folder.
+  - A re-audit of an unfinished post-quantum feature appends a run with the delta and sends new
+    `FIX` findings to `redevkit-enhance`: never a second open spec for the same scope.
+  - Profiles: `commercial` (default; hybrid ML-KEM, RFC 10024, OpenSSL 3.5+ and Go 1.24+
+    defaults) and `cnsa2` (strict CNSA 2.0).
+- **`.redevkit/audits/pqc_audit.py`**: static, read-only inventory per NSA action (algorithms,
+  TLS versions and group lists that override the post-quantum default, CAs, JWT algorithms,
+  signing steps, crypto libraries, runtime declarations, post-quantum algorithms already
+  present). Comments, documents and lockfiles are not matched; test files are inventory and
+  never fail `--fail-on`; trust material is listed by path and kind, never by value; it honours
+  `.gitignore`, `.redevkit/audit-ignore` and `--exclude`. It is not part of `verify_all.py` or
+  `checklist.py`.
+- **Knowledge** `vulnerability-scanner/references/post-quantum.md`: the six actions, profiles,
+  risk levels, dispositions, the rules every PQC task follows (no home-made cryptography, no
+  production key operation by the agent, dual read for data at rest, three stages for
+  signatures, consumers mapped before removal), crypto-agility patterns and a guide per action.
+- **Template** `reports/pqc-audit.md` (en and pt-BR), append-only like the test report.
+- `redevkit-status` lists parked post-quantum audits and suggests `redevkit-plan` for them.
+
+### Changed
+
+- The A04 checklist asks for TLS 1.3 (TLS 1.2 only as a recorded exception) and hybrid
+  post-quantum key exchange where the stack supports it, instead of "TLS 1.2+".
+- Private-key and SSH private-key files not ignored by git are a `critical` finding of
+  `pqc_audit.py` (`security_scan.py` does not read key files); a key pasted into source code
+  stays with `security_scan.py`, so one finding never gets two severities.
+- `redevkit-plan` loads the post-quantum knowledge for a feature folder that holds
+  `pqc-audit.md`, and the route table sends crypto, TLS, certificate and signing work to
+  `security-auditor`.
+- `redevkit-status` offers a parked post-quantum audit also after a `converged+verified` verify.
+
 ## [1.3.1] - 2026-11-26
 
 Fixes from a production-trust audit of 1.3.0: each defect was reproduced first, and each fix has

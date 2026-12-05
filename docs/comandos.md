@@ -1,6 +1,7 @@
 # Referência dos comandos
 
-Os 11 comandos do pipeline, a skill de memória e a skill de autoria `skillify`. Cada seção
+Os 11 comandos do pipeline, o comando de auditoria pós-quântica (`redevkit-post-quantum`), a
+skill de memória e a skill de autoria `skillify`. Cada seção
 resume a skill instalada (o `SKILL.md` em `kit/commands/`, `kit/memory/` ou `kit/skills/`); em
 caso de dúvida, vale a skill.
 
@@ -394,6 +395,56 @@ Os gates G1–G7 estão descritos em [metodo.md](metodo.md#gates).
   execução é `global`, senão o test); último test vermelho → o comando da classe da falha;
   test verde → `redevkit-verify`; verify `converged+verified` sem test `FAIL` depois dele →
   `redevkit-deploy`).
+
+## redevkit-post-quantum
+
+- **Propósito:** auditar a criptografia do projeto pelas seis ações do advisory PP-26-4956 da
+  NSA (inventário, TLS 1.3, CAs e raízes, certificados e assinatura, atualizações que habilitam
+  PQC, triagem do que não pode ser atualizado) e transformar a parte corrigível numa spec que o
+  pipeline implementa como qualquer feature. Só você inicia este comando: ele nunca é invocado
+  pelo modelo, nunca entra no `--auto` e nunca é o handoff de outro comando (mesmo mecanismo do
+  deploy). A auditoria é somente leitura: não edita código, não faz commit, branch, push nem
+  pull request, não gera nem rotaciona chaves e não sonda endpoints.
+- **Entrada:** `[commercial|cnsa2] [caminhos]`. `commercial` (padrão) é a migração
+  interoperável (troca de chaves híbrida ML-KEM); `cnsa2` é o perfil estrito do CNSA 2.0, para
+  National Security Systems dos EUA.
+- **Pré-condições:** memória inicializada; Python para o scanner (sem ele, `SKIPPED (no
+  Python)` e busca manual, com a cobertura reduzida declarada).
+- **Passos principais:**
+  1. Escopo, perfil e auditorias anteriores: uma feature pós-quântica inacabada (ativa sem
+     verify `converged+verified`, ou na lista Unverified) vira **reauditoria**; uma terminada
+     abre uma nova onda; um relatório estacionado pode ser planejado sem auditar de novo.
+  2. Scanner `.redevkit/audits/pqc_audit.py` (pistas por ação, nunca veredito; ignora
+     comentários, documentos e lockfiles; lista material de confiança só por caminho e tipo).
+     Arquivo de chave privada não ignorado pelo git é achado `critical` dele; chave colada no
+     código continua com o `security_scan.py` do verify.
+  3. Três frentes somente leitura em paralelo pelo `redevkit-orchestrate` (no máximo 3
+     subagentes): L1 inventário e legado (`security-auditor`, ações 1 e 6), L2 transporte e
+     plataforma (`devops-engineer`, ações 2 e 5), L3 confiança e assinatura
+     (`security-auditor`, ações 3 e 4). Projeto pequeno ou sem delegação: inline.
+  4. Consolidação: risco (`critical` a `info`) e um destino por achado (`FIX`,
+     `FIX_WITH_APPROVAL`, `MITIGATE`, `VENDOR_ACTION`, `PLATFORM_CHANGE`, `TRACK_ONLY`). Os
+     itens que pedem aprovação são perguntados uma vez; no modo não interativo ficam de fora.
+  5. Brief da spec: histórias por risco, assinaturas em três etapas (aceitar o antigo e o novo,
+     emitir com o novo, remover o antigo), um requisito por achado `FIX`, critério de sucesso
+     com a reauditoria.
+  6. Sem trabalho em andamento: a spec nasce pelo `redevkit-specify` e vira a feature ativa.
+     Com outra feature em andamento: pergunta entre estacionar (recomendado; relatório em
+     `.redevkit/post-quantum/`) e trocar agora (a atual vai para Unverified). Reauditoria:
+     nova execução no `pqc-audit.md` e os achados novos vão para o `redevkit-enhance`.
+- **Grava:** `specs/NNN-nome/pqc-audit.md` (execuções datadas, somente acréscimo) e os
+  arquivos da spec, ou `.redevkit/post-quantum/AAAA-MM-DD-audit.md` quando estacionado. O
+  relatório lista fraquezas com arquivo e linha: num repositório público, trate-o como relatório
+  de segurança.
+- **Conhecimento:** `vulnerability-scanner/references/post-quantum.md` (ações, perfis,
+  riscos, destinos, regras de toda tarefa PQC, padrões de cripto-agilidade, guia por ação,
+  fontes).
+- **Gates:** G3 (requisito que viola a constituição). O G2 da spec acontece no
+  `redevkit-plan`.
+- **Handoff:** spec aberta → `redevkit-plan`; estacionada → terminar a feature ativa e depois
+  `redevkit-plan` com o caminho do relatório; reauditoria com achados novos →
+  `redevkit-enhance`; nada a corrigir → nenhum comando (o plano de mitigação fica com você).
+  Nunca aponta para si mesmo.
 
 ## redevkit-memanager
 

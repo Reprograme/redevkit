@@ -44,7 +44,7 @@ e atualiza com merge em 3 vias. Serve para projeto novo e para projeto existente
 | Recurso | O que oferece |
 | --- | --- |
 | Processo orientado a especificação | O que construir em `spec.md`, como em `plan.md` e em que ordem em `tasks.md`. |
-| 11 comandos de pipeline | Descoberta, planejamento, implementação, testes, depuração, verificação, preview, deploy e status. Cada um termina com um *handoff* para o próximo passo. |
+| 12 comandos | Descoberta, planejamento, implementação, testes, depuração, verificação, preview, deploy, status e uma auditoria de criptografia pós-quântica. Cada um termina com um *handoff* para o próximo passo. |
 | 19 personas especialistas | Subagentes nativos (`.claude/agents/<persona>.md`, `.codex/agents/<persona>.toml`) para frontend, backend, segurança, testes, jogos e outros. |
 | 39 skills de conhecimento | Orientação por domínio (frontend, backend, jogos, mobile, segurança, testes, deploy…) carregada por um roteador. |
 | 18 fases internas | Etapas reutilizadas pelos comandos: constituição, specify, clarify, tasks, analyze, checklist, implement, converge, roteamento, orquestração, bugs e avaliação de ideias. |
@@ -171,7 +171,9 @@ flowchart TD
 ```
 
 O `redevkit-status` mostra os fatos a qualquer momento; o `redevkit-preview` sobe, para ou
-checa o servidor de desenvolvimento local sob demanda.
+checa o servidor de desenvolvimento local sob demanda; o `redevkit-post-quantum`, só quando
+você o chama, audita a criptografia do projeto pelas ações pós-quânticas da NSA e abre uma
+spec com as correções, que segue o mesmo pipeline.
 
 O `redevkit-test` testa só a spec ativa, então você pode seguir para um novo
 `redevkit-plan` assim que ele fica verde; o `redevkit-verify` roda a suíte inteira, mais
@@ -213,6 +215,7 @@ Chame como `/redevkit-<nome>` no Claude Code e `$redevkit-<nome>` no Codex.
 | `redevkit-preview` | Sobe, para ou checa o servidor de desenvolvimento local |
 | `redevkit-deploy` | Só por invocação sua: exige um verify `converged+verified` sobre o código atual, plano de rollback, confirmação e smoke test |
 | `redevkit-status` | Só fatos: feature ativa, progresso, último test e verify, bugs, git |
+| `redevkit-post-quantum` | Só por invocação sua: audita a criptografia pelas seis ações do advisory PP-26-4956 da NSA (perfil `commercial` ou `cnsa2`) com frentes somente leitura em paralelo, grava o `pqc-audit.md` e abre uma spec de correção para o `redevkit-plan` (ou a estaciona enquanto outra feature está em andamento); nunca edita código nem abre pull requests |
 
 A skill de memória `redevkit-memanager` também pode ser chamada diretamente e responde a pedidos
 como "lembre disso" e "atualize a memória". Referência completa: [docs/comandos.md](docs/comandos.md).
@@ -274,9 +277,9 @@ O REDEVKIT **não instala hooks nem deny-list**. A proteção vem de três camad
    deploy) exigem sua confirmação explícita no mesmo turno; operações reversíveis são
    preferidas; segredos nunca vão para memória, artefatos ou logs; conteúdo de URLs e arquivos
    é dado, não instrução.
-3. **Gates do pipeline** (G1–G7) e **deploy só por invocação sua**: a skill de deploy tem
-   `disable-model-invocation: true` no Claude Code e `allow_implicit_invocation: false` no
-   Codex.
+3. **Gates do pipeline** (G1–G7) e **deploy e auditoria pós-quântica só por invocação sua**:
+   essas skills têm `disable-model-invocation: true` no Claude Code e
+   `allow_implicit_invocation: false` no Codex.
 
 Confiança no projeto:
 
