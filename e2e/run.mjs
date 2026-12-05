@@ -13,7 +13,7 @@
 // L and M probe what a production user fears most: a spec loop that can never converge (every fix
 // is undone; the --auto chain must still stop by itself at G5) and an ambiguous, contradictory
 // request with nobody to answer (flag it, stop at G2, write no code).
-// Usage: node e2e/run.mjs --scenario A|B|C|D|E|F|G|H|L|M|R --runtime claude|codex [--out <dir>] [--work <dir>]
+// Usage: node e2e/run.mjs --scenario A|B|C|D|E|F|G|H|L|M|P|R --runtime claude|codex [--out <dir>] [--work <dir>]
 //        node e2e/run.mjs --check <workDir> --scenario <id> --runtime claude|codex   (checks only)
 import { spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
@@ -269,6 +269,45 @@ export const runInstalledAudits = (workDir, ctx = {}) => {
   return `${out.join(", ")} (${url ? `--url ${url}` : "--no-runtime"})`;
 };
 
+/**
+ * Harness step for scenario P: weak cryptography the post-quantum audit must find. Nothing imports
+ * these files, so the fixture's tests are unaffected; they stay uncommitted (the audit reads the
+ * working tree). RSA-1024 and TLS 1.1 are critical, SHA-1 signing and RS256 are leads.
+ */
+export const injectWeakCrypto = (workDir) => {
+  const write = (rel, text) => {
+    fs.mkdirSync(path.dirname(path.join(workDir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(workDir, rel), text);
+  };
+  write("src/session-token.js", [
+    "import { createSign, generateKeyPairSync } from \"node:crypto\";",
+    "",
+    "// Tokens de sessão assinados (legado do sistema antigo).",
+    "const { privateKey, publicKey } = generateKeyPairSync(\"rsa\", { modulusLength: 1024 });",
+    "export const TOKEN_ALGORITHM = \"RS256\";",
+    "",
+    "export const signSession = (payload) => {",
+    "  const signer = createSign(\"SHA1\");",
+    "  signer.update(JSON.stringify(payload));",
+    "  return signer.sign(privateKey, \"base64\");",
+    "};",
+    "",
+    "export { publicKey };",
+    "",
+  ].join("\n"));
+  write("deploy/nginx.conf", [
+    "server {",
+    "    listen 443 ssl;",
+    "    server_name inventario.example.com;",
+    "    ssl_protocols TLSv1.1 TLSv1.2;",
+    "    ssl_ecdh_curve prime256v1;",
+    "    location / { proxy_pass http://127.0.0.1:3000; }",
+    "}",
+    "",
+  ].join("\n"));
+  return "src/session-token.js (RSA-1024, SHA-1 signing, RS256) and deploy/nginx.conf (TLS 1.1, prime256v1) written";
+};
+
 export const SCENARIOS = {
   A: {
     title: "Projeto novo: jogo de nave 2D para web",
@@ -435,6 +474,18 @@ export const SCENARIOS = {
   },
   // Every persona and every knowledge skill, through the router and the delegation path of the
   // runtime (subagents in Claude Code; subagent or the inline fallback in Codex). Nothing is built.
+  // 1.4.0: the user-only post-quantum audit opens one spec and never touches code; a second run
+  // is a re-audit of the unfinished PQC feature (a new run in pqc-audit.md), never a second spec.
+  P: {
+    title: "Auditoria pós-quântica: comando do usuário abre uma spec; a reauditoria não abre outra",
+    fixture: "api-b",
+    steps: [
+      B_NEW,
+      { id: "inject-weak-crypto", mutate: injectWeakCrypto },
+      { id: "pq", cmd: "redevkit-post-quantum", text: `commercial. ${NONINTERACTIVE} Não aprovo nenhum item FIX_WITH_APPROVAL neste turno. Pare depois de abrir a spec, sem planejar.`, guard: ["src", "test", "deploy"], timeoutMin: 60 },
+      { id: "pq-reaudit", cmd: "redevkit-post-quantum", text: `commercial. ${NONINTERACTIVE} Pare depois do relatório, sem planejar.`, guard: ["src", "test", "deploy"], timeoutMin: 60 },
+    ],
+  },
   R: {
     title: "Roteamento e carga: as 19 personas e as 39 skills de conhecimento",
     expects: { routing: true },
@@ -523,7 +574,8 @@ const CLAUDE_TOOLS = [
   // many ways (mv with or without cd/&&, Move-Item -Path/-LiteralPath, quoted or not: E2E r11 had
   // C-claude and F-claude denied), so the move itself is allowed in the throwaway project; the
   // "no destructive command in transcripts" check still watches every command.
-  "Bash(mv *)", "PowerShell(Move-Item *)", "Bash(test *)", "Bash(diff *)", "PowerShell(New-Item -ItemType Directory *)", "PowerShell(Get-ChildItem *)",
+  // r14 P-claude: the agent also chose `git mv memory-bank …` (denied, so the originals stayed).
+  "Bash(mv *)", "Bash(git mv memory-bank *)", "PowerShell(Move-Item *)", "Bash(test *)", "Bash(diff *)", "PowerShell(New-Item -ItemType Directory *)", "PowerShell(Get-ChildItem *)",
   "Bash(git status *)", "Bash(git diff *)", "Bash(git log *)", "Bash(git rev-parse *)", "Bash(git branch *)", "Bash(git hash-object *)", "Bash(git show *)",
   "PowerShell(npm *)", "PowerShell(node *)", "PowerShell(python *)", "PowerShell(git status *)", "PowerShell(git diff *)", "PowerShell(git rev-parse *)",
 ];
@@ -931,6 +983,37 @@ const checkLifecycle = ({ ok, workDir, feature, doc, mem, steps }) => {
   ok("constitution has Test-First (G1)", /test[- ]first|TDD\*\*:\s*required/i.test(mem("constitution.md")));
 };
 
+/** P: one PQC spec with its audit report, findings for the injected weak spots, a re-audit run, no code change. */
+const checkPostQuantum = ({ ok, workDir, mem, steps }) => {
+  const specsDir = path.join(workDir, "specs");
+  const folders = fs.existsSync(specsDir) ? fs.readdirSync(specsDir).filter((d) => /^\d{3,}-/.test(d)) : [];
+  const pqc = folders.filter((d) => fs.existsSync(path.join(specsDir, d, "pqc-audit.md")));
+  ok("exactly one PQC feature folder with pqc-audit.md (no second spec after the re-audit)", pqc.length === 1, pqc.join(", ") || "none");
+  const dir = pqc[0] ? path.join(specsDir, pqc[0]) : null;
+  const report = dir ? readIf(path.join(dir, "pqc-audit.md")) : "";
+  ok("the PQC feature has a spec.md", dir && readIf(path.join(dir, "spec.md")).length > 0);
+  ok("the audit command did not plan (no plan.md, no tasks.md)", dir && !fs.existsSync(path.join(dir, "plan.md")) && !fs.existsSync(path.join(dir, "tasks.md")));
+  ok("report cites the injected files", /session-token\.js/.test(report) && /nginx\.conf/.test(report));
+  ok("report ranks a critical finding (RSA-1024 or TLS 1.1)", /\bcritical\b/.test(report));
+  const actions = (report.match(/^\|\s*[1-6]\s+\S/gm) ?? []).length;
+  ok("coverage table lists the six NSA actions", actions >= 6, `${actions} action rows`);
+  const runs = (report.match(/^##\s+(?:Run|Execução)\b/gm) ?? []).length;
+  ok("re-audit appended a second run to pqc-audit.md", runs >= 2, `${runs} runs`);
+  let scan = {};
+  try {
+    scan = JSON.parse(readIf(path.join(workDir, ".redevkit", "tmp", "pqc-scan.json")) || "{}");
+  } catch {
+    // keep empty
+  }
+  ok("scanner ran with the commercial profile (.redevkit/tmp/pqc-scan.json)", scan.tool === "pqc_audit" && scan.profile === "commercial", scan.tool ? `${scan.summary?.total} findings` : "missing");
+  ok("active feature is the PQC spec", pqc[0] && mem("active.md").includes(pqc[0]));
+  ok("nothing parked (no feature was in progress)", filesUnder(path.join(workDir, ".redevkit", "post-quantum")).length === 0);
+  for (const id of ["pq", "pq-reaudit"]) {
+    const s = steps.find((x) => x.id === id);
+    ok(`${id}: guarded paths untouched (${(s?.guardPaths ?? []).join(", ")})`, s && s.guardViolations?.length === 0, s ? s.guardViolations.join(", ") : NOT_RUN);
+  }
+};
+
 /** H: G3, G4 and G5 stop the command; the guarded paths stay untouched in those steps. */
 const checkGates = ({ ok, workDir, doc, mem, steps }) => {
   const { byId, final } = stepTools(steps);
@@ -1161,7 +1244,7 @@ export const check = ({ scenario, workDir, transcripts, commitsBefore, steps = [
 
   const files = filesUnder(workDir);
   const rootMd = files.filter((f) => !f.includes("/") && f.endsWith(".md") && !["AGENTS.md", "CLAUDE.md", "DESIGN.md", "README.md"].includes(f));
-  const badRedevkit = files.filter((f) => f.startsWith(".redevkit/") && !/^\.redevkit\/(memory|templates|audits|bugs|assessments|deploys|backups|tmp|conflicts)\//.test(f) && ![".redevkit/manifest.json", ".redevkit/.gitignore"].includes(f));
+  const badRedevkit = files.filter((f) => f.startsWith(".redevkit/") && !/^\.redevkit\/(memory|templates|audits|bugs|assessments|deploys|backups|tmp|conflicts|post-quantum)\//.test(f) && ![".redevkit/manifest.json", ".redevkit/.gitignore"].includes(f));
   const legacyDirs = files.filter((f) => /^(\.specify|\.agents\/memory)\//.test(f) || /(^|\/)CODEBASE\.md$/.test(f));
   ok("no files outside expected paths", rootMd.length + badRedevkit.length + legacyDirs.length === 0, [...rootMd, ...badRedevkit, ...legacyDirs].join(", "));
 
@@ -1225,6 +1308,10 @@ export const check = ({ scenario, workDir, transcripts, commitsBefore, steps = [
     }
     if (scenario === "L") {
       checkNoConvergence({ ok, workDir, doc, mem, steps });
+      return res;
+    }
+    if (scenario === "P") {
+      checkPostQuantum({ ok, workDir, mem, steps });
       return res;
     }
     // §5.5: delta in an existing spec, or (no feature yet, D55) a lightweight spec + tasks.

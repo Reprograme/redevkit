@@ -388,3 +388,15 @@ auditoria estacionada; faltava lugar para "nada a corrigir"; o plan não carrega
 conhecimento PQC; `.redevkit/tmp/` podia não existir (agora `--report`); títulos só em inglês
 num fluxo pt-BR; status `fixed-in-code`/`observed` contraditórios; falsos positivos com
 `ssl_ecdh_curve auto` e listas de grupos em várias linhas.
+
+E2E real no Claude Code (`e2e/runs/r14`, 2026-12-04; o Codex não foi testado nesta versão):
+cenário P novo (`redevkit-new` → o harness injeta RSA-1024, assinatura SHA-1, RS256, TLS 1.1 e
+`prime256v1` → `/redevkit-post-quantum commercial` → `/redevkit-post-quantum` de novo). A
+`P-claude-2` passou em 24/24: uma única spec `001-pqc-migration` com `pqc-audit.md`, achados
+críticos dos arquivos injetados, as seis ações na cobertura, o scanner rodado com `--report`,
+frentes inline (projeto pequeno), itens `FIX_WITH_APPROVAL` fora da spec (aprovação negada no
+prompt), nenhum plano, nenhum commit, `src/`, `test/` e `deploy/` intocados, e a segunda
+chamada virou reauditoria (segunda execução no mesmo relatório, nenhuma segunda spec). A
+primeira tentativa, `P-claude`, teve 23/24: o agente do `redevkit-new` arquivou a memória
+legada com `git mv`, que o harness não liberava; ele copiou os arquivos e deixou os originais,
+registrando a pendência. O harness passou a liberar `git mv memory-bank` no projeto descartável.
