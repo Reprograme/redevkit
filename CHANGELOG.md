@@ -57,6 +57,14 @@ second one.
   `security-auditor`.
 - `redevkit-status` offers a parked post-quantum audit also after a `converged+verified` verify.
 
+### Security
+
+- Dev only (the published package depends on `commander` and `smol-toml` alone):
+  `markdownlint-cli2` 0.24.2 brings `re2js` 2.9.1, fixing GHSA-gg6h-894w-4m9c (quadratic-time
+  lookbehind matching). GHSA-238p-pmpm-9mq7 (`katex` < 0.18.2) has no upstream fix in range
+  (`micromark-extension-math` pins `katex ^0.16`) and is not reachable: `markdownlint` loads
+  only the math syntax extension, never `mathHtml`, the one module that imports `katex`.
+
 ## [1.3.1] - 2026-11-26
 
 Fixes from a production-trust audit of 1.3.0: each defect was reproduced first, and each fix has
