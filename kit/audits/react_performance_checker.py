@@ -7,6 +7,7 @@ Engineering React best practices.
 The tree is walked once per scan root; every check reads from that single
 file list. Findings are advisory WARNINGs (consecutive ``await`` statements
 may be legitimately dependent), so they block only with ``--fail-on-warnings``.
+INFO hints (``<img>`` instead of next/image) never block, not even then.
 
 Paths follow the shared exclusion policy (``audit_common.PathFilter``). The
 next/image advice is given only to Next.js projects.
@@ -45,6 +46,18 @@ COMPONENT_PATTERN = re.compile(
 )
 WATERFALL_PATTERN = re.compile(r"await\s+\w+.*?\n\s*(?:const\s+\w+\s*=\s*|let\s+\w+\s*=\s*)?await\s+\w+")
 
+# <img> instead of next/image (Section 6) is only a hint, and not even that when next/image cannot help:
+# a static export / ``images.unoptimized`` project, an SVG or data: source (next/image does not optimize
+# them), an OG image (``ImageResponse`` renders <img> on purpose) or a line the project already allowed
+# with ``@next/next/no-img-element``.
+NEXT_CONFIG_NAMES = ("next.config.js", "next.config.mjs", "next.config.ts", "next.config.cjs")
+_CONFIG_COMMENTS = re.compile(r"/\*.*?\*/|//[^\n]*", re.DOTALL)
+NO_IMAGE_OPTIMIZATION = re.compile(r"\bunoptimized\s*:\s*true\b|\boutput\s*:\s*[\"'`]export[\"'`]")
+IMG_HINT_NOT_NEEDED = re.compile(r"\bImageResponse\b|next/og\b|no-img-element")
+_IMG_START = re.compile(r"<img\b")
+_IMG_SRC = re.compile(r"\bsrc\s*=\s*(?:\{\s*)?(?:\"([^\"]*)\"|'([^']*)'|`([^`]*)`|([^\s}>]*))")
+_NOT_OPTIMIZABLE_SRC = re.compile(r"\.svg(?:[?#]|$)|^(?:data|blob):", re.IGNORECASE)
+
 
 def utf8_stdio() -> None:
     for stream in (sys.stdout, sys.stderr):
@@ -64,10 +77,12 @@ class PerformanceChecker:
         self.path_filter = path_filter if path_filter is not None else PathFilter(self.project_path)
         self.issues: List[Dict[str, str]] = []
         self.warnings: List[Dict[str, str]] = []
+        self.info: List[Dict[str, str]] = []  # hints: never block, not even with --fail-on-warnings
         self.passed: List[str] = []
         self.walk_count = 0
         self.is_react_project = False
         self.is_next_project = False
+        self.images_unoptimized = False  # next.config: static export or images.unoptimized
         self.scan_roots = self._discover_scan_roots()
         self._files: Optional[Dict[Path, str]] = None
 
@@ -85,10 +100,24 @@ class PerformanceChecker:
             if not any(name in package_text for name in ('"next"', '"react"')):
                 continue
             self.is_react_project = True
-            self.is_next_project = self.is_next_project or '"next"' in package_text
+            if '"next"' in package_text:
+                self.is_next_project = True
+                self.images_unoptimized = self.images_unoptimized or self._next_config_unoptimized(base)
             source = base / "src"
             candidates.append(source if source.is_dir() else base)
         return candidates or [self.project_path]
+
+    @staticmethod
+    def _next_config_unoptimized(base: Path) -> bool:
+        """True when ``next.config.*`` in ``base`` sets ``images.unoptimized`` or ``output: 'export'``."""
+        for name in NEXT_CONFIG_NAMES:
+            try:
+                text = (base / name).read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            if NO_IMAGE_OPTIMIZATION.search(_CONFIG_COMMENTS.sub("", text)):
+                return True
+        return False
 
     def _walk_tree(self, root: Path) -> Iterable[Path]:
         """Single os.walk of one scan root under the shared exclusion policy."""
@@ -132,6 +161,9 @@ class PerformanceChecker:
         self.warnings.append({
             "file": self._rel(path), "type": severity, "issue": issue, "fix": fix, "section": section,
         })
+
+    def _note(self, path: Path, issue: str, fix: str, section: str) -> None:
+        self.info.append({"file": self._rel(path), "type": "INFO", "issue": issue, "fix": fix, "section": section})
 
     def check_waterfalls(self) -> None:
         """Sequential awaits (Section 1). Advisory: they may be dependent."""
@@ -191,14 +223,30 @@ class PerformanceChecker:
                 self._warn(path, "Component with props not memoized", "Consider using React.memo if props are stable",
                            "5-rerender-re-render-optimization.md")
 
+    @staticmethod
+    def _has_optimizable_img(content: str) -> bool:
+        """True when a ``<img>`` of ``content`` could be a next/image (not an SVG, data: or blob: source)."""
+        for match in _IMG_START.finditer(content):
+            tag = content[match.start():match.start() + 400].split(">", 1)[0]
+            src = _IMG_SRC.search(tag)
+            value = next((group for group in src.groups() if group is not None), "") if src else None
+            if value is None or not _NOT_OPTIMIZABLE_SRC.search(value):
+                return True  # no src attribute (spread props) counts: cannot tell
+        return False
+
     def check_image_optimization(self) -> None:
-        """<img> instead of next/image (Section 6)."""
+        """<img> instead of next/image (Section 6): an INFO hint, never a warning."""
         print("[*] Checking for image optimization...")
         if not self.is_next_project:
             return  # next/image only exists in Next.js projects
+        if self.images_unoptimized:
+            return  # static export / images.unoptimized: next/image would not optimize anything
         for path, content in self._iter_files(["ts", "tsx", "js", "jsx"]):
-            if "<img" in content and "next/image" not in content:
-                self._warn(path, "Using <img> instead of next/image", "Use next/image for automatic optimization",
+            if "<img" not in content or "next/image" in content or IMG_HINT_NOT_NEEDED.search(content):
+                continue
+            if self._has_optimizable_img(content):
+                self._note(path, "Using <img> instead of next/image", "Use next/image for automatic optimization "
+                           "(not needed for SVG, data: URIs, OG images or with images.unoptimized / output: 'export')",
                            "6-rendering-rendering-performance.md")
 
     def generate_report(self) -> None:
@@ -213,10 +261,17 @@ class PerformanceChecker:
             print(f"  - {warning['file']}\n    Issue: {warning['issue']}\n    Fix: {warning['fix']}\n    Reference: {warning['section']}\n")
         if len(self.warnings) > 10:
             print(f"  ... and {len(self.warnings) - 10} more warnings")
+        if self.info:
+            print(f"\n[INFO] ({len(self.info)}) hints, not blocking")
+            for note in self.info[:10]:
+                print(f"  - {note['file']}\n    Hint: {note['issue']}\n    Fix: {note['fix']}\n    Reference: {note['section']}\n")
+            if len(self.info) > 10:
+                print(f"  ... and {len(self.info) - 10} more hints")
         print("\n" + "=" * 60)
         print("SUMMARY:")
         print(f"  Critical Issues: {len(self.issues)}")
         print(f"  Warnings: {len(self.warnings)}")
+        print(f"  Info: {len(self.info)}")
         print(f"  Files scanned: {len(self.files)}")
         print("=" * 60)
         if not self.issues and not self.warnings:

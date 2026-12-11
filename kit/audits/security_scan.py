@@ -111,6 +111,41 @@ SQL_PATTERNS: Tuple[Tuple["re.Pattern[str]", str, str, str], ...] = (
     ),
 )
 
+# ``dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(html) }}`` hands React a sanitized value, which
+# is the documented way to use it, so it is not a finding. Only a value that IS one sanitizer call counts:
+# ``sanitize(a) + b``, a bare variable or an unknown helper stay findings (the scanner does no data flow).
+_INNER_HTML_NAME = re.compile(r"dangerouslySetInnerHTML", re.IGNORECASE)
+_INNER_HTML_VALUE = re.compile(r"\s*(?:=\s*\{|:)\s*\{\s*__html\s*:\s*")
+_SANITIZER_CALL = re.compile(r"(?:(?:DOMPurify|purify)\s*\.\s*sanitize|sanitizeHtml|filterXSS)\s*\(", re.IGNORECASE)
+_AFTER_SANITIZER_CALL = re.compile(r"\s*(?:as\s+string\s*)?,?\s*\}")
+
+
+def _sanitized_inner_html(code: str, end: int) -> bool:
+    """True when the ``dangerouslySetInnerHTML`` whose name ends at ``end`` receives one sanitizer call.
+
+    ``code`` is the source without comments and strings, so a parenthesis inside a string never
+    unbalances the call.
+    """
+    head = _INNER_HTML_VALUE.match(code, end)
+    call = _SANITIZER_CALL.match(code, head.end()) if head else None
+    if call is None:
+        return False
+    depth, index = 1, call.end()
+    while index < len(code) and depth:
+        depth += (code[index] == "(") - (code[index] == ")")
+        index += 1
+    return depth == 0 and _AFTER_SANITIZER_CALL.match(code, index) is not None
+
+
+def _raw_inner_html_lines(code: str) -> set:
+    """Lines (1-based) with a ``dangerouslySetInnerHTML`` whose value is not a sanitizer call."""
+    return {
+        code.count("\n", 0, match.start()) + 1
+        for match in _INNER_HTML_NAME.finditer(code)
+        if not _sanitized_inner_html(code, match.end())
+    }
+
+
 SEVERITY_RANK = {"none": 99, "low": 1, "medium": 2, "high": 3, "critical": 4}
 # Directory exclusion is the shared policy of audit_common.PathFilter
 # (defaults + .gitignore + .redevkit/audit-ignore + --exclude).
@@ -480,9 +515,12 @@ def scan_code_patterns(project_path: str, path_filter: Optional[PathFilter] = No
             record(path, line_number, name, severity, category, original)
 
         # 2. Everything else on code without strings or comments.
+        raw_inner_html = _raw_inner_html_lines(without_strings)  # a sanitized value is not a finding
         for line_number, code_line in enumerate(without_strings.splitlines(), 1):
             for pattern, name, severity, category in DANGEROUS_PATTERNS:
                 if re.search(pattern, code_line, re.IGNORECASE):
+                    if name == "dangerouslySetInnerHTML" and line_number not in raw_inner_html:
+                        continue
                     record(path, line_number, name, severity, category, original)
 
     result["by_category"] = by_category
@@ -547,6 +585,8 @@ def _python_has_dependencies(project: Path) -> bool:
     return False
 
 
+NEXT_CONFIG_NAMES = {"next.config.js", "next.config.mjs", "next.config.ts"}
+MIDDLEWARE_NAMES = {"middleware.ts", "middleware.js", "middleware.mjs", "proxy.ts", "proxy.js", "proxy.mjs"}
 WEB_FRAMEWORKS = {"next", "nuxt", "vite", "@angular/core", "react-dom", "vue", "svelte", "astro", "express", "fastify", "koa", "hono", "@nestjs/core"}
 
 
@@ -585,29 +625,41 @@ def scan_configuration(project_path: str, path_filter: Optional[PathFilter] = No
         (r'"DEBUG"\s*:\s*true', "Debug mode enabled", "high"),
         (r"\bdebug\s*=\s*True", "Debug mode enabled", "high"),
         (r'"CORS_ALLOW_ALL"\s*:\s*true', "CORS allows every origin", "high"),
-        (r'Access-Control-Allow-Origin[^\n]*[\"\']\*[\"\']', "CORS wildcard", "high"),
+        (r'Access-Control-Allow-Origin[^\n]*["\'`]\*["\'`]', "CORS wildcard", "high"),
         (r"allowCredentials[^\n]*true[^\n]*origin[^\n]*\*", "Credentials with wildcard CORS", "critical"),
     )
 
     extra_names = {"next.config.js", "next.config.mjs", "next.config.ts", "webpack.config.js", ".eslintrc.js", "nginx.conf"}
-    header_files = {"next.config.js", "next.config.mjs", "next.config.ts", "middleware.ts", "middleware.js", "nginx.conf", "vercel.json"}
+    header_files = {"next.config.js", "next.config.mjs", "next.config.ts", "nginx.conf", "vercel.json"}
     header_pattern = re.compile(
         r"Content-Security-Policy|Strict-Transport-Security|X-Frame-Options|frame-ancestors|Referrer-Policy",
         re.IGNORECASE,
     )
     has_security_headers = False
-    for path in _filter_for(project, path_filter).walk(project):
+    files = list(_filter_for(project, path_filter).walk(project))
+    # Next.js middleware (``proxy`` from Next 16) is where many apps set their security headers. It is a
+    # .ts/.js file, so it is read by place, not by extension (no other .ts/.js file is): next to a
+    # next.config.* (or the project root) or in its src/.
+    app_dirs = {project} | {path.parent for path in files if path.name in NEXT_CONFIG_NAMES}
+    middleware_files = {
+        directory / name
+        for directory in (base for app in app_dirs for base in (app, app / "src"))
+        for name in MIDDLEWARE_NAMES
+    }
+    for path in files:
         filename = path.name
         if path.resolve() == SELF_PATH:
             continue
-        if path.suffix.lower() not in CONFIG_EXTENSIONS and filename not in extra_names and not filename.startswith(".env"):
+        is_middleware = path in middleware_files
+        if (path.suffix.lower() not in CONFIG_EXTENSIONS and filename not in extra_names
+                and not filename.startswith(".env") and not is_middleware):
             continue
         result["scanned_files"] += 1
         try:
             content = path.read_text("utf-8", errors="ignore")
         except OSError:
             continue
-        if filename in header_files and header_pattern.search(content):
+        if (filename in header_files or is_middleware) and header_pattern.search(content):
             has_security_headers = True
         for pattern, issue, severity in patterns:
             if re.search(pattern, content, re.IGNORECASE):

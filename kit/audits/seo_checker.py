@@ -7,7 +7,8 @@ WHAT IT CHECKS:
     - <title> element and meta description on layout/document files
     - Open Graph tags
     - Heading hierarchy (single H1)
-    - Image alt attributes
+    - Image alt attributes (a missing alt fails; alt="" is valid for decorative
+      images, except as the only content of a link)
 
 Discovery uses one directory walk with the shared exclusion policy
 (``audit_common.PathFilter``) plus the SEO-specific directories below (tests,
@@ -67,6 +68,12 @@ MAX_PAGES = 50
 TITLE_ELEMENT = re.compile(r"<title\b[^>]*>", re.IGNORECASE)
 # <head> or the Next.js <Head> component; never <header> / <Header>.
 HEAD_ELEMENT = re.compile(r"<head\b", re.IGNORECASE)
+# <a ...><img alt=""></a> with nothing else inside the link (group 1 = the link's attributes).
+LINKED_EMPTY_ALT_IMAGE = re.compile(
+    r"<a\b([^>]*)>\s*<img\b[^>]*\balt\s*=\s*(?:\"\"|''|\{\s*(?:\"\"|'')\s*\})[^>]*>\s*</a\s*>",
+    re.IGNORECASE,
+)
+ARIA_NAME = re.compile(r"\baria-label(?:ledby)?\s*=|\btitle\s*=", re.IGNORECASE)
 
 
 def utf8_stdio() -> None:
@@ -146,12 +153,15 @@ def check_content(content: str) -> List[str]:
     if len(h1_matches) > 1:
         issues.append(f"Multiple H1 tags ({len(h1_matches)})")
 
+    # An empty alt is how a decorative image is marked (WCAG H67), so it is not an issue; a missing alt is.
     for img in re.findall(r"<img\b[^>]*>", content, re.IGNORECASE):
         if "alt=" not in img.lower():
             issues.append("Image missing alt attribute")
             break
-        if 'alt=""' in img or "alt=''" in img:
-            issues.append("Image has empty alt attribute")
+    # The one empty alt that is content: the only thing inside a link, which then has no name and no anchor text.
+    for link in LINKED_EMPTY_ALT_IMAGE.finditer(content):
+        if not ARIA_NAME.search(link.group(1)):
+            issues.append("Linked image has empty alt attribute (the link has no text or accessible name)")
             break
     return issues
 

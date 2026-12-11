@@ -184,18 +184,19 @@ class TestBundleAnalyzer(unittest.TestCase):
 
 
 class TestReactPerformance(unittest.TestCase):
-    def warnings_for(self, package):
+    def hints_for(self, package):
         with TempProject() as project:
             project.write("package.json", package)
             project.write("src/Logo.tsx", "export function Logo() { return <img src='/l.png' alt='' /> }\n")
             checker = react.PerformanceChecker(str(project.root))
             with mock.patch("sys.stdout"):
                 checker.check_image_optimization()
-        return [w["issue"] for w in checker.warnings]
+        self.assertEqual(checker.warnings, [], "the next/image advice is an INFO hint, not a warning")
+        return [note["issue"] for note in checker.info]
 
     def test_next_image_advice_only_for_next_projects(self):
-        self.assertEqual(self.warnings_for('{"dependencies": {"react": "18.3.1", "vite": "5"}}'), [])
-        self.assertEqual(self.warnings_for('{"dependencies": {"react": "18.3.1", "next": "14"}}'),
+        self.assertEqual(self.hints_for('{"dependencies": {"react": "18.3.1", "vite": "5"}}'), [])
+        self.assertEqual(self.hints_for('{"dependencies": {"react": "18.3.1", "next": "14"}}'),
                          ["Using <img> instead of next/image"])
 
 
