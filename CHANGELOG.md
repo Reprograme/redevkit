@@ -4,7 +4,192 @@ All notable changes to REDEVKIT are documented in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.5.0] - 2026-12-08
+
+Web platform knowledge from Modern Web Guidance 1.0.3 (GoogleChrome, Apache-2.0), added only as
+content inside existing skills: no new skill, command, phase or persona, and no description,
+`skills:` list, `AGENTS.md` block or gate changed. Five audits changed only to remove false
+positives (see Fixed). The Claude catalog stays at 7985 characters. The end-to-end runs of this
+version also found seven pipeline behaviors that did not follow the kit's own rules; they are
+fixed below.
+End-to-end runs of this version are on Claude Code only; Codex was not tested.
+
+### Added
+
+- **29 references** condensed from the upstream guides (about 298 KB, from 2.1 MB), each with an
+  attribution header, a browser support paragraph and, for UI, a framework line:
+  - `frontend-design`: `platform-motion`, `view-transitions`, `scroll-effects`,
+    `scroll-and-overflow`, `color-theming`, `type-rendering`, `effects-shapes`, `modern-css`,
+    `responsive-layout` and `html-in-canvas` (real HTML drawn into a canvas for shader effects,
+    image or video export and 3D scenes; Chromium only, with the DOM as the default path), routed
+    from a new "Platform techniques" table.
+  - `frontend-architecture` (its first `references/` folder): `native-overlays`, `native-widgets`,
+    `dom-interaction-patterns` (sortable and responsive tables among them), `forms`,
+    `form-validation`, `form-controls`, `accessibility`, `web-components` and `application-ui`
+    (menu bar, toolbar, drill-down navigation, onboarding tours), routed from a new "References"
+    section.
+  - `performance-profiling`: `loading` (streaming and partial updates included: out-of-order
+    `<template for>` slots as a Chromium-only enhancement over source-order streaming),
+    `responsiveness-rendering`, `field-measurement` and `heavy-compute` (Worker or WebGPU compute,
+    the project's own ML model, C and C++ compiled to WebAssembly), routed from a table at the
+    end; Section 2 keeps its number.
+  - `vulnerability-scanner`: `browser-hardening`, `dom-xss`, `web-crypto` (subordinate to
+    `post-quantum.md`); `api-patterns`: `passkeys`; `i18n-localization`: `dates-times-temporal`;
+    `clean-code`: `modern-javascript`.
+- **"Installable Web Apps (PWA)"** in `deployment-procedures`: manifest and a stable `id`,
+  service worker updates, an install button on `beforeinstallprompt`, and moving an installed app
+  to a new origin (Chromium only; elsewhere users reinstall).
+- **"Platform APIs in frameworks"** in `frontend-architecture`: refs for imperative calls,
+  per-instance ids and anchor names, SSR guards, one typed `platformAttrs()` helper instead of
+  `as any`, polyfills only as pinned packages the plan lists (never a CDN), real-browser tests.
+- **Browser support policy**: the project value lives in `.redevkit/memory/tech.md` › Technical
+  constraints (example added to the `tech.md` template in both languages); with none recorded,
+  Baseline Widely available needs no fallback and anything newer ships with one.
+- Shorter additions in existing files: `frontend-design` (`directives`, `foundations`,
+  `motion-performance`, `redesign`: touch targets, icon accessibility, content-first layout,
+  pointers to the new references), `game-development` (version-free WebGPU detection, large
+  scenes, offline and full-screen play), `nextjs-react-expert` rules 2.3, 2.5, 6.2 and 6.7,
+  `tailwind-patterns` (platform feature variants, `color-scheme`), `design-spec` (CSS mapping of
+  tokens), `i18n-localization`, `clean-code`, `webapp-testing`, `nodejs-best-practices`,
+  `api-patterns` (`auth.md`, `security-testing.md`),
+  `vulnerability-scanner/references/checklists.md` (privacy, passkeys, headers), and bullets in
+  the personas `frontend-specialist`, `performance-optimizer`, `security-auditor`,
+  `qa-automation-engineer`, `test-engineer` and `code-archaeologist`.
+- Each rule has one owner reference and the others point to it; example token names are one
+  family (`--surface`, `--text`, `--accent`, `--error`, `--focus`; Tailwind v4 exposes them as
+  `--color-*`), and every announcement goes through the page's one polite live region.
+
+### Fixed
+
+- Audit false positives found while writing the references, fixed in the scripts (with
+  regression tests) instead of being documented:
+  - `security_scan.py` reads headers set in Next.js `middleware.*` and `proxy.*`, detects a
+    CORS wildcard in backticks and no longer reports a `dangerouslySetInnerHTML` whose value is
+    one `DOMPurify.sanitize(...)` (or `sanitizeHtml`, `filterXSS`) call.
+  - `ux_audit.py` no longer fails CSS scroll-driven animations, measures targets against 24px
+    (WCAG 2.5.8) on controls only, and accepts `oklch()`, `lab()` and `color-mix()` palettes
+    and View Transitions.
+  - `seo_checker.py` accepts `alt=""` (it fails an empty alt only as the sole content of a
+    link); `accessibility_checker.py` accepts `<li role="menuitem" tabindex onclick onkeydown>`
+    and reads a JSX tag with `onClick={() => ...}` whole.
+  - `react_performance_checker.py` reports `<img>` in a Next project as an info hint that never
+    blocks, and not for SVG, OG images, `images.unoptimized` or `output: 'export'`.
+- WCAG 2.5.8 (AA) is 24 × 24 CSS px; 44 × 44 is 2.5.5 (AAA) (`mobile-design` `touch-psychology.md`).
+- Large text for contrast starts at 24px, or 18.66px bold; the AA/AAA contrast lines in
+  `frontend-design` no longer contradict each other.
+- Reduced motion is honored at every `MOTION_INTENSITY` value (it applied only above 3, also in
+  the pre-flight check), without a global `animation-duration: 0.01ms`; activity indicators slow
+  down instead of stopping; auto-moving content over 5 s gets a pause control; at most 3 flashes
+  per second; `scroll-behavior: smooth` only under `no-preference`.
+- The LCP image is never lazy-loaded (`performance-profiling` §7 and `motion-performance.md`
+  §6.D), and `next/image` gets the hero props of its version (`priority` up to Next 15;
+  `loading="eager"` with `fetchPriority="high"` from Next 16); `transition: all` replaced by
+  `transform`, `translate`, `scale`, `rotate` and `opacity` in the motion dial (Tailwind v4
+  `scale-*`, `rotate-*` and `translate-*` set the individual properties, not `transform`).
+- Dark mode declares `color-scheme` (meta and `:root`) in every strategy.
+- `nextjs-react-expert` rule 6.2 uses `contain-intrinsic-size: auto none auto 80px` (a remembered
+  height, the width left to layout); the unsourced WebGPU version table in `game-development`
+  became a detection rule; the brutalist fluid type example keeps text zoomable.
+- `nextjs-react-expert`: `ssr: false` examples live in Client Components (the App Router rejects
+  it in a Server Component such as the root layout); rule 6.5 no longer teaches a JavaScript-set
+  theme class (the theme follows `color-theming` › Theme Toggle; the inline script needs the CSP
+  nonce); a full-height list uses `h-dvh`.
+- `tailwind-patterns`: dark mode keys `dark:` on the same state as `color-scheme` (a custom
+  variant over the color-scheme meta), so a visitor without JavaScript never gets light utilities
+  on a dark canvas; no `transition-all`.
+- `frontend-design`: the scroll-listener ban covers visual effects (a passive, debounced listener
+  stays allowed as the `scrollend` fallback); `font-size-adjust: from-font` no longer claimed to
+  stabilize a web-font swap; `redesign.md` serif, icon and FAQ advice aligned with Sections 3.C,
+  4.1 and 4.7.
+- E2E runner: Claude Code steps run with `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`, so a headless
+  step ends only when its subagents have reported (r13: the G test step never ran its suite).
+  Scenario G's create step now has 150 minutes instead of 90 (r15: a 49-task create had 27 tasks
+  done at 63 minutes, still progressing), and scenario A's create step has 90 instead of the
+  default 45 (r16: a 60-task create had 56 tasks done at 45 minutes). Two checks no longer
+  give false failures: the plan may name a reference as `references/x.md` right after its skill
+  (r17 G), and a `/healthz` test may expect 404 through a constant of the same file (r17 L).
+- `redevkit-debug`: each phase step now says to open and read its phase skill in full before
+  the step (the step's bullets only outline it). From E2E r12 to r16, Claude Code wrote `fix.md`
+  and `test.md` from the templates without opening `redevkit-bug-fix` and `redevkit-bug-test`,
+  so their stop rules (no `verified` without the original reproduction, the `partial` and
+  `not-applied` paths, never overwrite a report) went unread. A new E2E check fails a step that
+  writes a bug file without opening its phase skill.
+- Knowledge references reach the builders. In E2E r15c to r17 scenario G, the frontend
+  subagents opened at most one `frontend-design` or `frontend-architecture` reference: the
+  route table named references only for games, so plans and briefs named none for the UI.
+  `redevkit-route` now hands back the references each picked skill's work touches, as paths
+  (with a UI example); the plan's Domain Routing keeps them; the brief contract
+  (`briefs.md` › Knowledge) and `redevkit-implement` pass them to the persona; a coordinator
+  working inline reads them too. `redevkit-orchestrate` states that the smallest coherent set
+  limits how many personas take part, not whether tasks are delegated (r17 G: the main session
+  did every task inline "because the tasks were small"), and its step 5 lists the knowledge
+  among the brief fields (r17 G, third run: the coordinator delegated every task but wrote the
+  briefs from that list without opening `briefs.md`, so no brief named a reference). Scenario
+  G checks that the plan routes frontend references and that the create step opens them.
+- A check only a person can make no longer blocks a task. In E2E r17 G (fourth run) T023 joined
+  an automatable check (300 items, observed) and a person timing an item (SC-004); it was
+  marked `[!]`, so the `--auto` chain stopped after one convergence round and the verify stayed
+  `gaps`, while `redevkit-test` already treats the same scenario as `SKIPPED` and Not verified
+  (D26). The task format now keeps such checks out of `VERIFY` and, when one is there, marks
+  the task `[X]` once the rest passes, with a `MANUAL` note line (templates, orchestrate
+  step 7); the verify lists the `MANUAL` notes under Not verified, never as `PASS`.
+- Legacy memory archive (`legacy-import.md`): the move runs as plain commands, one per call,
+  and a refused move is never replaced by a copy. In E2E r17 F and H, Claude Code headless
+  refused the compound `mkdir … && mv …`; the agent then wrote copies into `archive/` and left
+  the originals, so the report said "archived" over duplicated files.
+- `redevkit-memanager`: an index entry that points outside `.redevkit/memory/` gives the path
+  from the project root (`.redevkit/assessments/<slug>/decision.md`). In E2E r17 G the assess
+  step wrote `→ assessments/<slug>/decision.md`, which `redevkit doctor` reports as a broken
+  link.
+- An independent audit of this version (2026-12-08) found these, now fixed:
+  - `MANUAL` reached the whole pipeline: a check only a person can make is a `MANUAL` note on a
+    done task, and a check whose tool is not installed (the Lighthouse CLI, Firefox) is a
+    `SKIPPED` note with the evidence of absence and the install command, never `PASS` and never
+    a failure (`redevkit-test` reports such a scenario as `SKIPPED (tool missing: <tool>)`, and
+    the verify lists both notes under Not verified without stopping `converged+verified`); a
+    tool that is installed but fails, a check that ran and failed, and the project's own suite
+    that cannot run stay failures (retry, then `[!]`; `environment` for the suite).
+    `redevkit-converge` keeps both parts as pending checks instead of reopening the task;
+    `redevkit-implement`, `redevkit-create` and `redevkit-status` know both notes; the tasks
+    templates no longer read as if a done task stayed open. The first version of this rule made
+    a missing tool a failure, and in E2E r18 G task T032 went `[!]` blocked over the Lighthouse
+    CLI and Firefox, contrary to the audits' `SKIPPED` contract; the verify stayed `gaps` and
+    the deploy was refused.
+  - Reference paths: the plan templates show them, the create brief and the Codex inline path
+    of `redevkit-orchestrate` pass them; `redevkit-debug` delegates the investigation only for
+    the complex bugs `redevkit-bug-assess` names.
+  - UI references: a field or copy button inside an open modal `<dialog>` announces in the
+    dialog's live region (the page region is inert), and a missing region never throws;
+    `moveNode()` reopens the modal or popover the `insertBefore()` fallback closes; the passkey
+    conditional request gets a fresh `AbortController` on each start; `isTrustedSender()` falls
+    back to `Origin.from(event.origin)`; the keepalive beacon fallback never leaves an unhandled
+    rejection; `closedby` is detected by behavior (Safari 26.2 exposes the property without
+    the feature) and backdrop close is scripted.
+  - `tailwind-patterns`: the `dark` custom variant also matches `<html>`; no Inter-first stack
+    or reflex Bento grid. `frontend-specialist` animates the individual transform properties
+    too and declares `color-scheme`; `preflight.md` has the 3:1 large-text exception, the 5 s
+    pause and the 3 flashes rule; the brutalist scale is in rem (`0.625rem`, not `0.7rem`);
+    `web-design-guidelines` lets the `frontend-architecture` form and accessibility references
+    win; the web-app origin association is keyed by the full manifest `id` URL;
+    `DensityWrapper` uses `useId()` and an allowlist; the `nextjs-static` template uses
+    `motion` and Phosphor icons.
+  - E2E runner: "ran 17: all" instead of "all not run", the D38 check once, and `--check` no
+    longer takes a `.git` the agent created in a scenario without a fixture for a fixture
+    repository.
+
+### Changed
+
+- `NOTICE` lists Modern Web Guidance and reproduces the Apache License 2.0; `docs/aceite.md` D43
+  updated.
+- `NOTICE` also credits taste-skill, Superpowers, Vercel Agent Skills, the DESIGN.md
+  specification, awesome-design-md and the Web Interface Guidelines (licenses checked against
+  each repository); the READMEs credit Modern Web Guidance and these sources.
+- Convergence (`redevkit-converge`, `redevkit-verify`): LOW findings, from convergence or from
+  audits, become tasks only in the first convergence round of a spec (its `tasks.md` has no
+  Convergence phase yet). From the second round on a new LOW finding is listed under Polish
+  (not blocking) in `verification.md`: no task, and it never stops `converged+verified`.
+  CRITICAL, HIGH and MEDIUM findings become tasks in every round. Before, each round could
+  find a smaller LOW gap until G5 (E2E r15c G).
 
 ## [1.4.0] - 2026-12-04
 
