@@ -17,7 +17,7 @@ Run this matrix before outputting code. This is the last filter.
 - [ ] **Page Theme Lock**: ONE theme (light, dark, or auto) for the whole page. No section flips to inverted mode mid-page (Section 4.11)?
 - [ ] **Color Consistency Lock**: one accent color used identically across all sections (Section 4.2)?
 - [ ] **Shape Consistency Lock**: one corner-radius system applied consistently (Section 4.4)?
-- [ ] **Button Contrast Check**: every CTA text is readable against its background (no white-on-white, WCAG AA 4.5:1)?
+- [ ] **Button Contrast Check**: every CTA text is readable against its background (no white-on-white, WCAG AA 4.5:1; 3:1 for large text, at least 24px or 18.66px bold)?
 - [ ] **CTA Button Wrap**: no CTA label wraps to 2+ lines at desktop?
 - [ ] **Form Contrast Check**: form inputs, placeholders, focus rings, labels all pass WCAG AA against the section background?
 - [ ] **Serif discipline**: if a serif is used, it is NOT Fraunces or Instrument_Serif (or it is, with explicit brand justification)? Different serif from your previous project?
@@ -58,9 +58,9 @@ Run this matrix before outputting code. This is the last filter.
 - [ ] **Quotes ≤ 3 lines** of body, attribution clean (no em-dash)?
 - [ ] **Motion claimed = motion shown**: if `MOTION_INTENSITY > 4`, page actually animates, not just claimed?
 - [ ] **GSAP sticky-stack / horizontal-pan** implemented per Section 5.A / 5.B canonical skeleton (`start: "top top"`, `pin: true`, correct scrub)?
-- [ ] **No `window.addEventListener('scroll')`** - using Motion `useScroll()` / ScrollTrigger / IntersectionObserver / CSS scroll-driven animations only?
-- [ ] **Reduced motion** wrapped for everything `MOTION_INTENSITY > 3`?
-- [ ] **Dark mode** tokens defined and tested in both modes?
+- [ ] **No `scroll` listener for visual effects** (Motion `useScroll()`, ScrollTrigger, IntersectionObserver, CSS scroll-driven animations); a passive, debounced `scroll` listener only as the `scrollend` fallback (Section 5.D)?
+- [ ] **Reduced motion** honored at every `MOTION_INTENSITY` value (motion opted in under `prefers-reduced-motion: no-preference`, Section 6.B), a pause control for content that moves on its own for more than 5 s (WCAG 2.2.2), and at most 3 flashes per second (WCAG 2.3.1)?
+- [ ] **Dark mode** tokens defined and tested in both modes, with `<meta name="color-scheme">` and `color-scheme` on `:root`?
 - [ ] **Mobile collapse** explicit (`w-full`, `px-4`, `max-w-7xl mx-auto`) for high-variance layouts?
 - [ ] **Viewport stability**: `min-h-[100dvh]`, never `h-screen`?
 - [ ] **`useEffect` animations** have strict cleanup functions?

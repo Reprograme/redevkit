@@ -23,6 +23,7 @@ Read ONLY the references relevant to the request. Check the content map and open
 | [trpc](references/trpc.md) | TypeScript monorepo, type safety | TS full-stack projects |
 | [versioning](references/versioning.md) | URI/Header/Query versioning | Planning API evolution |
 | [auth](references/auth.md) | JWT, OAuth, Passkey, API keys | Choosing an auth pattern |
+| [passkeys](references/passkeys.md) | WebAuthn registration, sign-in, autofill, management, step-up | Implementing passkeys |
 | [rate-limiting](references/rate-limiting.md) | Token bucket, sliding window | API protection |
 | [documentation](references/documentation.md) | OpenAPI/Swagger best practices | Documentation |
 | [security-testing](references/security-testing.md) | OWASP API Top 10, auth/authz testing | Security reviews |

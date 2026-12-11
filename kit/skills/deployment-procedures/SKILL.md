@@ -253,4 +253,41 @@ Before deploying:
 
 ---
 
+## Installable Web Apps (PWA)
+
+_Adapted from [Modern Web Guidance](https://github.com/GoogleChrome/modern-web-guidance) 1.0.3
+by GoogleChrome, licensed under [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0).
+Modified for REDEVKIT._
+
+Installing is an enhancement: the app works fully in a browser tab. Support labels (Limited,
+Chromium only) are as of 2026-12 and read against `.redevkit/memory/tech.md` › Technical
+constraints: with no policy recorded, anything not Baseline Widely available ships with the
+fallback given here; a recorded policy wins.
+
+| Topic | Rule |
+|-------|------|
+| Manifest | `<link rel="manifest">` with `id`, `name`, `short_name`, `start_url`, `display`, 192 and 512 px icons |
+| Identity | Keep `id` and the manifest URL stable across releases: a changed `id` makes a different app, and installed users keep the old one |
+| Service worker | Stable script URL; caching per `{{SKILLDIR:performance-profiling}}/references/loading.md` › Service Worker Caching. A new worker waits until every tab it would control is closed (a reload is not enough): call `skipWaiting()` only when open pages work with the new assets; otherwise show an update prompt that asks the waiting worker to call it, then reload on `controllerchange`. Delete old caches in `activate` |
+| Install button | Starts `hidden`; shown after `beforeinstallprompt` (Limited, Chromium only) is captured with `preventDefault()`. Call `prompt()` on it in the click handler, once (single-use), then hide the button until a new event fires |
+
+### Moving to a New Origin
+
+Origin migration is Limited (Chromium only) and moves only the installation: storage, cookies
+and permissions stay on the old origin. Both origins must share one registrable domain
+(`app.example.com` to `new.example.com`); otherwise, and in other browsers, users reinstall.
+
+- New origin: its manifest keeps an `id` and adds
+  `"migrate_from": [{ "id": "https://app.example.com/" }]`, the old app's `id` as a full URL
+  (`"behavior": "force"` makes the browser ask the user to update or remove the old app).
+- Old origin: `/.well-known/web-app-origin-association`, keyed by the new app's manifest `id`
+  resolved to a full URL (a new `id` of `/demo.html` gives
+  `{ "https://new.example.com/demo.html": { "allow_migration": true } }`); optionally
+  `migrate_to` (`id` as that same URL, `install_url`) in its manifest.
+- Keep serving that file, the old manifest and a way to hand user data over (server sync or
+  cross-origin messaging) until users have moved. A banner on the old origin links to the new
+  one: browsers without migration keep the old installation.
+
+---
+
 > **Remember:** Every deployment is a risk. Minimize risk through preparation, not speed.

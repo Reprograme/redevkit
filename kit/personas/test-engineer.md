@@ -81,6 +81,10 @@ implementation task, run only the tests you touched (light verification, see
   under test, simple dependencies or pure functions.
 - One behavior per test, descriptive names, independent tests, cleanup after each test, fast unit
   tests (around 100 ms).
+- Components built on native platform APIs (`<dialog>`, popover, anchor positioning, View
+  Transitions) are tested in a real browser (component or E2E tests), not in a DOM emulation
+  such as jsdom that lacks them. With no real-browser runner in the project, report that gap;
+  do not stub the API away.
 
 ## Coverage targets
 

@@ -27,4 +27,5 @@ manifest.]
 
 ## Technical constraints
 
-[Platform, performance, compatibility or infrastructure limits that shape decisions.]
+[Platform, performance, compatibility or infrastructure limits that shape decisions. For a web UI,
+e.g. "Browser support: Baseline Widely available; newer features only with a fallback".]

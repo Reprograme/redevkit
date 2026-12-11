@@ -55,7 +55,7 @@ Unless the design read picks a real design system (Section 2.A), these are the d
 - **Styling:** **Tailwind v4** (default). Tailwind v3 only if the existing project demands it.
   - For v4: do NOT use `tailwindcss` plugin in `postcss.config.js`. Use `@tailwindcss/postcss` or the Vite plugin.
 - **Animation:** **Motion** (the library formerly known as Framer Motion). Import from `motion/react` (`import { motion } from "motion/react"`). The `framer-motion` package still works as a legacy alias - prefer `motion/react` in new code.
-- **Fonts:** Always use `next/font` (Next.js) or self-host with `@font-face` + `font-display: swap`. Never link Google Fonts via `<link>` in production.
+- **Fonts:** Always use `next/font` (Next.js) or self-host with `@font-face` + `font-display: swap`. Never link Google Fonts via `<link>` in production. The swap jump shrinks with a fallback `@font-face` tuned with `size-adjust`, or a numeric `font-size-adjust` ([type-rendering](type-rendering.md)).
 
 ### 3.B State
 
@@ -70,6 +70,13 @@ Unless the design read picks a real design system (Section 2.A), these are the d
 - **NEVER hand-roll SVG icons.** If a glyph is missing, compose from primitives of the installed library or return the gap (a second library is installed only when `plan.md` or `tasks.md` lists it) - do not draw icon paths from scratch.
 - **One family per project.** Do not mix Phosphor with Lucide in the same component tree.
 - **Standardize `strokeWidth` globally** (e.g. `1.5` or `2.0`).
+- **Icon accessibility.** A decorative icon next to a text label is hidden from assistive
+  technology (`aria-hidden="true"`; check whether the library already sets it). An icon-only
+  control gets its accessible name on the control (`aria-label="Delete item"` on the
+  `<button>`), never from the icon alone. A standalone informative icon gets `role="img"` and a
+  label. Icons keep at least 3:1 contrast against their background in both color schemes (WCAG
+  1.4.11), follow `currentColor` so they survive `forced-colors: active`, and keep their size
+  inside flex layouts (`flex: none`) so a long label cannot squeeze them away.
 
 ### 3.D Emoji Policy
 
@@ -97,9 +104,9 @@ Before importing ANY 3rd-party library, check `package.json`. If the package is 
 
 ### MOTION_INTENSITY (Level 1-10)
 
-- **1-3 (Static):** No automatic animations. CSS `:hover` and `:active` states only. `prefers-reduced-motion` is the default mode anyway.
-- **4-7 (Fluid CSS):** `transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1)`. `animation-delay` cascades for load-ins. Focus on `transform` and `opacity`.
-- **8-10 (Advanced Choreography):** Complex scroll-triggered reveals, parallax, scroll-driven animation (CSS `animation-timeline` or GSAP ScrollTrigger). Use Motion hooks. **NEVER use `window.addEventListener('scroll')`** - it is a hard ban, not a "prefer-not." See Section 5.D for the allowed alternatives.
+- **1-3 (Static):** No automatic animations. CSS `:hover`, `:active` and `:focus-visible` states only. Reduced motion is honored at every level, this one included (Section 6.B).
+- **4-7 (Fluid CSS):** `transition-property: transform, translate, scale, rotate, opacity` with `transition-duration: 0.3s` and `transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1)` (the individual properties are what Tailwind v4 `translate-*`, `scale-*` and `rotate-*` set; never `transition: all`, which also animates layout properties). `animation-delay` cascades for load-ins. Focus on `transform` and `opacity`.
+- **8-10 (Advanced Choreography):** Complex scroll-triggered reveals, parallax, scroll-driven animation (CSS `animation-timeline` or GSAP ScrollTrigger). Use Motion hooks. **Never a `scroll` listener for a visual effect** - a hard ban (the only listener allowed is the passive `scrollend` fallback of Section 5.D). See Section 5.D for the allowed alternatives.
 
 ### VISUAL_DENSITY (Level 1-10)
 

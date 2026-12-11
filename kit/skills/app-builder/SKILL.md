@@ -30,7 +30,7 @@ Quick-start scaffolding for new projects. **Read the matching template only.**
 | --- | --- | --- |
 | [nextjs-fullstack](references/template-nextjs-fullstack.md) | Next.js + Prisma | Full-stack web app |
 | [nextjs-saas](references/template-nextjs-saas.md) | Next.js + Stripe | SaaS product |
-| [nextjs-static](references/template-nextjs-static.md) | Next.js + Framer Motion | Landing page |
+| [nextjs-static](references/template-nextjs-static.md) | Next.js + Motion | Landing page |
 | [nuxt-app](references/template-nuxt-app.md) | Nuxt 4 + Pinia | Vue full-stack app |
 | [express-api](references/template-express-api.md) | Express + JWT | REST API |
 | [python-fastapi](references/template-python-fastapi.md) | FastAPI | Python API |

@@ -53,7 +53,7 @@ paths: "**/*.css, **/*.html, **/*.jsx, **/*.tsx, **/*.vue, **/*.svelte"
   --spacing-lg: 2rem;
   
   /* Typography */
-  --font-sans: 'Inter', system-ui, sans-serif;
+  --font-sans: 'Geist', system-ui, sans-serif; /* the DESIGN.md font */
   --font-mono: 'JetBrains Mono', monospace;
 }
 ```
@@ -114,6 +114,21 @@ paths: "**/*.css, **/*.html, **/*.jsx, **/*.tsx, **/*.vue, **/*.svelte"
 2. Add larger screen overrides with prefixes
 3. Example: `w-full md:w-1/2 lg:w-1/3`
 
+### Platform Feature Variants
+
+Native CSS behind these: `{{SKILLDIR:frontend-design}}/references/modern-css.md` and
+`{{SKILLDIR:frontend-design}}/references/responsive-layout.md`. Confirm each variant in the
+installed Tailwind version.
+
+| Platform feature | Tailwind v4 |
+| --- | --- |
+| Container size queries | `@container` or `@container/name` on the parent; `@sm:`, `@max-md:`, `@md/name:` on descendants. The variant never styles the `@container` element itself |
+| `@supports` | `supports-[display:grid]:`; negation `not-supports-[display:grid]:` (confirm in the installed version) |
+| Reduced motion | `motion-safe:` on every `animate-*` and moving transition; `motion-reduce:` for the reduced alternative. Activity indicators (`animate-spin`) never stop: under `motion-reduce:` they spin slower |
+| Forced colors | `forced-colors:` with system colors only (`{{SKILLDIR:frontend-design}}/references/color-theming.md`) |
+| More contrast | `contrast-more:` (and `contrast-less:`) |
+| `:user-invalid` / `:user-valid` | `user-invalid:`, `user-valid:` (v4.1+, confirm in the installed version; otherwise `[&:user-invalid]:`) |
+
 ---
 
 ## 5. Dark Mode
@@ -122,7 +137,7 @@ paths: "**/*.css, **/*.html, **/*.jsx, **/*.tsx, **/*.vue, **/*.svelte"
 
 | Method | Behavior | Use When |
 |--------|----------|----------|
-| `class` | `.dark` class toggles | Manual theme switcher |
+| `class` | `.dark` class toggles | Only when the server renders the class; a client toggle uses the custom variant below |
 | `media` | Follows system preference | No user control |
 | `selector` | Custom selector (v4) | Complex theming |
 
@@ -133,6 +148,38 @@ paths: "**/*.css, **/*.html, **/*.jsx, **/*.tsx, **/*.vue, **/*.svelte"
 | Background | `bg-white` | `dark:bg-zinc-900` |
 | Text | `text-zinc-900` | `dark:text-zinc-100` |
 | Borders | `border-zinc-200` | `dark:border-zinc-700` |
+
+Whatever the strategy, add `<meta name="color-scheme" content="light dark">` and keep
+`color-scheme` in step with the `dark:` colors, so native controls and scrollbars match:
+
+- **No toggle:** the `media` strategy and `color-scheme: light dark` on the root. The page
+  follows the system, with or without JavaScript.
+- **With a toggle:** follow the meta model of
+  `{{SKILLDIR:frontend-design}}/references/color-theming.md` › Theme Toggle (the toggle writes
+  the meta, CSS maps it back) and key `dark:` on the same state with a custom variant. A `.dark`
+  class set only by script leaves a visitor without JavaScript on a dark OS with light utilities
+  on a dark canvas. The block form of `@custom-variant` takes one `@slot` per branch (checked on
+  Tailwind 4.3, which emits both selectors). Each selector lists `:root` itself and its
+  descendants, so `dark:` also applies on `<html>` (a bare `:root:has(...) *` skips it):
+
+```css
+@custom-variant dark {
+  &:where(
+    :root:has(> head > meta[name="color-scheme"][content="dark"]),
+    :root:has(> head > meta[name="color-scheme"][content="dark"]) *
+  ) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where(
+      :root:not(:has(> head > meta[name="color-scheme"][content="light"])),
+      :root:not(:has(> head > meta[name="color-scheme"][content="light"])) *
+    ) {
+      @slot;
+    }
+  }
+}
+```
 
 ---
 
@@ -156,7 +203,9 @@ paths: "**/*.css, **/*.html, **/*.jsx, **/*.tsx, **/*.vue, **/*.svelte"
 | Asymmetric (Bento) | `grid grid-cols-3 grid-rows-2` with spans |
 | Sidebar layout | `grid grid-cols-[auto_1fr]` |
 
-> **Note:** Prefer asymmetric/Bento layouts over symmetric 3-column grids.
+> **Note:** Use a Bento grid only when the content is a set of unequal items (one cell per
+> item, no empty cells); otherwise the layout comes from `DESIGN.md`. Bento as the reflex
+> layout for landing pages is a cliché (rules: Section 4.7 of `{{SKILL:frontend-design}}`).
 
 ---
 
@@ -184,11 +233,14 @@ paths: "**/*.css, **/*.html, **/*.jsx, **/*.tsx, **/*.vue, **/*.svelte"
 
 ### Font Stack Pattern
 
-| Type | Recommended |
-|------|-------------|
-| Sans | `'Inter', 'SF Pro', system-ui, sans-serif` |
+The families come from `DESIGN.md`. `Inter` is discouraged as the default sans (the exceptions
+are in Section 4.1 of `{{SKILL:frontend-design}}`). Examples, each with a fallback:
+
+| Type | Example |
+|------|---------|
+| Sans | `'Geist', system-ui, sans-serif` |
 | Mono | `'JetBrains Mono', 'Fira Code', monospace` |
-| Display | `'Outfit', 'Poppins', sans-serif` |
+| Display | `'Cabinet Grotesk', 'Outfit', sans-serif` |
 
 ### Type Scale
 
@@ -217,7 +269,7 @@ paths: "**/*.css, **/*.html, **/*.jsx, **/*.tsx, **/*.vue, **/*.svelte"
 
 | Pattern | Classes |
 |---------|---------|
-| All properties | `transition-all duration-200` |
+| Transform and opacity | `transition-[transform,translate,scale,rotate,opacity] duration-200` (v4 `scale-*`, `rotate-*`, `translate-*` set the individual properties) |
 | Specific | `transition-colors duration-150` |
 | With easing | `ease-out` or `ease-in-out` |
 | Hover effect | `hover:scale-105 transition-transform` |

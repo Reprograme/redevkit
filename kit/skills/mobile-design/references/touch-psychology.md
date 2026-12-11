@@ -41,7 +41,7 @@ Where:
 |----------|---------|-------------|---------|
 | **iOS (HIG)** | 44pt × 44pt | 48pt+ | All tappable elements |
 | **Android (Material)** | 48dp × 48dp | 56dp+ | All tappable elements |
-| **WCAG 2.2** | 44px × 44px | - | Accessibility compliance |
+| **WCAG 2.2 SC 2.5.8 (AA)** | 24px × 24px | 44px × 44px (SC 2.5.5, AAA) | Web accessibility floor |
 | **Critical Actions** | - | 56-64px | Primary CTAs, destructive actions |
 
 ### Visual Size vs Hit Area
@@ -417,17 +417,19 @@ Design responses:
 ### Touch Target Spacing (A11y)
 
 ```text
-WCAG 2.2 Success Criterion 2.5.8:
+WCAG 2.2 Success Criterion 2.5.8, Target Size (Minimum), level AA:
 
-Touch targets MUST have:
-├── Width: ≥ 44px
-├── Height: ≥ 44px
-├── Spacing: ≥ 8px from adjacent targets
-
-OR the target is:
+Each target is at least 24 × 24 CSS px, OR:
+├── Spacing: a 24px circle centered on it does not
+│   intersect another target or the circle of
+│   another undersized target
+├── Equivalent: the same action has a target that passes
 ├── Inline (within text)
-├── User-controlled (user can resize)
-├── Essential (no alternative design)
+├── User agent control (size set by the platform, not the author)
+├── Essential (presentation essential or legally required)
+
+SC 2.5.5, Target Size (Enhanced), level AAA: 44 × 44 CSS px.
+The platform sizes above (44pt, 48dp) meet or exceed both: keep them.
 ```
 
 ### Accessible Touch Patterns
@@ -508,9 +510,9 @@ Trust signals in touch interactions:
 
 ```text
                      iOS        Android     WCAG
-Minimum:           44pt       48dp       44px
-Recommended:       48pt+      56dp+      -
-Spacing:           8pt+       8dp+       8px+
+Minimum:           44pt       48dp       24px (2.5.8, AA)
+Recommended:       48pt+      56dp+      44px (2.5.5, AAA)
+Spacing:           8pt+       8dp+       24px circle (2.5.8)
 ```
 
 ### Thumb Zone Actions

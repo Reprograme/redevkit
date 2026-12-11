@@ -27,4 +27,6 @@ pacotes.]
 
 ## Restrições técnicas
 
-[Limites de plataforma, desempenho, compatibilidade ou infraestrutura que moldam as decisões.]
+[Limites de plataforma, desempenho, compatibilidade ou infraestrutura que moldam as decisões. Em UI
+web, por exemplo "Suporte de navegador: Baseline Widely available; recursos mais novos só com
+fallback".]

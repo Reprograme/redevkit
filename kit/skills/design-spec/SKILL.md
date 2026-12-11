@@ -181,6 +181,11 @@ Accessibility-first: high contrast, generous touch targets.
    `design.md` template: use `.redevkit/templates/overrides/design.md` if it exists, otherwise
    `.redevkit/templates/design.md`.
 4. Build UI strictly against the tokens. Descriptive names in prose must map to token names.
+   `DESIGN.md` keeps its format (hex colors, `px` sizes); the mapping to CSS converts font sizes
+   to `rem` and builds light and dark pairs: `color-scheme` always, then `light-dark()` or the
+   project's Tailwind `dark:` variant for the colors, per
+   `{{SKILLDIR:frontend-design}}/references/color-theming.md` and
+   `{{SKILLDIR:frontend-design}}/references/responsive-layout.md`.
 5. Keep DESIGN.md in sync when the visual language changes — it stays the source of truth.
 6. Brand or DESIGN.md decisions override generic defaults in other skills (for example the
    Purple Ban in `{{SKILL:frontend-design}}`).

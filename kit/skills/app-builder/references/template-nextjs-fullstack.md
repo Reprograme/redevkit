@@ -97,7 +97,7 @@ project-name/
 
    @theme {
      --color-primary: oklch(0.5 0.2 240);
-     --font-sans: "Inter", sans-serif;
+     --font-sans: "Your DESIGN.md font", system-ui, sans-serif; /* load it with next/font */
    }
    ```
 

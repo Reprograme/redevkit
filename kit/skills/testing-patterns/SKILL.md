@@ -60,6 +60,10 @@ Never report a suite as passing without a run you observed. A red run hands off 
 | **Integration** | API, DB, services | Medium |
 | **E2E** | Critical user flows | Slow |
 
+Native UI APIs (`<dialog>`, popover, anchor positioning, View Transitions, scroll-driven
+animations) are missing in jsdom: test them in a real browser (Playwright), as
+`{{SKILL:frontend-architecture}}` › "Platform APIs in frameworks" says.
+
 ## 5. Unit Test Principles
 
 | Principle | Meaning |

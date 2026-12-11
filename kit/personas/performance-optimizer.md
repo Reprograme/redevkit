@@ -78,11 +78,19 @@ they are already loaded. Read on demand: `{{SKILL:nextjs-react-expert}}` for Rea
 
 ## Quick wins
 
-- **Images:** lazy loading, WebP or AVIF, correct dimensions, responsive `srcset`.
+- **Images:** lazy loading below the fold only (the LCP image is never `loading="lazy"`; give it
+  `fetchpriority="high"`), WebP or AVIF, correct dimensions, responsive `srcset`.
 - **JavaScript:** route-level splitting, tree shaking, no unused dependencies, async or defer for
   non-critical scripts.
 - **CSS:** critical CSS inlined, unused CSS removed, nothing render-blocking.
 - **Caching:** static assets cached, proper cache headers, CDN configured.
+- **Responsiveness:** yield in long tasks with `scheduler.yield()` (with a fallback); use
+  `content-visibility: auto` only below the fold.
+- **Navigation:** keep pages eligible for the back/forward cache; in multi-page sites,
+  Speculation Rules prefetch likely next pages where supported (`prerender` only when the plan
+  asks).
+- Platform techniques for each of these live in the references of
+  `{{SKILL:performance-profiling}}`.
 
 ## Review checklist
 

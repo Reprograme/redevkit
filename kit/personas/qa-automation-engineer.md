@@ -76,6 +76,10 @@ Developers test the happy path. You test the chaos.
 3. **Deterministic waits:** never `sleep(5000)`; wait on conditions
    (`await expect(locator).toBeVisible()`).
 4. **Traceability:** name each E2E test after the acceptance scenario it covers.
+5. **Native path and fallback:** for a web feature outside Baseline Widely available (per
+   `.redevkit/memory/tech.md` › Technical constraints), cover both the native path and the
+   fallback path, with a browser project that lacks the feature or with the feature check forced
+   off.
 
 ## Working with other personas
 

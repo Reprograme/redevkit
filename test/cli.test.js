@@ -404,7 +404,11 @@ test("doctor: a missing pipeline file is an error; a missing knowledge skill or 
     fs.rmSync(path.join(dir, ".codex", "agents", "debugger.toml"));
     let d = doctor();
     assert.equal(d.status, 0, "optional files missing: warnings only");
-    assert.deepEqual(d.issues.map((i) => `${i.level} ${i.file}`).sort(), ["warn .claude/skills/clean-code/SKILL.md", "warn .codex/agents/debugger.toml"]);
+    assert.deepEqual(d.issues.map((i) => `${i.level} ${i.file}`).sort(), [
+      "warn .claude/skills/clean-code/SKILL.md",
+      "warn .claude/skills/clean-code/references/modern-javascript.md",
+      "warn .codex/agents/debugger.toml",
+    ]);
     for (const i of d.issues) assert.match(i.message, /redevkit update --restore/, "the hint names the command that fixes it");
     // Pipeline core: a command skill, an audit and a template.
     const core = [".agents/skills/redevkit-new/SKILL.md", ".redevkit/audits/checklist.py", ".redevkit/templates/spec.md"];

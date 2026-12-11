@@ -12,7 +12,7 @@
 |----------|------------|-------------|
 | [nextjs-fullstack](template-nextjs-fullstack.md) | Next.js + Prisma | Full-stack web app |
 | [nextjs-saas](template-nextjs-saas.md) | Next.js + Stripe | SaaS product |
-| [nextjs-static](template-nextjs-static.md) | Next.js + Framer Motion | Landing page |
+| [nextjs-static](template-nextjs-static.md) | Next.js + Motion | Landing page |
 | [nuxt-app](template-nuxt-app.md) | Nuxt 4 + Pinia | Vue full-stack app |
 | [express-api](template-express-api.md) | Express + JWT | REST API |
 | [python-fastapi](template-python-fastapi.md) | FastAPI | Python API |

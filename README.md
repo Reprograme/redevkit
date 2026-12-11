@@ -419,5 +419,12 @@ command you ran, what you expected and what happened.
 ## License and credits
 
 [MIT](LICENSE). REDEVKIT contains material derived from [AG Kit](https://github.com/vudovn/ag-kit)
-(vudovn, MIT) and [Spec Kit](https://github.com/github/spec-kit) (GitHub, MIT); credits and
-license notices are in [NOTICE](NOTICE).
+(vudovn, MIT), [Spec Kit](https://github.com/github/spec-kit) (GitHub, MIT) and
+[Modern Web Guidance](https://github.com/GoogleChrome/modern-web-guidance) (GoogleChrome,
+Apache-2.0). It also adapts material from [taste-skill](https://github.com/Leonxlnx/taste-skill)
+(Leonxlnx, MIT), [Superpowers](https://github.com/obra/superpowers) (Jesse Vincent, MIT),
+[Vercel Agent Skills](https://github.com/vercel-labs/agent-skills) (Vercel, MIT),
+the [DESIGN.md specification](https://github.com/google-labs-code/design.md) (Google Labs,
+Apache-2.0) and [awesome-design-md](https://github.com/VoltAgent/awesome-design-md) (VoltAgent,
+MIT), and fetches the [Web Interface Guidelines](https://github.com/vercel-labs/web-interface-guidelines)
+(Vercel Labs, MIT) at review time. Credits and license notices are in [NOTICE](NOTICE).

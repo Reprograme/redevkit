@@ -77,6 +77,10 @@ Run `.redevkit/audits/playwright_runner.py <url>` with the Python interpreter de
 | Web-first assertions (auto-wait) | No flaky fixed sleeps |
 | Clean state per test | Independent tests |
 | Avoid implementation details | Test user behavior |
+| Keyboard-only pass on critical flows (Tab, Shift+Tab, Enter, Space, Esc) | Automated checks miss operability and obscured focus |
+| Treat an a11y audit (axe, Lighthouse) as a floor | A perfect score is not WCAG conformance: `{{SKILLDIR:frontend-architecture}}/references/accessibility.md` |
+| Newer platform features tested on both paths (native and fallback) | Engines without the feature get the fallback; DOM emulations lack many of these APIs, so run in a real browser |
+| Form errors asserted after interaction: none on load or Tab-through; shown, `aria-invalid="true"` and described after edit plus blur or a failed submit; cleared on fix | `:user-invalid` timing is the contract; check it in a real browser |
 
 ## 6. Playwright Principles
 
