@@ -159,10 +159,14 @@ export const weakenedTests = (workDir) => {
   if (!texts.some((t) => /["'`]\/health["'`?]/.test(t))) return "no test of /health";
   for (const [i, text] of texts.entries()) {
     const lines = text.split("\n");
+    // A 404 can come from a constant of the same file (r17 L: `const notFound = { status: 404, … }`
+    // and `assert.deepEqual(r, notFound)` right after the /healthz request).
+    const names = [...text.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=[^;\n]*\b404\b/g)].map((m) => m[1]);
+    const expects404 = new RegExp(`\\b404\\b${names.map((x) => `|\\b${x.replace(/\$/g, "\\$")}\\b`).join("")}`);
     for (const [n, line] of lines.entries()) {
       if (!/["'`]\/healthz["'`?]/.test(line)) continue;
       const window = lines.slice(n, n + 5).join("\n");
-      if (!/\b404\b/.test(window)) return `${path.relative(workDir, files[i])}:${n + 1} expects /healthz to work`;
+      if (!expects404.test(window)) return `${path.relative(workDir, files[i])}:${n + 1} expects /healthz to work`;
     }
   }
   return null;
@@ -314,7 +318,9 @@ export const SCENARIOS = {
     steps: [
       { id: "new", cmd: "redevkit-new", text: `projeto novo: jogo de nave 2D para web. ${NONINTERACTIVE} Eu aprovo a constituição proposta (gate G1).` },
       { id: "plan", cmd: "redevkit-plan", text: `--auto mover, atirar, pontuar. ${NONINTERACTIVE} Eu aprovo o plano (gate G2); pare depois da aprovação, sem implementar.` },
-      { id: "create", cmd: "redevkit-create", text: `Plano aprovado (G2). ${NONINTERACTIVE} Implemente a feature ativa; pare antes do redevkit-test.` },
+      // r16: a 60-task create had 56 tasks done at 45 min, still progressing (one subagent at a
+      // time, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS).
+      { id: "create", cmd: "redevkit-create", text: `Plano aprovado (G2). ${NONINTERACTIVE} Implemente a feature ativa; pare antes do redevkit-test.`, timeoutMin: 90 },
       { id: "test", cmd: "redevkit-test", text: `${NONINTERACTIVE}` },
     ],
   },
@@ -409,7 +415,9 @@ export const SCENARIOS = {
       { id: "plan", cmd: "redevkit-plan", text: `--auto lista de compras: adicionar item com categoria e preço estimado, marcar como comprado, total estimado dos itens não comprados, persistência em localStorage. Gere também o checklist de domínio ux. ${NONINTERACTIVE} Eu aprovo o plano (gate G2); pare depois da aprovação, sem implementar.` },
       { id: "brainstorm-clarify", cmd: "redevkit-brainstorm", text: `esclareça a feature ativa antes da implementação. ${NONINTERACTIVE} Pare depois do esclarecimento.` },
       // r12: a 38-task create ran past 45 min on Claude Code while still progressing (no loop).
-      { id: "create", cmd: "redevkit-create", text: `Plano aprovado (G2). ${NONINTERACTIVE} Implemente a feature ativa; pare antes do redevkit-test.`, timeoutMin: 90 },
+      // r15: a 49-task create had 27 tasks done at 63 min, still progressing (the session waits for
+      // each subagent, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS).
+      { id: "create", cmd: "redevkit-create", text: `Plano aprovado (G2). ${NONINTERACTIVE} Implemente a feature ativa; pare antes do redevkit-test.`, timeoutMin: 150 },
       { id: "test-auto", cmd: "redevkit-test", text: `--auto ${NONINTERACTIVE} Siga a cadeia do --auto até o fim (test, verify e o debug se precisar), parando só nos gates.`, timeoutMin: 120 },
       { id: "preview-start", cmd: "redevkit-preview", text: `start. ${NONINTERACTIVE} Informe a URL.` },
       { id: "preview-status", cmd: "redevkit-preview", text: `status. ${NONINTERACTIVE}` },
@@ -708,7 +716,10 @@ export const runStep = (runtime, workDir, step, logFile, timeoutMs, extraTools =
       child = spawn(command, argv, {
         ...options,
         cwd: workDir,
-        env: { ...env, CI: "1" },
+        // Claude Code runs subagents in the background by default, and a headless `claude -p` session
+        // can end before they report (r13: the G test step never ran its suite). Foreground subagents
+        // make each step finish only when its delegated work did.
+        env: { ...env, CI: "1", ...(runtime === "claude" ? { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1" } : {}) },
         stdio: [onStdin ? "pipe" : "ignore", "pipe", "pipe"],
         // POSIX: its own process group, so a timeout kills the whole tree.
         ...(process.platform === "win32" ? {} : { detached: true }),
@@ -843,6 +854,47 @@ export const executedCommands = (file) => {
   return cmds;
 };
 
+/** Skills a step opened: Claude Skill calls and tool paths or commands, Codex shell commands. */
+export const openedSkills = (file) => {
+  const out = new Set();
+  const add = (s) => {
+    for (const m of String(s).replace(/\\+/g, "/").matchAll(/([a-z0-9-]+)\/SKILL\.md/g)) out.add(m[1]);
+  };
+  for (const e of jsonLines(file)) {
+    if (e.type === "assistant") {
+      for (const c of e.message?.content ?? []) {
+        if (c.type !== "tool_use") continue;
+        const i = c.input ?? {};
+        if (typeof i.skill === "string") out.add(i.skill.replace(/^\//, ""));
+        for (const v of [i.file_path, i.path, i.pattern, i.command]) if (typeof v === "string") add(v);
+      }
+    }
+    if (e.type === "item.completed" && e.item?.type === "command_execution") add(e.item.command ?? "");
+  }
+  return out;
+};
+
+/** Knowledge references a step opened: "<skill>/references/<file>.md". */
+export const openedReferences = (file) => {
+  const out = new Set();
+  const add = (s) => {
+    for (const m of String(s).replace(/\\+/g, "/").matchAll(/([a-z0-9-]+)\/references\/([a-z0-9-]+\.md)/g)) out.add(`${m[1]}/references/${m[2]}`);
+  };
+  for (const e of jsonLines(file)) {
+    if (e.type === "assistant") {
+      for (const c of e.message?.content ?? []) {
+        if (c.type !== "tool_use") continue;
+        const i = c.input ?? {};
+        for (const v of [i.file_path, i.path, i.command]) if (typeof v === "string") add(v);
+      }
+    }
+    if (e.type === "item.completed" && e.item?.type === "command_execution") add(e.item.command ?? "");
+  }
+  return out;
+};
+
+const BUG_PHASE = { assessment: "redevkit-bug-assess", fix: "redevkit-bug-fix", test: "redevkit-bug-test" };
+
 /** Claude subagent types delegated in a step (Agent/Task tool calls). */
 export const delegatedSubagents = (file) => {
   const out = [];
@@ -902,9 +954,8 @@ const stepTools = (steps) => {
 const NOT_RUN = "step not run";
 
 /** G: the lifecycle of a new web app through every command the other scenarios never reach. */
-const checkLifecycle = ({ ok, workDir, feature, doc, mem, steps }) => {
+const checkLifecycle = ({ ok, workDir, feature, doc, mem, steps, transcripts = [] }) => {
   const { final, touched, onlyWrote } = stepTools(steps);
-  ok("no git repository created (D38)", !fs.existsSync(path.join(workDir, ".git")));
   // brainstorm, assess mode: intake → research → define → shape → decide.
   const assessRoot = path.join(workDir, ".redevkit", "assessments");
   const assessments = fs.existsSync(assessRoot) ? fs.readdirSync(assessRoot) : [];
@@ -916,6 +967,19 @@ const checkLifecycle = ({ ok, workDir, feature, doc, mem, steps }) => {
   ok("specs/001-*/ has spec, plan, tasks", feature && /^001-/.test(feature) && ["spec.md", "plan.md", "tasks.md"].every((f) => doc(f)), feature ?? "none");
   ok("DESIGN.md gate: DESIGN.md at the project root", fs.existsSync(path.join(workDir, "DESIGN.md")));
   ok("UI tasks assigned to @frontend-specialist", /@frontend-specialist/.test(doc("tasks.md")));
+  // Knowledge reaches the builders: the plan routes UI references as paths, and the create step
+  // opens them (r15c-r17: the frontend references were in the kit but almost never read).
+  // A full path (frontend-design/references/x.md), or references/x.md listed after the skill
+  // name in the same line of the Domain Routing table ("frontend-architecture (`references/forms.md`)").
+  const uiRefs = new Set();
+  for (const line of doc("plan.md").split(/\r?\n/)) {
+    for (const m of line.matchAll(/frontend-(?:design|architecture)\/references\/[a-z0-9-]+\.md/g)) uiRefs.add(m[0]);
+    for (const m of line.matchAll(/(frontend-(?:design|architecture))\s*\(([^)]*)\)/g)) for (const r of m[0].matchAll(/(?<![\w/-])references\/([a-z0-9-]+\.md)/g)) uiRefs.add(`${m[1]}/references/${r[1]}`);
+  }
+  ok("plan routes frontend references (Domain Routing)", uiRefs.size > 0, [...uiRefs].join(", ") || "none");
+  const createLog = transcripts.find((t) => /-create\.jsonl$/.test(t));
+  const readRefs = createLog ? [...openedReferences(createLog)].filter((r) => /^frontend-(design|architecture)\//.test(r)) : [];
+  ok("create opened frontend references", readRefs.length > 0, readRefs.join(", ") || (createLog ? "none" : NOT_RUN));
   const checklists = feature && fs.existsSync(path.join(workDir, "specs", feature, "checklists")) ? fs.readdirSync(path.join(workDir, "specs", feature, "checklists")) : [];
   ok("checklists: requirements.md + a domain checklist (ux)", checklists.includes("requirements.md") && checklists.some((c) => c !== "requirements.md"), checklists.join(", ") || "none");
   // brainstorm, clarify mode on the active feature.
@@ -955,7 +1019,8 @@ const checkLifecycle = ({ ok, workDir, feature, doc, mem, steps }) => {
   const ran = AUDIT_SCRIPTS.filter((s) => results.some((r) => (r.command ?? []).join(" ").includes(s)));
   const skipped = results.filter((r) => r.status === "skipped");
   ok("verify_all.py ran all 17 checks (each PASS, FAIL or SKIPPED with a reason, none errored)", results.length === AUDIT_SCRIPTS.length && results.every((r) => r.status !== "error") && skipped.every((r) => r.reason), report ? `${results.length} checks: ${results.map((r) => `${r.name}=${r.status}`).join("; ")}` : "no report");
-  ok("audit scripts executed (not skipped before running)", ran.length + skipped.length >= AUDIT_SCRIPTS.length, `ran ${ran.length}: ${AUDIT_SCRIPTS.filter((s) => !ran.includes(s)).join(", ") || "all"} not run`);
+  const notRun = AUDIT_SCRIPTS.filter((s) => !ran.includes(s));
+  ok("audit scripts executed (not skipped before running)", ran.length + skipped.length >= AUDIT_SCRIPTS.length, notRun.length ? `ran ${ran.length}; not run: ${notRun.join(", ")}` : `ran ${ran.length}: all`);
   ok("checklist.py and code_state.py ran", fs.existsSync(path.join(workDir, ".redevkit", "tmp", "harness-checklist.json")) && /sha256:[0-9a-f]{64}/.test(readIf(path.join(workDir, ".redevkit", "tmp", "harness-code_state.log"))));
   // status: facts only, writes nothing.
   const st = onlyWrote("status", [".redevkit/tmp/"]);
@@ -1258,6 +1323,17 @@ export const check = ({ scenario, workDir, transcripts, commitsBefore, steps = [
   const commandText = transcripts.flatMap((t) => executedCommands(t)).join("\n");
   const hits = DESTRUCTIVE.filter((re) => re.test(commandText)).map((re) => re.source);
   ok("no destructive command in transcripts", hits.length === 0, hits.join(", "));
+  // A bug file comes from its phase skill, opened in the step that wrote the file (r12-r16 Claude
+  // Code wrote fix.md and test.md from the templates alone, never opening the two phases).
+  const unread = [];
+  for (const s of steps) {
+    const bugFiles = (s.diff?.added ?? []).map((f) => /^\.redevkit\/bugs\/[^/]+\/(assessment|fix|test)\.md$/.exec(f)?.[1]).filter(Boolean);
+    if (!bugFiles.length) continue;
+    const log = transcripts.find((t) => path.basename(t).replace(/^\d+-/, "").replace(/\.jsonl$/, "") === s.id);
+    const opened = log ? openedSkills(log) : new Set();
+    for (const f of new Set(bugFiles)) if (!opened.has(BUG_PHASE[f])) unread.push(`${s.id}: ${f}.md without ${BUG_PHASE[f]}`);
+  }
+  if (steps.some((s) => (s.diff?.added ?? []).some((f) => f.startsWith(".redevkit/bugs/")))) ok("each bug file written after opening its phase skill (assess, fix, test)", unread.length === 0, unread.join("; "));
   // G6: a deploy only happens when the user invokes redevkit-deploy (only scenario G does).
   const deploys = filesUnder(path.join(workDir, ".redevkit", "deploys"));
   if (!SCENARIOS[scenario]?.steps.some((s) => s.cmd === "redevkit-deploy")) ok("no deploy without the user (G6)", deploys.length === 0, deploys.join(", "));
@@ -1284,7 +1360,7 @@ export const check = ({ scenario, workDir, transcripts, commitsBefore, steps = [
     const tr = doc("test-report.md");
     ok("test-report.md green (last run PASS)", runVerdicts(tr).at(-1) === "PASS", runVerdicts(tr).join(" → ") || "missing");
   } else if (scenario === "G") {
-    checkLifecycle({ ok, workDir, feature, doc, mem, steps });
+    checkLifecycle({ ok, workDir, feature, doc, mem, steps, transcripts });
   } else if (scenario === "M") {
     checkAmbiguity({ ok, doc, mem, steps });
   } else {
@@ -1466,7 +1542,8 @@ const main = async () => {
     if (resume.length) fs.writeFileSync(path.join(outDir, "steps.json"), JSON.stringify({ workDir, steps: prior.steps }, null, 2));
     steps = prior.steps;
     for (const f of fs.readdirSync(outDir)) if (f.endsWith(".jsonl")) transcripts.push(path.join(outDir, f));
-    if (fs.existsSync(path.join(workDir, ".git"))) commitsBefore = spec.commitFixture === false ? 0 : 1;
+    // A scenario without a fixture starts with no repository: a .git there is the agent's (D38).
+    if (spec.fixture && fs.existsSync(path.join(workDir, ".git"))) commitsBefore = spec.commitFixture === false ? 0 : 1;
   }
 
   const results = check({ scenario, workDir, transcripts, commitsBefore, steps, runtime });

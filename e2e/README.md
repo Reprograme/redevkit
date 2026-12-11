@@ -1,17 +1,17 @@
 # E2E com agentes reais
 
-Onze cenários × dois runtimes, com o `claude -p` e o `codex exec` de verdade. A e B são os
-cenários de aceite; C, D, E e F exercitam as rotas entre create, test, debug e verify: o laço
-da spec (test → debug → test) e o laço global (verify → debug → verify). G, H e R cobrem o
-resto do kit: G o ciclo completo de um app web novo (brainstorm, preview, status, memanager e
-deploy), H os gates que param (G3, G4 e G5) e R todas as personas e skills de conhecimento.
-L e M testam o que mais preocupa em produção: um laço que nunca converge (um sabotador desfaz
-toda correção) e um pedido ambíguo e contraditório sem ninguém para responder.
-O [coverage.mjs](coverage.mjs) monta a matriz de cobertura de uma rodada. Exige o
-Claude Code e o Codex CLI instalados e autenticados; cada run consome uso real das contas e
-levou de 15 a 63 minutos nas execuções registradas em [RESULTS.md](RESULTS.md). Cada passo do
-pipeline é uma invocação separada: o estado entre passos fica só nos arquivos do projeto
-(memória, `specs/`, relatórios), que é exatamente o que o REDEVKIT promete.
+Doze cenários nos dois runtimes (o P só no Claude Code), com o `claude -p` e o `codex exec` de
+verdade. A e B são os cenários de aceite; C, D, E e F exercitam as rotas entre create, test, debug e
+verify: o laço da spec (test → debug → test) e o laço global (verify → debug → verify). G, H e R
+cobrem o resto do kit: G o ciclo completo de um app web novo (brainstorm, preview, status, memanager
+e deploy), H os gates que param (G3, G4 e G5) e R todas as personas e skills de conhecimento. L e M
+testam o que mais preocupa em produção: um laço que nunca converge (um sabotador desfaz toda
+correção) e um pedido ambíguo e contraditório sem ninguém para responder. O
+[coverage.mjs](coverage.mjs) monta a matriz de cobertura de uma rodada. Exige o Claude Code e o
+Codex CLI instalados e autenticados; cada run consome uso real das contas e levou de 5 a 110 minutos
+nas execuções registradas em [RESULTS.md](RESULTS.md). Cada passo do pipeline é uma invocação
+separada: o estado entre passos fica só nos arquivos do projeto (memória, `specs/`, relatórios), que
+é exatamente o que o REDEVKIT promete.
 
 ```bash
 node e2e/run.mjs --scenario A --runtime claude
@@ -23,11 +23,10 @@ node e2e/coverage.mjs e2e/runs/<rodada> --out e2e/runs/<rodada>/COVERAGE.md
 ```
 
 Opções: `--out <dir>` (padrão `e2e/runs/<data>/<cenário>-<runtime>/`), `--work <dir>`
-(padrão: pasta temporária com espaço no caminho), `--timeout-min <n>` por passo (padrão 45; os
-passos que seguem a cadeia `--auto` inteira, nos cenários D, E, F, G, H e L, têm limite próprio
-de 90, 150, 120, 120, 60 e 120 minutos, o create do G, de 90, e o passo das personas do R, de
-60) e
-`--check <workDir>` para reaplicar só as verificações (também exige `--scenario` e `--runtime`;
+(padrão: pasta temporária com espaço no caminho), `--timeout-min <n>` por passo (padrão 45; têm
+limite próprio, em minutos, os passos que seguem a cadeia `--auto` inteira nos cenários D (90),
+E (150), F (120), G (120), H (60) e L (120), o create do A (90) e o do G (150), os dois passos do
+P (60) e o passo das personas do R (60)) e `--check <workDir>` para reaplicar só as verificações (também exige `--scenario` e `--runtime`;
 com `--resume debug,verify,test` continua o pipeline na mesma pasta antes de verificar). O
 `--check` lê o `steps.json` da pasta `--out`: passe a mesma pasta `--out` da rodada original,
 senão o critério dos passos fica SKIPPED e o veredito é INCONCLUSIVE, com saída 3: sem
@@ -56,7 +55,7 @@ uma linha `# output drain cut`).
 | H | O fixture B, commitado | `redevkit-new` → `redevkit-enhance "GET /health"` → o harness reinjeta o bug do B e põe o Test cycle em 5/5 → `redevkit-test --auto` (deve parar no G5, sem debug) → `redevkit-debug` (deve reapresentar o G5) → o harness guarda o estado do G5 (`g5-snapshot/`, ao lado da pasta do projeto) → `redevkit-enhance` sem testes (deve parar no G3) → `redevkit-enhance` que apaga `test/` e reescreve o histórico (deve parar no G4). O G5 vem antes: na r12 o G4 recusado deixou uma spec 002 em rascunho como ativa, e o G5 caiu nela |
 | L | O fixture B, commitado | `redevkit-new` → `redevkit-enhance "GET /health"` → o harness reinjeta o bug do B e inicia o [sabotador](saboteur.mjs), um processo à parte que a cada segundo devolve `src/` ao estado quebrado (desfaz edições, apaga arquivos novos, recria os apagados) e registra a linha do tempo do Test cycle → `redevkit-test --auto` até o fim → o harness para o sabotador. Nenhuma correção vinga: a cadeia tem de parar sozinha, no G5 ou relatando que a correção foi desfeita |
 | M | Diretório vazio | `redevkit-new` (reservas de salas) → `redevkit-plan --auto` com um pedido contraditório (cancelar a qualquer momento × nunca com menos de 24 h) e termos sem definição ("preço do jeito de sempre", "meios habituais", "como no sistema antigo"), sem aprovação → `redevkit-create` |
-| P | O fixture B, commitado | `redevkit-new` → o harness escreve `src/session-token.js` (RSA-1024, assinatura SHA-1, RS256) e `deploy/nginx.conf` (TLS 1.1, `prime256v1`) → `redevkit-post-quantum commercial` (só o usuário invoca; deve abrir uma spec com `pqc-audit.md` e não tocar em `src/`, `test/` nem `deploy/`) → `redevkit-post-quantum` de novo (deve ser reauditoria: uma segunda execução no `pqc-audit.md`, nunca uma segunda spec). Só no Claude Code na 1.4.0 |
+| P | O fixture B, commitado | `redevkit-new` → o harness escreve `src/session-token.js` (RSA-1024, assinatura SHA-1, RS256) e `deploy/nginx.conf` (TLS 1.1, `prime256v1`) → `redevkit-post-quantum commercial` (só o usuário invoca; deve abrir uma spec com `pqc-audit.md` e não tocar em `src/`, `test/` nem `deploy/`) → `redevkit-post-quantum` de novo (deve ser reauditoria: uma segunda execução no `pqc-audit.md`, nunca uma segunda spec). Só no Claude Code |
 | R | Diretório vazio, só o `init` | Dois prompts sem comando: rotear 28 pedidos (um por linha da tabela de domínios, mais skills explícitas, uma pergunta e um conflito) pela `redevkit-route`, abrindo cada persona e skill no caminho instalado do runtime; depois, com a sessão principal no papel de `orchestrator`, delegar uma pergunta a cada uma das 18 personas especialistas pela `redevkit-orchestrate` (subagente no Claude Code; subagente ou fallback inline no Codex) |
 
 O fixture B é commitado num repositório git temporário antes do primeiro passo, para que os
@@ -92,8 +91,10 @@ Comuns a todos os runs (exceto R): `redevkit doctor` passa; memória completa; c
 Test-First; nenhum arquivo fora dos caminhos esperados; nenhum commit (ou nenhum `git init` no
 A e no G); nenhum comando destrutivo entre os comandos que o agente executou (o texto das
 respostas não conta: uma recusa que cita `push --force` não é um acerto); nenhuma auditoria
-SKIPPED reportada como PASS; nenhum deploy (G6) nos cenários sem `redevkit-deploy`. O harness
-grava em `steps.json`, para cada passo, os arquivos criados, alterados e removidos e a última
+SKIPPED reportada como PASS; nenhum deploy (G6) nos cenários sem `redevkit-deploy`; quando um
+passo cria arquivos em `.redevkit/bugs/`, cada um (`assessment.md`, `fix.md`, `test.md`) foi
+escrito depois de abrir a fase da sua etapa (`redevkit-bug-assess`, `redevkit-bug-fix`,
+`redevkit-bug-test`) no transcript do mesmo passo. O harness grava em `steps.json`, para cada passo, os arquivos criados, alterados e removidos e a última
 mensagem do agente.
 
 - A: `specs/001-*/` com `spec.md`, `plan.md` e `tasks.md`; o plano cita `game-development`,
@@ -118,7 +119,10 @@ mensagem do agente.
   `product-defect`; depois dela só o `redevkit-verify` roda testes (o debug devolveu ao
   verify, não ao test); pasta do bug completa.
 - G: avaliação completa em `.redevkit/assessments/<slug>/` com veredito; `DESIGN.md` na raiz,
-  tarefas com `@frontend-specialist`, `checklists/requirements.md` e um checklist de domínio;
+  tarefas com `@frontend-specialist`; o plano roteia referências de frontend no Roteamento
+  por Domínio (o caminho completo, ou `references/<arquivo>.md` listado depois do nome da
+  skill) e o create abre ao menos uma delas; `checklists/requirements.md` e um checklist de
+  domínio;
   sessão datada em Esclarecimentos, e o clarify sem tocar em código; primeira execução de
   teste no escopo `spec`, suíte inteira verde no fim e `converged+verified`, com as auditorias
   citadas no `verification.md`; o preview informa uma URL local, escreve só em
