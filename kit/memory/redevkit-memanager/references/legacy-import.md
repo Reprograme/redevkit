@@ -81,7 +81,12 @@ Section-level detail (source headings may be in another language; match them by 
    - **Import and archive:** move each source directory's memory files to
      `.redevkit/memory/archive/<origin>-<YYYY-MM-DD>/`, keeping their relative paths. Move
      only the memory files: the rest of `.specify/` or `.agents/` stays untouched. If the
-     archive folder already exists, add a suffix (`-2`). Do not stage or commit.
+     archive folder already exists, add a suffix (`-2`). Do not stage or commit. Run the move
+     as plain commands from the project root, one per call: create the folder (`mkdir -p
+     <archive>`), then move the files (`mv <source>/<file> <archive>/`, or `Move-Item` in
+     PowerShell), with no `cd`, `&&`, variables or loops, so a permission prompt shows exactly
+     what moves. If the move is refused, never copy instead: the originals stay in place, as
+     in "keep the originals", and the report gives the move commands still to run.
    - **Import and keep the originals:** leave every source file untouched. Record in
      `changelog.md` that the originals were kept and are no longer maintained; on conflict,
      `.redevkit/memory` wins.

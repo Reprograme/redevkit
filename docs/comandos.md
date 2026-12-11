@@ -229,8 +229,9 @@ Os gates G1–G7 estão descritos em [metodo.md](metodo.md#gates).
   1. Slug do sintoma. Um bug aberto equivalente só é continuado quando o debug anterior foi
      interrompido (falta `fix.md` ou `test.md`); se o `test.md` já existe, abre um bug novo
      ligado a ele.
-  2. `redevkit-bug-assess` com a persona `debugger` e a skill `systematic-debugging`:
-     reprodução por comando, hipóteses testadas, causa raiz explicada.
+  2. `redevkit-bug-assess` com a skill `systematic-debugging` (a persona `debugger` investiga
+     num subagente só nos bugs complexos): reprodução por comando, hipóteses testadas, causa
+     raiz explicada.
   3. `redevkit-bug-fix`: teste de regressão primeiro (visto falhando), menor correção que
      ataca a causa raiz, teste passando, prevenção quando a causa pode voltar.
   4. `redevkit-bug-test`: resultado `verified`, `partial` ou `failed`. Um `failed` não abre

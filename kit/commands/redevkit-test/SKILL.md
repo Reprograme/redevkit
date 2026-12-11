@@ -182,11 +182,17 @@ can be automated maps to a passing test. Anything else is **FAIL**, including a 
 could not run or an automatable scenario left `MISSING` (class `test-defect`: the test is
 missing, step 4); a `FAIL` run always names its failure classes, and the handoff follows them.
 
-A scenario that cannot be automated in this environment (human visual review, a reference
-device, real OS or browser events the harness cannot produce) is `SKIPPED (reason)` and is
-listed under **Not verified** in the report. It does not make the run FAIL (D26: red means a
-failing test, and debug cannot fix a missing human check), but it is never counted as
-`PASS`: the handoff names the manual checks left.
+A scenario that cannot be automated at all, because it needs a person (human visual review, a
+reference device, a real OS or browser event no harness can produce), is
+`SKIPPED (needs a person)` and is listed under **Not verified** in the report. It does not
+make the run FAIL (D26: red means a failing test, and debug cannot fix a missing human
+check), but it is never counted as `PASS`: the handoff names the manual checks left. A
+scenario that needs a tool or browser that is not installed (the Lighthouse CLI, Firefox) is
+`SKIPPED (tool missing: <tool>)`, listed under **Not verified** with the install command: it
+is never `PASS` and never a failure, but it needs evidence of absence (the command tried and
+its output). A tool that is installed and errors, or a browser that launches and fails, is a
+failure, classified by step 4. The project's own test command, the suite itself, is not a scenario: when
+it cannot run or finish it stays an `environment` failure (step 4).
 
 ## Gates that apply
 

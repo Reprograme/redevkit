@@ -13,9 +13,10 @@ never reads the user's input on its own.
 
 1. One announcement line, in the user's language:
    `Routing: @persona (+ @persona) · skills: a, b · reason: <domain>`.
-2. The selection handed back to the caller: personas, skills, and any assumption you made.
+2. The selection handed back to the caller: personas, skills, the references of those skills
+   that the work touches (see § Domain table), and any assumption you made.
 3. The caller then delegates per `{{SKILL:redevkit-orchestrate}}`, or applies the persona file
-   and reads the skills itself. Persona files and skills live at paths like
+   and reads the skills and those references itself. Persona files and skills live at paths like
    `{{PERSONA:backend-specialist}}` and `{{SKILL:api-patterns}}` (same pattern for every name).
 
 Analyze silently: no "I am analyzing your request" commentary, just the announcement line.
@@ -93,6 +94,14 @@ Triggers are examples in English and Portuguese, not an exhaustive list.
 Load only the skills the work needs: the table lists candidates, not a mandatory bundle. Pick
 shell skills by the OS in `.redevkit/memory/tech.md` (`bash-linux` or `powershell-windows`).
 `code-review-graph` is optional and only applies when a `.code-review-graph/` map exists.
+
+A skill's `SKILL.md` maps its `references/` files to topics, and the detail lives in those
+files. For each skill you pick, name the references whose topic the work touches, as paths: a
+page with a form and a dialog takes `{{SKILLDIR:frontend-architecture}}/references/forms.md`,
+`{{SKILLDIR:frontend-architecture}}/references/form-validation.md`,
+`{{SKILLDIR:frontend-architecture}}/references/native-overlays.md` and
+`{{SKILLDIR:frontend-architecture}}/references/accessibility.md`. The plan's Domain Routing
+keeps them, and every brief for that part names them for the persona to read.
 
 ## Assigning a persona to each task
 

@@ -111,7 +111,10 @@ only: Audits step 6; baseline and out-of-scope findings never count) become eith
 - **gaps** — non-critical audit findings and missing behavior: appended as tasks to this
   run's `## Phase N: Convergence` in the active feature's `tasks.md` (the one step 2
   appended, otherwise a new one; a finding in an Unverified feature's file cites that
-  feature), same grammar as the other tasks; or
+  feature), same grammar as the other tasks. An in-scope audit finding of `low` severity
+  follows the round rule of a LOW convergence finding (`{{SKILL:redevkit-converge}}` step 6):
+  a task in the first convergence round only; in a later round it is listed under Polish (not
+  blocking), gets no task and does not change the verdict; or
 - **failed** — a `FAIL` test run (step 1), build failure, application that does not start,
   broken critical flow, or a Security or Lint failure of error severity. The handoff follows
   the cause, as the verify command's Handoff lists it (the first that applies wins): a test

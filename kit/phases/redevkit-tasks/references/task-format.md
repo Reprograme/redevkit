@@ -18,7 +18,7 @@
 | description | Imperative, specific, one outcome; small (minutes, not hours); quote data-model constraints verbatim |
 | path | Repo-relative file or directory the task touches; several paths separated by a comma and a space |
 | `@persona` | Persona chosen with `{{SKILL:redevkit-route}}` |
-| `VERIFY:` | Observable criterion: a command and its expected result, or a concrete check |
+| `VERIFY:` | Observable criterion: a command and its expected result, or a concrete check that the agent can run. A check only a person can make (timing a person, a real screen reader, a visual review, a reference device) is not a VERIFY: it stays a manual step of `quickstart.md` (see Manual checks) |
 
 Separators are ` — ` (space, em dash, space). The tokens `T001`, `[P]`, `[US1]`, `@persona`
 and `VERIFY:` are structural: they stay identical in every project language. Only the
@@ -59,6 +59,53 @@ gets one indented note line right below it:
 - Tasks that depend on a blocked task stay `- [ ]` and are skipped until it is done.
 - A blocked task is never deleted or renumbered; when the plan changes, the tasks phase
   decides what replaces it.
+
+## Manual checks
+
+A check only a person can make belongs in `quickstart.md`, not in a VERIFY (see the VERIFY row).
+When one still ended up in a VERIFY (an older plan or a hand-written task), the task is not
+blocked for that part. The agent checks everything it can run; when that passes, the task
+becomes `- [X]` with one indented note line that keeps the manual part open:
+
+```markdown
+- [X] T023 Validate the 300-item list and the time to add an item — specs/001-list/quickstart.md — @qa-automation-engineer — VERIFY: Q6.1 totals and each action within 100 ms; Q5.8 in about 15 s
+  - MANUAL 2026-12-08: Q5.8 needs a person timing the flow; Q6.1 observed (median 18 ms)
+```
+
+The manual part is never reported as `PASS`: the test and verify reports list it under Not
+verified (`SKIPPED (needs a person)`), as for any scenario that cannot be automated. A task
+whose agent-runnable part fails follows the retry budget and Blocked tasks as usual. `MANUAL`
+is a structural token and stays in English.
+
+`MANUAL` is only for checks that need a person: a person timing a flow, a real screen reader,
+a visual judgment, a reference device.
+
+### Checks that need a missing tool
+
+A check the agent could run but whose tool is not installed (the Lighthouse CLI, a browser
+such as Firefox) is neither a failure nor manual. As for a missing audit tool
+(`.redevkit/audits/README.md`), it is `SKIPPED`, never `PASS`. When the agent-runnable rest
+passes, the task becomes `- [X]` with one indented note line per kind, `MANUAL` for a check
+that needs a person and `SKIPPED` for one that needs a missing tool:
+
+```markdown
+- [X] T032 Validate every quickstart scenario — specs/001-list/quickstart.md — @qa-automation-engineer — VERIFY: Q4.2 Lighthouse score 90 or more; Q5.3 renders in Firefox; Q6.1 totals correct
+  - SKIPPED 2026-12-08: Q4.2 needs lighthouse, not installed (`lighthouse --version`: command not found); install: `npm install -g lighthouse`
+```
+
+- `SKIPPED` needs evidence of absence: the command tried and its output (`lighthouse: command
+  not found`, a `--version` that fails, no browser binary at its path). Without it the check
+  is not skipped.
+- A tool that is installed but errors, a check that ran and failed, and a browser that
+  launched and failed are failures, as is a permission or sandbox refusal (nothing proves the
+  tool is absent): they follow the retry budget and, once that is spent, Blocked tasks (`[!]`).
+- Never install a tool for a check. The exception is a tool that the plan or `tech.md` names
+  as a project dependency: install it per `tech.md`, then run the check, and skip it only if
+  the tool is still missing.
+- `SKIPPED` and `install:` are structural tokens and stay in English; the check and the
+  evidence are written in the project language. A skipped check is never reported as `PASS`:
+  the test and verify reports list it under Not verified (`SKIPPED (tool missing: <tool>)`)
+  with the install command, and it does not stop the task or `converged+verified`.
 
 ## Phase headings
 
@@ -109,5 +156,5 @@ When TDD is waived, the tests sub-section is optional, but every task still has 
 - Next free ID = highest existing `T` number + 1. Next phase number = highest existing phase
   number + 1.
 - Progress per phase = `[X]` count / task count in that phase; report `[!]` tasks apart, as
-  blocked.
+  blocked, and the `MANUAL` and `SKIPPED` notes of done tasks as checks left.
 - Never reorder, renumber or delete existing tasks; append instead.

@@ -68,7 +68,10 @@ updated: 2026-11-06
 ## Index format
 
 - One entry per line: `- [type] summary → file.md`, summary at most 150 characters, target
-  relative to `.redevkit/memory/` (`project.md`, `topics/payments.md`).
+  relative to `.redevkit/memory/` (`project.md`, `topics/payments.md`). A target outside the
+  memory folder is written from the project root, in full:
+  `.redevkit/assessments/<slug>/decision.md`, `specs/NNN-name/spec.md`, never
+  `assessments/<slug>/decision.md`.
 - **Core:** one fixed line per core file. Rewrite it in place to keep its status current;
   never add or remove Core lines.
 - **User, Feedback, Project, Reference:** one line per fact or group of facts, in the section

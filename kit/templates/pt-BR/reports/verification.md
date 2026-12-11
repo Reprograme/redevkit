@@ -47,11 +47,20 @@ Convergência, Evidência de execução e Auditorias ficam SKIPPED (test run FAI
 ### Convergência
 
 - **Resultado** (por feature no escopo): [specs/NNN-nome: convergente / lacunas encontradas]
+- **Rodada de convergência**: [primeira (ainda sem `Fase N: Convergência` no `tasks.md` da feature ativa) | posterior]
 - **Tarefas anexadas**: `Fase [N]: Convergência` no `tasks.md` da feature ativa, [T0NN–T0NN] (com a feature de origem de cada uma), ou nenhuma
 
 | Lacuna | Origem (spec, plan ou tarefa) | Tarefa anexada |
 | --- | --- | --- |
 | [O QUE FALTA OU ESTÁ DIFERENTE] | [FR-00N, cenário 2 da US1, seção do plan, T0NN] | [T0NN] |
+
+**Polimento (não bloqueia)**: [achados LOW de uma rodada posterior, cada um com a evidência e a origem, ou nenhum]
+
+<!--
+Achados LOW viram tarefas só na primeira rodada de convergência. Da segunda rodada em diante,
+um achado LOW novo é listado aqui e não ganha tarefa: não é lacuna e nunca muda o veredito.
+Achados CRITICAL, HIGH e MEDIUM viram tarefas em toda rodada.
+-->
 
 ### Evidência de execução
 
@@ -99,7 +108,7 @@ Achados de linha de base e fora do escopo ficam em Observações e nunca mudam o
 
 <!--
 converged+verified: execução da suíte inteira PASS (falhas de baseline à parte); nenhuma
-lacuna de convergência em nenhuma feature no escopo; build e fluxos
+lacuna de convergência em nenhuma feature no escopo (a lista de Polimento não é lacuna); build e fluxos
 críticos passam; nenhuma auditoria com FAIL por achados no escopo (achados de linha de base,
 em arquivos que as features no escopo não tocaram, e achados em código de terceiros ou gerado vão para
 Observações e nunca viram tarefas).

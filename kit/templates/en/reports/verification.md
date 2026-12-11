@@ -47,11 +47,20 @@ and Audits sections are SKIPPED (test run FAIL).
 ### Convergence
 
 - **Result** (per feature in scope): [specs/NNN-name: converged / gaps found]
+- **Convergence round**: [first (no `Phase N: Convergence` in the active feature's `tasks.md` yet) | later]
 - **Tasks appended**: `Phase [N]: Convergence` in the active feature's `tasks.md`, [T0NN–T0NN] (with the feature each one comes from), or none
 
 | Gap | Source (spec, plan or task) | Task appended |
 | --- | --- | --- |
 | [WHAT IS MISSING OR DIFFERENT] | [FR-00N, US1 scenario 2, plan section, T0NN] | [T0NN] |
+
+**Polish (not blocking)**: [LOW findings of a later round, each with its evidence and source, or none]
+
+<!--
+LOW findings become tasks only in the first convergence round. From the second round on a new
+LOW finding is listed here and gets no task: it is not a gap and never changes the verdict.
+CRITICAL, HIGH and MEDIUM findings become tasks in every round.
+-->
 
 ### Execution evidence
 
@@ -98,7 +107,7 @@ Baseline and out-of-scope findings are listed in Notes and never change the verd
 **[converged+verified | gaps | failed]** — [one or two sentences with the decisive evidence].
 
 <!--
-converged+verified: whole-suite test run PASS (baseline failures aside); no convergence gaps in any feature in scope; build and critical flows pass; no audit
+converged+verified: whole-suite test run PASS (baseline failures aside); no convergence gaps in any feature in scope (the Polish list is not a gap); build and critical flows pass; no audit
 FAIL with in-scope findings (baseline findings in files the features in scope did not touch and findings
 in third-party or generated code are listed in Notes and never become tasks).
 gaps: test run PASS and execution passes, but convergence or non-critical audits appended tasks.

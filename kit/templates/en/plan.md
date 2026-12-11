@@ -44,13 +44,14 @@ updated: "[DATE]"
 ## Domain Routing
 
 <!--
-  Filled from the route phase: who builds each part and which knowledge skills (and
-  references) apply. Tasks take their @persona from this table.
+  Filled from the route phase: who builds each part and which knowledge skills apply, with
+  the reference files as paths (the full path route gives, or `references/<file>.md` after
+  the skill name). Tasks take their @persona from this table.
 -->
 
-| Area | Persona | Skills (references) | Why |
+| Area | Persona | Skills (reference paths) | Why |
 | --- | --- | --- | --- |
-| [e.g. game loop and rendering] | @[persona] | [skill (reference, reference)] | [trigger found in the spec] |
+| [e.g. game loop and rendering] | @[persona] | [skill (`references/<file>.md`, `references/<file>.md`)] | [trigger found in the spec] |
 | [e.g. tests] | @test-engineer | [testing-patterns, tdd-workflow] | [Test-First principle] |
 
 ## Constitution Check

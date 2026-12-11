@@ -262,6 +262,14 @@ mesmo motor:
   esperado antes da implementação.
 - Trabalho de interface usa os tokens do `DESIGN.md`.
 - Uma tarefa vira `[X]` só depois que o critério VERIFY foi observado.
+- Uma parte do VERIFY que só uma pessoa pode fazer (cronometrar um fluxo, um leitor de tela
+  real, uma revisão visual) não bloqueia a tarefa: ela vira `[X]` quando o resto é observado,
+  com uma linha `MANUAL AAAA-MM-DD: a checagem manual; o que o agente observou` logo abaixo.
+  Essa parte nunca conta como `PASS`: o test e o verify a listam em Não verificado. O mesmo
+  vale para uma checagem que precisa de uma ferramenta não instalada (a CLI do Lighthouse, o
+  Firefox): a tarefa vira `[X]` com uma linha `SKIPPED AAAA-MM-DD: …; install: <comando>` e a
+  evidência da ausência (o comando tentado e a saída). Uma ferramenta instalada que falha, ou
+  uma checagem que rodou e falhou, é falha (tentativas, depois `[!]`).
 - Uma tarefa que continua falhando depois do limite de tentativas vira `[!]` (bloqueada), com
   uma linha `BLOCKED AAAA-MM-DD: motivo; needs: o que a desbloqueia` logo abaixo. As tarefas
   que dependem dela são puladas. Nenhum comando tenta uma tarefa bloqueada de novo sozinho: ela
@@ -317,7 +325,11 @@ Nenhum comando declara sucesso sem evidência: o comando que rodou e o resultado
   `test-report.md`. Com os testes verdes, a fase `redevkit-converge` compara o código com
   spec, plano e tarefas da feature ativa e de cada feature da lista
   [Unverified](#features-não-verificadas), e cada lacuna vira uma tarefa anexada na fase de
-  Convergência; depois vêm a execução real (build e, quando o Tipo de projeto tem runtime,
+  Convergência. Achados LOW viram tarefa só na primeira rodada de convergência da spec (o
+  `tasks.md` ainda não tem fase de Convergência); da segunda rodada em diante um achado LOW
+  novo vai para a lista **Polimento (não bloqueia)** do `verification.md`, não é lacuna e não
+  impede o `converged+verified`; achados CRITICAL, HIGH e MEDIUM viram tarefa em toda rodada.
+  Depois vêm a execução real (build e, quando o Tipo de projeto tem runtime,
   subir a aplicação e percorrer os fluxos críticos do `quickstart.md`, sem rodar a suíte de
   novo) e as auditorias (uma execução de `verify_all.py` ou `checklist.py`, ou `SKIPPED` sem
   Python). As auditorias julgam o código que as features no escopo escreveram: só os achados

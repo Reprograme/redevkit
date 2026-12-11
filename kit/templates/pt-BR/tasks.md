@@ -31,6 +31,11 @@ possa ser construída, testada e entregue sozinha.
 - Tarefas concluídas ficam `- [X]`
 - Uma tarefa que não pôde ser concluída dentro do limite de tentativas fica `- [!]`, com uma
   linha recuada abaixo dela: `- BLOCKED AAAA-MM-DD: motivo; needs: o que a desbloqueia`
+- Uma tarefa cujo VERIFY também tem uma checagem que só uma pessoa faz fica `- [X]` assim que
+  o resto é observado; uma linha recuada mantém aberta só a checagem manual:
+  `- MANUAL AAAA-MM-DD: a checagem manual; o que o agente observou`
+- O mesmo para uma checagem que precisa de uma ferramenta não instalada, com a evidência da
+  ausência: `- SKIPPED AAAA-MM-DD: a checagem precisa da ferramenta, não instalada (comando tentado e saída); install: o comando`
 
 <!--
   ============================================================================

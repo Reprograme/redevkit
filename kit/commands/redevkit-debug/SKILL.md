@@ -54,6 +54,10 @@ it as an assumption, except at gates.
 
 ## Steps
 
+Steps 2, 3 and 4 each run a phase skill. Open its file and read it in full before the step,
+whoever runs it (you or a subagent, who gets the file's path): the bullets below only outline
+it, and its preconditions, stop rules and report fields are not repeated here.
+
 ### 1. Slug
 
 Short name of the symptom, following the slug rule of `{{SKILL:redevkit-assess-intake}}`. An
@@ -69,8 +73,9 @@ bug matches the symptom:
 
 ### 2. Assess
 
-Follow `{{SKILL:redevkit-bug-assess}}` with the debugging persona and
-`{{SKILL:systematic-debugging}}`: {{DELEGATE:debugger}}.
+Read and follow `{{SKILL:redevkit-bug-assess}}` with `{{SKILL:systematic-debugging}}`. You
+write the assessment; only for the complex bugs that phase names, run the investigation in a
+subagent: {{DELEGATE:debugger}}.
 
 - Gather: error message, reproduction steps, expected vs actual, recent changes
   (`git log`, `git diff`, read-only).
@@ -108,7 +113,7 @@ line):
 
 ### 3. Fix
 
-Follow `{{SKILL:redevkit-bug-fix}}`:
+Read and follow `{{SKILL:redevkit-bug-fix}}`, which writes `fix.md`. Outline:
 
 1. Write the regression test first; run it; record that it fails for the root cause.
 2. Apply the smallest fix that addresses the root cause. When the fix belongs to another
@@ -121,8 +126,8 @@ step (data migration, deleting data or files) needs explicit confirmation (G4).
 
 ### 4. Confirm
 
-Follow `{{SKILL:redevkit-bug-test}}`: run the regression test, the related tests and the
-original reproduction. `test.md` records the result: `verified`, `partial` or `failed`.
+Read and follow `{{SKILL:redevkit-bug-test}}`: run the regression test, the related tests and
+the original reproduction. `test.md` records the result: `verified`, `partial` or `failed`.
 
 ### 5. Light verification (D25)
 

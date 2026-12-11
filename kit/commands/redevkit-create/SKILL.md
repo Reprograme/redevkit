@@ -80,8 +80,9 @@ Follow `{{SKILL:redevkit-implement}}`, which drives `{{SKILL:redevkit-orchestrat
   blocked `[!]`; tasks that depend on a blocked task are skipped and stay `[ ]`.
 - Each task goes to the persona in its `@persona` field, for example
   {{DELEGATE:backend-specialist}} for a `@backend-specialist` task. The orchestrator passes
-  the task line, the relevant spec and plan excerpts and the files involved; it never
-  delegates the understanding of the feature.
+  the task line, the relevant spec and plan excerpts, the reference files the plan's Domain
+  Routing gives its part and the files involved; it never delegates the understanding of the
+  feature.
 - Tasks marked `[P]` whose files are disjoint from the other tasks of the phase run in
   parallel; everything else runs in order.
 - **TDD (D37):** in each user story, write its tests first, run them and record that they
@@ -89,7 +90,10 @@ Follow `{{SKILL:redevkit-implement}}`, which drives `{{SKILL:redevkit-orchestrat
   retry budget of `{{SKILL:redevkit-orchestrate}}` (blocked tasks follow its policy). Skip only when the
   constitution waives TDD by amendment.
 - UI tasks build against the tokens and components in `DESIGN.md`.
-- Mark a task `[X]` only after its `VERIFY:` criterion was observed (command and result). A
+- Mark a task `[X]` only after its `VERIFY:` criterion was observed (command and result);
+  the exception is a part of the VERIFY that only a person can make (a `MANUAL` note) or that
+  needs a tool that is not installed (a `SKIPPED` note), per
+  `{{SKILLDIR:redevkit-tasks}}/references/task-format.md` › Manual checks. A
   Convergence task that carries another feature's task ("carries <feature> T0NN") also
   marks that original `[X]` in its own `tasks.md` (the only edit there). A task still failing when its retry budget is spent is marked `[!]` with its `BLOCKED` note
   (`{{SKILL:redevkit-orchestrate}}` step 7); it is never left as a plain `[ ]`.
@@ -111,7 +115,8 @@ recorded in `active.md` › Known issues and left for the test command. This is 
 ### 5. Summary
 
 Report tasks done per phase (`[X]`/total), files changed, light verification results, open
-tasks, blocked tasks (ID, reason, what each needs) and assumptions taken.
+tasks, blocked tasks (ID, reason, what each needs), checks left (`MANUAL` and `SKIPPED`
+notes, with the install command of each missing tool) and assumptions taken.
 
 ## Gates that apply
 

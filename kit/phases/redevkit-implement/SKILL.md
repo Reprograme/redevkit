@@ -66,8 +66,8 @@ A phase starts when every task of the previous one is `[X]` or blocked `[!]`; ta
 depend on a blocked task are skipped and stay `[ ]` (step 7). Within a phase:
 
 - Delegate each task to its `@persona` through `{{SKILL:redevkit-orchestrate}}`. Pass the
-  task line, the spec and plan excerpts it needs, the files it touches and its VERIFY
-  criterion. Never delegate the understanding of the task: the coordinator reads the
+  task line, the spec and plan excerpts it needs, the reference files the plan's Domain
+  Routing gives its part, the files it touches and its VERIFY criterion. Never delegate the understanding of the task: the coordinator reads the
   context first and writes a self-contained brief.
 - Run `[P]` tasks in parallel only when their paths are disjoint; tasks that touch the
   same file run in order.
@@ -87,7 +87,10 @@ When TDD is required:
 
 ### 6. Mark progress
 
-Change `- [ ]` to `- [X]` for a task only after its VERIFY criterion was observed. Save
+Change `- [ ]` to `- [X]` for a task only after its VERIFY criterion was observed. The one
+exception is a part of the VERIFY that only a person can make, or that needs a tool that is
+not installed: the task becomes `[X]` once the rest is observed, with a `MANUAL` or `SKIPPED`
+note (`{{SKILLDIR:redevkit-tasks}}/references/task-format.md` › Manual checks). Save
 `tasks.md` after each task, and report progress after each task.
 
 ### 7. Failures
@@ -116,7 +119,8 @@ summary, or `SKIPPED (reason)`; never `PASS` without a command that ran.
 
 ## Report to the caller
 
-- Tasks completed per phase (`[X]`/total), the tasks left and the blocked tasks (`[!]`).
+- Tasks completed per phase (`[X]`/total), the tasks left, the blocked tasks (`[!]`) and the
+  checks left (`MANUAL` and `SKIPPED` notes).
 - TDD evidence per story: failing run, then passing run (commands and summaries).
 - Light verification table with evidence.
 - Files changed, personas used, blockers and gates hit.

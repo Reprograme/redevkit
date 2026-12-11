@@ -13,6 +13,7 @@ Every brief contains these fields:
 Task: T012 [P] [US1] <description> — <path> — @<persona> — VERIFY: <criterion>
 Goal and why: <what this task achieves for which user story; link to spec/plan sections>
 Context already known: <decisions from plan.md, DESIGN.md tokens, data model, contracts; what you checked>
+Knowledge: <reference paths that plan.md › Domain Routing gives this part; read them before changing code>
 Allowed paths: <files and directories this persona may change>
 Out of scope: <areas owned by other tasks or personas running now>
 Trusted decisions: <constitution principles, approved plan choices, user answers>
