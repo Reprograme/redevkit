@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Run a Playwright smoke or lightweight accessibility test against a URL.
 
-Playwright is an optional dependency, imported in a guarded block. When the
-package or its Chromium browser is missing, the audit is SKIPPED (exit 3),
-never PASS.
+Playwright is an optional dependency, imported in a guarded block. The page
+opens in the browser already installed (Chrome, then Edge, then a Chromium that
+Playwright already has); nothing is downloaded. When the package or every
+browser is missing, the audit is SKIPPED (exit 3), never PASS.
 """
 from __future__ import annotations
 
@@ -50,15 +51,33 @@ def positive_ms(value: str) -> int:
     return number
 
 
+BROWSER_CHANNELS = ("chrome", "msedge", None)  # None: a Chromium Playwright already has
+
+
+def launch_installed(runtime):
+    """Launch the first installed browser; launching never downloads one."""
+    for channel in BROWSER_CHANNELS:
+        try:
+            return runtime.chromium.launch(headless=True, **({"channel": channel} if channel else {}))
+        except Exception as exc:  # noqa: BLE001 - this browser is missing; try the next one
+            if "Executable doesn't exist" not in str(exc) and "is not found" not in str(exc) and "playwright install" not in str(exc):
+                raise
+    return None
+
+
 def run_test(url: str, screenshot: bool, accessibility_only: bool, timeout_ms: int) -> dict:
     if sync_playwright is None:
         return {"url": url, "status": "skipped", "passed": False, "reason": "Playwright is not installed for this Python",
-                "fix": "pip install playwright && playwright install chromium"}
+                "fix": "pip install playwright (the installed Chrome or Edge is used; no browser download)"}
 
     result = {"url": url, "timestamp": datetime.now(timezone.utc).isoformat(), "status": "pending"}
     try:
         with sync_playwright() as runtime:
-            browser = runtime.chromium.launch(headless=True)
+            browser = launch_installed(runtime)
+            if browser is None:
+                result.update({"status": "skipped", "passed": False, "reason": "no installed Chrome or Edge",
+                               "fix": "install Chrome or Edge; never `playwright install`"})
+                return result
             context = browser.new_context(viewport={"width": 1280, "height": 720})
             page = context.new_page()
             console_errors: list[str] = []
@@ -134,7 +153,7 @@ def run_test(url: str, screenshot: bool, accessibility_only: bool, timeout_ms: i
     except Exception as exc:  # noqa: BLE001 - report any runtime failure
         message = str(exc)
         if "Executable doesn't exist" in message or "playwright install" in message:
-            result.update({"status": "skipped", "passed": False, "reason": "Playwright browser (chromium) is not installed"})
+            result.update({"status": "skipped", "passed": False, "reason": "no installed Chrome or Edge"})
         else:
             result.update({"status": "error", "passed": False, "error": message})
     return result

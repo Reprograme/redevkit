@@ -29,6 +29,17 @@ Fill every field; mark unknowns as `NEEDS CLARIFICATION`:
 - **New application:** follow the `app-builder` skill to choose the stack and the scaffolding
   template; record the decision in `research.md`. Existing application: the stack comes from
   `tech.md`; any new dependency is a research item.
+- **Versions:** a scaffolder or code-copying command the plan names (`create-next-app`,
+  `shadcn`, ...) gets an exact version from `npm view <package> version`, recorded in
+  `plan.md` and `tech.md` › Dependencies. Never `@latest`; when the lookup fails, record
+  `<package>: version unresolved` with the command and its output (the `app-builder` skill,
+  Versions).
+- **Browser checks:** when `spec.md` or the quickstart has a check that needs a real browser
+  and the project has no e2e tool, declare the driver as a dev dependency in `tech.md`
+  (`@playwright/test` when the project has a `package.json`; `pytest-playwright` for Python;
+  other stacks get none) at a resolved version, with the installed browser (`channel:
+  'chrome'` or `'msedge'`) and its run command in the Dev environment. Never a browser
+  download. A project with an e2e tool keeps it.
 
 ## 2. Constitution Check (first pass)
 

@@ -127,7 +127,7 @@ Use `import { motion } from "motion/react"` inside `'use client'` leaf component
 1. Initialize Project:
 
    ```bash
-   npx create-next-app@latest my-site --typescript --tailwind --eslint
+   npx create-next-app@<version> my-site --typescript --tailwind --eslint
    # Select 'Yes' for App Router
    # Select 'No' for 'Would you like to customize the default import alias?'
    ```

@@ -20,6 +20,7 @@ pacotes.]
 - Instalação: `[comando]`
 - Build: `[comando]`
 - Teste: `[comando]` (escreva `{paths}` onde entram os arquivos de teste, quando o comando os aceita)
+- Testes de navegador: `[comando, ou nenhum]` (um driver em Dependências, rodando no Chrome ou Edge instalado, nunca num navegador baixado)
 - Servidor de desenvolvimento: `[comando]`
 - Porta do preview: [porta]
 - Project type: [web | fullstack | api | mobile | game | cli | library | desktop | other]

@@ -65,7 +65,7 @@ project-name/
 
 ## Setup Steps
 
-1. `npm create @quick-start/electron@latest <project-name> -- --template react-ts`
+1. `npm create @quick-start/electron@<version> <project-name> -- --template react-ts`
 2. `cd <project-name> && npm install`
 3. Add Tailwind v4: `npm install tailwindcss @tailwindcss/vite`
 4. Define IPC types in `src/preload/index.d.ts`

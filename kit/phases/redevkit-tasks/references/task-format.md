@@ -101,7 +101,10 @@ that needs a person and `SKIPPED` for one that needs a missing tool:
   tool is absent): they follow the retry budget and, once that is spent, Blocked tasks (`[!]`).
 - Never install a tool for a check. The exception is a tool that the plan or `tech.md` names
   as a project dependency: install it per `tech.md`, then run the check, and skip it only if
-  the tool is still missing.
+  the tool is still missing. A browser check whose driver `tech.md` declares (Playwright) runs
+  with the installed browser (`channel: 'chrome'` or `'msedge'`); never download a browser
+  binary (`playwright install`). If the driver cannot be installed, the check is `SKIPPED`
+  with the install error as evidence; a driver that installed and fails is a failure.
 - `SKIPPED` and `install:` are structural tokens and stay in English; the check and the
   evidence are written in the project language. A skipped check is never reported as `PASS`:
   the test and verify reports list it under Not verified (`SKIPPED (tool missing: <tool>)`)

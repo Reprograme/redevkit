@@ -42,6 +42,19 @@ Quick-start scaffolding for new projects. **Read the matching template only.**
 | [monorepo-turborepo](references/template-monorepo-turborepo.md) | Turborepo + pnpm | Monorepo |
 | [astro-static](references/template-astro-static.md) | Astro + MDX | Blog / documentation |
 
+## Versions
+
+Templates write `<package>@<version>` where a command generates or copies code (scaffolders,
+`shadcn`, plugins), never `@latest`: that run could not be repeated.
+
+- The plan resolves each `<version>` with `npm view <package> version` and records it in
+  `plan.md` and in `tech.md` › Dependencies; the scaffold task runs the command with that
+  version.
+- If the lookup fails (offline, proxy, registry down), the plan records
+  `<package>: version unresolved` with the command and its output. The scaffold task tries
+  again before it runs; if that fails too, it is an `environment` failure (retry, then `[!]`),
+  never a fallback to `@latest`.
+
 ## Where This Skill Fits
 
 | Step | Owner | What app-builder contributes |

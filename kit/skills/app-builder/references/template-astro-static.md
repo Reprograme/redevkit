@@ -46,7 +46,7 @@ project-name/
 
 ## Setup Steps
 
-1. `npm create astro@latest <project-name>`
+1. `npm create astro@<version> <project-name>`
 2. Add integrations: `npx astro add mdx sitemap`
 3. Add Tailwind v4: `npx astro add tailwind` (installs @tailwindcss/vite, not the legacy @astrojs/tailwind)
 4. Define collections in `src/content.config.ts` using `loader`s + Zod schemas

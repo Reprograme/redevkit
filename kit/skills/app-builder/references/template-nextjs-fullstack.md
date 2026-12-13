@@ -77,7 +77,7 @@ project-name/
 1. Initialize Project:
 
    ```bash
-   npx create-next-app@latest my-app --typescript --tailwind --eslint
+   npx create-next-app@<version> my-app --typescript --tailwind --eslint
    # Select Yes for App Router
    # Select No for src directory (optional, this template uses src)
    ```
