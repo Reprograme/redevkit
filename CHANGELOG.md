@@ -4,6 +4,26 @@ All notable changes to REDEVKIT are documented in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.1] - 2026-12-13
+
+Four open items of the 1.3.0 production audit, checked again against 1.5.0 and fixed in the
+kit text. No command, phase, persona, skill or gate was added; the Claude catalog does not
+change.
+
+### Fixed
+
+- A feature whose plan was never approved (`- Plan approved: no`, no task `[X]`) no longer goes
+  to the Unverified list when the active feature changes, so the verify cannot turn its scope
+  into tasks without G2. The user is told in one line and `changelog.md` records it.
+- The test command recorded in `tech.md` runs the whole suite: no filters, skip lists, path
+  subsets or flags that turn failures into success, and it is never narrowed to get a green
+  run. A change to it is logged with the reason; running fewer tests is the user's decision.
+- In `--auto` or a non-interactive run, the test command never answers "is the test wrong?"
+  itself: the failure stays `test-defect`, the run stops, and only a user's answer is written
+  to Clarifications.
+- The light verification fixes in create and enhance stay inside the retry budget of
+  `redevkit-orchestrate`; what still fails goes to Known issues.
+
 ## [1.5.0] - 2026-12-13
 
 Web platform knowledge from Modern Web Guidance 1.0.3 (GoogleChrome, Apache-2.0), added only as
