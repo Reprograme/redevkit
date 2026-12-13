@@ -527,5 +527,46 @@ os agentes do kit fixam `model: inherit`):
   As checagens de ferramenta ausente e as que exigem uma pessoa ficaram em Não verificado,
   nunca como `PASS`.
 
-Os demais cenários não rodaram de novo depois das correções; a matriz de `e2e/RESULTS.md`
-continua sendo a do `r17`.
+Depois, `r18/D-claude` (24/24), `r18/E-claude` (27/27) e `r18/F-claude` (27/27) rodaram de novo
+e passaram.
+
+### Decisões de release e E2E r19 a r22 (2026-12-11 a 13)
+
+Decisões do usuário antes do release: nenhum comando do kit roda pacote em `@latest` (o plan
+resolve e registra a versão; sem resolver, falha de `environment`, nunca `@latest`); o plan
+declara o driver de navegador pela stack (`@playwright/test` ou `pytest-playwright`), roda no
+Chrome ou Edge instalado e nunca baixa navegador; driver que não instala vira `SKIPPED` com o
+erro; as duas mudanças entram na 1.5.0.
+
+- `r19/R-claude`, PASS 12/12.
+- `r19/A-claude`, FAIL 13/14, verdadeiro: o `@` import do Claude Code mostra o `MEMORY.md` sem
+  o frontmatter, e o plan reescreveu o arquivo inteiro a partir dessa cópia, então o
+  `redevkit doctor` falhou. O bloco de contexto e o `redevkit-memanager` passaram a dizer para
+  ler o arquivo antes de mudá-lo e editar no lugar. `r20/A-claude`, PASS 14/14.
+- `r19/G-claude`, FAIL 42/44, falso positivo do runner: o prompt proibia dependências npm, a
+  constituição proibiu devDependency e o `tech.md` registrou "nenhum" com o motivo. O runner
+  passou a aceitar essa decisão; depois o usuário mudou o prompt do G para permitir uma
+  devDependency de e2e, e o G passou a exigir o driver declarado.
+- `r20/G-claude`, FAIL 42/44. Falso positivo: o runner contou o `SKIPPED` do auditor Python do
+  próprio kit (`verify_all.py` P8) como fluxo do projeto; corrigido. Verdadeiro: o create fez
+  as 50 tarefas sozinho "no papel de cada persona", com o Agent disponível, sem ler persona nem
+  referência. O orchestrate e o create passaram a dizer que, com delegação disponível, a tarefa
+  nunca roda inline no papel da persona, e o G ganhou a checagem de delegação. Na mesma rodada,
+  o `playwright_runner.py` passou a abrir o Chrome ou o Edge instalado em vez de pedir
+  `playwright install`.
+- `r21/G-claude`, FAIL 44/45, verdadeiro: o create delegou, mas nenhum brief levou as
+  referências roteadas. Causa: o "Follow `redevkit-implement`, which drives
+  `redevkit-orchestrate`" só foi aberto no `r17`; do `r18` em diante o coordenador trabalhou só
+  com o resumo do create. O create e o enhance passaram a mandar ler `redevkit-implement`,
+  `redevkit-orchestrate` e `briefs.md` antes da primeira tarefa; o create diz que o brief leva
+  os caminhos do Domain Routing; o G checa que os três arquivos foram abertos.
+- Decisão do usuário: o kit é agnóstico ao modelo. A delegação não define modelo, a persona
+  roda no modelo da sessão (`model: inherit`) e outro modelo só entra quando o usuário pede.
+  Até o `r21` o E2E forçava Sonnet nos subagentes pelas variáveis de ambiente; a partir do
+  `r22`, nenhuma.
+- `r22/G-claude`, PASS 46/46 em 149 minutos, sessão e subagentes no modelo padrão da máquina:
+  19 delegações a quatro personas, nenhuma com modelo, quatro referências de frontend abertas,
+  `@playwright/test` fixado e rodando no Chrome instalado.
+
+A matriz de `e2e/RESULTS.md` (12 de 12) usa a rodada mais recente de cada cenário: A do `r20`,
+B, D, E e F do `r18`, G do `r22`, R do `r19`, e C, H, L, M e P do `r17`.

@@ -173,6 +173,53 @@ End-to-end runs of this version are on Claude Code only; Codex was not tested.
     win; the web-app origin association is keyed by the full manifest `id` URL;
     `DensityWrapper` uses `useId()` and an allowlist; the `nextjs-static` template uses
     `motion` and Phosphor icons.
+  - Versions: no command of the kit runs a package at `@latest` any more (12 places in 10
+    files: the `app-builder` scaffolders `create-next-app`, `create-expo-app`, `nuxi`, `astro`,
+    `vite`, `@quick-start/electron`, CRXJS, and `shadcn`). The templates write
+    `<package>@<version>`; the plan resolves it with `npm view <package> version` and records it
+    in `plan.md` and `tech.md` › Dependencies. When the lookup fails the plan records
+    `<package>: version unresolved` with the command and its output, the scaffold task tries
+    again, and a second failure is an `environment` failure, never a fallback to `@latest`. A
+    `kit-rules` test fails the build on any new `@latest`.
+  - Browser checks: a flow that needs a real browser went `SKIPPED (tool missing: Playwright)`
+    in E2E r18 G although Chrome was installed. When `spec.md` or the quickstart has such a
+    check and the project has no e2e tool, the plan now declares the driver in `tech.md`
+    (`@playwright/test` with a `package.json`, `pytest-playwright` for Python, none for other
+    stacks) at a resolved version, run with the installed browser (`channel: 'chrome'` or
+    `'msedge'`). A browser binary is never downloaded; if the driver cannot be installed the
+    check is `SKIPPED` with the install error as evidence, and a driver that installed and
+    fails is a failure. The `tech.md` templates have a "Browser tests" line; scenario G checks
+    that the plan declares a pinned driver and that no browser flow is skipped while Chrome or
+    Edge is installed (a SKIPPED row of the kit's own Python smoke audit is not a project flow);
+    a plan that declares no driver passes only when `tech.md` gives the reason (the
+    constitution or the stack). Scenario G's prompt now allows one e2e devDependency, so G
+    requires the declared driver (r19 G forbade every npm dependency and correctly declared
+    none; r20 to r22 declared `@playwright/test` pinned, on Chrome).
+  - The kit's smoke audit never downloads a browser either: `playwright_runner.py` opens the
+    installed Chrome, then Edge, then a Chromium Playwright already has, and is `SKIPPED (no
+    installed Chrome or Edge)` without one; `webapp-testing` (including its CI step) and the
+    audits README no longer say `playwright install`, and a `kit-rules` test keeps it so.
+  - Delegation and the execution engine. In E2E r20 G the create step ran all 50 tasks itself
+    "in each persona's role" with the Agent tool available, reading no persona file and no
+    reference; in r21 it delegated, but no brief carried the routed reference paths. The cause:
+    "Follow `redevkit-implement`, which drives `redevkit-orchestrate`" was opened in r17 only,
+    so from r18 on the coordinator worked from the create outline alone. `redevkit-create` and
+    `redevkit-enhance` now say to Read `redevkit-implement`, `redevkit-orchestrate` and
+    `briefs.md` before the first task; `redevkit-create` adds that a brief for a part with
+    routed references lists them, and `redevkit-orchestrate` that with delegation available a
+    task is never run inline in the persona's role. Scenario G checks that create opened the
+    three files and delegated (r22 G: PASS 46/46, 19 delegations, four frontend references
+    opened).
+  - Model-neutral delegation: `redevkit-orchestrate` and `redevkit-create` say a delegation sets
+    no model; each persona runs on the session's model (`model: inherit`) and another model is
+    passed only when the user explicitly asks for subagents on it. A `kit-rules` test fails on a
+    model name in the kit or a persona `model:` other than `inherit`. E2E runs from r22 on force
+    no subagent model.
+  - `MEMORY.md` lost its frontmatter in E2E r19 A: on Claude Code the `@` import puts the file
+    in context without it, and the plan and create steps rewrote the whole file from that copy,
+    so `redevkit doctor` failed. The Claude context block now says so next to the import (Read
+    the file before changing it, edit in place, never write it whole), and so does
+    `redevkit-memanager`.
   - E2E runner: "ran 17: all" instead of "all not run", the D38 check once, and `--check` no
     longer takes a `.git` the agent created in a scenario without a fixture for a fixture
     repository.
