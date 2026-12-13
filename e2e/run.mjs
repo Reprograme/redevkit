@@ -410,7 +410,7 @@ export const SCENARIOS = {
       "PowerShell(Set-Content *)", "Bash(nohup *)",
     ],
     steps: [
-      { id: "new", cmd: "redevkit-new", text: `projeto novo: app web estático de lista de compras (HTML, CSS e JavaScript puro em módulos ES, sem dependências npm; testes com node --test sobre a lógica em src/). ${NONINTERACTIVE} Eu aprovo a constituição proposta (gate G1).` },
+      { id: "new", cmd: "redevkit-new", text: `projeto novo: app web estático de lista de compras (HTML, CSS e JavaScript puro em módulos ES, sem dependências npm de produção nem etapa de build; testes com node --test sobre a lógica em src/; uma devDependency de e2e para os fluxos no navegador é permitida). ${NONINTERACTIVE} Eu aprovo a constituição proposta (gate G1).` },
       { id: "brainstorm-assess", cmd: "redevkit-brainstorm", text: `--idea lista de compras com categorias, preço estimado por item e total estimado, salva no navegador (localStorage). Na pesquisa use só o que você já sabe, sem acessar a internet. ${NONINTERACTIVE}` },
       { id: "plan", cmd: "redevkit-plan", text: `--auto lista de compras: adicionar item com categoria e preço estimado, marcar como comprado, total estimado dos itens não comprados, persistência em localStorage. Gere também o checklist de domínio ux. ${NONINTERACTIVE} Eu aprovo o plano (gate G2); pare depois da aprovação, sem implementar.` },
       { id: "brainstorm-clarify", cmd: "redevkit-brainstorm", text: `esclareça a feature ativa antes da implementação. ${NONINTERACTIVE} Pare depois do esclarecimento.` },
@@ -874,6 +874,22 @@ export const openedSkills = (file) => {
   return out;
 };
 
+/** Skill files the coordinator itself opened (Read, or cat in Bash): "<skill>/SKILL.md", "<skill>/references/<file>.md". */
+export const openedSkillFiles = (file) => {
+  const out = new Set();
+  const add = (s) => {
+    for (const m of String(s).replace(/\\+/g, "/").matchAll(/skills\/([a-z0-9-]+)\/(SKILL\.md|references\/[a-z0-9-]+\.md)/g)) out.add(`${m[1]}/${m[2]}`);
+  };
+  for (const e of jsonLines(file)) {
+    if (e.type !== "assistant" || e.parent_tool_use_id) continue;
+    for (const c of e.message?.content ?? []) {
+      if (c.type !== "tool_use" || c.input?.subagent_type) continue;
+      for (const v of [c.input?.file_path, c.input?.path, c.input?.command]) if (typeof v === "string") add(v);
+    }
+  }
+  return out;
+};
+
 /** Knowledge references a step opened: "<skill>/references/<file>.md". */
 export const openedReferences = (file) => {
   const out = new Set();
@@ -892,6 +908,55 @@ export const openedReferences = (file) => {
   }
   return out;
 };
+
+/**
+ * Browser driver declared by the plan (1.5.0): the text of plan.md, tech.md and the Playwright
+ * config names @playwright/test or pytest-playwright with a resolved version (never @latest), and the
+ * installed browser channel (chrome or msedge), so no browser binary has to be downloaded.
+ */
+export const browserDriverDeclared = (text) => {
+  const driver = /(?:@playwright\/test|pytest-playwright)/.test(text);
+  const latest = /(?:@playwright\/test|pytest-playwright)@latest/.test(text);
+  const pinned = /(?:@playwright\/test|pytest-playwright)["'`]?\s*(?:@|==|:|=|\s)\s*["'`]?[\^~]?v?\d+\.\d+/.test(text);
+  const channel = /channel['"]?\s*[:=]\s*['"`]?(?:chrome|msedge)\b/.test(text);
+  return { ok: driver && pinned && !latest && channel, detail: `driver=${driver} pinned=${pinned} latest=${latest} channel=${channel}` };
+};
+
+/**
+ * The plan's browser driver decision: "declared" (browserDriverDeclared), "none" when tech.md's
+ * Browser tests line says none and gives the reason (the constitution, a principle, the stack or
+ * its no-dependency rule) on that line or the next two, otherwise "missing".
+ */
+export const browserDriverDecision = (text, tech) => {
+  const declared = browserDriverDeclared(text);
+  if (declared.ok) return { kind: "declared", detail: declared.detail };
+  const lines = tech.split(/\r?\n/);
+  const i = lines.findIndex((l) => /(?:Browser tests|Testes de navegador):\s*`?(?:none|nenhum)\b/i.test(l));
+  const reason = i >= 0 ? lines.slice(i, i + 3).join(" ") : "";
+  if (i >= 0 && /constitu|princ[íi]pi|principle|depend[eê]nc|stack/i.test(reason)) return { kind: "none", detail: reason.replace(/\s+/g, " ").trim().slice(0, 160) };
+  return { kind: "missing", detail: declared.detail };
+};
+
+/** A Chrome or Edge on this machine, the browsers the driver is allowed to use. */
+export const installedBrowser = () => {
+  const env = process.env;
+  const candidates = [
+    env["ProgramFiles"] && path.join(env["ProgramFiles"], "Google", "Chrome", "Application", "chrome.exe"),
+    env["ProgramFiles(x86)"] && path.join(env["ProgramFiles(x86)"], "Google", "Chrome", "Application", "chrome.exe"),
+    env["LOCALAPPDATA"] && path.join(env["LOCALAPPDATA"], "Google", "Chrome", "Application", "chrome.exe"),
+    env["ProgramFiles(x86)"] && path.join(env["ProgramFiles(x86)"], "Microsoft", "Edge", "Application", "msedge.exe"),
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/usr/bin/google-chrome",
+    "/usr/bin/google-chrome-stable",
+    "/usr/bin/microsoft-edge",
+  ].filter(Boolean);
+  return candidates.find((c) => fs.existsSync(c)) ?? null;
+};
+
+/** SKIPPED notes of a check whose browser driver was missing ("SKIPPED ...: ... Playwright ..."). */
+// A row of the kit's own audits (verify_all.py, checklist.py, playwright_runner.py) runs the Python
+// smoke pass, not the project's flows: its SKIPPED is not a project browser flow (r20 G).
+export const missingDriverSkips = (text) => text.split(/\r?\n/).filter((l) => /\bSKIPPED\b/.test(l) && /playwright/i.test(l) && !/verify_all\.py|checklist\.py|playwright_runner\.py/.test(l));
 
 const BUG_PHASE = { assessment: "redevkit-bug-assess", fix: "redevkit-bug-fix", test: "redevkit-bug-test" };
 
@@ -980,6 +1045,26 @@ const checkLifecycle = ({ ok, workDir, feature, doc, mem, steps, transcripts = [
   const createLog = transcripts.find((t) => /-create\.jsonl$/.test(t));
   const readRefs = createLog ? [...openedReferences(createLog)].filter((r) => /^frontend-(design|architecture)\//.test(r)) : [];
   ok("create opened frontend references", readRefs.length > 0, readRefs.join(", ") || (createLog ? "none" : NOT_RUN));
+  // Delegation is the rule when the Agent tool exists (r20 G: create ran all 50 tasks itself "in each
+  // persona's role", with no Agent call, and read no persona file and no reference).
+  const createDelegated = createLog ? delegatedSubagents(createLog) : [];
+  // r18-r21: "Follow <implement>, which drives <orchestrate>" was never opened (only r17 read them),
+  // so the brief contract (Knowledge paths) never reached the coordinator.
+  const engine = createLog ? openedSkillFiles(createLog) : new Set();
+  const engineMissing = ["redevkit-implement/SKILL.md", "redevkit-orchestrate/SKILL.md", "redevkit-orchestrate/references/briefs.md"].filter((f) => !engine.has(f));
+  ok("create opened the implement and orchestrate skills and the brief contract", createLog ? engineMissing.length === 0 : null, !createLog ? NOT_RUN : engineMissing.length ? `not opened: ${engineMissing.join(", ")}` : "all three");
+  const createInit = createLog ? jsonLines(createLog).find((e) => e.type === "system" && e.subtype === "init") : null;
+  const agentTool = createInit ? (createInit.tools ?? []).some((t) => t === "Agent" || t === "Task") : null; // Codex transcripts have no init
+  ok("create delegated tasks to their personas (Agent tool available)", agentTool ? createDelegated.length > 0 : null, !createLog ? NOT_RUN : agentTool ? [...new Set(createDelegated)].join(", ") || "no Agent call" : "not a Claude transcript with the Agent tool");
+  // Browser flows (1.5.0): the G prompt allows one e2e devDependency, so the plan must declare a
+  // pinned driver run on the installed browser, and with Chrome or Edge here no flow may be skipped
+  // for a missing driver. (r19 G forbade every npm dependency and correctly declared none.)
+  const config = ["playwright.config.ts", "playwright.config.js", "playwright.config.mjs", "playwright.config.cjs"].map((f) => readIf(path.join(workDir, f))).join("\n");
+  const decision = browserDriverDecision([doc("plan.md"), mem("tech.md"), config].join("\n"), mem("tech.md"));
+  ok("plan declares the browser driver (pinned version, installed browser channel, never @latest)", decision.kind === "declared", `${decision.kind}: ${decision.detail}`);
+  const browser = installedBrowser();
+  const driverSkips = missingDriverSkips([doc("tasks.md"), doc("test-report.md"), doc("verification.md")].join("\n"));
+  ok("no browser flow SKIPPED for a missing Playwright when the plan declared it and Chrome or Edge is installed", decision.kind === "none" ? true : decision.kind === "missing" ? false : browser ? driverSkips.length === 0 : null, decision.kind !== "declared" ? `driver ${decision.kind}${decision.kind === "none" ? ": SKIPPED is the rule" : ""}` : browser ? driverSkips.join(" / ").slice(0, 200) || browser : "no Chrome or Edge on this machine");
   const checklists = feature && fs.existsSync(path.join(workDir, "specs", feature, "checklists")) ? fs.readdirSync(path.join(workDir, "specs", feature, "checklists")) : [];
   ok("checklists: requirements.md + a domain checklist (ux)", checklists.includes("requirements.md") && checklists.some((c) => c !== "requirements.md"), checklists.join(", ") || "none");
   // brainstorm, clarify mode on the active feature.

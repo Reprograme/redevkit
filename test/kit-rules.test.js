@@ -663,3 +663,84 @@ test("1.5.0 P5: the polish rule survives rendering on both targets and languages
     assert.match(files.get(".redevkit/templates/reports/verification.md"), lang === "en" ? /Polish \(not blocking\)/ : /Polimento \(não bloqueia\)/);
   }
 });
+
+function* kitFiles(dir) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, e.name);
+    if (e.isDirectory()) yield* kitFiles(full);
+    else if (e.name.endsWith(".md")) yield full;
+  }
+}
+
+test("1.5.0 P6: no command of the kit runs a package at @latest; the plan resolves the version", () => {
+  const offenders = [];
+  for (const file of kitFiles(KIT_ROOT)) {
+    // The one allowed mention is the sentence that forbids it.
+    const lines = fs.readFileSync(file, "utf8").split("\n").filter((l) => l.includes("@latest") && !/\bnever\b.*`@latest`/i.test(l));
+    if (lines.length) offenders.push(`${path.relative(KIT_ROOT, file)}: ${lines[0].trim()}`);
+  }
+  assert.deepEqual(offenders, []);
+  const builder = section("skills/app-builder/SKILL.md", "## Versions", "## Where This Skill Fits");
+  assert.match(builder, /The plan resolves each `<version>` with `npm view <package> version` and records it in `plan\.md` and in `tech\.md` › Dependencies/);
+  assert.match(builder, /`<package>: version unresolved` with the command and its output/);
+  assert.match(builder, /never a fallback to `@latest`/);
+  const stage = read("commands/redevkit-plan/references/plan-stage.md");
+  assert.match(stage, /\*\*Versions:\*\* a scaffolder or code-copying command the plan names .* gets an exact version from `npm view <package> version`, recorded in `plan\.md` and `tech\.md` › Dependencies\. Never `@latest`/);
+});
+
+test("1.5.0 browser driver: the plan declares it by stack, the installed browser runs it, a failed install is SKIPPED", () => {
+  const stage = read("commands/redevkit-plan/references/plan-stage.md");
+  assert.match(stage, /\*\*Browser checks:\*\* when `spec\.md` or the quickstart has a check that needs a real browser and the project has no e2e tool, declare the driver as a dev dependency in `tech\.md`/);
+  assert.match(stage, /`@playwright\/test` when the project has a `package\.json`; `pytest-playwright` for Python; other stacks get none/);
+  assert.match(stage, /Never a browser download\. A project with an e2e tool keeps it\./);
+  const format = section("phases/redevkit-tasks/references/task-format.md", "### Checks that need a missing tool", "## Phase headings");
+  assert.match(format, /never download a browser binary \(`playwright install`\)\. If the driver cannot be installed, the check is `SKIPPED` with the install error as evidence; a driver that installed and fails is a failure/);
+  assert.match(read("skills/webapp-testing/SKILL.md"), /uses it with the browser already installed \(`channel: 'chrome'` or `'msedge'`\), never a downloaded one/);
+  assert.match(read("templates/en/memory/tech.md"), /Browser tests: `\[command, or none\]`/);
+  assert.match(read("templates/pt-BR/memory/tech.md"), /Testes de navegador: `\[comando, ou nenhum\]`/);
+  // r20: the kit's own smoke audit opens the installed Chrome or Edge too; no kit text downloads a browser.
+  for (const file of [...kitFiles(KIT_ROOT), path.join(KIT_ROOT, "audits", "playwright_runner.py")]) {
+    // Allowed: a sentence that forbids it ("never ... `playwright install`") and the runner's error matching.
+    const text = flat(fs.readFileSync(file, "utf8"));
+    for (const m of text.matchAll(/playwright install/g)) {
+      const around = text.slice(Math.max(0, m.index - 80), m.index + 40);
+      if (!/\bnever\b|in str\(exc\)|in message/i.test(around)) assert.fail(`${path.relative(KIT_ROOT, file)}: ...${around}...`);
+    }
+  }
+  assert.match(flat(read("skills/webapp-testing/SKILL.md")), /the page opens in the installed Chrome or Edge, never a downloaded browser/);
+});
+
+test("1.5.0 delegation: with the delegation tool available, a task is never run inline in the persona's role (r20 G)", () => {
+  assert.match(flat(read("phases/redevkit-orchestrate/SKILL.md")), /With delegation available, every task with an `@persona` is delegated\. Doing it yourself "in the persona's role" is not delegation/);
+  assert.match(flat(read("commands/redevkit-create/SKILL.md")), /With the delegation tool available, it never runs the tasks itself in the persona's role\./);
+});
+
+test("1.5.0 engine: create and enhance Read implement, orchestrate and the brief contract; briefs carry the routed references (r21 G)", () => {
+  for (const cmd of ["create", "enhance"]) {
+    assert.match(flat(read(`commands/redevkit-${cmd}/SKILL.md`)), /before the first task, Read `\{\{SKILL:redevkit-implement\}\}`, `\{\{SKILL:redevkit-orchestrate\}\}` and `\{\{SKILLDIR:redevkit-orchestrate\}\}\/references\/briefs\.md`, then follow them/i, cmd);
+  }
+  assert.match(flat(read("commands/redevkit-create/SKILL.md")), /A brief for a part that Domain Routing gives reference paths lists those paths, with the instruction to read them before changing code\./);
+});
+
+test("1.5.0 model-neutral: a delegation sets no model unless the user asks; no kit text names a model for personas", () => {
+  assert.match(flat(read("phases/redevkit-orchestrate/SKILL.md")), /Set no model on a delegation: each persona runs on the session's model\. Pass another model only when the user explicitly asks for subagents on it\./);
+  assert.match(flat(read("commands/redevkit-create/SKILL.md")), /The delegation sets no model: the persona runs on the session's model unless the user named another for subagents\./);
+  const offenders = [];
+  for (const file of kitFiles(KIT_ROOT)) {
+    // "WebM/Opus" is the audio codec, not a model.
+    const lines = fs.readFileSync(file, "utf8").split("\n").filter((l) => /\b(opus|sonnet|haiku|fable)\b/i.test(l.replace(/WebM\/Opus/g, "")) || /^model:\s*(?!inherit)/.test(l));
+    if (lines.length) offenders.push(`${path.relative(KIT_ROOT, file)}: ${lines[0].trim()}`);
+  }
+  assert.deepEqual(offenders, []);
+});
+
+test("1.5.0 MEMORY.md import: the Claude block warns that the import drops the frontmatter; memanager says to Read before changing", async () => {
+  const { renderAgentsBlock } = await import("../src/core/render.js");
+  for (const lang of LANGS) {
+    const claude = flat(renderAgentsBlock({ targets: ["claude"], lang }));
+    assert.match(claude, /The import below shows `MEMORY\.md` without its frontmatter: Read the file before changing it, edit it in place, never write it whole\. @\.redevkit\/memory\/MEMORY\.md/, lang);
+    const codex = flat(renderAgentsBlock({ targets: ["codex"], lang }));
+    assert.doesNotMatch(codex, /The import below/, `codex ${lang}: no import, no warning`);
+  }
+  assert.match(read("memory/redevkit-memanager/SKILL.md"), /On Claude Code the `@` import puts `MEMORY\.md` in context without its frontmatter, so Read the file itself before changing it/);
+});

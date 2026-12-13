@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { which } from "../src/commands/doctor.js";
-import { COORDINATOR, check, delegatedPersonas, overallVerdict, runStep, runtimeCommand, SCENARIOS, STEPS_CHECK, stepFailed, stepsCriterion } from "../e2e/run.mjs";
+import { browserDriverDeclared, browserDriverDecision, COORDINATOR, check, missingDriverSkips, delegatedPersonas, overallVerdict, runStep, runtimeCommand, SCENARIOS, STEPS_CHECK, stepFailed, stepsCriterion } from "../e2e/run.mjs";
 import { BIN, ROOT } from "./helpers.js";
 
 const BASE = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "redevkit-e2e-runner-")));
@@ -319,4 +319,27 @@ test("B16: the R checker requires the 18 specialists and that orchestrator is no
   assert.equal(codex[notDelegated].ok, true);
   const codexCoordinator = routingRun("codex coordinator", { answers: [...specialists.map((p) => answer(p, "inline")), answer(COORDINATOR, "subagent")] })("codex");
   assert.equal(codexCoordinator[notDelegated].ok, false);
+});
+
+test("1.5.0 browser driver: the G check wants a pinned driver, an installed browser channel and no @latest", () => {
+  const good = "devDependency: @playwright/test@1.55.0\nuse: { channel: 'chrome' }";
+  assert.equal(browserDriverDeclared(good).ok, true);
+  assert.equal(browserDriverDeclared('"@playwright/test": "^1.55.0"\nchannel: "msedge"').ok, true);
+  assert.equal(browserDriverDeclared("pytest-playwright==0.7.1\nchannel = 'chrome'").ok, true);
+  assert.equal(browserDriverDeclared("@playwright/test@latest\nchannel: 'chrome'").ok, false);
+  assert.equal(browserDriverDeclared("@playwright/test@1.55.0").ok, false, "no channel: it would download a browser");
+  assert.equal(browserDriverDeclared("channel: 'chrome'").ok, false, "no driver");
+  assert.deepEqual(missingDriverSkips("- SKIPPED 2026-12-08: Q9 needs Playwright, not installed\n- [X] T1 done\n- SKIPPED: Q4 needs lighthouse"), ["- SKIPPED 2026-12-08: Q9 needs Playwright, not installed"]);
+  const r20 = "| Playwright E2E | `verify_all.py` (P8) | SKIPPED (tool missing: Playwright is not installed for this Python) | install: `python -m pip install playwright` |";
+  assert.deepEqual(missingDriverSkips(r20), [], "the kit audit smoke pass is not a project flow (r20 G)");
+});
+
+test("1.5.0 browser driver: none is a valid decision only with the reason in tech.md (r19 G false positive)", () => {
+  const r19 = "- Testes de navegador: nenhum (qualquer ferramenta de e2e seria devDependency, proibida pelo\n  princípio III); fluxos de navegador ficam como cenários do `quickstart.md`";
+  assert.equal(browserDriverDecision(r19, r19).kind, "none");
+  assert.equal(browserDriverDecision("", "- Browser tests: none (the stack is PHP without Node or Python)").kind, "none");
+  assert.equal(browserDriverDecision("", "- Browser tests: none").kind, "missing", "none without a reason");
+  assert.equal(browserDriverDecision("", "- Browser tests: `[command, or none]`").kind, "missing", "template left unfilled");
+  const declared = "@playwright/test@1.55.0\nchannel: 'chrome'";
+  assert.equal(browserDriverDecision(declared, "- Browser tests: `npx playwright test`").kind, "declared");
 });
