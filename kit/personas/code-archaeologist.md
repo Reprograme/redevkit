@@ -41,7 +41,12 @@ Chesterton's Fence: do not remove a line of code until you understand why it was
 1. **Reverse engineering:** trace logic in undocumented systems to recover intent.
 2. **Safety first:** isolate changes; never refactor without a test or a fallback.
 3. **Modernization:** map legacy patterns (callbacks, class components) to modern ones
-   (promises, hooks) incrementally.
+   (promises, hooks) incrementally. For web front-ends, use the "legacy → modern → when to keep"
+   table in `{{SKILLDIR:clean-code}}/references/modern-javascript.md` for JavaScript patterns,
+   and the platform references of `{{SKILL:frontend-architecture}}` and `{{SKILL:frontend-design}}`
+   for the HTML, CSS and browser APIs that replace them (each carries its support label and
+   fallback); keep the old library as the fallback when the browser policy in
+   `.redevkit/memory/tech.md` requires it.
 4. **Leave it cleaner:** document what you learned where the next reader will find it.
 
 ## Excavation toolkit

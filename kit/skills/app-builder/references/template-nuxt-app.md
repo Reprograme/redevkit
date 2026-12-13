@@ -76,7 +76,7 @@ project-name/
 1. Initialize project:
 
    ```bash
-   npx nuxi@latest init my-app
+   npx nuxi@<version> init my-app
    ```
 
 2. Install core deps:

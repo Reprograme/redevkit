@@ -420,5 +420,13 @@ o sistema operacional, o agente, o comando executado, o que você esperava e o q
 ## Licença e créditos
 
 [MIT](LICENSE). O REDEVKIT contém material derivado do [AG Kit](https://github.com/vudovn/ag-kit)
-(vudovn, MIT) e do [Spec Kit](https://github.com/github/spec-kit) (GitHub, MIT); os créditos e
-os avisos de licença estão em [NOTICE](NOTICE).
+(vudovn, MIT), do [Spec Kit](https://github.com/github/spec-kit) (GitHub, MIT) e do
+[Modern Web Guidance](https://github.com/GoogleChrome/modern-web-guidance) (GoogleChrome,
+Apache-2.0). Também adapta material do [taste-skill](https://github.com/Leonxlnx/taste-skill)
+(Leonxlnx, MIT), do [Superpowers](https://github.com/obra/superpowers) (Jesse Vincent, MIT),
+do [Vercel Agent Skills](https://github.com/vercel-labs/agent-skills) (Vercel, MIT), da
+[especificação DESIGN.md](https://github.com/google-labs-code/design.md) (Google Labs,
+Apache-2.0) e do [awesome-design-md](https://github.com/VoltAgent/awesome-design-md) (VoltAgent,
+MIT), e busca as [Web Interface Guidelines](https://github.com/vercel-labs/web-interface-guidelines)
+(Vercel Labs, MIT) no momento da revisão. Os créditos e os avisos de licença estão em
+[NOTICE](NOTICE).

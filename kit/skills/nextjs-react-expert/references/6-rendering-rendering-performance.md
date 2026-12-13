@@ -66,14 +66,14 @@ This applies to all CSS transforms and transitions (`transform`, `opacity`, `tra
 
 ## CSS content-visibility for Long Lists
 
-Apply `content-visibility: auto` to defer off-screen rendering.
+Apply `content-visibility: auto` to list items that start off-screen to defer their rendering.
 
 **CSS:**
 
 ```css
 .message-item {
   content-visibility: auto;
-  contain-intrinsic-size: 0 80px;
+  contain-intrinsic-size: auto none auto 80px;
 }
 ```
 
@@ -82,7 +82,7 @@ Apply `content-visibility: auto` to defer off-screen rendering.
 ```tsx
 function MessageList({ messages }: { messages: Message[] }) {
   return (
-    <div className="overflow-y-auto h-screen">
+    <div className="overflow-y-auto h-dvh">
       {messages.map(msg => (
         <div key={msg.id} className="message-item">
           <Avatar user={msg.author} />
@@ -95,6 +95,12 @@ function MessageList({ messages }: { messages: Message[] }) {
 ```
 
 For 1000 messages, the browser skips layout/paint for ~990 off-screen items, cutting initial render work substantially.
+
+- Never on items in the initial viewport: they render anyway and only pay the containment
+  check. Where the first screen is known (top of a feed), leave those items without the class.
+
+Details: `{{SKILLDIR:performance-profiling}}/references/responsiveness-rendering.md` › Deferring
+Rendering.
 
 ---
 
@@ -186,12 +192,12 @@ When rendering content that depends on client-side storage (localStorage, cookie
 **Incorrect (breaks SSR):**
 
 ```tsx
-function ThemeWrapper({ children }: { children: ReactNode }) {
+function DensityWrapper({ children }: { children: ReactNode }) {
   // localStorage is not available on server - throws error
-  const theme = localStorage.getItem('theme') || 'light'
+  const density = localStorage.getItem('density') || 'comfortable'
   
   return (
-    <div className={theme}>
+    <div className={density}>
       {children}
     </div>
   )
@@ -203,34 +209,37 @@ Server-side rendering will fail because `localStorage` is undefined.
 **Incorrect (visual flickering):**
 
 ```tsx
-function ThemeWrapper({ children }: { children: ReactNode }) {
-  const [theme, setTheme] = useState('light')
+function DensityWrapper({ children }: { children: ReactNode }) {
+  const [density, setDensity] = useState('comfortable')
   
   useEffect(() => {
     // Runs after hydration - causes visible flash
-    const stored = localStorage.getItem('theme')
+    const stored = localStorage.getItem('density')
     if (stored) {
-      setTheme(stored)
+      setDensity(stored)
     }
   }, [])
   
   return (
-    <div className={theme}>
+    <div className={density}>
       {children}
     </div>
   )
 }
 ```
 
-Component first renders with default value (`light`), then updates after hydration, causing a visible flash of incorrect content.
+Component first renders with default value (`comfortable`), then updates after hydration, causing a visible flash of incorrect content.
 
 **Correct (no flicker, no hydration mismatch):**
 
 ```tsx
-function ThemeWrapper({ children }: { children: ReactNode }) {
+const DENSITIES = ['comfortable', 'compact']
+
+function DensityWrapper({ children }: { children: ReactNode }) {
+  const id = useId() // unique per instance: never a fixed id in a reusable component
   return (
     <>
-      <div id="theme-wrapper">
+      <div id={id}>
         {children}
       </div>
       <script
@@ -238,9 +247,11 @@ function ThemeWrapper({ children }: { children: ReactNode }) {
           __html: `
             (function() {
               try {
-                var theme = localStorage.getItem('theme') || 'light';
-                var el = document.getElementById('theme-wrapper');
-                if (el) el.className = theme;
+                var allowed = ${JSON.stringify(DENSITIES)};
+                var stored = localStorage.getItem('density');
+                var density = allowed.indexOf(stored) > -1 ? stored : allowed[0];
+                var el = document.getElementById(${JSON.stringify(id)});
+                if (el) el.className = density;
               } catch (e) {}
             })();
           `,
@@ -251,9 +262,12 @@ function ThemeWrapper({ children }: { children: ReactNode }) {
 }
 ```
 
-The inline script executes synchronously before showing the element, ensuring the DOM already has the correct value. No flickering, no hydration mismatch.
+The inline script executes synchronously before showing the element, ensuring the DOM already has the correct value. No flickering, no hydration mismatch. Stored values are untrusted input: the script applies only a value from the allowlist, never the raw string.
 
-This pattern is especially useful for theme toggles, user preferences, authentication states, and any client-only data that should render immediately without flashing default values.
+Use it for user preferences and client-only data, not the color theme: that follows
+`{{SKILLDIR:frontend-design}}/references/color-theming.md` › Theme Toggle. Under a CSP the
+inline script needs the request nonce
+(`{{SKILLDIR:vulnerability-scanner}}/references/browser-hardening.md`).
 
 ---
 
@@ -312,6 +326,10 @@ function Dropdown({ isOpen }: Props) {
 ```
 
 Avoids expensive re-renders and state loss.
+
+Outside React, or for DOM that React does not own, the platform equivalent is
+`content-visibility: hidden` plus `inert` on the inactive view:
+`{{SKILLDIR:performance-profiling}}/references/responsiveness-rendering.md` › Cached SPA Views.
 
 ---
 

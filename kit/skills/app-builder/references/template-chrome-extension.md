@@ -62,8 +62,8 @@ project-name/
 
 ## Setup Steps
 
-1. `npm create vite@latest <project-name> -- --template react-ts`
-2. Install CRXJS: `npm install -D @crxjs/vite-plugin@latest`
+1. `npm create vite@<version> <project-name> -- --template react-ts`
+2. Install CRXJS: `npm install -D @crxjs/vite-plugin@<version>`
 3. Add Chrome types: `npm install -D @types/chrome`
 4. Create `manifest.config.ts` with `defineManifest`, wire `crx({ manifest })` in `vite.config.ts`
 5. `npm run dev` (HMR for popup/options/content)

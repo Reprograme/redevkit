@@ -40,7 +40,7 @@ Python, record each one as `SKIPPED (no Python)` and use the fallback.
 | Production | RUM (real user monitoring) |
 
 Lab tools (Lighthouse) cannot measure INP directly; use Total Blocking Time as the lab proxy
-and field data for INP.
+and field data for INP (how to collect it: [field-measurement](references/field-measurement.md)).
 
 ## 3. Profiling Workflow
 
@@ -111,7 +111,7 @@ apply: per file, warn above 250 KiB and fail above 750 KiB; total JavaScript, fa
 | Priority | Action | Impact |
 | --- | --- | --- |
 | 1 | Enable compression | High |
-| 2 | Lazy load images | High |
+| 2 | Lazy load below-the-fold images (never the LCP image) | High |
 | 3 | Code split routes | High |
 | 4 | Cache static assets | Medium |
 | 5 | Optimize images | Medium |
@@ -125,5 +125,17 @@ apply: per file, warn above 250 KiB and fail above 750 KiB; total JavaScript, fa
 | Optimize early | Optimize when measured |
 | Ignore real users | Use RUM data |
 | Report "faster" without numbers | Show before/after measurements |
+
+## References
+
+Platform techniques by symptom. Read the one that matches the bottleneck; the thresholds stay in
+Section 2. Browser support follows `.redevkit/memory/tech.md` › Technical constraints.
+
+| Reference | When to read |
+| --- | --- |
+| [loading](references/loading.md) | LCP, render-blocking CSS and scripts, streaming and partial updates, fetch priority, images and media, fonts, conditional polyfills, client-side A/B tests, bfcache, Speculation Rules, service worker caching |
+| [responsiveness-rendering](references/responsiveness-rendering.md) | Slow interactions (INP): long tasks, `scheduler.yield()` and `postTask()`, `scrollend`, `content-visibility` and `contain`, pausing off-screen work, cached SPA views |
+| [field-measurement](references/field-measurement.md) | Real-user data: `web-vitals`, INP subparts, Long Animation Frames, SPA route metrics, background tabs, sending beacons |
+| [heavy-compute](references/heavy-compute.md) | Large calculations: main thread vs Worker vs WebGPU compute, device setup and loss, CPU fallback, the project's own ML model, C and C++ via WebAssembly |
 
 > **Remember:** The fastest code is code that doesn't run. Remove before optimizing.

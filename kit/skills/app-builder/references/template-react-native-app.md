@@ -79,7 +79,7 @@ project-name/
 1. Initialize Project:
 
    ```bash
-   npx create-expo-app@latest my-app --template default
+   npx create-expo-app@<version> my-app --template default
    cd my-app
    ```
 

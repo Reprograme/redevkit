@@ -31,6 +31,11 @@ delivered on its own.
 - Done tasks are marked `- [X]`
 - A task that could not be finished within the retry budget is marked `- [!]`, with an
   indented line below it: `- BLOCKED YYYY-MM-DD: reason; needs: what unblocks it`
+- A task whose VERIFY also has a check only a person can make is marked `- [X]` once the
+  rest is observed; an indented line keeps only the manual check open:
+  `- MANUAL YYYY-MM-DD: the manual check; what the agent observed`
+- The same for a check that needs a tool that is not installed, with evidence of absence:
+  `- SKIPPED YYYY-MM-DD: the check needs the tool, not installed (command tried and output); install: the command`
 
 <!--
   ============================================================================

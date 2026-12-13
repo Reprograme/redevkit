@@ -50,6 +50,36 @@ class TestSkippedContract(unittest.TestCase):
             code, out = run_main(playwright, ["http://localhost:9"])
         self.assertEqual(code, 3)
         self.assertIn("SKIPPED (Playwright is not installed", out)
+        self.assertNotIn("install chromium", out)
+
+    def test_playwright_uses_the_installed_browser_never_a_download(self):
+        """1.5.0: Chrome, then Edge, then a Chromium Playwright already has; no browser at all is SKIPPED."""
+        playwright = load_audit("playwright_runner")
+
+        class Chromium:
+            def __init__(self, installed):
+                self.installed, self.calls = installed, []
+
+            def launch(self, headless=True, channel=None):
+                self.calls.append(channel)
+                if channel in self.installed:
+                    return f"browser:{channel}"
+                raise RuntimeError(f"Chromium distribution '{channel}' is not found at C:/x")
+
+        class Runtime:
+            def __init__(self, installed):
+                self.chromium = Chromium(installed)
+
+        edge = Runtime({"msedge"})
+        self.assertEqual(playwright.launch_installed(edge), "browser:msedge")
+        self.assertEqual(edge.chromium.calls, ["chrome", "msedge"])
+        none = Runtime(set())
+        self.assertIsNone(playwright.launch_installed(none))
+        self.assertEqual(none.chromium.calls, ["chrome", "msedge", None])
+        broken = Runtime(set())
+        broken.chromium.launch = mock.Mock(side_effect=RuntimeError("sandbox crashed"))
+        with self.assertRaises(RuntimeError):
+            playwright.launch_installed(broken)
 
     def test_sources_follow_portability_rules(self):
         for path in sorted(AUDITS_DIR.glob("*.py")):

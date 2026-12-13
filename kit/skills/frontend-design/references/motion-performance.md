@@ -7,12 +7,14 @@
 
 These are tools, not defaults. Use them when the design read calls for them. **None of these fire automatically.**
 
+**Library or platform.** The Motion and GSAP patterns in this section apply when `DESIGN.md` or `plan.md` lists the library. With nothing listed, use the dependency-free native path: [platform-motion](platform-motion.md) (entry and exit, dialogs and popovers, springs, stagger, collapse), [scroll-effects](scroll-effects.md) and [view-transitions](view-transitions.md). Between documents (MPA, Astro) only View Transitions animate a navigation.
+
 - **Liquid Glass / Glassmorphism:** Appropriate for premium consumer, Apple-adjacent, luxury brand, or media-overlay vibes. Inappropriate for dashboards, public-sector, or "boring B2B." When used, go beyond `backdrop-blur`: add a 1px inner border (`border-white/10`) and a subtle inner shadow (`shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]`) for physical edge refraction. Provide a solid-fill fallback under `prefers-reduced-transparency`.
 - **Magnetic Micro-physics:** Use when `MOTION_INTENSITY > 5` AND the brief reads premium / playful / agency. Implement EXCLUSIVELY with Motion's `useMotionValue` / `useTransform` outside the React render cycle. Never `useState`. See Section 3.B.
-- **Perpetual Micro-Interactions** (Pulse, Typewriter, Float, Shimmer, Carousel): Use when `MOTION_INTENSITY > 5` AND the section actively benefits from motion (status indicators, live feeds, AI-feel). **Not every card needs an infinite loop.** If a section is informational, leave it still. Apply Spring Physics (`type: "spring", stiffness: 100, damping: 20`) - no linear easing.
+- **Perpetual Micro-Interactions** (Pulse, Typewriter, Float, Shimmer, Carousel): Use when `MOTION_INTENSITY > 5` AND the section actively benefits from motion (status indicators, live feeds, AI-feel). **Not every card needs an infinite loop.** If a section is informational, leave it still. Apply Spring Physics (`type: "spring", stiffness: 100, damping: 20`, or the CSS `linear()` function with stops in [platform-motion](platform-motion.md)) - never the `linear` keyword for movement that starts and stops (constant spins and scroll-driven timelines keep it). A loop that runs more than 5 seconds next to other content gets a visible pause control (Section 6.B).
 - **"Motion claimed, motion shown."** If `MOTION_INTENSITY > 4`, the page must actually move: entry transitions on hero, scroll-reveal on key sections, hover physics on CTAs, at minimum. A static page that claims `MOTION_INTENSITY: 7` is broken. Conversely, if you cannot ship working motion in the available scope, drop the dial to 3 and ship a clean static page. Never half-build motion that breaks (cut-off ScrollTriggers, jumpy enters, missing cleanups).
 - **MOTION MUST BE MOTIVATED (mandatory).** Before adding any animation, ask: "what does this animation communicate?" Valid answers: hierarchy (drawing attention to the right thing), storytelling (revealing content in sequence that matches a narrative), feedback (acknowledging a user action), state transition (showing something changed). Invalid answer: "it looked cool". GSAP everywhere because GSAP is available is amateur. Each ScrollTrigger, each marquee, each pinned section needs a reason. If you cannot articulate the reason in one sentence, drop the animation.
-- **MARQUEE MAX-ONE-PER-PAGE (mandatory).** Horizontal scrolling text marquees ("logos endlessly scrolling", "manifesto scrolling sideways", "kinetic word strip") are appropriate at most ONCE per page. Two or more marquees on the same page reads as lazy filler. Pick the one section where the marquee actually serves the content; the others get a different layout.
+- **MARQUEE MAX-ONE-PER-PAGE (mandatory).** Horizontal scrolling text marquees ("logos endlessly scrolling", "manifesto scrolling sideways", "kinetic word strip") are appropriate at most ONCE per page. Two or more marquees on the same page reads as lazy filler. Pick the one section where the marquee actually serves the content; the others get a different layout. A marquee moves on its own: pause control and reduced motion as Section 6.B requires.
 - **GSAP Sticky-Stack Pattern (when scroll-stack is used).** A "card stack on scroll" must be a REAL sticky-stack, not a sequential reveal list. See Section 5.A below for the canonical code skeleton. Common failure: trigger fires halfway through scroll instead of pinning at viewport top. Fix: `start: "top top"` not `start: "top center"` or `"top 80%"`.
 - **GSAP Horizontal-Pan Pattern (when horizontal scroll-hijack is used).** See Section 5.B below for the canonical skeleton. Common failure: animation starts before the section is pinned, so the user sees half a slide. Same fix: `start: "top top"`, pin the wrapper, scrub the inner track.
 
@@ -167,38 +169,47 @@ Use this for: feature lists, testimonial grids, logo walls, anything that just n
 
 ### 5.D Forbidden Animation Patterns
 
-- **`window.addEventListener("scroll", ...)`** is banned. It runs on every scroll frame, jank-prone, no batching. Use Motion's `useScroll()`, GSAP's `ScrollTrigger`, IntersectionObserver, or CSS `scroll-driven animations` (`animation-timeline: view()`).
+- **`window.addEventListener("scroll", ...)`** is banned (one exception, next item). It runs on every scroll frame, jank-prone, no batching. Use Motion's `useScroll()`, GSAP's `ScrollTrigger`, IntersectionObserver, or CSS `scroll-driven animations` (`animation-timeline: view()`).
+- **No-dependency scroll effects.** When `DESIGN.md` and `plan.md` list no motion library, build
+  scroll-linked effects with CSS scroll-driven animations and scroll-state queries; the only
+  `scroll` listener allowed is a passive, debounced one as the `scrollend` fallback for non-visual
+  work after scrolling: [scroll-effects](scroll-effects.md) › Ground Rules.
 - **Custom scroll progress calculations using `window.scrollY`** in React state. Same reason. Re-renders on every frame.
 - **`requestAnimationFrame` loops that touch React state.** Use motion values (`useMotionValue` + `useTransform`) instead.
-- **Layout Transitions:** Use Motion's `layout` and `layoutId` props for visible state changes (re-ordering lists, expanding modals, shared elements between routes). Do not wrap static content in `layout` props "for safety" - it costs measurement work.
-- **Staggered Orchestration:** Use `staggerChildren` (Motion) or CSS cascade (`animation-delay: calc(var(--index) * 100ms)`) for reveal moments where sequence matters. For `staggerChildren`, parent (`variants`) and children MUST share the same Client Component tree.
+- **Layout Transitions:** Use Motion's `layout` and `layoutId` props for visible state changes (re-ordering lists, expanding modals, shared elements between routes). Do not wrap static content in `layout` props "for safety" - it costs measurement work. Without Motion, or between documents (MPA, Astro), use View Transitions: [view-transitions](view-transitions.md).
+- **Staggered Orchestration:** Use `staggerChildren` (Motion) or CSS cascade (`animation-delay: calc(var(--index) * 100ms)`) for reveal moments where sequence matters. For `staggerChildren`, parent (`variants`) and children MUST share the same Client Component tree. `sibling-index()` (1-based) can replace the 0-based `--index` inside `@supports`: [platform-motion](platform-motion.md).
 
 ## 6. PERFORMANCE & ACCESSIBILITY GUARDRAILS
 
 ### 6.A Hardware Acceleration
 
-- Animate ONLY `transform` and `opacity`. Never animate `top`, `left`, `width`, `height`.
+- Animate `transform` (or the individual `translate`, `rotate`, `scale` properties) and `opacity`. Do not animate `top`, `left`, `width`, `height`. Recorded exceptions, short and only inside `prefers-reduced-motion: no-preference`: a collapse or expansion that must move surrounding content (accordion, removed row) may animate its block size, and an out-of-flow anchored indicator may transition `inset` ([platform-motion](platform-motion.md)).
+- Give the base state the identity (`translate: 0`, `scale: 1`) of any transform a state or animation changes: a transform creates a stacking context, and creating it only on hover shifts layering.
 - Use `will-change: transform` sparingly - only on elements that will actually animate.
 
 ### 6.B Reduced Motion (mandatory)
 
-- **Any motion above `MOTION_INTENSITY > 3` MUST honor `prefers-reduced-motion`.** This is non-negotiable.
+- **Every motion, at every `MOTION_INTENSITY` value, honors `prefers-reduced-motion`.** This is non-negotiable.
 - In Motion: wrap with `useReducedMotion()` and degrade to static.
-- In CSS: gate animations behind `@media (prefers-reduced-motion: no-preference)` or provide an override block under `@media (prefers-reduced-motion: reduce)` that disables.
-- Infinite loops, parallax, scroll-hijack, and magnetic physics MUST collapse to static / instant under reduced motion.
+- In CSS: opt in by gating animations behind `@media (prefers-reduced-motion: no-preference)`. Never a global `animation-duration: 0.01ms` override under `reduce`: it turns some animations into abrupt jumps. Handle reduced motion where each animation is defined, and keep non-motion transitions (color, background) enabled.
+- Activity indicators (spinners, indeterminate progress) are essential motion: under reduced motion they slow down instead of stopping.
+- Content that moves, blinks or scrolls on its own for more than 5 seconds beside other content (loops, marquees, auto-advancing carousels) needs a visible, keyboard-operable pause or stop control (WCAG 2.2.2). Reduced motion does not replace it.
+- Nothing flashes more than 3 times per second, at any motion preference (WCAG 2.3.1).
+- Decorative infinite loops, parallax, scroll-hijack, and magnetic physics MUST collapse to static / instant under reduced motion (activity indicators excepted, above). With motion off, every element still ends in its final state (never stuck at `opacity: 0`).
 
 ### 6.C Dark Mode (mandatory for any consumer-facing page)
 
 - Design for **both modes from the start**. Never ship light-only or dark-only without explicit user instruction.
-- Use Tailwind `dark:` variant OR CSS variables for tokens. Pick one strategy per project.
-- **Do not prescribe specific dark-mode colors here.** The brief decides. Maintain visual hierarchy, brand identity, and WCAG AA contrast (AAA for body) across both modes.
+- Use Tailwind `dark:` variant OR CSS variables for tokens. Pick one strategy per project. Either way, declare `color-scheme` (Section 8.A).
+- **Do not prescribe specific dark-mode colors here.** The brief decides. Maintain visual hierarchy, brand identity, and the contrast floor of Section 8.B across both modes.
 - Respect `prefers-color-scheme: dark`. Default to system preference unless the brand insists on one mode.
 
 ### 6.D Core Web Vitals Targets
 
 Targets: `{{SKILL:performance-profiling}}` §2. For landing pages:
 
-- **LCP:** hero image must be `next/image priority` or preloaded.
+- **LCP:** hero in the server HTML, high fetch priority, never lazy (`next/image` included):
+  `{{SKILLDIR:performance-profiling}}/references/loading.md` › The LCP Element.
 - **INP:** heavy work off the main thread.
 - **CLS:** reserve space for images, fonts, embeds.
 - Run Lighthouse before declaring a page done.
@@ -219,20 +230,21 @@ Dual-mode by default. Never assume light-only unless the brief is print-emulatin
 ### 8.A Token Strategy (pick one, stick to it)
 
 - **Tailwind `dark:` variant** (default for utility-first projects): every color utility paired with its dark variant (`bg-white dark:bg-zinc-950`, `text-gray-900 dark:text-gray-100`).
-- **CSS variables** (for shadcn/ui, Radix Themes, or component libraries with theming): define semantic tokens (`--surface`, `--surface-elevated`, `--text-primary`, `--accent`) and swap values under `[data-theme="dark"]` or `@media (prefers-color-scheme: dark)`.
+- **CSS variables** (for shadcn/ui, Radix Themes, or component libraries with theming): define semantic tokens (`--surface`, `--surface-elevated`, `--text`, `--accent`) and build them with `light-dark()`, so they follow `color-scheme` (system preference by default, which also works without JavaScript). A toggle writes the color-scheme meta, which CSS maps back ([color-theming](color-theming.md) › Theme Toggle).
+- **Both strategies, always:** `<meta name="color-scheme" content="light dark">` in `<head>` and `color-scheme: light dark` on `:root` (never only on `body`), so native controls, scrollbars and the page canvas follow the theme. Fallback, toggle and per-component overrides: [color-theming](color-theming.md).
 
 ### 8.B Do Not Prescribe Specific Colors Here
 
 The brief and brand decide. This skill enforces only:
 
-- **Contrast** - WCAG AA minimum for body text, AAA target for hero copy.
+- **Contrast** - WCAG AA minimum: 4.5:1 for body text; 3:1 for large text (at least 24px, or 18.66px bold), UI components and focus indicators. AAA is a target for hero copy (4.5:1 at large sizes).
 - **Hierarchy parity** - visual hierarchy that works in light must work in dark. If a CTA pops in light, it pops in dark.
 - **Brand fidelity** - primary brand color stays recognisable. Don't desaturate the brand into a dark mode.
-- **No pure `#000000` and no pure `#ffffff`** - use off-black (zinc-950, near-black warm gray) and off-white. Pure values kill depth.
+- **No pure `#000000` and no pure `#ffffff`** - use off-black (zinc-950, near-black warm gray) and off-white. Pure values kill depth. Exceptions: `prefers-contrast: more`, `forced-colors: active` (system colors) and the result of `contrast-color()` ([color-theming](color-theming.md)).
 
 ### 8.C Default Mode
 
-Respect `prefers-color-scheme` unless the brand insists. Add a manual toggle if either mode would lose key brand expression.
+Respect `prefers-color-scheme` unless the brand insists. Default: no toggle. Add one only when the brief asks, or when either mode would lose key brand expression; it has three states (System, Light, Dark) and always a way back to System ([color-theming](color-theming.md) › Theme Toggle).
 
 ### 8.D Test in Both Modes Before Finishing
 

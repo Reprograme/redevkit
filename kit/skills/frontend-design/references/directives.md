@@ -27,6 +27,7 @@ LLMs default to clichés. Override these defaults proactively. Each rule has a c
   - **If a serif is justified** (rare, per the above), rotate from this pool, do NOT reuse the same serif across consecutive projects: PP Editorial New, GT Sectra Display, Cardinal Grotesque, Reckless Neue, Tiempos Headline, Recoleta, Cormorant Garamond, Playfair Display, EB Garamond, IvyPresto, Migra, Editorial Old, Saol Display, Söhne Breit Kursiv, Domaine Display, Canela, Schnyder, Tobias, NB Architekt, ITC Galliard.
 
 - **ITALIC DESCENDER CLEARANCE (mandatory):** When italic is used in display type and the word contains a descender letter (`y g j p q`), `leading-[1]` or `leading-none` will clip the descender. Use `leading-[1.1]` minimum and add `pb-1` or `mb-1` reserve on the wrapping element. Audit every italic word in display headlines before shipping.
+- **Rendering:** `rem` sizes and fluid `clamp()` with a maximum at most 2.5× the minimum (WCAG 1.4.4): [responsive-layout](responsive-layout.md); no fixed heights on text containers (WCAG 1.4.12), `text-wrap`, `text-box`, decorations and `font-size-adjust`: [type-rendering](type-rendering.md).
 
 ### 4.2 Color Calibration
 
@@ -51,6 +52,7 @@ LLMs default to clichés. Override these defaults proactively. Each rule has a c
     - **Pure monochrome + single saturated pop:** off-white + off-black + one bright accent (electric blue, emerald, hot pink, etc.)
   - **Palette-rotation rule:** if the previous premium-consumer project you generated used the beige+brass family, this one MUST use a different family. Do not ship the same warm-craft palette twice in a row.
   - **Override:** the beige+brass+espresso palette is acceptable ONLY when the brand brief explicitly names those colors, or when the brand identity is genuinely vintage / artisan / warm-craft AND you can articulate why this specific palette fits this specific brand. Default-reaching for it because "this is a cookware brief" is banned.
+- **Implementation:** `light-dark()` tokens with `color-scheme`, `oklch()` palettes, `color-mix(in oklab, ...)` (never `in oklch` with neutrals), forced colors and `contrast-color()`: [color-theming](color-theming.md).
 
 ### 4.3 Layout Diversification
 
@@ -72,15 +74,17 @@ LLMs default to "static successful state only." Always implement full cycles:
 - **Empty States:** Beautifully composed; indicate how to populate.
 - **Error States:** Clear, inline (forms), or contextual (toasts only for transient).
 - **Tactile Feedback:** On `:active`, use `-translate-y-[1px]` or `scale-[0.98]` to simulate a physical push.
-- **BUTTON CONTRAST CHECK (mandatory, a11y):** Before shipping any button, verify the button text is readable against the button background. White button + white text, `bg-white` CTA with `text-white` label, transparent button against the page background with no border → all banned. Audit every CTA: contrast ratio WCAG AA min (4.5:1 for body, 3:1 for large text 18px+). Same rule applies to ghost buttons over photographic backgrounds (use a backdrop, scrim, or stroke).
+- **TOUCH TARGETS (a11y):** every control at least 24 × 24 CSS px (WCAG 2.5.8, AA; links inside sentences are exempt); on `pointer: coarse`, the `DESIGN.md` touch target (default 44 × 44, WCAG 2.5.5 AAA). Grow small icon buttons with a pseudo-element hit area, not a bigger glyph. Details: [responsive-layout](responsive-layout.md).
+- **BUTTON CONTRAST CHECK (mandatory, a11y):** Before shipping any button, verify the button text is readable against the button background. White button + white text, `bg-white` CTA with `text-white` label, transparent button against the page background with no border → all banned. Audit every CTA: contrast ratio WCAG AA min (4.5:1 for body, 3:1 for large text: at least 24px, or 18.66px bold). Same rule applies to ghost buttons over photographic backgrounds (use a backdrop, scrim, or stroke).
 - **CTA BUTTON WRAP BAN (mandatory):** Button text MUST fit on one line at desktop. If a label like "VIEW SELECTED WORK" wraps to 2 or 3 lines, the button is broken. Fix by EITHER shortening the label (3 words max for primary CTAs, ideally 1-2) OR widening the button (do not artificially constrain `max-width` on CTAs). Wrapped CTAs at desktop are a Pre-Flight Fail.
 - **NO DUPLICATE CTA INTENT (mandatory):** Two CTAs with the same intent on one page is a Pre-Flight Fail. Examples of same intent: "Get in touch" + "Contact us" + "Let's talk" + "Start a project" + "Start something" + "Reach out" = all "contact" intent → pick ONE label and use it everywhere on the page (nav, hero, footer). Same for "Try free" + "Get started" + "Sign up free" (all "signup" intent) and "View work" + "See selected work" + "Browse projects" (all "portfolio" intent). One label per intent.
 - **FORM CONTRAST CHECK (mandatory, a11y):** Form inputs, placeholder text, focus rings, helper text, and error text all pass WCAG AA contrast against the section background. Light placeholders on a near-white form, white form on white page section, form labels grayer than 4.5:1 contrast → all banned. Audit every form before shipping.
 
 ### 4.6 Data & Form Patterns
 
-- Label ABOVE input. Helper text optional but present in markup. Error text BELOW input. Standard `gap-2` for input blocks.
+- Label ABOVE input. Helper and format hints, when present, sit between label and input (the virtual keyboard and autofill popover cover what is below). Error text BELOW input, shown only after interaction. Standard `gap-2` for input blocks.
 - No placeholder-as-label. Ever.
+- Markup, autofill tokens and error timing: `{{SKILLDIR:frontend-architecture}}/references/forms.md` and `{{SKILLDIR:frontend-architecture}}/references/form-validation.md`; styling native controls: `{{SKILLDIR:frontend-architecture}}/references/form-controls.md`.
 
 ### 4.7 Layout Discipline (Hard Rules. Failing any of these is shipping broken work)
 
@@ -109,6 +113,7 @@ LLMs default to "static successful state only." Always implement full cycles:
 - **SPLIT-HEADER BAN (mandatory).** The pattern "left big headline + right small explainer paragraph" as a section header (left col-span-7/8, right col-span-4/5 with a small body paragraph floating in the right column) is **banned as default**. Sections should have ONE focused message. If you genuinely need both a headline and an explainer paragraph, stack them vertically (headline on top, body below, max-width 65ch). Reach for the split-header pattern only when there is a real compositional reason (e.g., the right column carries a visual or interactive element, not just filler text).
 - **Bento Background Diversity (mandatory).** Bento and feature-grid sections cannot be 6 white-on-white cards with text inside. At least 2-3 cells in any multi-cell grid need real visual variation: a real image, a brand-appropriate gradient (not AI-purple), a pattern, a tinted background. A cream-on-cream bento with only typography inside reads as boring AI default, even when the rest of the page is good.
 - **Mobile collapse must be explicit per section.** For every multi-column layout, declare the `< 768px` fallback in the same component. No "it'll work, Tailwind handles it" assumptions.
+- **Content first, frame small.** No newsletter modals, interstitials or full-screen promos on load. A legally required notice (cookie consent) is a small non-modal bar, well under 15% of the viewport, with a text dismiss button. Block with a dialog only for consequential actions (delete, pay, edit personal data). Every fixed or sticky bar stays under 12% of the viewport height, in one row, and bars are never stacked (announcement + header + sub-nav); extra items move into a popover menu or drawer. A top bar may hide on scroll down and return on scroll up, never via a scroll listener: [scroll-and-overflow](scroll-and-overflow.md) › Back-to-Top and Scroll-Aware Controls. Long or rarely needed content (specs, FAQs, fine print) goes in `<details>`. Never move content while the user reads: reserve space for images, embeds and ads, and never insert content above what is on screen.
 
 ### 4.8 Image & Visual Asset Strategy
 
@@ -199,5 +204,6 @@ The page has ONE theme. Sections do not invert.
 
 - If the page is dark mode, ALL sections are dark mode. No light-mode-warm-paper section sandwiched between dark sections (or vice versa). The user must not feel they walked into a different website mid-scroll.
 - The exception: if the brief explicitly calls for a "Color Block Story" or "Theme Switch on Scroll" device AND that is a deliberate composition (one full theme switch with a strong transition, not random alternation), it is allowed once per page.
+- **Exception, per-component scheme:** code blocks, media players and embeds may set their own `color-scheme` (a dark code block on a light page). Only on elements that paint their own background, never to invert page sections. How: [color-theming](color-theming.md) › Per-Component Color Scheme.
 - Default behaviour: pick light, dark, or auto (`prefers-color-scheme`) at the page level and lock it. Section-level background tints within the same theme family are fine (`bg-zinc-950` next to `bg-zinc-900`); flipping to `bg-amber-50` in the middle of a `bg-zinc-950` page is broken.
 - When using a design system with built-in theming (Radix Themes, shadcn/ui with `<Theme>`), set the theme ONCE in `layout.tsx` or the page root. Do not let individual sections override.

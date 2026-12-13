@@ -472,3 +472,275 @@ test("1.4.0 PQ: the command renders on both targets and languages without leftov
     assert.ok(files.has(".redevkit/audits/pqc_audit.py"));
   }
 });
+
+// 1.5.0: MANUAL notes (a check only a person can make) and the knowledge references of a brief.
+const TASK_FORMAT = "phases/redevkit-tasks/references/task-format.md";
+const ORCHESTRATE = "phases/redevkit-orchestrate/SKILL.md";
+const IMPLEMENT = "phases/redevkit-implement/SKILL.md";
+const MANUAL_CHECKS = /`\{\{SKILLDIR:redevkit-tasks\}\}\/references\/task-format\.md` › Manual checks/;
+
+test("1.5.0 MANUAL/SKIPPED: the task format has one rule for a check only a person can make and one for a check whose tool is not installed", () => {
+  assert.match(read(TASK_FORMAT), /is not a VERIFY: it stays a manual step of `quickstart\.md` \(see Manual checks\)/);
+  const manual = section(TASK_FORMAT, "## Manual checks", "## Phase headings");
+  // The fallback for a person-only check that still ended up in a VERIFY.
+  assert.match(manual, /A check only a person can make belongs in `quickstart\.md`, not in a VERIFY/);
+  assert.match(manual, /When one still ended up in a VERIFY \(an older plan or a hand-written task\), the task is not blocked for that part/);
+  assert.match(manual, /the task becomes `- \[X\]` with one indented note line that keeps the manual part open/);
+  assert.match(manual, /- MANUAL \d{4}-\d{2}-\d{2}: /);
+  assert.match(manual, /\(`SKIPPED \(needs a person\)`\)/);
+  assert.match(manual, /`MANUAL` is only for checks that need a person: a person timing a flow, a real screen reader, a visual judgment, a reference device/);
+  // A tool that is not installed is SKIPPED with evidence of absence, as for an audit (E2E r18 G: T032 blocked
+  // over the Lighthouse CLI and Firefox). A tool that is installed but fails is still a failure.
+  const missing = section(TASK_FORMAT, "### Checks that need a missing tool", "## Phase headings");
+  assert.match(missing, /A check the agent could run but whose tool is not installed \(the Lighthouse CLI, a browser such as Firefox\) is neither a failure nor manual\. As for a missing audit tool \(`\.redevkit\/audits\/README\.md`\), it is `SKIPPED`, never `PASS`/);
+  assert.match(missing, /the task becomes `- \[X\]` with one indented note line per kind, `MANUAL` for a check that needs a person and `SKIPPED` for one that needs a missing tool/);
+  assert.match(missing, /- SKIPPED \d{4}-\d{2}-\d{2}: .* needs lighthouse, not installed \(`lighthouse --version`: command not found\); install: `npm install -g lighthouse`/);
+  assert.match(missing, /`SKIPPED` needs evidence of absence: the command tried and its output/);
+  assert.match(missing, /A tool that is installed but errors, a check that ran and failed, and a browser that launched and failed are failures, as is a permission or sandbox refusal .*: they follow the retry budget and, once that is spent, Blocked tasks \(`\[!\]`\)/);
+  assert.match(missing, /Never install a tool for a check\. The exception is a tool that the plan or `tech\.md` names as a project dependency: install it per `tech\.md`, then run the check, and skip it only if the tool is still missing/);
+  assert.match(missing, /`SKIPPED` and `install:` are structural tokens and stay in English/);
+  assert.match(missing, /A skipped check is never reported as `PASS`: the test and verify reports list it under Not verified \(`SKIPPED \(tool missing: <tool>\)`\) with the install command, and it does not stop the task or `converged\+verified`/);
+  // The first version of the guard (a missing tool is a failure) is gone.
+  assert.doesNotMatch(manual, /a permission or the sandbox is missing is not manual/);
+  assert.match(read(TASK_FORMAT), /the `MANUAL` and `SKIPPED` notes of done tasks as checks left/);
+  const metodo = flat(fs.readFileSync(path.join(KIT_ROOT, "..", "docs", "metodo.md"), "utf8"));
+  assert.match(metodo, /uma checagem que precisa de uma ferramenta não instalada \(a CLI do Lighthouse, o Firefox\): a tarefa vira `\[X\]` com uma linha `SKIPPED AAAA-MM-DD: …; install: <comando>` e a evidência da ausência/);
+  assert.match(metodo, /Uma ferramenta instalada que falha, ou uma checagem que rodou e falhou, é falha \(tentativas, depois `\[!\]`\)/);
+});
+
+test("1.5.0 MANUAL/SKIPPED: the orchestrator applies both notes; the test command skips a missing tool, never the suite itself", () => {
+  const pass = section(ORCHESTRATE, "3. **Pass:**", "4. **Fail:**");
+  assert.match(pass, /or that needs a tool that is not installed \(the Lighthouse CLI, a browser\), never blocks the task: check the rest, then add one `MANUAL` or `SKIPPED` note line per such check/);
+  assert.match(pass, MANUAL_CHECKS);
+  assert.match(pass, /which also says what `SKIPPED` needs\) and report it as a check left, never as `PASS`/);
+  assert.match(pass, /A tool that is installed but fails, or a check that ran and failed, is a failure \(retry, then `\[!\]`\)/);
+  assert.doesNotMatch(pass, /for lack of a tool/);
+  const skipped = section(TEST, "A scenario that cannot be automated at all", "## Gates that apply");
+  assert.match(skipped, /because it needs a person \(human visual review, a reference device, a real OS or browser event no harness can produce\), is `SKIPPED \(needs a person\)`/);
+  assert.match(skipped, /A scenario that needs a tool or browser that is not installed \(the Lighthouse CLI, Firefox\) is `SKIPPED \(tool missing: <tool>\)`, listed under \*\*Not verified\*\* with the install command: it is never `PASS` and never a failure, but it needs evidence of absence \(the command tried and its output\)/);
+  assert.match(skipped, /A tool that is installed and errors, or a browser that launches and fails, is a failure, classified by step 4/);
+  assert.match(skipped, /The project's own test command, the suite itself, is not a scenario: when it cannot run or finish it stays an `environment` failure \(step 4\)/);
+  assert.doesNotMatch(skipped, /is not one of these: it is an `environment` failure/);
+  // The suite that cannot run keeps the environment class.
+  assert.match(flat(tableRow(TEST, "| `environment` |")), /The suite could not run or finish: missing dependency or tool, runner crash before any test/);
+});
+
+test("1.5.0 MANUAL/SKIPPED: converge never turns a pending check (a person's, or a missing tool) into a gap", () => {
+  const step3 = section(CONVERGE, "3. **Assess the code.**", "4. **Assign severity.**");
+  assert.match(step3, /A `\[X\]` task with an indented `MANUAL` or `SKIPPED` note/);
+  assert.match(step3, MANUAL_CHECKS);
+  assert.match(step3, /has a part that is a pending check, not a gap \(a human check, or a check whose tool is not installed\): do not reopen the task and do not append a Convergence task for it; it stays under Not verified/);
+  assert.match(step3, /Revalidate only its agent-runnable part, as for any `\[X\]`/);
+});
+
+test("1.5.0 MANUAL/SKIPPED: implement, create, status and verify know both notes", () => {
+  const mark = section(IMPLEMENT, "### 6. Mark progress", "### 7. Failures");
+  assert.match(mark, /The one exception is a part of the VERIFY that only a person can make, or that needs a tool that is not installed: the task becomes `\[X\]` once the rest is observed, with a `MANUAL` or `SKIPPED` note/);
+  assert.match(mark, MANUAL_CHECKS);
+  assert.match(read(IMPLEMENT), /checks left \(`MANUAL` and `SKIPPED` notes\)/);
+  const create = read(CREATE);
+  assert.match(create, /the exception is a part of the VERIFY that only a person can make \(a `MANUAL` note\) or that needs a tool that is not installed \(a `SKIPPED` note\), per `\{\{SKILLDIR:redevkit-tasks\}\}\/references\/task-format\.md` › Manual checks/);
+  assert.match(create, /checks left \(`MANUAL` and `SKIPPED` notes, with the install command of each missing tool\)/);
+  assert.match(flat(tableRow(STATUS, "| Task progress per phase |")), /count and list the `- MANUAL` and `- SKIPPED` notes under `\[X\]` tasks as pending checks \(a person's, or a missing tool with its install command; the task stays counted as done\)/);
+  assert.match(section(VERIFY, "### 5. Report", "### 6. Loop state and G5"), /the `MANUAL` and `SKIPPED` notes of `tasks\.md` \(a `SKIPPED` note keeps its install command\)/);
+  assert.match(section(VERIFY, "## Evidence rule", "## Handoff"), /A `MANUAL` or `SKIPPED` note of a done task is listed under Not verified, never as `PASS`, and does not stop `converged\+verified`: a check whose tool is not installed was not executed, it did not fail/);
+});
+
+test("1.5.0 briefs: create, implement and both orchestrate paths pass the Domain Routing references; debug follows bug-assess on delegation", () => {
+  assert.match(read(CREATE), /the relevant spec and plan excerpts, the reference files the plan's Domain Routing gives its part and the files involved/);
+  assert.match(read(IMPLEMENT), /the reference files the plan's Domain Routing gives its part/);
+  const orchestrate = read(ORCHESTRATE);
+  assert.match(orchestrate, /\{\{#codex\}\}[^]*?read `\.codex\/agents\/<persona>\.toml`, apply its `developer_instructions` and read the reference paths the plan's Domain Routing gives the task's part, inline, one task at a time\.\{\{\/codex\}\}/);
+  assert.match(orchestrate, /execute each task inline yourself after reading the persona file and the reference paths the plan's Domain Routing gives the task's part/);
+  // The assessment is the debug command's own; a subagent only for the complex bugs the phase names.
+  const assess = section(DEBUG, "### 2. Assess", "- Gather:");
+  assert.match(assess, /Read and follow `\{\{SKILL:redevkit-bug-assess\}\}` with `\{\{SKILL:systematic-debugging\}\}`/);
+  assert.match(assess, /You write the assessment; only for the complex bugs that phase names, run the investigation in a subagent: \{\{DELEGATE:debugger\}\}/);
+  assert.doesNotMatch(assess, /`\{\{SKILL:systematic-debugging\}\}`: \{\{DELEGATE:debugger\}\}/);
+  assert.match(read("phases/redevkit-bug-assess/SKILL.md"), /For multi-component, intermittent, performance or environment-only bugs, run the investigation in a subagent: \{\{DELEGATE:debugger\}\}\. .* You write the assessment/);
+  // The E2E rule (BUG_PHASE) rests on this: each phase skill is opened before its bug file is written.
+  assert.match(section(DEBUG, "## Steps", "### 1. Slug"), /Steps 2, 3 and 4 each run a phase skill\. Open its file and read it in full before the step/);
+});
+
+test("1.5.0 templates: the plan shows reference paths and the tasks template says which line keeps the manual check open", () => {
+  for (const lang of LANGS) {
+    const plan = raw(`templates/${lang}/plan.md`);
+    assert.match(plan, /\[skill \(`references\/<(?:file|arquivo)>\.md`, `references\/<(?:file|arquivo)>\.md`\)\]/, `${lang} plan.md routing placeholder`);
+    assert.doesNotMatch(plan, /\[skill \((?:reference|referência), (?:reference|referência)\)\]/, `${lang} plan.md bare reference names`);
+  }
+  assert.match(read("templates/en/tasks.md"), /A task whose VERIFY also has a check only a person can make is marked `- \[X\]` once the rest is observed; an indented line keeps only the manual check open: `- MANUAL YYYY-MM-DD: the manual check; what the agent observed`/);
+  assert.match(read("templates/pt-BR/tasks.md"), /Uma tarefa cujo VERIFY também tem uma checagem que só uma pessoa faz fica `- \[X\]` assim que o resto é observado; uma linha recuada mantém aberta só a checagem manual: `- MANUAL AAAA-MM-DD: a checagem manual; o que o agente observou`/);
+  assert.match(read("templates/en/tasks.md"), /The same for a check that needs a tool that is not installed, with evidence of absence: `- SKIPPED YYYY-MM-DD: the check needs the tool, not installed \(command tried and output\); install: the command`/);
+  assert.match(read("templates/pt-BR/tasks.md"), /O mesmo para uma checagem que precisa de uma ferramenta não instalada, com a evidência da ausência: `- SKIPPED AAAA-MM-DD: a checagem precisa da ferramenta, não instalada \(comando tentado e saída\); install: o comando`/);
+  assert.match(read(ROUTE), /name the references whose topic the work touches, as paths/);
+});
+
+test("1.5.0 MANUAL: the rules survive rendering on both targets and languages", () => {
+  for (const lang of LANGS) {
+    const { perTarget } = renderAll({ targets: ["claude", "codex"], lang });
+    for (const [target, root] of [["claude", ".claude/skills"], ["codex", ".agents/skills"]]) {
+      const get = (p) => {
+        const text = perTarget[target].get(`${root}/${p}`);
+        assert.ok(text, `${target}: ${root}/${p} not rendered`);
+        return flat(text);
+      };
+      const tasks = `\`${root}/redevkit-tasks/references/task-format.md\` › Manual checks`;
+      for (const p of ["redevkit-converge/SKILL.md", "redevkit-implement/SKILL.md", "redevkit-create/SKILL.md", "redevkit-orchestrate/SKILL.md"]) {
+        assert.ok(get(p).includes(tasks), `${target} ${lang} ${p} points at Manual checks`);
+        assert.doesNotMatch(get(p), /\{\{/, `${target} ${lang} ${p}`);
+      }
+      assert.match(get("redevkit-status/SKILL.md"), /count and list the `- MANUAL` and `- SKIPPED` notes under `\[X\]` tasks as pending checks/);
+      assert.match(get("redevkit-converge/SKILL.md"), /A `\[X\]` task with an indented `MANUAL` or `SKIPPED` note/);
+      assert.match(get("redevkit-verify/SKILL.md"), /the `MANUAL` and `SKIPPED` notes of `tasks\.md` \(a `SKIPPED` note keeps its install command\)/);
+      assert.match(get("redevkit-test/SKILL.md"), /is `SKIPPED \(needs a person\)`/);
+      assert.match(get("redevkit-test/SKILL.md"), /is `SKIPPED \(tool missing: <tool>\)`/);
+      assert.match(get("redevkit-tasks/references/task-format.md"), /- SKIPPED \d{4}-\d{2}-\d{2}: .* install: `npm install -g lighthouse`/);
+      assert.match(get("redevkit-debug/SKILL.md"), /run the investigation in a subagent: /);
+    }
+    const codex = flat(perTarget.codex.get(".agents/skills/redevkit-orchestrate/SKILL.md"));
+    assert.match(codex, /apply its `developer_instructions` and read the reference paths the plan's Domain Routing gives the task's part, inline, one task at a time/);
+    assert.doesNotMatch(flat(perTarget.claude.get(".claude/skills/redevkit-orchestrate/SKILL.md")), /developer_instructions/);
+  }
+});
+
+test("every references/*.md of a skill is linked from its own SKILL.md", () => {
+  const kit = loadKit(KIT_ROOT);
+  let seen = 0;
+  for (const s of kit.skills) {
+    for (const f of s.files) {
+      const rel = f.rel.replace(/\\/g, "/");
+      if (!/^references\/[^/]+\.md$/.test(rel)) continue;
+      seen++;
+      assert.ok(s.body.includes(`](${rel})`), `${s.source}: ${rel} is not linked from SKILL.md`);
+    }
+  }
+  assert.ok(seen > 0, "no reference file found");
+});
+
+// 1.5.0 (P5): LOW findings become Convergence tasks only in the first convergence round.
+test("1.5.0 P5: LOW findings become tasks in the first convergence round only; later LOW is polish that never blocks", () => {
+  const step6 = section(CONVERGE, "6. **Append or report converged.**", "## Report to the caller");
+  // The round counter is observable: a Convergence section in the receiving tasks.md.
+  assert.match(step6, /It is the \*\*first\*\* convergence round when the receiving `tasks\.md` has no `## Phase N: Convergence` section yet \(this phase is the only writer of that section, so it is the round counter\), and a \*\*later\*\* round when it has one, whatever that section holds/);
+  assert.match(step6, /CRITICAL, HIGH and MEDIUM findings become tasks in every round\. LOW findings become tasks in the first round only/);
+  assert.match(step6, /in a later round a new LOW finding is \*\*polish\*\*, not a gap\. It gets no task, it is listed in the report under Polish \(not blocking\), and it never changes the outcome/);
+  assert.match(step6, /Write one task per finding except `unrequested` and, in a later round, LOW \(polish\)/);
+  assert.match(step6, /Polish findings do not count as gaps: with only polish left \(a later round\) the outcome is `converged`/);
+  assert.match(section(CONVERGE, "5. **Show the findings**", "6. **Append or report converged.**"), /In a later round \(step 6\) write `polish, no task` in Remaining work of each LOW finding/);
+  assert.match(section(CONVERGE, "## Report to the caller"), /The convergence round \(`first` or `later`\) and, in a later round, the Polish \(not blocking\) list: the LOW findings that got no task/);
+  assert.match(section(CONVERGE, "## Append-only contract", "## Steps"), /When nothing remains, `tasks\.md` stays byte-for-byte unchanged/);
+  // The verify records the round and the polish list, and never counts polish as a gap.
+  const step2 = section(VERIFY, "### 2. Converge", "### 3. Execute");
+  assert.match(step2, /LOW findings become tasks only in the first convergence round of a spec \(the active `tasks\.md` has no `Phase N: Convergence` yet\); from the second round on they are polish/);
+  assert.match(step2, /not gaps, never tasks, and they do not stop `converged\+verified`/);
+  assert.match(section(VERIFY, "### 5. Report", "### 6. Loop state and G5"), /the convergence round \(first or later\), the tasks appended and, in a later round, the Polish \(not blocking\) list/);
+  assert.match(section(VERIFY, "## Evidence rule", "## Handoff"), /convergence found no gaps in any feature in scope \(a Polish list is not a gap\)/);
+  // Both verification templates carry the round, the polish list and the rule.
+  const en = read("templates/en/reports/verification.md");
+  assert.match(en, /\*\*Convergence round\*\*: \[first \(no `Phase N: Convergence` in the active feature's `tasks\.md` yet\) \| later\]/);
+  assert.match(en, /\*\*Polish \(not blocking\)\*\*: \[LOW findings of a later round, each with its evidence and source, or none\]/);
+  assert.match(en, /LOW findings become tasks only in the first convergence round\. From the second round on a new LOW finding is listed here and gets no task: it is not a gap and never changes the verdict\. CRITICAL, HIGH and MEDIUM findings become tasks in every round/);
+  assert.match(en, /\(the Polish list is not a gap\)/);
+  const pt = read("templates/pt-BR/reports/verification.md");
+  assert.match(pt, /\*\*Rodada de convergência\*\*: \[primeira \(ainda sem `Fase N: Convergência` no `tasks\.md` da feature ativa\) \| posterior\]/);
+  assert.match(pt, /\*\*Polimento \(não bloqueia\)\*\*: \[achados LOW de uma rodada posterior, cada um com a evidência e a origem, ou nenhum\]/);
+  assert.match(pt, /Achados LOW viram tarefas só na primeira rodada de convergência\. Da segunda rodada em diante, um achado LOW novo é listado aqui e não ganha tarefa: não é lacuna e nunca muda o veredito\. Achados CRITICAL, HIGH e MEDIUM viram tarefas em toda rodada/);
+  assert.match(pt, /\(a lista de Polimento não é lacuna\)/);
+  // The method doc says the same.
+  const metodo = flat(fs.readFileSync(path.join(KIT_ROOT, "..", "docs", "metodo.md"), "utf8"));
+  assert.match(metodo, /Achados LOW viram tarefa só na primeira rodada de convergência da spec \(o `tasks\.md` ainda não tem fase de Convergência\); da segunda rodada em diante um achado LOW novo vai para a lista \*\*Polimento \(não bloqueia\)\*\* do `verification\.md`, não é lacuna e não impede o `converged\+verified`; achados CRITICAL, HIGH e MEDIUM viram tarefa em toda rodada/);
+});
+
+test("1.5.0 P5: the polish rule survives rendering on both targets and languages", () => {
+  for (const lang of LANGS) {
+    const { perTarget, files } = renderAll({ targets: ["claude", "codex"], lang });
+    for (const [target, root] of [["claude", ".claude/skills"], ["codex", ".agents/skills"]]) {
+      const converge = flat(perTarget[target].get(`${root}/redevkit-converge/SKILL.md`));
+      assert.match(converge, /LOW findings become tasks in the first round only: in a later round a new LOW finding is \*\*polish\*\*/, `${target} ${lang}`);
+      assert.doesNotMatch(converge, /\{\{/, `${target} ${lang}`);
+      assert.match(flat(perTarget[target].get(`${root}/redevkit-verify/SKILL.md`)), /from the second round on they are polish/, `${target} ${lang}`);
+    }
+    assert.match(files.get(".redevkit/templates/reports/verification.md"), lang === "en" ? /Polish \(not blocking\)/ : /Polimento \(não bloqueia\)/);
+  }
+});
+
+function* kitFiles(dir) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, e.name);
+    if (e.isDirectory()) yield* kitFiles(full);
+    else if (e.name.endsWith(".md")) yield full;
+  }
+}
+
+test("1.5.0 P6: no command of the kit runs a package at @latest; the plan resolves the version", () => {
+  const offenders = [];
+  for (const file of kitFiles(KIT_ROOT)) {
+    // The one allowed mention is the sentence that forbids it.
+    const lines = fs.readFileSync(file, "utf8").split("\n").filter((l) => l.includes("@latest") && !/\bnever\b.*`@latest`/i.test(l));
+    if (lines.length) offenders.push(`${path.relative(KIT_ROOT, file)}: ${lines[0].trim()}`);
+  }
+  assert.deepEqual(offenders, []);
+  const builder = section("skills/app-builder/SKILL.md", "## Versions", "## Where This Skill Fits");
+  assert.match(builder, /The plan resolves each `<version>` with `npm view <package> version` and records it in `plan\.md` and in `tech\.md` › Dependencies/);
+  assert.match(builder, /`<package>: version unresolved` with the command and its output/);
+  assert.match(builder, /never a fallback to `@latest`/);
+  const stage = read("commands/redevkit-plan/references/plan-stage.md");
+  assert.match(stage, /\*\*Versions:\*\* a scaffolder or code-copying command the plan names .* gets an exact version from `npm view <package> version`, recorded in `plan\.md` and `tech\.md` › Dependencies\. Never `@latest`/);
+});
+
+test("1.5.0 browser driver: the plan declares it by stack, the installed browser runs it, a failed install is SKIPPED", () => {
+  const stage = read("commands/redevkit-plan/references/plan-stage.md");
+  assert.match(stage, /\*\*Browser checks:\*\* when `spec\.md` or the quickstart has a check that needs a real browser and the project has no e2e tool, declare the driver as a dev dependency in `tech\.md`/);
+  assert.match(stage, /`@playwright\/test` when the project has a `package\.json`; `pytest-playwright` for Python; other stacks get none/);
+  assert.match(stage, /Never a browser download\. A project with an e2e tool keeps it\./);
+  const format = section("phases/redevkit-tasks/references/task-format.md", "### Checks that need a missing tool", "## Phase headings");
+  assert.match(format, /never download a browser binary \(`playwright install`\)\. If the driver cannot be installed, the check is `SKIPPED` with the install error as evidence; a driver that installed and fails is a failure/);
+  assert.match(read("skills/webapp-testing/SKILL.md"), /uses it with the browser already installed \(`channel: 'chrome'` or `'msedge'`\), never a downloaded one/);
+  assert.match(read("templates/en/memory/tech.md"), /Browser tests: `\[command, or none\]`/);
+  assert.match(read("templates/pt-BR/memory/tech.md"), /Testes de navegador: `\[comando, ou nenhum\]`/);
+  // r20: the kit's own smoke audit opens the installed Chrome or Edge too; no kit text downloads a browser.
+  for (const file of [...kitFiles(KIT_ROOT), path.join(KIT_ROOT, "audits", "playwright_runner.py")]) {
+    // Allowed: a sentence that forbids it ("never ... `playwright install`") and the runner's error matching.
+    const text = flat(fs.readFileSync(file, "utf8"));
+    for (const m of text.matchAll(/playwright install/g)) {
+      const around = text.slice(Math.max(0, m.index - 80), m.index + 40);
+      if (!/\bnever\b|in str\(exc\)|in message/i.test(around)) assert.fail(`${path.relative(KIT_ROOT, file)}: ...${around}...`);
+    }
+  }
+  assert.match(flat(read("skills/webapp-testing/SKILL.md")), /the page opens in the installed Chrome or Edge, never a downloaded browser/);
+});
+
+test("1.5.0 delegation: with the delegation tool available, a task is never run inline in the persona's role (r20 G)", () => {
+  assert.match(flat(read("phases/redevkit-orchestrate/SKILL.md")), /With delegation available, every task with an `@persona` is delegated\. Doing it yourself "in the persona's role" is not delegation/);
+  assert.match(flat(read("commands/redevkit-create/SKILL.md")), /With the delegation tool available, it never runs the tasks itself in the persona's role\./);
+});
+
+test("1.5.0 engine: create and enhance Read implement, orchestrate and the brief contract; briefs carry the routed references (r21 G)", () => {
+  for (const cmd of ["create", "enhance"]) {
+    assert.match(flat(read(`commands/redevkit-${cmd}/SKILL.md`)), /before the first task, Read `\{\{SKILL:redevkit-implement\}\}`, `\{\{SKILL:redevkit-orchestrate\}\}` and `\{\{SKILLDIR:redevkit-orchestrate\}\}\/references\/briefs\.md`, then follow them/i, cmd);
+  }
+  assert.match(flat(read("commands/redevkit-create/SKILL.md")), /A brief for a part that Domain Routing gives reference paths lists those paths, with the instruction to read them before changing code\./);
+});
+
+test("1.5.0 model-neutral: a delegation sets no model unless the user asks; no kit text names a model for personas", () => {
+  assert.match(flat(read("phases/redevkit-orchestrate/SKILL.md")), /Set no model on a delegation: each persona runs on the session's model\. Pass another model only when the user explicitly asks for subagents on it\./);
+  assert.match(flat(read("commands/redevkit-create/SKILL.md")), /The delegation sets no model: the persona runs on the session's model unless the user named another for subagents\./);
+  const offenders = [];
+  for (const file of kitFiles(KIT_ROOT)) {
+    // "WebM/Opus" is the audio codec, not a model.
+    const lines = fs.readFileSync(file, "utf8").split("\n").filter((l) => /\b(opus|sonnet|haiku|fable)\b/i.test(l.replace(/WebM\/Opus/g, "")) || /^model:\s*(?!inherit)/.test(l));
+    if (lines.length) offenders.push(`${path.relative(KIT_ROOT, file)}: ${lines[0].trim()}`);
+  }
+  assert.deepEqual(offenders, []);
+});
+
+test("1.5.0 MEMORY.md import: the Claude block warns that the import drops the frontmatter; memanager says to Read before changing", async () => {
+  const { renderAgentsBlock } = await import("../src/core/render.js");
+  for (const lang of LANGS) {
+    const claude = flat(renderAgentsBlock({ targets: ["claude"], lang }));
+    assert.match(claude, /The import below shows `MEMORY\.md` without its frontmatter: Read the file before changing it, edit it in place, never write it whole\. @\.redevkit\/memory\/MEMORY\.md/, lang);
+    const codex = flat(renderAgentsBlock({ targets: ["codex"], lang }));
+    assert.doesNotMatch(codex, /The import below/, `codex ${lang}: no import, no warning`);
+  }
+  assert.match(read("memory/redevkit-memanager/SKILL.md"), /On Claude Code the `@` import puts `MEMORY\.md` in context without its frontmatter, so Read the file itself before changing it/);
+});

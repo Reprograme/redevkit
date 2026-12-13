@@ -10,8 +10,8 @@
 | Core | React 19 | Server Components, New Hooks, Compiler |
 | Language | TypeScript | Strict Mode |
 | Styling | Tailwind CSS v4 | CSS-first configuration (No js config), Oxide Engine |
-| Animations | Framer Motion | Layout animations & gestures |
-| Icons | Lucide React | Lightweight SVG icons |
+| Animations | Motion (`motion`, import from `motion/react`) or native CSS | Layout animations & gestures |
+| Icons | One library, default `@phosphor-icons/react` | Allowed list and rules: `{{SKILLDIR:frontend-design}}/references/foundations.md` (3.C); no `lucide-react` unless asked for or already a dependency |
 | SEO | Metadata API | Native Next.js API (Replaces next-seo) |
 
 ---
@@ -110,6 +110,9 @@ export const metadata: Metadata = {
 
 ## Animation Patterns (Motion, formerly Framer Motion)
 
+Use `import { motion } from "motion/react"` inside `'use client'` leaf components (rules:
+`{{SKILLDIR:frontend-design}}/references/foundations.md` 3.A). Plain CSS covers simple fades.
+
 | Pattern | Usage | Implementation |
 |---------|-------|----------------|
 | Fade Up | Headlines, paragraphs | `const hidden = { opacity: 0, y: 20 }`, `const shown = { opacity: 1, y: 0 }`, then `initial={hidden} animate={shown}` |
@@ -124,7 +127,7 @@ export const metadata: Metadata = {
 1. Initialize Project:
 
    ```bash
-   npx create-next-app@latest my-site --typescript --tailwind --eslint
+   npx create-next-app@<version> my-site --typescript --tailwind --eslint
    # Select 'Yes' for App Router
    # Select 'No' for 'Would you like to customize the default import alias?'
    ```
@@ -132,7 +135,7 @@ export const metadata: Metadata = {
 2. Install Auxiliary Libraries:
 
    ```bash
-   npm install framer-motion lucide-react clsx tailwind-merge
+   npm install motion @phosphor-icons/react clsx tailwind-merge
    # clsx and tailwind-merge help handle dynamic classes better
    ```
 
@@ -143,7 +146,7 @@ export const metadata: Metadata = {
 
    @theme {
      --color-primary: #3b82f6;
-     --font-sans: 'Inter', sans-serif;
+     --font-sans: 'Your DESIGN.md font', system-ui, sans-serif; /* load it with next/font */
    }
    ```
 

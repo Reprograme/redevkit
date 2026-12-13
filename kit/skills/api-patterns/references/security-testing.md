@@ -41,6 +41,16 @@
 | Expiration | Timeout enforcement |
 | Invalidation | Logout effectiveness |
 
+### Browser and Passkey Testing
+
+| Check | What to Test |
+|-------|--------------|
+| CSP | Inline script without the per-response nonce is blocked; the nonce changes per response |
+| CSWSH | WebSocket handshake with a foreign or missing `Origin` is refused with 403 |
+| Fetch Metadata | Cross-site non-navigation request is refused before auth; one without `Sec-Fetch-Site` still meets the CSRF check |
+| Passkey step-up | A valid passkey of another account is rejected; `allowCredentials` is never empty |
+| Passkey challenge | A reused, expired or other-session challenge is rejected; an unknown credential ID returns 404 |
+
 ---
 
 ## Authorization Testing

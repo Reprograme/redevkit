@@ -92,6 +92,8 @@ locales/
 - Namespace translations by feature
 - Support pluralization
 - Handle date/number formats per locale
+- Pick the date type by meaning (instant, zoned event, calendar date) and name time zones by IANA id: [dates-times-temporal](references/dates-times-temporal.md)
+- Let Enter confirm IME composition: custom Enter-to-submit handlers ignore it while `event.isComposing` (`{{SKILLDIR:frontend-architecture}}/references/forms.md`)
 - Plan for RTL from the start
 - Use ICU message format for complex strings
 
@@ -99,6 +101,8 @@ locales/
 
 - Hardcode strings in components
 - Concatenate translated strings
+- Build ISO date strings by hand or store calendar dates as `Date`
+- Split names into first and last, or restrict names and addresses to Latin letters
 - Assume text length (German is 30% longer)
 - Forget about RTL layout
 - Mix languages in same file
@@ -112,6 +116,7 @@ locales/
 | Missing translation | Fallback to default language |
 | Hardcoded strings | Use a linter or the i18n audit below |
 | Date format | Use Intl.DateTimeFormat |
+| Time zones, DST, durations, non-Gregorian calendars | [dates-times-temporal](references/dates-times-temporal.md) (`Temporal` per the browser policy, else `Date` + `Intl`) |
 | Number format | Use Intl.NumberFormat |
 | Pluralization | Use ICU message format |
 

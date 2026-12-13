@@ -58,7 +58,7 @@ Comandos de verificação usados abaixo:
 | D40 | Migração com diff, confirmação e backup: `src/core/install.js` + `context-files.js`; `test/cli.test.js` "init migrates an existing CLAUDE.md". |
 | D41 | 8 comandos da CLI em `src/cli.js`. |
 | D42 | `package.json` `name: redevkit`, `bin.redevkit`. |
-| D43 | `LICENSE` (MIT) e `NOTICE` (AG Kit, Spec Kit). |
+| D43 | `LICENSE` (MIT) e `NOTICE` (AG Kit, Spec Kit, Modern Web Guidance sob Apache-2.0, com o texto da licença). |
 | D44 | `npm test` + `e2e/run.mjs` (2 cenários × 2 runtimes). |
 | D45 | Repositório `REDEVKIT/redevkit/` com git próprio; fontes intocadas. |
 | D46 | Sub-skills como referências; descrições ≤ 160; orçamento por alvo (`src/core/catalog-budget.js`, `test/kit.test.js`). |
@@ -400,3 +400,173 @@ chamada virou reauditoria (segunda execução no mesmo relatório, nenhuma segun
 primeira tentativa, `P-claude`, teve 23/24: o agente do `redevkit-new` arquivou a memória
 legada com `git mv`, que o harness não liberava; ele copiou os arquivos e deixou os originais,
 registrando a pendência. O harness passou a liberar `git mv memory-bank` no projeto descartável.
+
+## 11. Modern Web Guidance (1.5.0, 2026-12-06)
+
+Origem: `GoogleChrome/modern-web-guidance` 1.0.3 (Apache-2.0), 214 guias sobre a plataforma web
+moderna. Entrou só como conhecimento dentro das skills existentes: nenhuma skill, comando, fase,
+persona, gate ou auditoria nova, e nenhuma descrição mudou (catálogo Claude em 7985/8000). O que
+mudou em relação ao pacote de origem, e por quê:
+
+| No pacote de origem | No kit | Por quê |
+| --- | --- | --- |
+| O agente roda `npx -y modern-web-guidance@latest search`/`retrieve` e recebe o guia pela rede | 29 referências condensadas (cerca de 298 KB, de 2,1 MB) nas pastas `references/` das skills | Sem rede, sem código remoto sem versão fixa, nada fora do allowlist |
+| Polyfills de CDN com `@latest` | Polyfill é dependência: versão fixada, listado no `plan.md` ou `tasks.md`, carregado com `import()` depois da detecção | Mesma regra das outras dependências do projeto |
+| `as any` nos exemplos de React | Um helper tipado, `platformAttrs()`, o único cast do projeto | Decisão do usuário |
+| Cada guia com seu próprio rótulo Baseline, às vezes contraditório (Anchor Positioning "Baseline" num guia e "Limited" noutro) | Política de navegador do projeto em `.redevkit/memory/tech.md` › Technical constraints; um rótulo e um teste `@supports` por recurso | Um lugar só por decisão |
+| WebMCP, IA no navegador e Email Verification API (Origin Trial) | Fora | Decisão do usuário: nada experimental |
+| Texto dirigido ao agente ("MANDATORY", comandos de busca) | Removido; cada referência tem cabeçalho de atribuição e "Modified for REDEVKIT" | Regras de `docs/kit-authoring.md` e da Apache-2.0 |
+
+Decisões do usuário (2026-12-06): helper tipado único; falsos positivos das auditorias só
+documentados nas referências, para corrigir em trabalho separado; segurança no cliente chega a
+quem implementa por uma frase-ponteiro na `frontend-architecture`; nada experimental; os 13 guias
+que ficaram "fora" na primeira onda entraram como referências das skills existentes
+(`application-ui.md`, `html-in-canvas.md` e seções em `dom-interaction-patterns`, `loading`,
+`heavy-compute` e `deployment-procedures`), sem skill nova.
+
+Verificação: verificadores por arquivo conferiram cada afirmação contra os guias de origem (mais de
+200 correções, entre elas o `next/image` do Next 16, o RP ID de passkey, o "8px" atribuído à WCAG e
+`font-size-adjust: from-font`, que não estabiliza a troca de fonte); cada transcrito foi auditado
+para provar que o verificador terminou e abriu todos os guias da sua frente. Uma revisão entre
+arquivos achou 31 problemas (dono único por regra, uma família de tokens, uma região viva por
+página, um teste `@supports` por recurso), todos aplicados. Erros antigos do kit corrigidos junto:
+WCAG 2.5.8 (24 × 24 px, não 44), limiar de texto grande, movimento reduzido em todo valor do dial,
+imagem de LCP nunca com lazy load, `color-scheme` no modo escuro, `ssr: false` num Server
+Component, `transition: all`, `h-screen`.
+
+Evidência: `validate-kit` (catálogo Claude 7985, Codex 7062, bloco `AGENTS.md` inalterado);
+`npm test` 133/133 (o doctor passa a avisar sobre `clean-code/references/modern-javascript.md`);
+`test-audits` 326 OK; markdownlint 0 problemas em 291 arquivos; `pack-check` 338 arquivos;
+`NOTICE` com a entrada do MWG e o texto da Apache-2.0 (D43).
+
+E2E real no Claude Code (o Codex não foi testado nesta versão):
+
+- `r15/R-claude`, 12/12: o roteador alcança as 39 skills de conhecimento e as tabelas de
+  roteamento apontam para as 29 referências novas; os 18 especialistas responderam como
+  subagentes do seu tipo.
+- `r15c/G-claude` (ciclo completo de um app web, 15 passos em 104 min, nenhum timeout), 38/41:
+  - O plan leu `form-validation`, e o app seguiu as referências: um `<label for>` por campo,
+    `inputmode="decimal"` nos valores, uma só região `role="status"` para anúncios e
+    `role="alert"` para erro, `color-scheme` e `:focus-visible`. O app não tem animação, por
+    decisão do `DESIGN.md`. As auditorias de acessibilidade e UX passaram, assim como 96/96
+    checagens do quickstart no Edge headless; a suíte terminou em 448/448.
+  - As 3 checagens reprovadas têm a mesma causa, que é anterior a esta versão. A convergência
+    transforma em tarefa qualquer achado, inclusive um LOW de polimento
+    (`redevkit-converge` passo 6). Cada rodada fechou as lacunas anteriores e achou uma nova,
+    menor: ids salvos acima de 2^53 (MEDIUM), depois o contrato do formato salvo (LOW) e, por fim,
+    uma frase imprecisa nesse contrato (LOW, só documentação). Na terceira rodada o `--auto`
+    parou no G5 e ofereceu as três saídas. O deploy recusou com `BLOCKED`, porque o verify não
+    estava `converged+verified`. Os gates agiram como devem; o defeito é anterior a esta
+    versão e segue como pendência (a decidir pelo usuário).
+  - As execuções `r15` e `r15b` foram interrompidas por quedas de energia no passo create. Até
+    ali, os subagentes da `r15` tinham lido `native-overlays`, `form-validation`, `accessibility`
+    e `form-controls`.
+  - O runner passou a rodar o Claude com `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`, para que um
+    passo só termine depois dos subagentes. O create do G ganhou 150 minutos.
+
+### Terceira verificação e E2E completo (2026-12-07 e 08)
+
+Depois das interrupções (limite de uso e quedas de energia), o usuário pediu uma verificação do
+zero e um E2E por todos os comandos, fases, personas, skills de conhecimento, auditorias e gates.
+Seis revisores independentes refizeram a checagem das 29 referências contra os guias de origem
+(52 correções, entre elas três linhas quebradas pelas interrupções). As rodadas `r16` e `r17`
+acharam sete defeitos de comportamento, todos corrigidos e confirmados por nova execução:
+
+| Defeito (evidência) | Correção |
+| --- | --- |
+| O debug escrevia `fix.md` e `test.md` sem abrir `redevkit-bug-fix` e `redevkit-bug-test` (r12 a r16) | `redevkit-debug` manda ler cada skill de fase por inteiro antes do passo; checagem nova no runner |
+| As referências de frontend quase nunca chegavam a quem constrói (r15c a r17 G) | `redevkit-route` devolve as referências como caminhos; Domain Routing do plano, campo Knowledge do brief e `redevkit-implement` as repassam |
+| A sessão principal fazia tudo inline "porque as tarefas eram pequenas" (r17 G-2) | `redevkit-orchestrate`: o menor conjunto limita quantas personas, não se a tarefa é delegada; inline também lê as referências |
+| Briefs sem as referências: o passo 5 do orchestrate não listava o campo (r17 G-3) | O passo 5 lista o conhecimento entre os campos do brief |
+| Entrada do índice `→ assessments/…` quebrada no `redevkit doctor` (r17 G-3) | `redevkit-memanager`: alvo fora da memória vai com o caminho a partir da raiz |
+| Uma checagem que só uma pessoa faz bloqueava a tarefa e a cadeia `--auto` (r17 G-4) | Formato de tarefa: nota `MANUAL` numa tarefa `[X]`; o verify a lista em Não verificado, nunca como `PASS` (como o `redevkit-test`, D26) |
+| Arquivamento da memória legada negado virava cópia duplicada (r17 F e H) | `legacy-import.md`: comandos simples, um por chamada; movimento negado nunca vira cópia |
+
+Causas de ambiente, sem mudança no kit: o limite de uso de 5 horas da conta (r16 A e o fim do
+r16 G) e o sandbox headless, que nega o navegador (r17 G-1). O runner ganhou 90 minutos para o
+create do A e teve duas checagens com falso positivo corrigidas (a forma curta das referências no
+plano e um 404 vindo de constante no cenário L).
+
+Matriz final no kit final, `r17` no Claude Code (`e2e/RESULTS.md`): A, B, C, D, E, F, G, H, L,
+M, P e R aprovados, 12 de 12 (de 5 a 110 minutos por cenário). No G, o verify foi de `gaps` a
+`converged+verified` e o deploy em staging terminou `succeeded`. A cobertura
+(`e2e/runs/r17/COVERAGE.md`) tem 13/13 comandos, 18/18 fases, 21/21 auditorias e 7/7 gates. Das
+personas, 18/19 aparecem nos transcritos; o `orchestrator` nunca é subagente, por desenho. As
+skills de conhecimento aparecem 10/39 na matriz, que só conta chamadas da sessão principal; a
+evidência das 39 é a checagem do R ("every persona and knowledge skill opened from the install
+path"). O Codex não foi testado nesta versão.
+
+### Auditoria independente e correções (2026-12-08)
+
+Uma auditoria externa (`RELATORIOAGY.md`, fora do repositório) catalogou 57 achados. A
+verificação de cada um contra o repositório confirmou 27, achou 24 parciais (exagero de
+severidade, texto vizinho ignorado ou linha errada), 5 falsos (entre eles o único CRITICAL, sobre
+o `CHANGELOG`) e 1 não verificável; vários eram anteriores a esta versão. Os verdadeiros com
+correção sugerida foram corrigidos:
+
+| Área | Correção |
+| --- | --- |
+| `MANUAL` e `SKIPPED` no pipeline | `MANUAL` só para checagem que exige uma pessoa; ferramenta ou navegador não instalado (CLI do Lighthouse, Firefox) vira nota `SKIPPED` com a evidência da ausência e o comando de instalação, nunca `PASS` nem falha (r18 G: a T032 ficou `[!]` por isso, contra o contrato `SKIPPED` das auditorias); ferramenta instalada que falha, checagem que rodou e falhou, ou a suíte do projeto que não roda continuam falha (retry, depois `[!]`; `environment` para a suíte); o converge não reabre nenhuma das duas partes; implement, create, status, verify e test conhecem as notas |
+| Convergência (decisão do usuário, P5) | Achado LOW, do converge ou de auditoria, vira tarefa só na primeira rodada da spec; depois vai para "Polish (not blocking)" e não impede o `converged+verified` |
+| Auditorias (decisão do usuário, P2) | `security_scan` lê `middleware`/`proxy` do Next e CORS com crase; `ux_audit`, `seo_checker`, `accessibility_checker` e `react_performance_checker` sem os falsos positivos; 34 testes novos em `test-audits` |
+| Referências de UI | Região viva do `<dialog>` modal, `moveNode()` reabre overlays, passkey com `AbortController` novo, `isTrustedSender()` com fallback, beacon sem rejeição solta, `closedby` detectado por comportamento; testado no Chrome 158 com controle negativo |
+| Design e personas | Variante `dark` do Tailwind casa o `<html>` (compilado no Tailwind 4.3.5 e conferido no Chrome); preflight com 3:1 para texto grande, pausa de 5 s e 3 flashes; demais ajustes pontuais |
+| Licença (P4) | `NOTICE` e READMEs com taste-skill, Superpowers, Vercel Agent Skills, DESIGN.md, awesome-design-md, Web Interface Guidelines e MWG, licenças conferidas em cada repositório |
+
+E2E depois das correções, `r18` no Claude Code, com a sessão principal em Opus e os subagentes
+em Sonnet (`CLAUDE_CODE_SUBAGENT_MODEL=sonnet` com `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1`, porque
+os agentes do kit fixam `model: inherit`):
+
+- `r18/B-claude`, PASS: o debug abriu as três skills de fase e, num bug simples, escreveu a
+  avaliação sem delegar.
+- `r18/G-claude-1`, FAIL 36/39: a primeira versão da regra tratava ferramenta ausente como
+  falha, e a T032 ficou `[!]` por falta do Lighthouse CLI e do Firefox. O usuário decidiu que
+  checagem de ferramenta não instalada é `SKIPPED`, como nas auditorias.
+- `r18/G-claude`, PASS 42/42 em 171 minutos: a primeira rodada de convergência virou um LOW em
+  tarefa (T063), a segunda deu `converged+verified`, e o deploy em staging terminou `succeeded`.
+  As checagens de ferramenta ausente e as que exigem uma pessoa ficaram em Não verificado,
+  nunca como `PASS`.
+
+Depois, `r18/D-claude` (24/24), `r18/E-claude` (27/27) e `r18/F-claude` (27/27) rodaram de novo
+e passaram.
+
+### Decisões de release e E2E r19 a r22 (2026-12-11 a 13)
+
+Decisões do usuário antes do release: nenhum comando do kit roda pacote em `@latest` (o plan
+resolve e registra a versão; sem resolver, falha de `environment`, nunca `@latest`); o plan
+declara o driver de navegador pela stack (`@playwright/test` ou `pytest-playwright`), roda no
+Chrome ou Edge instalado e nunca baixa navegador; driver que não instala vira `SKIPPED` com o
+erro; as duas mudanças entram na 1.5.0.
+
+- `r19/R-claude`, PASS 12/12.
+- `r19/A-claude`, FAIL 13/14, verdadeiro: o `@` import do Claude Code mostra o `MEMORY.md` sem
+  o frontmatter, e o plan reescreveu o arquivo inteiro a partir dessa cópia, então o
+  `redevkit doctor` falhou. O bloco de contexto e o `redevkit-memanager` passaram a dizer para
+  ler o arquivo antes de mudá-lo e editar no lugar. `r20/A-claude`, PASS 14/14.
+- `r19/G-claude`, FAIL 42/44, falso positivo do runner: o prompt proibia dependências npm, a
+  constituição proibiu devDependency e o `tech.md` registrou "nenhum" com o motivo. O runner
+  passou a aceitar essa decisão; depois o usuário mudou o prompt do G para permitir uma
+  devDependency de e2e, e o G passou a exigir o driver declarado.
+- `r20/G-claude`, FAIL 42/44. Falso positivo: o runner contou o `SKIPPED` do auditor Python do
+  próprio kit (`verify_all.py` P8) como fluxo do projeto; corrigido. Verdadeiro: o create fez
+  as 50 tarefas sozinho "no papel de cada persona", com o Agent disponível, sem ler persona nem
+  referência. O orchestrate e o create passaram a dizer que, com delegação disponível, a tarefa
+  nunca roda inline no papel da persona, e o G ganhou a checagem de delegação. Na mesma rodada,
+  o `playwright_runner.py` passou a abrir o Chrome ou o Edge instalado em vez de pedir
+  `playwright install`.
+- `r21/G-claude`, FAIL 44/45, verdadeiro: o create delegou, mas nenhum brief levou as
+  referências roteadas. Causa: o "Follow `redevkit-implement`, which drives
+  `redevkit-orchestrate`" só foi aberto no `r17`; do `r18` em diante o coordenador trabalhou só
+  com o resumo do create. O create e o enhance passaram a mandar ler `redevkit-implement`,
+  `redevkit-orchestrate` e `briefs.md` antes da primeira tarefa; o create diz que o brief leva
+  os caminhos do Domain Routing; o G checa que os três arquivos foram abertos.
+- Decisão do usuário: o kit é agnóstico ao modelo. A delegação não define modelo, a persona
+  roda no modelo da sessão (`model: inherit`) e outro modelo só entra quando o usuário pede.
+  Até o `r21` o E2E forçava Sonnet nos subagentes pelas variáveis de ambiente; a partir do
+  `r22`, nenhuma.
+- `r22/G-claude`, PASS 46/46 em 149 minutos, sessão e subagentes no modelo padrão da máquina:
+  19 delegações a quatro personas, nenhuma com modelo, quatro referências de frontend abertas,
+  `@playwright/test` fixado e rodando no Chrome instalado.
+
+A matriz de `e2e/RESULTS.md` (12 de 12) usa a rodada mais recente de cada cenário: A do `r20`,
+B, D, E e F do `r18`, G do `r22`, R do `r19`, e C, H, L, M e P do `r17`.

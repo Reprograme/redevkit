@@ -22,3 +22,8 @@ Important:
 ├── Use short expiry + refresh tokens
 └── Never store sensitive data in JWT
 ```
+
+## Passkeys
+
+Hand-written WebAuthn flows (registration, sign-in, step-up, management): [passkeys](passkeys.md).
+Scaffolding with Auth.js passkeys (the Next SaaS template) stays valid.

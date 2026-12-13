@@ -139,6 +139,11 @@ Don't inline long validation inside a component.
 
 Keep schemas in `*.schema.ts` next to the form they validate.
 
+The schema stays the source of the rules and the server validates again. Native attributes
+(`required`, `type`, `minlength`, `pattern`, `autocomplete`) mirror it so the browser's own UI,
+autofill and keyboards work: markup in [forms](references/forms.md), error timing and
+announcement in [form-validation](references/form-validation.md).
+
 ---
 
 ## 9. Naming
@@ -236,8 +241,92 @@ Colocate (`useBooking.test.ts` next to `useBooking.ts`) or keep `tests/unit` + `
 
 - Use `<button>` for actions, not `<div onClick>`.
 - Every input has a label; every image has `alt`.
-- Modals support keyboard escape + focus trap.
+- Modals support keyboard escape + focus trap. A `<dialog>` opened with `showModal()` already
+  does both: do not add a manual focus trap ([native-overlays](references/native-overlays.md)).
 - Forms surface errors clearly.
+- Prefer the native element or declarative API (`<dialog>`, `popover`, `<details name>`) before
+  a JavaScript widget. The floor (the WCAG 2.2 AA criteria most often broken, focus, live
+  regions, forced colors, text scale) is in [accessibility](references/accessibility.md).
+
+---
+
+## Platform APIs in frameworks
+
+The references below are written in plain HTML, CSS and JavaScript. In React, Next or Vue:
+
+- **Imperative calls** (`showModal()`, `showPopover()`, `startViewTransition()`) go through a
+  ref, in an effect or an event handler, never during render. Never move nodes the framework
+  renders (`moveBefore()` included): change the keyed data
+  ([dom-interaction-patterns](references/dom-interaction-patterns.md)).
+- **IDs and anchor names are per instance**: `useId()` in React or a generated id in Vue for
+  `id`, `commandfor`, `popovertarget`, `aria-*` pairs and `anchor-name`. Never hard-code an id
+  in a reusable component. `anchor-name` needs a dashed ident, so strip other characters:
+  `` `--a${useId().replace(/[^\w-]/g, "")}` ``.
+- **Global CSS**: rules for the whole document (`:root`, `html`, `::view-transition-*`,
+  `@view-transition`, `@property`) go at the top level of a global stylesheet: CSS Modules
+  reject selectors without a local class (Next.js reports "Selector is not pure"), and `@scope`
+  limits rules to a subtree. `@starting-style` on a component's own classes works in a module
+  too; placement: `{{SKILLDIR:frontend-design}}/references/platform-motion.md`.
+- **SSR**: guard `window`, `document`, `HTMLElement` and feature detection (`CSS.supports()`)
+  so they run only on the client.
+- **Attributes the installed React types do not declare** (often `command`, `commandfor`,
+  `interestfor`, `closedby`, `switch`): never `as any`. Check the installed types first: newer
+  versions declare some of them, sometimes in camelCase, and the declared form wins (for
+  example, `@types/react` 19.3 declares `closedby` on `<dialog>` and `popoverTarget`). For the
+  rest, spread one typed helper, the only cast in the project, and delete a key once the types
+  declare it:
+
+  ```tsx
+  // lib/platform-attrs.ts
+  import type { HTMLAttributes } from "react";
+
+  export type PlatformAttrs = {
+    command?: string;
+    commandfor?: string;
+    interestfor?: string;
+    closedby?: "any" | "closerequest" | "none";
+    switch?: "";
+  };
+
+  export const platformAttrs = (attrs: PlatformAttrs) =>
+    attrs as unknown as HTMLAttributes<HTMLElement>;
+
+  // <button {...platformAttrs({ command: "show-modal", commandfor: dialogId })}>Delete</button>
+  ```
+
+  Vue templates pass unknown attributes through; Angular binds them with `[attr.commandfor]`.
+- **Polyfills are dependencies**: install one with the project's package manager at a pinned
+  version only when `plan.md` or `tasks.md` lists it, and load it with `import("<package>")` in
+  client code after feature detection fails. Otherwise ship the degraded behavior the reference
+  describes and return the polyfill as a recommendation. Never a CDN URL, never `@latest`.
+- **Tests**: jsdom and similar DOM emulations lack `showModal()`, popover, anchor positioning
+  and View Transitions. Test these components in a real browser (component or E2E tests), on
+  the native path and, for features outside Baseline Widely available, on the fallback path.
+
+---
+
+## References
+
+Read the reference that matches the task, after `DESIGN.md` and the browser support policy in
+`.redevkit/memory/tech.md` › Technical constraints. They are knowledge, not gates: the user's
+request, `DESIGN.md` and `tech.md` win.
+
+| Reference | When to read |
+| --- | --- |
+| [native-overlays](references/native-overlays.md) | Dialogs, popovers, menus, dropdowns, tooltips, hovercards, drawers, toasts |
+| [native-widgets](references/native-widgets.md) | Accordion, tabs, navbar, breadcrumbs, card, carousel, copy button, scrollspy |
+| [dom-interaction-patterns](references/dom-interaction-patterns.md) | Moving an element without losing state, drag and drop, reorder and sort, sortable and responsive tables, swipe actions, arrow-key spatial navigation, text highlights |
+| [forms](references/forms.md) | Form markup, autofill (sign-in, sign-up, address, payment), one-time codes, Enter to submit |
+| [form-validation](references/form-validation.md) | When to show errors, required fields, error announcement |
+| [form-controls](references/form-controls.md) | Checkbox, switch, slider, custom select, auto-sizing fields, autofill highlight, progress, spinner |
+| [accessibility](references/accessibility.md) | Semantic HTML, WCAG 2.2 AA floor, focus, live regions, text scale |
+| [web-components](references/web-components.md) | Custom elements, shadow DOM, styling, form-associated elements, pre-rendering |
+| [application-ui](references/application-ui.md) | Application chrome: menu bar, toolbar, drill-down navigation, onboarding tours |
+
+Client-side security lives elsewhere: untrusted HTML in
+`{{SKILLDIR:vulnerability-scanner}}/references/dom-xss.md`; CSP, headers and origin checks in
+`{{SKILLDIR:vulnerability-scanner}}/references/browser-hardening.md`; passkeys in
+`{{SKILLDIR:api-patterns}}/references/passkeys.md`.
 
 ---
 

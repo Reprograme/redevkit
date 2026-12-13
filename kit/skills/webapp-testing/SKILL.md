@@ -26,11 +26,16 @@ Run `.redevkit/audits/playwright_runner.py <url>` with the Python interpreter de
 | `--screenshot` | Also save a screenshot |
 | `--a11y` | Run lightweight accessibility checks |
 
-- Requires the Python package and a browser: `pip install playwright` then
-  `python -m playwright install chromium`.
-- No Python or no Playwright: record `SKIPPED (no Python)` or `SKIPPED (Playwright not
-  installed)` and use the project's own e2e command (`npx playwright test`, Cypress...).
+- Requires the Python package (`pip install playwright`); the page opens in the installed
+  Chrome or Edge, never a downloaded browser.
+- No Python, no Playwright or no Chrome or Edge: record `SKIPPED (no Python)`, `SKIPPED
+  (Playwright not installed)` or `SKIPPED (no installed Chrome or Edge)` and use the project's
+  own e2e command (`npx playwright test`, Cypress...).
 - The app must be running; `{{CMD:redevkit-preview}}` starts it.
+- A project whose `tech.md` declares a browser driver (`@playwright/test`, `pytest-playwright`)
+  uses it with the browser already installed (`channel: 'chrome'` or `'msedge'`), never a
+  downloaded one. Without a driver, a flow that needs one is `SKIPPED (tool missing:
+  Playwright)` with the install command in the note.
 
 ## 3. Deep Audit Approach
 
@@ -77,6 +82,10 @@ Run `.redevkit/audits/playwright_runner.py <url>` with the Python interpreter de
 | Web-first assertions (auto-wait) | No flaky fixed sleeps |
 | Clean state per test | Independent tests |
 | Avoid implementation details | Test user behavior |
+| Keyboard-only pass on critical flows (Tab, Shift+Tab, Enter, Space, Esc) | Automated checks miss operability and obscured focus |
+| Treat an a11y audit (axe, Lighthouse) as a floor | A perfect score is not WCAG conformance: `{{SKILLDIR:frontend-architecture}}/references/accessibility.md` |
+| Newer platform features tested on both paths (native and fallback) | Engines without the feature get the fallback; DOM emulations lack many of these APIs, so run in a real browser |
+| Form errors asserted after interaction: none on load or Tab-through; shown, `aria-invalid="true"` and described after edit plus blur or a failed submit; cleared on fix | `:user-invalid` timing is the contract; check it in a real browser |
 
 ## 6. Playwright Principles
 
@@ -135,7 +144,7 @@ tests/
 ## 10. CI Integration
 
 1. Install dependencies.
-2. Install browsers (`npx playwright install --with-deps`).
+2. Use the browser the CI image already has (`channel: 'chrome'`), never `playwright install`.
 3. Run tests.
 4. Upload artifacts (traces, screenshots).
 

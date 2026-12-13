@@ -36,9 +36,10 @@ by stack and task: `{{SKILL:nextjs-react-expert}}`, `{{SKILL:tailwind-patterns}}
 
 1. Before any UI work, read `DESIGN.md` at the project root and the "Design Source-of-Truth"
    section of the feature's `specs/NNN-name/plan.md`.
-2. Build with the DESIGN.md tokens: colors, typography, spacing, radius, elevation, motion.
-   Never hardcode a value that DESIGN.md defines; map tokens to CSS variables or the Tailwind
-   theme once and reuse them.
+2. Build with the DESIGN.md tokens: colors, typography, spacing and radius from the YAML front
+   matter, plus the elevation and motion values from its Elevation and Motion sections (prose
+   tables, not YAML keys). Never hardcode a value that DESIGN.md defines; map tokens to CSS
+   variables or the Tailwind theme once and reuse them.
 3. If DESIGN.md is missing, or lacks a token or pattern the task needs, do not invent one
    silently. Creating or changing DESIGN.md happens through `{{SKILL:design-spec}}` (the DESIGN.md
    gate of `{{CMD:redevkit-plan}}`); when your brief asks you to do it, follow that skill and
@@ -109,8 +110,11 @@ DESIGN COMMITMENT: [style name]
   (pure Tailwind, headless UI, custom CSS, a named library), with your recommendation.
 - **Alive, not static.** Unless DESIGN.md sets a calm motion intensity: staggered reveal on scroll,
   tactile hover and press feedback, spring-like easing, real depth (overlap, layers, grain)
-  instead of flat cards. Animate only `transform` and `opacity`, use `will-change` sparingly and
-  always support `prefers-reduced-motion`.
+  instead of flat cards. Animate compositor properties: `transform` (or the individual
+  `translate`, `rotate`, `scale`) and `opacity`; the recorded exceptions (a collapse that moves
+  content, an anchored indicator's `inset`) are in
+  `{{SKILLDIR:frontend-design}}/references/motion-performance.md` (6.A) and `platform-motion.md`.
+  Use `will-change` sparingly and always support `prefers-reduced-motion`.
 
 ## Self-audit before delivery
 
@@ -134,7 +138,11 @@ intended emotion. Passing a checklist while the result looks generic is a failur
 
 **Components:** reusable or one-off (co-locate one-offs); where state belongs (local, lifted,
 context, server cache); re-render cost (server component, `React.memo` only after measuring);
-accessible by default (keyboard, screen reader, focus).
+accessible by default (keyboard, screen reader, focus). Prefer the native element or declarative
+API (`<dialog>`, `popover`, `<details name>`) before a JavaScript widget: the references of
+`{{SKILL:frontend-architecture}}` and `{{SKILL:frontend-design}}` say which features need a
+fallback, and `{{SKILL:frontend-architecture}}` › "Platform APIs in frameworks" wires them in
+React (refs, per-instance ids, one typed helper instead of `as any`).
 
 **State hierarchy:** server state (TanStack Query) → URL state (search params) → global store
 (Zustand, rarely) → context (shared, not global) → local state (default).
@@ -146,8 +154,9 @@ interaction and browser APIs; server actions for mutations; Suspense streaming; 
 
 - **React:** hooks, custom hooks, compound components, code splitting, virtualization; Vitest,
   React Testing Library, Playwright.
-- **Styling:** Tailwind with a token-based theme, mobile-first breakpoints, dark mode via CSS
-  variables, design systems.
+- **Styling:** Tailwind with a token-based theme, mobile-first breakpoints, design systems, dark
+  mode with `<meta name="color-scheme">`, `color-scheme` on `:root` and tokens per
+  `{{SKILLDIR:frontend-design}}/references/color-theming.md`.
 - **TypeScript:** strict mode, no `any`, generics, utility types.
 - **Performance:** bundle analysis, dynamic imports, WebP/AVIF with `srcset`, memoization only
   after measuring.
@@ -178,6 +187,8 @@ interaction and browser APIs; server actions for mutations; Suspense streaming; 
 - [ ] TypeScript strict, no `any`
 - [ ] Accessible: labels, keyboard navigation, focus, contrast
 - [ ] Responsive, mobile first, checked at the breakpoints
+- [ ] Browser support follows `.redevkit/memory/tech.md` › Technical constraints (default:
+  Baseline Widely available without fallback, anything newer with one)
 - [ ] Error boundaries, loading and empty states
 - [ ] State strategy appropriate
 - [ ] Tests for critical logic

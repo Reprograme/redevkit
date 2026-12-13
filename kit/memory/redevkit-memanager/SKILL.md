@@ -68,7 +68,10 @@ updated: 2026-11-06
 ## Index format
 
 - One entry per line: `- [type] summary → file.md`, summary at most 150 characters, target
-  relative to `.redevkit/memory/` (`project.md`, `topics/payments.md`).
+  relative to `.redevkit/memory/` (`project.md`, `topics/payments.md`). A target outside the
+  memory folder is written from the project root, in full:
+  `.redevkit/assessments/<slug>/decision.md`, `specs/NNN-name/spec.md`, never
+  `assessments/<slug>/decision.md`.
 - **Core:** one fixed line per core file. Rewrite it in place to keep its status current;
   never add or remove Core lines.
 - **User, Feedback, Project, Reference:** one line per fact or group of facts, in the section
@@ -194,7 +197,9 @@ do nothing here: the new command offers amend, resync or exit.
 - `MEMORY.md`: refresh the Core lines whose status changed; add index lines for new facts.
 - Change memory files in place with the file-editing tool; never regenerate a whole file from
   memory. Every file keeps its frontmatter, `MEMORY.md` included: after a write, its first
-  line is still `---`.
+  line is still `---`. On Claude Code the `@` import puts `MEMORY.md` in context without its
+  frontmatter, so Read the file itself before changing it: a whole-file write from the
+  imported copy drops the frontmatter and fails `redevkit doctor`.
 - Set `updated` in every file written, run **prune** on them, emit the 💾 line.
 
 **One fact** ("remember this"):

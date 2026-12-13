@@ -59,6 +59,23 @@ Style variants (read only when the brief calls for them):
 | [style-minimalist](references/style-minimalist.md) | Clean, editorial, monochrome minimalism |
 | [style-brutalist](references/style-brutalist.md) | Raw industrial / terminal, data-heavy |
 
+Platform techniques (read only when the task needs them; the dials and `DESIGN.md` still decide
+what to build, these say how to build it on the native web platform; browser support follows
+`.redevkit/memory/tech.md` › Technical constraints):
+
+| Reference | When to read |
+| --- | --- |
+| [platform-motion](references/platform-motion.md) | Entry and exit animation, top layer, easing, staggers, animating to `auto`, tab underlines, pointer spotlight reveal |
+| [view-transitions](references/view-transitions.md) | Animated page and state changes, same-document and cross-document |
+| [scroll-effects](references/scroll-effects.md) | Scroll-driven reveals, parallax, scrollytelling, scroll snap feedback, panning |
+| [scroll-and-overflow](references/scroll-and-overflow.md) | Sticky, shrinking and hide-on-scroll headers, scroll progress, scroll affordances, pull to reveal, overflow clipping, text overflow |
+| [color-theming](references/color-theming.md) | Palettes, dark mode and its toggle, contrast, forced colors, browser UI and scrollbar colors |
+| [type-rendering](references/type-rendering.md) | Line breaking, alignment, text decorations, font fallbacks without layout shift |
+| [effects-shapes](references/effects-shapes.md) | Shapes, cutouts, masks, textures, blends, shaped borders and outlines |
+| [modern-css](references/modern-css.md) | CSS architecture, `:has()`, state and content-based styling, `@supports`, less repetition |
+| [responsive-layout](references/responsive-layout.md) | Layout systems, container queries, fluid scaling, form factors |
+| [html-in-canvas](references/html-in-canvas.md) | Real HTML drawn into a canvas: shader effects, image or video export, 3D scenes, exposing canvas content (Limited, Chromium only) |
+
 ## 0. BRIEF INFERENCE (Read the Room Before Anything Else)
 
 Before touching code or tweaking dials, **infer what the user actually wants**. Most LLM design output is bad because the model jumps to a default aesthetic instead of reading the room.
@@ -137,13 +154,17 @@ Use these (or user-overridden values) as global variables. Cross-references thro
 This skill is NOT for:
 
 - Dashboards / dense product UI / admin panels (use Fluent, Carbon, Atlassian, or Polaris from Section 2.A).
-- Data tables (use TanStack Table or AG Grid).
+- Data tables (use TanStack Table or AG Grid; a small sortable `<table>` when the plan lists no library: `{{SKILLDIR:frontend-architecture}}/references/dom-interaction-patterns.md`).
 - Multi-step forms / wizards (use Form-specific patterns; this skill won't make them better).
 - Code editors (use Monaco / CodeMirror with their official skinning).
 - Native mobile (use Apple HIG / Material directly).
 - Realtime collab UIs (presence, cursors, OT-aware - different problem class).
 
 If the brief is one of the above, **say so explicitly**, point to the right tool, and only apply this skill's marketing-page / about-page / landing-page parts to the surfaces where they apply.
+
+Interactive product UI built on the platform (dialogs, menus, popovers, widgets, forms, form
+controls, accessibility, Web Components) is covered by the references of
+`{{SKILL:frontend-architecture}}`.
 
 ## Pre-Flight
 

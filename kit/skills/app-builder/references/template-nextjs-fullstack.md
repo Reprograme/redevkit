@@ -77,7 +77,7 @@ project-name/
 1. Initialize Project:
 
    ```bash
-   npx create-next-app@latest my-app --typescript --tailwind --eslint
+   npx create-next-app@<version> my-app --typescript --tailwind --eslint
    # Select Yes for App Router
    # Select No for src directory (optional, this template uses src)
    ```
@@ -97,7 +97,7 @@ project-name/
 
    @theme {
      --color-primary: oklch(0.5 0.2 240);
-     --font-sans: "Inter", sans-serif;
+     --font-sans: "Your DESIGN.md font", system-ui, sans-serif; /* load it with next/font */
    }
    ```
 

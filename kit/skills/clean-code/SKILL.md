@@ -79,6 +79,7 @@ description: Pragmatic coding standards - clear names, small functions, no over-
 | Deep nesting | Guard clauses |
 | Magic numbers | Named constants |
 | God functions | Split by responsibility |
+| Hand-rolled clone, sorted copy, grouping, timeout or query parsing | Native primitive per [modern-javascript](references/modern-javascript.md), including when to keep the old one |
 
 ---
 

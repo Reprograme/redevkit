@@ -30,7 +30,7 @@ Quick-start scaffolding for new projects. **Read the matching template only.**
 | --- | --- | --- |
 | [nextjs-fullstack](references/template-nextjs-fullstack.md) | Next.js + Prisma | Full-stack web app |
 | [nextjs-saas](references/template-nextjs-saas.md) | Next.js + Stripe | SaaS product |
-| [nextjs-static](references/template-nextjs-static.md) | Next.js + Framer Motion | Landing page |
+| [nextjs-static](references/template-nextjs-static.md) | Next.js + Motion | Landing page |
 | [nuxt-app](references/template-nuxt-app.md) | Nuxt 4 + Pinia | Vue full-stack app |
 | [express-api](references/template-express-api.md) | Express + JWT | REST API |
 | [python-fastapi](references/template-python-fastapi.md) | FastAPI | Python API |
@@ -41,6 +41,19 @@ Quick-start scaffolding for new projects. **Read the matching template only.**
 | [cli-tool](references/template-cli-tool.md) | Node.js + Commander | CLI app |
 | [monorepo-turborepo](references/template-monorepo-turborepo.md) | Turborepo + pnpm | Monorepo |
 | [astro-static](references/template-astro-static.md) | Astro + MDX | Blog / documentation |
+
+## Versions
+
+Templates write `<package>@<version>` where a command generates or copies code (scaffolders,
+`shadcn`, plugins), never `@latest`: that run could not be repeated.
+
+- The plan resolves each `<version>` with `npm view <package> version` and records it in
+  `plan.md` and in `tech.md` › Dependencies; the scaffold task runs the command with that
+  version.
+- If the lookup fails (offline, proxy, registry down), the plan records
+  `<package>: version unresolved` with the command and its output. The scaffold task tries
+  again before it runs; if that fails too, it is an `environment` failure (retry, then `[!]`),
+  never a fallback to `@latest`.
 
 ## Where This Skill Fits
 

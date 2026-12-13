@@ -32,7 +32,7 @@ Typography is the primary structural and decorative infrastructure. Imagery is s
 * **Classification:** Neo-Grotesque / Heavy Sans-Serif.
 * **Optimal Web Fonts:** Neue Haas Grotesk (Black), Inter (Extra Bold/Black), Archivo Black, Roboto Flex (Heavy), Monument Extended.
 * **Implementation Parameters:**
-  * **Scale:** Deployed at massive scales using fluid typography (e.g., `clamp(4rem, 10vw, 15rem)`).
+  * **Scale:** Deployed at massive scales using fluid typography (e.g., `clamp(4rem, 2rem + 8vw, 10rem)`: `rem` bounds and a maximum at most 2.5× the minimum keep the text zoomable to 200%, WCAG 1.4.4).
   * **Tracking (Letter-spacing):** Extremely tight, often negative (`-0.03em` to `-0.06em`), forcing glyphs to form solid architectural blocks.
   * **Leading (Line-height):** Highly compressed (`0.85` to `0.95`).
   * **Casing:** Exclusively uppercase for structural impact.
@@ -42,7 +42,7 @@ Typography is the primary structural and decorative infrastructure. Imagery is s
 * **Classification:** Monospace / Technical Sans.
 * **Optimal Web Fonts:** JetBrains Mono, IBM Plex Mono, Space Mono, VT323, Courier Prime.
 * **Implementation Parameters:**
-  * **Scale:** Fixed and small (`10px` to `14px` / `0.7rem` to `0.875rem`).
+  * **Scale:** Fixed and small (`0.625rem` to `0.875rem`, which is `10px` to `14px` at the default base size).
   * **Tracking:** Generous (`0.05em` to `0.1em`) to simulate mechanical typewriter spacing or terminal matrices.
   * **Leading:** Standard to tight (`1.2` to `1.4`).
   * **Casing:** Exclusively uppercase. Used for all metadata, navigation, unit IDs, and coordinates.

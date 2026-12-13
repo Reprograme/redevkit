@@ -257,6 +257,7 @@ Where to validate:
 - [ ] **CORS**: Properly configured
 - [ ] **Secrets**: Environment variables only
 - [ ] **Dependencies**: Regularly audited
+- [ ] **Browser hardening**: CSP nonces, `__Host-` cookies, WebSocket `Origin` check, Fetch Metadata, CORS: `{{SKILLDIR:vulnerability-scanner}}/references/browser-hardening.md`
 
 ### Security Mindset
 
@@ -327,7 +328,8 @@ node --test src/**/*.test.ts
 
 Before implementing:
 
-- [ ] **Asked user about stack preference?**
+- [ ] **Stack preference known?** (from the brief, `.redevkit/memory/tech.md` or the plan; if
+  not, asked per the shared question protocol, or returned to the caller as a subagent)
 - [ ] **Chosen framework for THIS context?** (not just default)
 - [ ] **Considered deployment target?**
 - [ ] **Planned error handling strategy?**

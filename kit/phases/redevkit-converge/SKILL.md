@@ -60,6 +60,12 @@ When nothing remains, `tasks.md` stays byte-for-byte unchanged (no empty header)
 
    With little or no code yet, the whole specified scope is `missing`.
 
+   A `[X]` task with an indented `MANUAL` or `SKIPPED` note (format in
+   `{{SKILLDIR:redevkit-tasks}}/references/task-format.md` › Manual checks) has a part that is
+   a pending check, not a gap (a human check, or a check whose tool is not installed): do not
+   reopen the task and do not append a Convergence task for it; it stays under Not verified.
+   Revalidate only its agent-runnable part, as for any `[X]`.
+
    A gap already covered by an open `[ ]` or blocked `[!]` task (in an existing Convergence
    phase or anywhere else in `tasks.md`) is not a new finding: list it in the report with
    that task ID (for example "covered by T042", or "covered by blocked T042") and do not
@@ -89,11 +95,19 @@ When nothing remains, `tasks.md` stays byte-for-byte unchanged (no empty header)
 
    Add the counts: requirements and acceptance criteria checked, plan decisions checked,
    constitution principles checked (or "skipped - template"), findings by gap type and by
-   severity.
-6. **Append or report converged.**
+   severity. In a later round (step 6) write `polish, no task` in Remaining work of each LOW
+   finding.
+6. **Append or report converged.** First tell which round this is. It is the **first**
+   convergence round when the receiving `tasks.md` has no `## Phase N: Convergence` section
+   yet (this phase is the only writer of that section, so it is the round counter), and a
+   **later** round when it has one, whatever that section holds. CRITICAL, HIGH and MEDIUM
+   findings become tasks in every round. LOW findings become tasks in the first round only: in
+   a later round a new LOW finding is **polish**, not a gap. It gets no task, it is listed in
+   the report under Polish (not blocking), and it never changes the outcome. Without this
+   limit each round could find a smaller LOW gap and the loop would run until G5.
    - **New findings** (`tasks_appended`): next ID = highest `T` number + 1; next phase number =
-     highest phase number + 1. Write one task per finding except `unrequested`, CRITICAL and constitution
-     findings first, following
+     highest phase number + 1. Write one task per finding except `unrequested` and, in a
+     later round, LOW (polish); CRITICAL and constitution findings first, following
      the grammar in `{{SKILLDIR:redevkit-tasks}}/references/task-format.md`. Choose the
      persona with `{{SKILL:redevkit-route}}`. Put the trace and gap type in the description:
 
@@ -106,13 +120,18 @@ When nothing remains, `tasks.md` stays byte-for-byte unchanged (no empty header)
    - **Only gaps already covered** (`tasks_open`): do not touch `tasks.md`; report the
      covering task IDs. This still counts as gaps for the caller.
    - **No gaps at all** (`converged`): do not touch `tasks.md`; report "Converged: the
-     implementation satisfies the spec, plan and tasks", with the counts.
+     implementation satisfies the spec, plan and tasks", with the counts. Polish findings do
+     not count as gaps: with only polish left (a later round) the outcome is `converged`, and
+     the report lists the polish.
 
 ## Report to the caller
 
 - Outcome: `converged`, `tasks_appended` (with the phase number and task IDs appended) or
   `tasks_open`.
 - The findings table and counts.
+- The convergence round (`first` or `later`) and, in a later round, the Polish (not blocking)
+  list: the LOW findings that got no task, each with its evidence. The caller records it in
+  its report.
 - Gaps skipped because an open Convergence task already covers them, with the task IDs.
 - CRITICAL constitution findings: gate G3, the calling command stops for the user.
 - Next step: `tasks_appended` or `tasks_open` → the calling command hands off to the create

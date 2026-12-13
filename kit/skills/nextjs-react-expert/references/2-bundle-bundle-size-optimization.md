@@ -131,7 +131,13 @@ export default function RootLayout({ children }) {
 
 **Correct (loads after hydration):**
 
+`ssr: false` is only allowed in a Client Component (in the App Router a Server Component such as
+the root layout rejects it), so wrap the dynamic import in one:
+
 ```tsx
+// app/deferred-analytics.tsx
+'use client'
+
 import dynamic from 'next/dynamic'
 
 const Analytics = dynamic(
@@ -139,17 +145,30 @@ const Analytics = dynamic(
   { ssr: false }
 )
 
+export function DeferredAnalytics() {
+  return <Analytics />
+}
+```
+
+```tsx
+// app/layout.tsx (Server Component)
+import { DeferredAnalytics } from './deferred-analytics'
+
 export default function RootLayout({ children }) {
   return (
     <html>
       <body>
         {children}
-        <Analytics />
+        <DeferredAnalytics />
       </body>
     </html>
   )
 }
 ```
+
+Network priority is a separate lever from deferring the bundle: third-party scripts that stay
+on the page (analytics, ads, widgets) load with `async` or `defer` and low fetch priority.
+Platform rules: `{{SKILLDIR:performance-profiling}}/references/loading.md` › Fetch Priority.
 
 ---
 
@@ -175,6 +194,8 @@ function CodePanel({ code }: { code: string }) {
 **Correct (Monaco loads on demand):**
 
 ```tsx
+'use client' // `ssr: false` is only allowed in a Client Component
+
 import dynamic from 'next/dynamic'
 
 const MonacoEditor = dynamic(
@@ -237,3 +258,8 @@ function FlagsProvider({ children, flags }: Props) {
 ```
 
 The `typeof window !== 'undefined'` check prevents bundling preloaded modules for SSR, optimizing server bundle size and build speed.
+
+Intent preloading is for chunks inside a React app; in the App Router, `<Link>` already
+prefetches routes. Document-to-document navigation in a multi-page site uses Speculation Rules
+instead (never in an SPA): `{{SKILLDIR:performance-profiling}}/references/loading.md` › Next
+Navigation.

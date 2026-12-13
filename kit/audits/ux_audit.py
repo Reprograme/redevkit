@@ -62,7 +62,7 @@ Analyzes code for compliance with:
    - Dark Mode Compliance (no pure black/white)
    - WCAG Contrast (low-contrast detection)
    - Color Psychology Context (food + blue = bad)
-   - HSL-Based Palettes (recommended approach)
+   - HSL/OKLCH-Based Palettes (recommended approach; oklch(), lab(), color-mix() count)
 
 9. ANIMATION GUIDE (6 sections):
    - Duration Appropriateness (50ms minimum, 1s max transitions)
@@ -78,7 +78,7 @@ Analyzes code for compliance with:
    - SVG Animation Performance (stroke-dashoffset sparingly)
    - 3D Transforms (perspective parent, mobile warning)
    - Particle Effects (mobile fallback)
-   - Scroll-Driven Animations (throttle with rAF)
+   - Scroll-Driven Animations (JS scroll code: throttle with rAF; CSS timelines need none)
    - Motion Decision Tree (functional vs decorative)
 
 11. ACCESSIBILITY:
@@ -134,6 +134,43 @@ def _float(value: str) -> Optional[float]:
         return None
 
 
+# Fitts' Law. WCAG 2.5.8 (AA, WCAG 2.2) asks for 24x24 CSS px; 44px is the AAA target of 2.5.5. Only a
+# height of 10-23px counts (1-9px is a rule or divider, 24px passes), only on a control (a button, link or
+# form field: an icon or a divider may be small) and only the real ``height`` / ``min-height`` property
+# (``line-height: 20px`` and ``max-height`` are not the size of a target).
+SMALL_TARGET_PX = 24
+_SMALL_HEIGHT = re.compile(r'(?<![\w-])(?:min-)?height\s*:\s*(?:1\d|2[0-3])px', re.IGNORECASE)
+_SMALL_TAILWIND_HEIGHT = re.compile(r'(?<![\w-])h-[1-5](?![\w.\[/-])')  # h-1 .. h-5 = 4px .. 20px; h-6 = 24px
+_CSS_RULE = re.compile(r'([^{}]+)\{([^{}]*)\}')
+_CONTROL_SELECTOR = re.compile(
+    r'button|btn|\b(?:input|select|textarea|checkbox|radio|switch|toggle|chip|tab|link)\b'
+    r'|(?<![\w-])a(?![\w-])|\[role=["\']?(?:button|link|tab|menuitem)',
+    re.IGNORECASE,
+)
+_CONTROL_TAG = re.compile(r'<(?:button|a|input|select|textarea|summary|Button|IconButton|Link)\b([^>]*)>')
+
+
+def has_small_touch_targets(content: str) -> bool:
+    """True when a control is sized below the WCAG 2.5.8 minimum (24x24 CSS px)."""
+    for selector, body in _CSS_RULE.findall(content):
+        if _SMALL_HEIGHT.search(body) and _CONTROL_SELECTOR.search(selector):
+            return True
+    return any(
+        _SMALL_TAILWIND_HEIGHT.search(attributes) or _SMALL_HEIGHT.search(attributes)
+        for attributes in _CONTROL_TAG.findall(content)
+    )
+
+
+# CSS scroll-driven animations run off the main thread: there is nothing to throttle with
+# requestAnimationFrame. Only JavaScript scroll code needs that.
+_CSS_SCROLL_TIMELINE = re.compile(r'(?:animation-timeline|(?:view|scroll)-timeline(?:-name|-axis|-inset)?)\s*:[^;}]*', re.IGNORECASE)
+# Modern color functions are as good as hsl() for a palette (perceptual spaces, derived tokens).
+_PALETTE_COLOR_FUNCTION = re.compile(r'(?<![\w-])(?:hsla?|oklch|oklab|lab|lch|hwb|color-mix|color)\(', re.IGNORECASE)
+# View Transitions (CSS ``@view-transition``, ``document.startViewTransition``, the ``viewTransition`` prop
+# of a router link, React ``<ViewTransition>``, Astro ``<ClientRouter />``) are page transitions too.
+_VIEW_TRANSITION = re.compile(r'view-?transition|\bClientRouter\b|\btransition:(?:animate|name|persist)', re.IGNORECASE)
+
+
 def utf8_stdio() -> None:
     for stream in (sys.stdout, sys.stderr):
         try:
@@ -173,9 +210,9 @@ class UXAuditor:
         if nav_items > 7:
             self.warnings.append(f"[Hick's Law] {filename}: {nav_items} nav items (Max 7). Consider grouping into categorized submenus.")
 
-        # Fitts' Law
-        if re.search(r'height:\s*([0-3]\d)px', content) or re.search(r'h-[1-9]\b|h-10\b', content):
-            self.warnings.append(f"[Fitts' Law] {filename}: Small targets (< 44px)")
+        # Fitts' Law (WCAG 2.5.8 AA: 24x24 CSS px; 44px is the AAA target of 2.5.5)
+        if has_small_touch_targets(content):
+            self.warnings.append(f"[Fitts' Law] {filename}: Small targets (< {SMALL_TARGET_PX}px, WCAG 2.5.8 minimum)")
 
         # Miller's Law
         form_fields = len(re.findall(r'<input|<select|<textarea', content, re.IGNORECASE))
@@ -599,11 +636,11 @@ class UXAuditor:
         if has_blue and has_food_context:
             self.warnings.append(f"[Color] {filename}: Blue color in food context. Blue suppresses appetite; consider warm colors (red, orange, yellow).")
 
-        # 4.7 HSL-Based Palette Detection
-        # Check if using HSL for palette (recommended in color-system.md)
+        # 4.7 HSL/OKLCH-Based Palette Detection
+        # Check if the palette uses a color function that adjusts by hue/lightness (hsl, oklch, lab, color-mix...)
         has_color_vars = bool(re.search(r'--color-|color-|primary-|secondary-', content))
-        if has_color_vars and not re.search(r'hsl\(', content):
-            self.warnings.append(f"[Color] {filename}: Color variables without HSL. Consider HSL for easier palette adjustment (Hue, Saturation, Lightness).")
+        if has_color_vars and not _PALETTE_COLOR_FUNCTION.search(content):
+            self.warnings.append(f"[Color] {filename}: Color variables without hsl()/oklch()/color-mix(). Consider HSL or OKLCH for easier palette adjustment (Hue, Saturation/Chroma, Lightness).")
 
         # --- 5. ANIMATION GUIDE (animation-guide.md) ---
 
@@ -643,9 +680,11 @@ class UXAuditor:
         # 5.5 Page Transition Patterns
         # Check for page/view transitions
         has_routing = bool(re.search(r'router|navigate|Link.*to|useHistory', content))
-        has_page_transition = bool(re.search(r'AnimatePresence|motion\.|transition.*page|fade.*route', content))
+        has_page_transition = bool(
+            re.search(r'AnimatePresence|motion\.|transition.*page|fade.*route', content) or _VIEW_TRANSITION.search(content)
+        )
         if has_routing and not has_page_transition:
-            self.warnings.append(f"[Animation] {filename}: Routing detected without page transitions. Consider fade/slide for context continuity.")
+            self.warnings.append(f"[Animation] {filename}: Routing detected without page transitions. Consider fade/slide or View Transitions for context continuity.")
 
         # 5.6 Scroll Animation Performance
         # Check for scroll-driven animations
@@ -696,7 +735,9 @@ class UXAuditor:
             self.warnings.append(f"[Motion] {filename}: Particle effects detected. Ensure fallback or reduced-quality option for mobile devices.")
 
         # 6.6 Scroll-Driven Animation Performance
-        has_scroll_driven = bool(re.search(r'IntersectionObserver.*animate|scroll.*progress|view-timeline', content))
+        # CSS timelines (animation-timeline: view()/scroll(), view-timeline, scroll-timeline) are not JS scroll code.
+        js_scroll_source = _CSS_SCROLL_TIMELINE.sub('', content)
+        has_scroll_driven = bool(re.search(r'IntersectionObserver.*animate|scroll.*progress', js_scroll_source))
         if has_scroll_driven:
             # Check for throttling/debouncing
             has_throttle = bool(re.search(r'throttle|debounce|requestAnimationFrame', content))

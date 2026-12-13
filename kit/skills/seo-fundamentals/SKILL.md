@@ -58,7 +58,7 @@ page-experience ranking signal; measure field data where available.
 | Meta description | 150-160 chars, compelling |
 | H1 | One per page, main keyword |
 | H2-H6 | Logical hierarchy |
-| Alt text | Descriptive, not stuffed |
+| Alt text | Descriptive, not stuffed; decorative images take `alt=""` (required, not an SEO defect) |
 
 ### Content Quality
 
@@ -128,6 +128,9 @@ In the verify command's audit step (not during implementation), when its orchest
 `.redevkit/audits/README.md`. It checks public pages (HTML, JSX/TSX page components) for
 titles, meta descriptions, Open Graph tags, heading hierarchy and image `alt` attributes.
 
+- The checker fails an `<img>` without `alt` and accepts `alt=""` on decorative images. It
+  fails an empty `alt` only when the image is the sole content of a link (the link then has no
+  name): give the link text or an `aria-label`.
 - No Python: report the audit as `SKIPPED (no Python)` and review the same items by reading
   the page files, or run Lighthouse's SEO category if the project already has it.
 - Report the command and its observed output; never mark a skipped audit as passing.

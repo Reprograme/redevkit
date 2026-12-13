@@ -107,8 +107,9 @@ is pending. On approval, write the delta and the tasks to the files and set `act
 
 ### 5. Implement
 
-Same engine as the create command: follow `{{SKILL:redevkit-implement}}` with
-`{{SKILL:redevkit-orchestrate}}` on the appended phase only — persona per task, `[P]` in
+Same engine as the create command: before the first task, Read `{{SKILL:redevkit-implement}}`,
+`{{SKILL:redevkit-orchestrate}}` and `{{SKILLDIR:redevkit-orchestrate}}/references/briefs.md`,
+then follow them on the appended phase only — persona per task, `[P]` in
 parallel when files are disjoint, failing tests first (D37), `[X]` only after the `VERIFY:`
 criterion was observed. Destructive or irreversible actions need confirmation (G4).
 

@@ -41,7 +41,7 @@ Collect each fact from its source; show the source when it is not obvious.
 | --- | --- |
 | Last memory entry | `updated` in the frontmatter of the memory files (latest date) |
 | Active feature and phase | `.redevkit/memory/active.md` line `- Feature: specs/NNN-short-name` (or `none` / `nenhuma`); check that the path exists |
-| Task progress per phase | `tasks.md`: per `## Phase N:` heading (`## Fase N:` in pt-BR artifacts), count `- [X]`/`- [x]` over all task lines; list blocked `- [!]` tasks with their `BLOCKED` note |
+| Task progress per phase | `tasks.md`: per `## Phase N:` heading (`## Fase N:` in pt-BR artifacts), count `- [X]`/`- [x]` over all task lines; list blocked `- [!]` tasks with their `BLOCKED` note; count and list the `- MANUAL` and `- SKIPPED` notes under `[X]` tasks as pending checks (a person's, or a missing tool with its install command; the task stays counted as done) |
 | Plan approval | `active.md` › Active feature › `- Plan approved:` (date, or `no`) |
 | Last test | Latest dated run in `test-report.md`: date, verdict, failure classes on `FAIL`, failing count, run by, scope (`spec`, `spec (full suite)` or `global`) |
 | Last verify | Latest dated run in `verification.md`: date, verdict; `invalidated` when a `test-report.md` run after the test run it used is `FAIL` (`active.md` › `- Verify:` carries the marker; rule in `{{SKILLDIR:redevkit-test}}/references/code-state.md` § Deploy reference run) |

@@ -23,6 +23,8 @@
 | **Occlusion culling** | Don't render hidden |
 | **LOD** | Less detail at distance |
 | **Batching** | Combine draw calls |
+| **Render bundles** | Record static draw calls once, replay each frame (WebGPU, [web-games](web-games.md) §3) |
+| **GPU culling** | A compute shader picks visible objects; indirect draws read the count (WebGPU, [web-games](web-games.md) §3) |
 
 ---
 
@@ -123,6 +125,7 @@
 | Real-time shadows on mobile | Baked or blob shadows |
 | One LOD for all distances | Distance-based LOD |
 | Unoptimized shaders | Profile and simplify |
+| UI panels in the scene rebuilt as textures with manual raycasting | Real HTML in the scene: `{{SKILLDIR:frontend-design}}/references/html-in-canvas.md` (Limited, Chromium only; DOM overlay fallback) |
 
 ---
 

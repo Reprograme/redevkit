@@ -9,6 +9,9 @@ Read, in order: `.redevkit/memory/MEMORY.md`, `.redevkit/memory/constitution.md`
 `.redevkit/memory/active.md`. If `.redevkit/memory/` does not exist yet, suggest `redevkit-new`.
 {{#claude}}
 
+The import below shows `MEMORY.md` without its frontmatter: Read the file before changing
+it, edit it in place, never write it whole.
+
 @.redevkit/memory/MEMORY.md
 {{/claude}}
 

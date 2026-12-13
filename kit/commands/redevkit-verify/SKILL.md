@@ -117,7 +117,10 @@ task of the **active** feature's `tasks.md` is cited, not appended. A task that 
 only in an Unverified feature's own `tasks.md` is carried into the active one, so the create
 command can run it (`{{SKILL:redevkit-converge}}` step 3). Outcome `tasks_appended`
 or `tasks_open` for any feature means gaps remain (verdict `gaps` at best); `converged` for
-all means none.
+all means none. LOW findings become tasks only in the first convergence round of a spec (the
+active `tasks.md` has no `Phase N: Convergence` yet); from the second round on they are
+polish (`{{SKILL:redevkit-converge}}` step 6): not gaps, never tasks, and they do not stop
+`converged+verified`.
 
 ### 3. Execute
 
@@ -158,13 +161,15 @@ template when missing; append-only, never edit a past run):
 - Features in scope: the active feature and the Unverified features covered.
 - Test evidence: the `test-report.md` run used, whether it ran in step 1 or was reused, its
   failure classes when it is `FAIL`, and its baseline failures.
-- Convergence result per feature and the tasks appended.
+- Convergence result per feature, the convergence round (first or later), the tasks appended
+  and, in a later round, the Polish (not blocking) list.
 - Execution evidence: commands with exit codes and observed results; critical flows walked;
   the app stop after the audits (port free).
 - Audit table (`PASS`, `FAIL`, `SKIPPED (reason)`), runner and Project Type; in Notes, the
   findings counted as in scope, baseline and out of scope.
 - **Not verified** list with reasons, including the open items of domain checklists
-  (`checklists/<domain>.md`), the test run's Not verified scenarios and its baseline
+  (`checklists/<domain>.md`), the `MANUAL` and `SKIPPED` notes of `tasks.md` (a `SKIPPED` note
+  keeps its install command), the test run's Not verified scenarios and its baseline
   failures.
 - Assumptions taken in this run.
 - Verdict `converged+verified`, `gaps` or `failed` (rules in the reference), the Correction
@@ -214,8 +219,10 @@ or changed, `MEMORY.md`. Print `💾 Memory updated (files).`
 Every line of the report comes from a command that ran and its observed output, or from the
 reused `test-report.md` run it names. A skipped audit or flow is `SKIPPED (reason)`, never
 `PASS`. `converged+verified` is allowed only when the test run is `PASS`, convergence found no
-gaps in any feature in scope and every executed check passed (audit findings that are all out
-of scope or baseline aside).
+gaps in any feature in scope (a Polish list is not a gap) and every executed check passed
+(audit findings that are all out of scope or baseline aside). A `MANUAL` or `SKIPPED` note of a
+done task is listed under Not verified, never as `PASS`, and does not stop
+`converged+verified`: a check whose tool is not installed was not executed, it did not fail.
 
 ## Handoff
 

@@ -15,7 +15,9 @@ stay with the caller.
 ## Principles
 
 1. **Smallest coherent set.** Use as few personas as the work needs. There is no minimum number
-   of agents; one owner who can do a task safely is the right answer.
+   of agents; one owner who can do a task safely is the right answer. This limits how many
+   personas take part, not whether tasks are delegated: with delegation available, each task
+   still goes to its `@persona`, small or not.
 2. **Never delegate understanding.** Read the spec, plan and task before delegating. Every brief
    is self-contained: paths, the decision already taken, what to change, how to verify. Never
    write "based on your findings, fix it".
@@ -34,11 +36,19 @@ stay with the caller.
   one message run in parallel. Subagents cannot start further subagents, so delegation depth is
   one.{{/claude}}{{#codex}}`spawn_agent` with `agent_type` set to the persona name; spawn
   several before waiting to run them in parallel. Custom agents require a trusted project. When
-  they are unavailable, read `.codex/agents/<persona>.toml` and apply its
-  `developer_instructions` inline, one task at a time.{{/codex}}
+  they are unavailable, read `.codex/agents/<persona>.toml`, apply its
+  `developer_instructions` and read the reference paths the plan's Domain Routing gives the
+  task's part, inline, one task at a time.{{/codex}}
+- With delegation available, every task with an `@persona` is delegated. Doing it yourself "in
+  the persona's role" is not delegation: it skips the persona file and the references its brief
+  carries. Speed, keeping red and green under one hand, or a small task are no reason to stay
+  inline.
 - If no delegation is available at all, execute each task inline yourself after reading the
-  persona file, strictly in order, and label every task "inline" in the report.
+  persona file and the reference paths the plan's Domain Routing gives the task's part,
+  strictly in order, and label every task "inline" in the report.
 - Delegated personas never delegate further.
+- Set no model on a delegation: each persona runs on the session's model. Pass another model
+  only when the user explicitly asks for subagents on it.
 
 ## 2. Understand before delegating
 
@@ -87,9 +97,12 @@ Convergence phases). Inside a phase, keep the listed task order and:
 ## 5. Brief and delegate
 
 Write each brief with the delegation contract in [briefs](references/briefs.md): goal and why,
-the exact task line, allowed paths, out-of-scope areas owned by others, trusted decisions,
-untrusted inputs, expected artifact, VERIFY command and criterion, stop conditions and the return
-format. Personas never edit `tasks.md`; you do.
+the exact task line, the knowledge to read, allowed paths, out-of-scope areas owned by others,
+trusted decisions, untrusted inputs, expected artifact, VERIFY command and criterion, stop
+conditions and the return format. The knowledge is the list of reference paths that `plan.md` ›
+Domain Routing gives the task's part, copied into the brief with the instruction to read them
+before changing code; a part with references and a brief without them is an incomplete brief.
+Personas never edit `tasks.md`; you do.
 
 Delegate each task to the persona in its line. Example for a test task: {{DELEGATE:test-engineer}}.
 Use the same mechanism for every persona (step 1). Launch every task of a parallel batch together,
@@ -122,7 +135,13 @@ For each returned result:
    are present; the VERIFY criterion is addressed. Missing evidence means not done.
 2. **Verify independently.** Re-run the task's VERIFY command yourself when it is cheap (tests,
    lint, build of the touched part). Do not trust the implementer's claim alone.
-3. **Pass:** mark the task `[X]` in `tasks.md` right away.
+3. **Pass:** mark the task `[X]` in `tasks.md` right away. A part of the VERIFY that only a
+   person can make (timing a person, a real screen reader, a visual review), or that needs a
+   tool that is not installed (the Lighthouse CLI, a browser), never blocks the task: check the
+   rest, then add one `MANUAL` or `SKIPPED` note line per such check
+   (`{{SKILLDIR:redevkit-tasks}}/references/task-format.md` › Manual checks, which also says
+   what `SKIPPED` needs) and report it as a check left, never as `PASS`. A tool that is
+   installed but fails, or a check that ran and failed, is a failure (retry, then `[!]`).
 4. **Fail:** write a corrected, more specific brief (what failed, the output, what to change) and
    try again within the budget, continuing the same subagent when the runtime supports it.
 5. **No progress or budget spent:** mark the task `[!]` in `tasks.md` and add its note line

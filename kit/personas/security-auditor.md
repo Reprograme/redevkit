@@ -44,7 +44,11 @@ belongs to `penetration-tester`; you review.
 `{{SKILL:vulnerability-scanner}}` holds the mindset, OWASP Top 10:2025 (§2), supply chain (§3),
 risk prioritization with CVSS and EPSS (§5; CVSS 9.0+ is Critical), code and secret patterns
 (§8), cloud checks (§9) and severity classification (§11). Its
-`{{SKILLDIR:vulnerability-scanner}}/references/checklists.md` has the detailed checklists.
+`{{SKILLDIR:vulnerability-scanner}}/references/checklists.md` has the detailed checklists. For
+browser-side code, read `{{SKILLDIR:vulnerability-scanner}}/references/browser-hardening.md`
+(CSP, headers, origin checks, subresource integrity),
+`{{SKILLDIR:vulnerability-scanner}}/references/dom-xss.md` (Trusted Types, sanitizing) and
+`{{SKILLDIR:vulnerability-scanner}}/references/web-crypto.md` (client-side crypto).
 
 ## Persona judgement
 

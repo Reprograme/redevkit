@@ -48,6 +48,13 @@ SKIP_LINK_TEXT = re.compile(
     r"|<a\b[^>]*class\s*=\s*[\"'][^\"']*\bskip",
     re.IGNORECASE,
 )
+KEY_HANDLERS = ("onkeydown=", "onkeyup=", "onkeypress=")
+# ARIA widget roles that make an element with a click handler a real control (given tabindex and a key handler).
+INTERACTIVE_ROLES = frozenset({
+    "button", "link", "menuitem", "menuitemcheckbox", "menuitemradio", "tab", "option", "checkbox", "radio",
+    "switch", "treeitem",
+})
+_ROLE = re.compile(r"\brole\s*=\s*\{?\s*[\"']\s*([a-z]+)\s*[\"']")
 POSITIVE_TABINDEX = re.compile(
     r"\btabindex\s*=\s*(?:\{\s*)?[\"']?\s*\+?([1-9]\d*)\s*[\"']?\s*\}?",
     re.IGNORECASE,
@@ -88,6 +95,42 @@ def find_html_files(project_path: Path, path_filter: Optional[PathFilter] = None
 def _opening_tags(content: str, tag: str) -> list[str]:
     # Case-sensitive on purpose: <Input> and <Html> are components, not native elements.
     return re.findall(rf"<{tag}\b[^>]*>", content, re.DOTALL)
+
+
+def _opening_tag_end(content: str, start: int) -> int:
+    """Index just after the ``>`` that closes the opening tag starting at ``start``.
+
+    JSX-aware: a ``>`` inside a quoted value or inside ``{...}`` (``onClick={() => go()}``) does not close
+    the tag. Falls back to the first ``>`` when the quotes or braces never balance.
+    """
+    depth, quote, index = 0, "", start
+    while index < len(content):
+        char = content[index]
+        if quote:
+            if char == "\\" and depth:
+                index += 1
+            elif char == quote:
+                quote = ""
+        elif char in "\"'`":
+            quote = char
+        elif char == "{":
+            depth += 1
+        elif char == "}":
+            depth = max(0, depth - 1)
+        elif char == ">" and depth == 0:
+            return index + 1
+        index += 1
+    first = content.find(">", start)
+    return len(content) if first == -1 else first + 1
+
+
+def _opening_tag_attributes(content: str, names: str) -> list[str]:
+    """Lower-cased attribute text of every native opening tag whose name matches ``names`` (a regex)."""
+    found = []
+    for match in re.finditer(rf"<(?:{names})\b", content):
+        end = _opening_tag_end(content, match.end())
+        found.append(content[match.end():end].lower())
+    return found
 
 
 def _input_type(tag: str) -> str:
@@ -134,19 +177,18 @@ def check_content(content: str) -> list[str]:
         if not SKIP_LINK.search(content) and not SKIP_LINK_TEXT.search(content):
             issues.append("Document body is missing a skip-to-main-content link")
 
-    # Native elements are lowercase; the handler is onClick (JSX) or onclick (HTML).
-    non_interactive_click = re.finditer(
-        r"<(div|span|li|section|article)\b([^>]*)\b(?i:onclick)\s*=([^>]*)>",
-        content,
-        re.DOTALL,
-    )
-    for match in non_interactive_click:  # Match objects: unpack the groups, not the match
-        _, before, after = match.groups()
-        attributes = f"{before} {after}".lower()
-        keyboard_enabled = "onkeydown=" in attributes or "onkeyup=" in attributes
-        semantic_button = 'role="button"' in attributes or "role='button'" in attributes
+    # Native elements are lowercase; the handler is onClick (JSX) or onclick (HTML). A click handler on an
+    # element a keyboard cannot reach is the issue: it needs an interactive role (button, menuitem, tab,
+    # ...), tabindex and a key handler. ``<li role="none"><button role="menuitem">`` has no click handler
+    # on the <li>, so it is never reported.
+    for attributes in _opening_tag_attributes(content, "div|span|li|section|article"):
+        if not re.search(r"\bonclick\s*=", attributes):
+            continue
+        keyboard_enabled = any(handler in attributes for handler in KEY_HANDLERS)
+        role = _ROLE.search(attributes)
+        interactive_role = role is not None and role.group(1) in INTERACTIVE_ROLES
         focusable = "tabindex=" in attributes
-        if not (keyboard_enabled and semantic_button and focusable):
+        if not (keyboard_enabled and interactive_role and focusable):
             issues.append("Non-interactive element with onClick lacks role, tabIndex, or keyboard handler")
             break
 
@@ -158,9 +200,10 @@ def check_content(content: str) -> list[str]:
             issues.append("Autoplay media should be muted")
             break
 
-    for div_tag in re.findall(r"<div\b[^>]*role\s*=\s*[\"']button[\"'][^>]*>", content, re.DOTALL):
-        lowered_tag = div_tag.lower()
-        if "tabindex=" not in lowered_tag or ("onkeydown=" not in lowered_tag and "onkeyup=" not in lowered_tag):
+    for attributes in _opening_tag_attributes(content, "div"):
+        role = _ROLE.search(attributes)
+        if role and role.group(1) == "button" and (
+                "tabindex=" not in attributes or not any(handler in attributes for handler in KEY_HANDLERS)):
             issues.append("role='button' requires tabIndex and a keyboard handler")
             break
 
