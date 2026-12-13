@@ -4,14 +4,16 @@ All notable changes to REDEVKIT are documented in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.5.0] - 2026-12-08
+## [1.5.0] - 2026-12-13
 
 Web platform knowledge from Modern Web Guidance 1.0.3 (GoogleChrome, Apache-2.0), added only as
 content inside existing skills: no new skill, command, phase or persona, and no description,
-`skills:` list, `AGENTS.md` block or gate changed. Five audits changed only to remove false
-positives (see Fixed). The Claude catalog stays at 7985 characters. The end-to-end runs of this
-version also found seven pipeline behaviors that did not follow the kit's own rules; they are
-fixed below.
+`skills:` list or gate changed. Five audits changed only to remove false positives, and
+`playwright_runner.py` now opens the installed Chrome or Edge (see Fixed). The Claude catalog
+stays at 7985 characters. The end-to-end runs of this version also found pipeline behaviors
+that did not follow the kit's own rules (among them the coordinator not reading the execution
+engine, and `MEMORY.md` losing its frontmatter, which added one note to the Claude
+`AGENTS.md` block); they are fixed below.
 End-to-end runs of this version are on Claude Code only; Codex was not tested.
 
 ### Added
