@@ -116,7 +116,9 @@ criterion was observed. Destructive or irreversible actions need confirmation (G
 ### 6. Light verification (D25)
 
 On the changed files, with evidence: build or type check, the touched and new tests, lint.
-Fix failures caused by this change; record the rest in `active.md` › Known issues.
+Fix failures caused by this change, within the retry budget of
+`{{SKILL:redevkit-orchestrate}}`; record the rest, and any still failing after it, in
+`active.md` › Known issues.
 
 ## Gates that apply
 

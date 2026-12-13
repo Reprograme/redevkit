@@ -85,8 +85,9 @@ a feature with the same intent, update that spec instead of creating a new one.
     `- Plan approved: no`, following `{{SKILL:redevkit-memanager}}`. A new active feature also
     starts new Failing scope, Test cycle and Correction cycle lines, and appends the previous
     active feature to `- Unverified:` unless its latest verify is `converged+verified` on the
-    current code (rules in `{{SKILLDIR:redevkit-test}}/references/loops.md`). Tell the user in
-    one line when a feature was added to the list.
+    current code, or its plan was never approved and nothing was built for it (rules in
+    `{{SKILLDIR:redevkit-test}}/references/loops.md`). Tell the user in one line when a
+    feature was added to the list, or left out as unapproved.
 11. **Offer the branch** as described below.
 
 ## Branch offer (D38)

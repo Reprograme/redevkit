@@ -116,6 +116,12 @@ Every run is non-interactive and bounded:
    record the command the runner printed (`Running:`, with the bare executable name and
    `{paths}` where files go), or detect it (`package.json` `scripts.test`, `pytest`,
    `vendor/bin/phpunit`, `go test ./...`, `cargo test`, `dotnet test`, …).
+   The test command recorded in `tech.md` runs the whole suite: no test-name filters, skip
+   or ignore lists, path subsets, `|| true` or flags that turn failures into success (the
+   spec scope comes from `--paths` or `{paths}`, never from the recorded command). Never
+   narrow it to get a green run. A change to it is recorded in `changelog.md` with the
+   reason; one that runs fewer tests is the user's decision (ask; in `--auto` or a
+   non-interactive run keep the current command).
 4. Collect coverage when the tool provides it. Capture for each command: the command line,
    exit code, duration, passed/failed/skipped counts and the message of each failing test.
 
@@ -137,7 +143,10 @@ after that keeps its class. When the debug command sent a failure back as a wron
 handoff, or the `assessment.md` of its bug folder, names the test and the evidence; in scope
 `global` it comes back through the verify command) and you still judge it a
 `product-defect`, the spec is unclear: it stays `test-defect` and you ask the user; never send
-it to the debug command again before the user answers. Record each answer to a `test-defect`
+it to the debug command again before the user answers. In `--auto` or a non-interactive run
+you never answer this question yourself (adopting a recommendation is not an answer here): the
+failure stays `test-defect`, nothing is written to Clarifications, and the run stops as the
+handoff says. Record each user answer to a `test-defect`
 question (a spec decision, how to test a `MISSING` scenario) in `spec.md` ›
 `## Clarifications` / `## Esclarecimentos` as `{{SKILL:redevkit-clarify}}` step 6 does; every
 later run follows it and never asks it again: a test that contradicts the answer is corrected

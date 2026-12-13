@@ -114,7 +114,8 @@ On the files changed in this run, with evidence:
 2. The tests touched or added in this run.
 3. Lint on the changed files.
 
-A failure caused by this run's work is fixed now (same task, same persona). Anything else is
+A failure caused by this run's work is fixed now (same task, same persona), within the retry
+budget of `{{SKILL:redevkit-orchestrate}}`; one still failing after it, and anything else, is
 recorded in `active.md` › Known issues and left for the test command. This is not the full suite.
 
 ### 5. Summary

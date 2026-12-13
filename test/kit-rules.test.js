@@ -244,7 +244,7 @@ test("B05: the verify never reuses a test-defect FAIL and the answer is recorded
   // The answer persists in the spec, so the rerun follows it instead of asking again.
   const limits = section(TEST, "Limits: one extra run", "**Outside the spec.**");
   assert.match(limits, /never send it to the debug command again before the user answers/);
-  assert.match(limits, /Record each answer to a `test-defect` question .* in `spec\.md` › `## Clarifications` \/ `## Esclarecimentos`/);
+  assert.match(limits, /Record each (?:user )?answer to a `test-defect` question .* in `spec\.md` › `## Clarifications` \/ `## Esclarecimentos`/);
   assert.match(limits, /every later run follows it and never asks it again/);
   assert.match(limits, /code that contradicts it is a `product-defect` that goes to the debug command with the answer as evidence/);
   // Verify handoff: answer, then the verify again, also for a test outside the spec test set.
@@ -743,4 +743,30 @@ test("1.5.0 MEMORY.md import: the Claude block warns that the import drops the f
     assert.doesNotMatch(codex, /The import below/, `codex ${lang}: no import, no warning`);
   }
   assert.match(read("memory/redevkit-memanager/SKILL.md"), /On Claude Code the `@` import puts `MEMORY\.md` in context without its frontmatter, so Read the file itself before changing it/);
+});
+
+test("audit P1 A1: a feature whose plan was never approved and has nothing built is never listed as Unverified", () => {
+  const loops = flat(read("commands/redevkit-test/references/loops.md"));
+  assert.match(loops, /A feature whose plan was never approved is not appended: `active\.md` says `- Plan approved: no` at the change and no task of its `tasks\.md` is `\[X\]`/);
+  assert.match(loops, /The verify must not turn its scope into tasks without G2\./);
+  assert.match(flat(read("phases/redevkit-specify/SKILL.md")), /or its plan was never approved and nothing was built for it/);
+});
+
+test("audit P1 AF1: the recorded test command runs the whole suite and is never narrowed to get a green run", () => {
+  const t = flat(read("commands/redevkit-test/SKILL.md"));
+  assert.match(t, /The test command recorded in `tech\.md` runs the whole suite: no test-name filters, skip or ignore lists, path subsets, `\|\| true`/);
+  assert.match(t, /Never narrow it to get a green run\./);
+  assert.match(read("templates/en/memory/tech.md"), /Test: `\[command\]` \(the whole suite, without filters or skip lists;/);
+  assert.match(read("templates/pt-BR/memory/tech.md"), /Teste: `\[comando\]` \(a suíte inteira, sem filtros nem listas de testes pulados;/);
+});
+
+test("audit P1 A2/F4: in --auto the agent never answers the wrong-test question itself, and only user answers go to Clarifications", () => {
+  const t = flat(read("commands/redevkit-test/SKILL.md"));
+  assert.match(t, /In `--auto` or a non-interactive run you never answer this question yourself \(adopting a recommendation is not an answer here\): the failure stays `test-defect`, nothing is written to Clarifications/);
+  assert.match(t, /Record each user answer to a `test-defect`/);
+});
+
+test("audit P1 F7: the light verification fixes stay inside the orchestrate retry budget", () => {
+  assert.match(flat(read("commands/redevkit-create/SKILL.md")), /is fixed now \(same task, same persona\), within the retry budget of `\{\{SKILL:redevkit-orchestrate\}\}`/);
+  assert.match(flat(read("commands/redevkit-enhance/SKILL.md")), /Fix failures caused by this change, within the retry budget of `\{\{SKILL:redevkit-orchestrate\}\}`/);
 });
