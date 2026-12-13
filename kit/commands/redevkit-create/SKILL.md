@@ -73,7 +73,9 @@ scaffold would overwrite existing files, stop for confirmation (G4).
 
 ### 3. Implement phase by phase
 
-Follow `{{SKILL:redevkit-implement}}`, which drives `{{SKILL:redevkit-orchestrate}}`:
+Before the first task, Read `{{SKILL:redevkit-implement}}`, `{{SKILL:redevkit-orchestrate}}`
+and `{{SKILLDIR:redevkit-orchestrate}}/references/briefs.md`, then follow them; this outline
+does not replace them:
 
 - Order: Setup → Foundational → US1..n → Polish, then the appended phases (Enhancement,
   Convergence) in file order. A phase starts when every task of the previous one is `[X]` or
@@ -82,7 +84,10 @@ Follow `{{SKILL:redevkit-implement}}`, which drives `{{SKILL:redevkit-orchestrat
   {{DELEGATE:backend-specialist}} for a `@backend-specialist` task. The orchestrator passes
   the task line, the relevant spec and plan excerpts, the reference files the plan's Domain
   Routing gives its part and the files involved; it never delegates the understanding of the
-  feature.
+  feature. With the delegation tool available, it never runs the tasks itself in the persona's
+  role. A brief for a part that Domain Routing gives reference paths lists those paths, with
+  the instruction to read them before changing code. The delegation sets no model: the persona
+  runs on the session's model unless the user named another for subagents.
 - Tasks marked `[P]` whose files are disjoint from the other tasks of the phase run in
   parallel; everything else runs in order.
 - **TDD (D37):** in each user story, write its tests first, run them and record that they

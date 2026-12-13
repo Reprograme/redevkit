@@ -197,7 +197,9 @@ do nothing here: the new command offers amend, resync or exit.
 - `MEMORY.md`: refresh the Core lines whose status changed; add index lines for new facts.
 - Change memory files in place with the file-editing tool; never regenerate a whole file from
   memory. Every file keeps its frontmatter, `MEMORY.md` included: after a write, its first
-  line is still `---`.
+  line is still `---`. On Claude Code the `@` import puts `MEMORY.md` in context without its
+  frontmatter, so Read the file itself before changing it: a whole-file write from the
+  imported copy drops the frontmatter and fails `redevkit doctor`.
 - Set `updated` in every file written, run **prune** on them, emit the 💾 line.
 
 **One fact** ("remember this"):

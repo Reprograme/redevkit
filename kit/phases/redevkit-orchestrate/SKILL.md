@@ -39,10 +39,16 @@ stay with the caller.
   they are unavailable, read `.codex/agents/<persona>.toml`, apply its
   `developer_instructions` and read the reference paths the plan's Domain Routing gives the
   task's part, inline, one task at a time.{{/codex}}
+- With delegation available, every task with an `@persona` is delegated. Doing it yourself "in
+  the persona's role" is not delegation: it skips the persona file and the references its brief
+  carries. Speed, keeping red and green under one hand, or a small task are no reason to stay
+  inline.
 - If no delegation is available at all, execute each task inline yourself after reading the
   persona file and the reference paths the plan's Domain Routing gives the task's part,
   strictly in order, and label every task "inline" in the report.
 - Delegated personas never delegate further.
+- Set no model on a delegation: each persona runs on the session's model. Pass another model
+  only when the user explicitly asks for subagents on it.
 
 ## 2. Understand before delegating
 
