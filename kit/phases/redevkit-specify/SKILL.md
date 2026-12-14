@@ -95,8 +95,8 @@ a feature with the same intent, update that spec instead of creating a new one.
 
 Only inside a git repository (`git rev-parse --is-inside-work-tree` succeeds); otherwise skip
 it and never run `git init`. Read the branch-per-feature line (`Branch per feature` /
-`Branch por feature`) in the Workflow preferences section of `.redevkit/memory/active.md`. Its value is one of three English tokens, written the same
-in every project language: `always` creates `NNN-short-name` without asking, `never` skips,
+`Branch por feature`) in the Workflow preferences section of `.redevkit/memory/active.md`.
+Its value is one of three English tokens, written the same in every project language: `always` creates `NNN-short-name` without asking, `never` skips,
 `ask` (or no value yet) asks with these options: create the branch and remember `always`
 (Recommended); not for this feature (save `ask`); `never` for this project.
 

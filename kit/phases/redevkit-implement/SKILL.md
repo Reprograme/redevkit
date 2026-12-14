@@ -7,8 +7,7 @@ description: Execute tasks.md phase by phase with TDD, delegating tasks to perso
 
 Internal phase. Executes the active feature's `tasks.md`. Called by
 `{{CMD:redevkit-create}}` and `{{CMD:redevkit-enhance}}` (and for appended Convergence tasks
-after
-`{{CMD:redevkit-verify}}` reports gaps).
+after `{{CMD:redevkit-verify}}` reports gaps).
 
 The task format, phase headings and TDD rule are defined in
 `{{SKILLDIR:redevkit-tasks}}/references/task-format.md`; the phases here are exactly the
@@ -67,8 +66,9 @@ it depends on a blocked task (a skipped task stays `[ ]`, step 7). Within a phas
 
 - Delegate each task to its `@persona` through `{{SKILL:redevkit-orchestrate}}`. Pass the
   task line, the spec and plan excerpts it needs, the reference files the plan's Domain
-  Routing gives its part, the files it touches and its VERIFY criterion. Never delegate the understanding of the task: the coordinator reads the
-  context first and writes a self-contained brief.
+  Routing gives its part, the files it touches and its VERIFY criterion. Never delegate the
+  understanding of the task: the coordinator reads the context first and writes a
+  self-contained brief.
 - Run `[P]` tasks in parallel only when their paths are disjoint; tasks that touch the
   same file run in order.
 
@@ -101,8 +101,8 @@ with its `BLOCKED` note (format in `{{SKILLDIR:redevkit-tasks}}/references/task-
 the tasks that depend on it are skipped, and independent work continues. Report every
 blocked task with the error, context and what it needs. A run that completes no task and
 leaves only blocked tasks and their dependents ends with that report: the caller never hands
-off to itself. A
-detected violation of a constitution MUST principle is gate G3: stop and report. Destructive or
+off to itself. A detected violation of a constitution MUST principle is gate G3: stop and
+report. Destructive or
 irreversible actions (deleting data, rewriting history, dropping tables) are gate G4: ask
 the user first. Never commit.
 

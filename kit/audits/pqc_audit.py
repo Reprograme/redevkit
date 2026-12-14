@@ -123,7 +123,7 @@ def file_kind(path: Path) -> Optional[str]:
         return None  # secrets files belong to security_scan.py
     if suffix in CODE_SUFFIXES:
         return "code"
-    if suffix in CONFIG_SUFFIXES or name in CONFIG_NAMES or name.startswith("Dockerfile") or name.endswith(".conf"):
+    if suffix in CONFIG_SUFFIXES or name in CONFIG_NAMES or name.startswith("Dockerfile"):
         return "config"
     return None
 

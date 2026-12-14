@@ -150,8 +150,9 @@ attributes, SSR guards, polyfills).
   Readable text first; `@host #code` alone on the last line; host only (no scheme, port,
   path); one space between tokens. A cross-origin iframe adds its host after the code and
   needs `otp-credentials` delegation (Limited: Chromium only).
-- WebOTP is optional and Limited (no Firefox; Safari only in its newest release). Without it,
-  keyboard suggestions and manual entry remain; no polyfill can read SMS.
+- WebOTP is optional and Limited (Chromium only: Firefox and Safari have no `OTPCredential`;
+  Safari fills the code through `autocomplete="one-time-code"`). Without it, keyboard
+  suggestions and manual entry remain; no polyfill can read SMS.
 
 ```js
 let otpAbort;

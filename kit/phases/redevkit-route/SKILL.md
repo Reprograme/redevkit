@@ -89,6 +89,8 @@ Triggers are examples in English and Portuguese, not an exhaustive list.
 | Documentation | docs, README, guide, guia | `documentation-writer` | `documentation-templates` |
 | Rust | Rust, cargo | `backend-specialist` | `rust-pro` |
 | MCP | MCP server, MCP tool, servidor MCP | `backend-specialist` | `mcp-builder` |
+| Lint and static analysis | lint, linter, type check, static analysis, análise estática | the owner of the code checked | `lint-and-validate` |
+| Reusable workflow | "make it a skill", skillify, "transforme em skill" | none (the main session) | `skillify` |
 | Multi-domain | 2 or more domains in the same request | `orchestrator` (the main session coordinates per rule 3; never a subagent, never a task owner) | `redevkit-orchestrate`, `context-compression`, `batch-operations` |
 
 Load only the skills the work needs: the table lists candidates, not a mandatory bundle. Pick
@@ -131,8 +133,8 @@ the implementation of authentication or authorization goes to `backend-specialis
 
 | Request | Routing |
 | --- | --- |
-| "Create a dark mode toggle button" | `@frontend-specialist` · `frontend-design`, `design-spec` |
-| "Review the auth flow for vulnerabilities" | `@security-auditor` · `vulnerability-scanner` |
+| "Create a dark mode toggle button" | `@frontend-specialist` · `frontend-design`, `design-spec` · references: `{{SKILLDIR:frontend-design}}/references/color-theming.md` |
+| "Review the auth flow for vulnerabilities" | `@security-auditor` · `vulnerability-scanner`, `api-patterns` · references: `{{SKILLDIR:api-patterns}}/references/auth.md` |
 | "Login returns 401" | `@debugger` · `systematic-debugging` |
 | "Chat app with real-time notifications" | `@orchestrator` (backend, frontend, tests) · `redevkit-orchestrate` |
 | "Add mobile support to the web app" | Conflict: ask responsive web (recommended when a web app exists) or native app |

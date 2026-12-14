@@ -195,9 +195,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         help="Time limit of the page navigation in milliseconds (default 30000)")
     args = parser.parse_args(argv)
     result = run_test(args.url, args.screenshot, args.a11y, args.timeout_ms)
+    if result.get("status") == "skipped":  # --json prints only JSON: the verdict is a value on its own line, which the orchestrators read
+        result["verdict"] = f"SKIPPED ({result['reason']})"
     print(json.dumps(result, indent=2, ensure_ascii=False))
     if result.get("status") == "skipped":
-        print(f"SKIPPED ({result['reason']})")
         return EXIT_SKIPPED
     return EXIT_PASS if result.get("passed") else EXIT_FAIL
 

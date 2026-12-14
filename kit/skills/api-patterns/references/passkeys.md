@@ -76,6 +76,7 @@ async function registerPasskey(promotion = false) {
     if (err.name === "InvalidStateError") return showMessage("A passkey already exists for this account.");
     throw err; // SecurityError (RP ID or insecure context) and anything else are bugs
   }
+  if (!credential) return; // the API may resolve null: nothing was created
   const encoded = credential.toJSON();
   const response = await postRegistration(encoded).catch(reportError); // network error: logged
   if (response?.ok) return showMessage("Passkey saved.");
@@ -138,6 +139,7 @@ async function startConditionalUI() {
 }
 
 async function finishSignIn(publicKey, credential) {
+  if (!credential) return; // get() may resolve null: no passkey was chosen
   const encoded = credential.toJSON();
   const response = await postAssertion(encoded);
   if (response.ok) return completeSignIn(await response.json());

@@ -69,7 +69,9 @@ export const computeSync = ({ projectDir, targets, lang, force = false, restore 
     const pointers = ["pt-BR", "en"].map((l) => renderClaudePointer({ lang: l, kitRoot }));
     const before = readRel(projectDir, "CLAUDE.md");
     if (before === null) claude = { action: "create", after: pointer };
-    else if (isPointer(before, pointers)) claude = { action: "none" };
+    else if (isPointer(before, [pointer])) claude = { action: "none" };
+    // Our pointer in the other language (init/update --lang): rewritten in the new one (review 6, B3).
+    else if (isPointer(before, pointers)) claude = { action: "relang", before, after: pointer };
     else {
       const migrated = migratableContent(before);
       claude = { action: "migrate", before, after: pointer, migrated, diff: simpleDiff(before, pointer) };
@@ -121,7 +123,7 @@ export const isNoop = (sync, previousManifest, { migrateClaude = false } = {}) =
   if (!previousManifest) return false;
   if (sync.plan.actions.length || sync.plan.conflicts.length) return false;
   if (sync.agentsAfter !== sync.agentsBefore) return false;
-  if (sync.claude.action === "create" || (sync.claude.action === "migrate" && migrateClaude)) return false;
+  if (sync.claude.action === "create" || sync.claude.action === "relang" || (sync.claude.action === "migrate" && migrateClaude)) return false;
   if (Object.values(sync.config).some((c) => c && c.ok && c.changed)) return false;
   if (Object.keys(sync.unconfig).length) return false;
   if (previousManifest.version !== sync.version || previousManifest.lang !== sync.lang) return false;
@@ -170,7 +172,7 @@ export const applySync = (sync, { projectDir, previousManifest = null, migrateCl
     } else {
       messages.push({ key: "claudeMigrateSkipped" });
     }
-  } else if (sync.claude.action === "create") {
+  } else if (sync.claude.action === "create" || sync.claude.action === "relang") {
     write("CLAUDE.md", sync.claude.after);
     claudePointer = true;
   } else if (sync.targets.includes("claude")) {
@@ -259,6 +261,7 @@ export const applySync = (sync, { projectDir, previousManifest = null, migrateCl
   ];
   if (sync.claude.action === "migrate" && migrateClaude) touched.push("CLAUDE.md");
   if (sync.claude.action === "create") touched.push("CLAUDE.md"); // recorded as absent: a rollback removes it
+  if (sync.claude.action === "relang") touched.push("CLAUDE.md");
   if (sync.config.claude?.ok && sync.config.claude.changed) touched.push(CONFIG_FILES.claude);
   if (sync.config.codex?.ok && sync.config.codex.changed) touched.push(CONFIG_FILES.codex);
   if (sync.unconfig.claude) touched.push(CONFIG_FILES.claude);

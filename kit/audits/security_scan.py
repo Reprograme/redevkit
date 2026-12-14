@@ -633,7 +633,7 @@ def _python_has_dependencies(project: Path) -> bool:
     return False
 
 
-NEXT_CONFIG_NAMES = {"next.config.js", "next.config.mjs", "next.config.ts"}
+NEXT_CONFIG_NAMES = {"next.config.js", "next.config.mjs", "next.config.cjs", "next.config.ts"}
 MIDDLEWARE_NAMES = {"middleware.ts", "middleware.js", "middleware.mjs", "proxy.ts", "proxy.js", "proxy.mjs"}
 WEB_FRAMEWORKS = {"next", "nuxt", "vite", "@angular/core", "react-dom", "vue", "svelte", "astro", "express", "fastify", "koa", "hono", "@nestjs/core"}
 
@@ -644,7 +644,7 @@ def _looks_like_web_project(project: Path) -> bool:
     A bare package.json (CLI, library, plain JSON API on node:http) is not enough.
     """
     indicators = (
-        "next.config.js", "next.config.mjs", "next.config.ts", "vite.config.ts", "vite.config.js",
+        "next.config.js", "next.config.mjs", "next.config.cjs", "next.config.ts", "vite.config.ts", "vite.config.js",
         "nuxt.config.ts", "angular.json", "nginx.conf", "index.html", "public/index.html", "src/index.html",
     )
     if any((project / name).exists() for name in indicators):
@@ -701,8 +701,8 @@ def scan_configuration(project_path: str, path_filter: Optional[PathFilter] = No
         (r"allowCredentials[^\n]*true[^\n]*origin[^\n]*\*", "Credentials with wildcard CORS", "critical"),
     )
 
-    extra_names = {"next.config.js", "next.config.mjs", "next.config.ts", "webpack.config.js", ".eslintrc.js", "nginx.conf"}
-    header_files = {"next.config.js", "next.config.mjs", "next.config.ts", "nginx.conf", "vercel.json"}
+    extra_names = {"next.config.js", "next.config.mjs", "next.config.cjs", "next.config.ts", "webpack.config.js", ".eslintrc.js", "nginx.conf"}
+    header_files = {"next.config.js", "next.config.mjs", "next.config.cjs", "next.config.ts", "nginx.conf", "vercel.json"}
     header_pattern = re.compile(
         r"Content-Security-Policy|Strict-Transport-Security|X-Frame-Options|frame-ancestors|Referrer-Policy",
         re.IGNORECASE,

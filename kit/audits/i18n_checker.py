@@ -290,13 +290,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     report = audit(root, args.strict, path_filter_from_args(root, args, extra_dirs=SKIP_DIRS))
     if not report["applicable"]:
         reason = "no i18n framework or locale files detected"
-        if args.as_json:
+        if args.as_json:  # --json prints only JSON: the verdict is a value on its own line, which the orchestrators read
             report["status"] = "skipped"
             report["reason"] = reason
+            report["verdict"] = f"SKIPPED ({reason})"
             print(json.dumps(report, indent=2, ensure_ascii=False))
         else:
             print(f"i18n Audit: {root}")
-        print(f"SKIPPED ({reason})")
+            print(f"SKIPPED ({reason})")
         return EXIT_SKIPPED
     if args.as_json:
         print(json.dumps(report, indent=2, ensure_ascii=False))

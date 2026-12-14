@@ -225,7 +225,8 @@ export const checkMemory = (projectDir, lang) => {
     // Only real entries ("- [type] … → target"), never the format example inside HTML comments.
     for (const line of raw.replace(/<!--[\s\S]*?-->/g, "").split(/\r?\n/)) {
       if (!/^\s*-\s*\[[a-z]+\]/.test(line)) continue;
-      const m = /→\s*`?([^\s`]+\.md)`?\s*$/.exec(line);
+      // "→ file.md" (or "-> file.md"), also with a note after the target (review 6, B5).
+      const m = /(?:→|->)\s*`?([^\s`]+\.md)`?(?=[\s,;.)—-]|$)/.exec(line);
       if (!m) continue;
       const target = m[1].split("/");
       // Targets are relative to .redevkit/memory/; project-root paths (.redevkit/…, specs/…) also count.

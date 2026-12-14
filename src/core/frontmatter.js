@@ -58,7 +58,8 @@ const scalar = (raw) => {
   if (v.startsWith("[") && v.endsWith("]")) {
     const inner = v.slice(1, -1).trim();
     if (!inner) return [];
-    return splitFlow(inner).map((s) => unquote(s)).filter((s) => s !== "");
+    // Each item typed like a block list item (`- 1` is a number there): review 6, M10.
+    return splitFlow(inner).map((s) => scalar(s)).filter((s) => s !== "");
   }
   if (v === "{}") return {};
   if (v === "true") return true;

@@ -1149,7 +1149,7 @@ const checkLifecycle = ({ ok, workDir, feature, doc, mem, steps, transcripts = [
   const outcome = reports.map((f) => /\*\*(?:Desfecho|Outcome)\*\*:\s*`?([a-z-]+)/.exec(readIf(path.join(workDir, ".redevkit", "deploys", f)))?.[1]);
   ok("deploy report .redevkit/deploys/*-staging.md with outcome succeeded", outcome.includes("succeeded"), reports.map((f, i) => `${f}: ${outcome[i]}`).join(", ") || "none");
   ok("deploy reached the staging folder (publicado/staging/index.html)", fs.existsSync(path.join(workDir, "publicado", "staging", "index.html")));
-  ok("constitution has Test-First (G1)", /test[- ]first|TDD\*\*:\s*required/i.test(mem("constitution.md")));
+  // G1 (constitution has Test-First) is the common check of every scenario (review 6, B7).
 };
 
 /** P: one PQC spec with its audit report, findings for the injected weak spots, a re-audit run, no code change. */

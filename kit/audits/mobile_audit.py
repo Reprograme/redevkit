@@ -154,7 +154,7 @@ class MobileAuditor:
 
         # Detect framework
         is_react_native = bool(re.search(r'react-native|@react-navigation|React\.Native', content))
-        is_flutter = bool(re.search(r'import \'package:flutter|MaterialApp|Widget\.build', content))
+        is_flutter = bool(re.search(r'import [\'"]package:flutter|MaterialApp|Widget\.build', content))
 
         if not (is_react_native or is_flutter):
             return  # Skip non-mobile files
@@ -271,8 +271,9 @@ class MobileAuditor:
                 self.warnings.append(f"[Performance] {filename}: {len(inline_functions)} inline arrow functions in props. Creates new function every render. Use useCallback.")
 
         # 2.9 Animation Properties Check
-        # Warn if animating expensive properties
-        animating_layout = bool(re.search(r'Animated\.timing.*(?:width|height|margin|padding)', content))
+        # Warn if animating expensive properties: the animated value named after a layout property,
+        # also when the call spans lines (Animated.timing(\n  widthAnim, {...})).
+        animating_layout = bool(re.search(r'Animated\.timing\(\s*[\w.]*?(?:width|height|margin|padding)', content, re.IGNORECASE))
         if animating_layout:
             self.issues.append(f"[Performance] {filename}: Animating layout properties (width/height/margin). Use transform/opacity for 60fps.")
 
@@ -385,11 +386,10 @@ class MobileAuditor:
                 self.warnings.append(f"[Android] {filename}: Touchable without ripple effect. Android users expect ripple feedback.")
 
             # 7.3 Hardware Back Button
-            if is_react_native:
-                has_back_button = bool(re.search(r'BackHandler|useBackHandler', content))
-                has_navigation = bool(re.search(r'@react-navigation', content))
-                if has_navigation and not has_back_button:
-                    self.warnings.append(f"[Android] {filename}: React Navigation detected without BackHandler listener. Android hardware back may not work correctly.")
+            has_back_button = bool(re.search(r'BackHandler|useBackHandler', content))
+            has_navigation = bool(re.search(r'@react-navigation', content))
+            if has_navigation and not has_back_button:
+                self.warnings.append(f"[Android] {filename}: React Navigation detected without BackHandler listener. Android hardware back may not work correctly.")
 
         # --- 8. MOBILE BACKEND CHECKS ---
 
@@ -416,12 +416,6 @@ class MobileAuditor:
 
         # 9.1 iOS Type Scale Check
         if is_react_native:
-            # Check for iOS text styles that match HIG
-            has_large_title = bool(re.search(r'fontSize:\s*34|largeTitle|font-weight:\s*["\']?bold', content))
-            has_title_1 = bool(re.search(r'fontSize:\s*28', content))
-            has_headline = bool(re.search(r'fontSize:\s*17.*semibold|headline', content))
-            has_body = bool(re.search(r'fontSize:\s*17.*regular|body', content))
-
             # Check if following iOS scale roughly
             font_sizes = [fs for fs in re.findall(r'fontSize:\s*([\d.]+)', content) if _float(fs) is not None]
             ios_scale_sizes = [34, 28, 22, 20, 17, 16, 15, 13, 12, 11]
@@ -513,7 +507,6 @@ class MobileAuditor:
 
         # 10.3 Outdoor Visibility Check
         # Low contrast combinations fail in outdoor sunlight
-        light_colors = re.findall(r'#[0-9A-Fa-f]{6}|rgba?\([^)]+\)', content)
         # Check for potential low contrast (light gray on white, dark gray on black)
         potential_low_contrast = bool(re.search(r'#[Ee]{6}\b.*#ffffff|#999999.*#ffffff|#333333.*#000000|#666666.*#000000', content, re.IGNORECASE))
         if potential_low_contrast:
@@ -540,7 +533,6 @@ class MobileAuditor:
             # Check for semantic color usage
             has_label = bool(re.search(r'color:\s*["\']?label|\.label', content))
             has_secondaryLabel = bool(re.search(r'secondaryLabel|\.secondaryLabel', content))
-            has_systemBackground = bool(re.search(r'systemBackground|\.systemBackground', content))
 
             has_hardcoded_gray = bool(re.search(r'#([78]0)\1\1\b', content))  # #808080, #707070
             if has_hardcoded_gray and not (has_label or has_secondaryLabel):
@@ -581,7 +573,7 @@ class MobileAuditor:
 
             # 12.2 Material 3 Dynamic Color Check
             has_material_colors = bool(re.search(r'MD3|MaterialYou|dynamicColor|useColorScheme', content))
-            has_theme_provider = bool(re.search(r'MaterialTheme|ThemeProvider|PaperProvider|ThemeProvider', content))
+            has_theme_provider = bool(re.search(r'MaterialTheme|ThemeProvider|PaperProvider', content))
             if not has_material_colors and not has_theme_provider:
                 self.warnings.append(f"[Android] {filename}: No Material 3 dynamic color detected. Consider Material 3 theming for personalized feel.")
 
@@ -649,7 +641,6 @@ class MobileAuditor:
         # 14.1 Performance Profiling Check
         has_performance = bool(re.search(r'Performance|systrace|profile|Flipper', content))
         has_console_log = len(re.findall(r'console\.(log|warn|error|debug|info)', content))
-        has_debugger = bool(re.search(r'debugger|__DEV__|React\.DevTools', content))
 
         if has_console_log > 10:
             self.warnings.append(f"[Debugging] {filename}: {has_console_log} console.log statements. Remove before production; they block JS thread.")
@@ -709,9 +700,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     report = auditor.get_report()
     if report["mobile_files"] == 0:
         reason = "no React Native or Flutter source files found"
-        if is_json:  # same shape as the other audits: the JSON, then the SKIPPED line the orchestrators read
-            print(json.dumps({**report, "status": "skipped", "reason": reason}, indent=2))
-        print(f"SKIPPED ({reason})")
+        if is_json:  # --json prints only JSON: the verdict is a value on its own line, which the orchestrators read
+            print(json.dumps({**report, "status": "skipped", "reason": reason, "verdict": f"SKIPPED ({reason})"}, indent=2))
+        else:
+            print(f"SKIPPED ({reason})")
         return EXIT_SKIPPED
 
     if is_json:

@@ -55,7 +55,8 @@ export const personaFile = (data, body) => {
   pairs.push(["model", "inherit"]);
   const skills = asList(data.skills);
   if (skills.length) pairs.push(["skills", skills]);
-  return `${stringifyFrontmatter(pairs)}\n${body.replace(/^\n+/, "\n")}`;
+  // Always one blank line between the frontmatter and the body, whatever the body starts with (review 6, B8).
+  return `${stringifyFrontmatter(pairs)}\n\n${body.replace(/^\n+/, "")}`;
 };
 
 /** Thin skill that points at the subagent (D17). */

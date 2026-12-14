@@ -152,10 +152,13 @@ function sync(el, speak = false) {
 if (!CSS.supports("selector(:user-invalid)")) {
   // Old-engine fallback (tech.md); registered first so sync() sees the class.
   const touch = (e) => e.target.classList?.add("is-touched");
+  const edited = new WeakSet(); // typed and erased before blur fires no change event
+  document.addEventListener("input", (e) => edited.add(e.target), true);
+  document.addEventListener("blur", (e) => { if (edited.has(e.target)) touch(e); }, true);
   document.addEventListener("change", touch, true);
   document.addEventListener("invalid", touch, true);
   document.addEventListener("reset", (e) =>
-    e.target.querySelectorAll(".is-touched").forEach((el) => el.classList.remove("is-touched")), true);
+    [...e.target.elements].forEach((el) => { el.classList.remove("is-touched"); edited.delete(el); }), true);
 }
 document.querySelectorAll(FIELDS).forEach((el) => sync(el));
 document.addEventListener("blur", (e) => sync(e.target, true), true);

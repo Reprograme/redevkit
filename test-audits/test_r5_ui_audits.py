@@ -130,9 +130,9 @@ class TestUxAudit(unittest.TestCase):
         with TempProject() as project:
             code, out = run_main(ux, [str(project.root), "--json"])
         self.assertEqual(code, 3)
-        first, last = out.strip().splitlines()[0], out.strip().splitlines()[-1]
-        self.assertEqual(json.loads(first)["status"], "skipped")
-        self.assertEqual(last, "SKIPPED (no frontend source files found)")
+        data = json.loads(out)  # review 6 (A13): only JSON, the verdict is a value in it
+        self.assertEqual(data["status"], "skipped")
+        self.assertEqual(data["verdict"], "SKIPPED (no frontend source files found)")
 
 
 class TestMobileTouchTargets(unittest.TestCase):
@@ -203,9 +203,9 @@ class TestMobileHeuristics(unittest.TestCase):
         with TempProject() as project:
             code, out = run_main(mobile, [str(project.root), "--json"])
         self.assertEqual(code, 3)
-        body, last = out.strip().rsplit("\n", 1)
-        self.assertEqual(json.loads(body)["status"], "skipped")
-        self.assertTrue(last.startswith("SKIPPED ("))
+        data = json.loads(out)  # review 6 (A13): only JSON, the verdict is a value in it
+        self.assertEqual(data["status"], "skipped")
+        self.assertTrue(data["verdict"].startswith("SKIPPED ("))
 
 
 class TestI18nLocaleLayout(unittest.TestCase):

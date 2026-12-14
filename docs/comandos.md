@@ -22,7 +22,8 @@ Regras comuns a todos os comandos:
 - **Perguntas:** só o que muda escopo ou arquitetura, uma por vez, no máximo 3 opções com a
   recomendada primeiro, no máximo 5 por comando. Subagentes nunca perguntam. No `--auto` ou
   em execução não interativa, a recomendação é adotada e registrada como suposição, exceto nos
-  gates.
+  gates e nas perguntas que o comando guarda para o usuário (por exemplo, se um teste está
+  errado, no `redevkit-test`, ou reduzir o comando de teste do `tech.md`).
 - **Evidência:** nada é declarado pronto, corrigido ou passando sem o comando executado e o
   resultado observado.
 - **Templates:** `.redevkit/templates/overrides/<nome>` quando existe; senão
