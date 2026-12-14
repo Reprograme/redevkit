@@ -38,10 +38,10 @@ jobs:
         run: node test/pack-check.mjs
 
   # The audits promise Python 3.9+ (doctor.js PYTHON_MIN, kit/audits/README.md): run their tests on
-  # that floor too (H20).
+  # that floor too (H20). Pinned to 24.04: setup-python has no 3.9 build for ubuntu-latest (26.04).
   audits-python-floor:
     name: audit tests (Python 3.9)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
