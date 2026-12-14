@@ -4,7 +4,7 @@ All notable changes to REDEVKIT are documented in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.5.2] - Unreleased
+## [1.5.2] - 2026-12-14
 
 A third verification checked every claim of both 1.5.1 reviews against the released code. Most
 were already fixed in 1.5.1; the true ones still open are fixed here. No command, phase, persona,
