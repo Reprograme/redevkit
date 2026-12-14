@@ -54,7 +54,9 @@ Ask only what changes the verification scope, one question at a time, at most 3 
 the recommended one first and marked "(Recommended)", at most 5 questions in this run (the
 test procedure in step 1 shares this budget). Record every assumption in `verification.md`.
 Personas never ask: they return the question to you. In `--auto` or non-interactive runs,
-adopt the recommendation and record it as an assumption, except at gates.
+adopt the recommendation and record it as an assumption, except at gates and for the
+questions the test procedure keeps for the user (`{{SKILLDIR:redevkit-test}}/SKILL.md` steps 3
+and 4: a test command that runs fewer tests, a `test-defect` question).
 
 {{ASK}}
 
@@ -117,7 +119,12 @@ task of the **active** feature's `tasks.md` is cited, not appended. A task that 
 only in an Unverified feature's own `tasks.md` is carried into the active one, so the create
 command can run it (`{{SKILL:redevkit-converge}}` step 3). Outcome `tasks_appended`
 or `tasks_open` for any feature means gaps remain (verdict `gaps` at best); `converged` for
-all means none. LOW findings become tasks only in the first convergence round of a spec (the
+all means none. Decide the convergence round once, before the first converge call: `first`
+when the active `tasks.md` has no `## Phase N: Convergence` yet, otherwise `later`; pass that
+round to every converge call of this run, so a section an earlier call of this run appended
+never makes the next feature's round `later`. All features of one run share one Convergence
+section: the first call with new findings appends it, and later calls add their tasks at its
+end. LOW findings become tasks only in the first convergence round of a spec (the
 active `tasks.md` has no `Phase N: Convergence` yet); from the second round on they are
 polish (`{{SKILL:redevkit-converge}}` step 6): not gaps, never tasks, and they do not stop
 `converged+verified`.
@@ -136,11 +143,13 @@ here: step 1 is its evidence. Delegate browser flows when needed: {{DELEGATE:qa-
 
 Run the audits as [execution](references/execution.md) § Audits describes: Python detection
 per `.redevkit/audits/README.md`; `verify_all.py` or `checklist.py` chosen by the Project Type
-in `plan.md` (or `tech.md` for a lightweight spec), with `--url` of the app step 3 started;
+in `plan.md` (or `tech.md` for a lightweight spec), with `--url` of the app step 3 started
+(not for `api`: the runtime checks audit a web page, so an API runs `--no-runtime`, and step
+3 already called its endpoints);
 `--no-runtime` only when the type has no runtime or the app did not start; always
 `--no-tests` (step 1 is the test evidence). When the audits end, stop the app step 3 started
 and confirm its port is free; stop it also when the run leaves steps 3–4 early (an error, a
-gate, a timeout). No Python → `SKIPPED (no Python interpreter)` plus the project's own lint
+gate, a timeout). No Python → `SKIPPED (no Python)` plus the project's own lint
 and type-check commands.
 Audit exit codes: `0` PASS, `1` FAIL, `2` usage error, `3` SKIPPED. Exit `3` is never a pass:
 record `SKIPPED (<reason printed by the script>)`. One orchestrator run is the suite; give
@@ -183,7 +192,8 @@ The verify command does not edit application code. It writes test files and
 
 Update the lines of `active.md` › Last results exactly as
 `{{SKILLDIR:redevkit-test}}/references/loops.md` defines them: Failing scope (`global` when
-the handoff is the debug command, otherwise `none`), Correction cycle (debug rounds and
+the verdict is `failed` by a code defect, also when G5 holds the handoff back, otherwise
+`none`), Correction cycle (debug rounds and
 rounds without convergence) and Unverified (`none` on `converged+verified`). Delete an
 obsolete `- Verify pending:` line. When the Correction cycle reaches G5, follow `loops.md` §
 G5: the chain stops, even in `--auto`.
@@ -220,8 +230,9 @@ Every line of the report comes from a command that ran and its observed output, 
 reused `test-report.md` run it names. A skipped audit or flow is `SKIPPED (reason)`, never
 `PASS`. `converged+verified` is allowed only when the test run is `PASS`, convergence found no
 gaps in any feature in scope (a Polish list is not a gap) and every executed check passed
-(audit findings that are all out of scope or baseline aside). A `MANUAL` or `SKIPPED` note of a
-done task is listed under Not verified, never as `PASS`, and does not stop
+(audit findings that are all out of scope, baseline or later-round `low` polish aside). A
+`MANUAL` or `SKIPPED` note of a done task is listed under Not verified, never as `PASS`, and
+does not stop
 `converged+verified`: a check whose tool is not installed was not executed, it did not fail.
 
 ## Handoff

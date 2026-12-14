@@ -94,7 +94,9 @@ def find_html_files(project_path: Path, path_filter: Optional[PathFilter] = None
 
 def _opening_tags(content: str, tag: str) -> list[str]:
     # Case-sensitive on purpose: <Input> and <Html> are components, not native elements.
-    return re.findall(rf"<{tag}\b[^>]*>", content, re.DOTALL)
+    # JSX-aware: the ``>`` of ``onChange={(e) => ...}`` does not end the tag (see _opening_tag_end).
+    return [content[match.start():_opening_tag_end(content, match.end())]
+            for match in re.finditer(rf"<{tag}\b", content)]
 
 
 def _opening_tag_end(content: str, start: int) -> int:
@@ -157,8 +159,12 @@ def check_content(content: str) -> list[str]:
             issues.append("Native input without id, name, aria-label, or aria-labelledby")
             break
 
-    for match in re.finditer(r"<button\b([^>]*)>(.*?)</button\s*>", content, re.DOTALL):
-        attributes, body = match.groups()
+    for match in re.finditer(r"<button\b", content):
+        end = _opening_tag_end(content, match.end())
+        close = re.compile(r"</button\s*>").search(content, end)
+        if close is None:
+            continue
+        attributes, body = content[match.end():end - 1], content[end:close.start()]
         if "aria-label=" in attributes.lower() or "aria-labelledby=" in attributes.lower():
             continue
         text = re.sub(r"<[^>]+>|\{[^}]+\}", "", body).strip()
@@ -195,8 +201,8 @@ def check_content(content: str) -> list[str]:
     if POSITIVE_TABINDEX.search(content):
         issues.append("Avoid positive tabIndex values")
 
-    for media_tag in re.findall(r"<(?:audio|video)\b[^>]*>", content, re.DOTALL):
-        if "autoplay" in media_tag.lower() and "muted" not in media_tag.lower():
+    for media_tag in _opening_tag_attributes(content, "audio|video"):
+        if "autoplay" in media_tag and "muted" not in media_tag:
             issues.append("Autoplay media should be muted")
             break
 

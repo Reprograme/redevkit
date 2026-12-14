@@ -452,8 +452,12 @@ function FilteredList({ items }: { items: Item[] }) {
 function UserProfile() {
   // JSON.parse runs only on initial render
   const [settings, setSettings] = useState(() => {
-    const stored = localStorage.getItem('settings')
-    return stored ? JSON.parse(stored) : {}
+    try {
+      const stored = localStorage.getItem('settings')
+      return stored ? JSON.parse(stored) : {}
+    } catch {
+      return {} // storage blocked or a corrupt value: never crash the render
+    }
   })
   
   return <SettingsForm settings={settings} onChange={setSettings} />
@@ -461,6 +465,8 @@ function UserProfile() {
 ```
 
 Use lazy initialization when computing initial values from localStorage/sessionStorage, building data structures (indexes, maps), reading from the DOM, or performing heavy transformations.
+
+Under SSR the initializer also runs on the server, where `localStorage` and the DOM do not exist: read client storage as Rule 6.5 in [6-rendering](6-rendering-rendering-performance.md) shows.
 
 For simple primitives (`useState(0)`), direct references (`useState(props.value)`), or cheap literals (`useState({})`), the function form is unnecessary.
 
@@ -504,6 +510,10 @@ function ScrollTracker() {
   }, [])
 }
 ```
+
+The scroll handler only illustrates the transition. Scroll-linked visuals never use a `scroll`
+listener or `window.scrollY` in React state: `{{SKILLDIR:frontend-design}}/references/motion-performance.md`
+› 5.D Forbidden Animation Patterns.
 
 ---
 
@@ -552,7 +562,7 @@ function Tracker() {
 
   useEffect(() => {
     const onMove = (e: MouseEvent) => {
-      lastXRef.current = e.clientX
+      lastXRef.current = e.clientX // readable later (a click handler) without a re-render
       const node = dotRef.current
       if (node) {
         node.style.transform = `translateX(${e.clientX}px)`

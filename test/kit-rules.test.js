@@ -494,7 +494,7 @@ test("1.5.0 MANUAL/SKIPPED: the task format has one rule for a check only a pers
   const missing = section(TASK_FORMAT, "### Checks that need a missing tool", "## Phase headings");
   assert.match(missing, /A check the agent could run but whose tool is not installed \(the Lighthouse CLI, a browser such as Firefox\) is neither a failure nor manual\. As for a missing audit tool \(`\.redevkit\/audits\/README\.md`\), it is `SKIPPED`, never `PASS`/);
   assert.match(missing, /the task becomes `- \[X\]` with one indented note line per kind, `MANUAL` for a check that needs a person and `SKIPPED` for one that needs a missing tool/);
-  assert.match(missing, /- SKIPPED \d{4}-\d{2}-\d{2}: .* needs lighthouse, not installed \(`lighthouse --version`: command not found\); install: `npm install -g lighthouse`/);
+  assert.match(missing, /- SKIPPED \d{4}-\d{2}-\d{2}: .* needs lighthouse, not installed \(`lighthouse --version`: command not found\); install: `npm install -g lighthouse@<version>`/);
   assert.match(missing, /`SKIPPED` needs evidence of absence: the command tried and its output/);
   assert.match(missing, /A tool that is installed but errors, a check that ran and failed, and a browser that launched and failed are failures, as is a permission or sandbox refusal .*: they follow the retry budget and, once that is spent, Blocked tasks \(`\[!\]`\)/);
   assert.match(missing, /Never install a tool for a check\. The exception is a tool that the plan or `tech\.md` names as a project dependency: install it per `tech\.md`, then run the check, and skip it only if the tool is still missing/);
@@ -594,7 +594,7 @@ test("1.5.0 MANUAL: the rules survive rendering on both targets and languages", 
       assert.match(get("redevkit-verify/SKILL.md"), /the `MANUAL` and `SKIPPED` notes of `tasks\.md` \(a `SKIPPED` note keeps its install command\)/);
       assert.match(get("redevkit-test/SKILL.md"), /is `SKIPPED \(needs a person\)`/);
       assert.match(get("redevkit-test/SKILL.md"), /is `SKIPPED \(tool missing: <tool>\)`/);
-      assert.match(get("redevkit-tasks/references/task-format.md"), /- SKIPPED \d{4}-\d{2}-\d{2}: .* install: `npm install -g lighthouse`/);
+      assert.match(get("redevkit-tasks/references/task-format.md"), /- SKIPPED \d{4}-\d{2}-\d{2}: .* install: `npm install -g lighthouse@<version>`/);
       assert.match(get("redevkit-debug/SKILL.md"), /run the investigation in a subagent: /);
     }
     const codex = flat(perTarget.codex.get(".agents/skills/redevkit-orchestrate/SKILL.md"));
@@ -621,7 +621,7 @@ test("every references/*.md of a skill is linked from its own SKILL.md", () => {
 test("1.5.0 P5: LOW findings become tasks in the first convergence round only; later LOW is polish that never blocks", () => {
   const step6 = section(CONVERGE, "6. **Append or report converged.**", "## Report to the caller");
   // The round counter is observable: a Convergence section in the receiving tasks.md.
-  assert.match(step6, /It is the \*\*first\*\* convergence round when the receiving `tasks\.md` has no `## Phase N: Convergence` section yet \(this phase is the only writer of that section, so it is the round counter\), and a \*\*later\*\* round when it has one, whatever that section holds/);
+  assert.match(step6, /It is the \*\*first\*\* convergence round when the receiving `tasks\.md` has no `## Phase N: Convergence` section yet \(only the verification writes that section, through this phase or the audit fix policy of the verify, so it is the round counter\), and a \*\*later\*\* round when it has one, whatever that section holds/);
   assert.match(step6, /CRITICAL, HIGH and MEDIUM findings become tasks in every round\. LOW findings become tasks in the first round only/);
   assert.match(step6, /in a later round a new LOW finding is \*\*polish\*\*, not a gap\. It gets no task, it is listed in the report under Polish \(not blocking\), and it never changes the outcome/);
   assert.match(step6, /Write one task per finding except `unrequested` and, in a later round, LOW \(polish\)/);
@@ -704,7 +704,7 @@ test("1.5.0 browser driver: the plan declares it by stack, the installed browser
     const text = flat(fs.readFileSync(file, "utf8"));
     for (const m of text.matchAll(/playwright install/g)) {
       const around = text.slice(Math.max(0, m.index - 80), m.index + 40);
-      if (!/\bnever\b|in str\(exc\)|in message/i.test(around)) assert.fail(`${path.relative(KIT_ROOT, file)}: ...${around}...`);
+      if (!/\bnever\b|in str\(exc\)|in message|_MISSING = \(/i.test(around)) assert.fail(`${path.relative(KIT_ROOT, file)}: ...${around}...`);
     }
   }
   assert.match(flat(read("skills/webapp-testing/SKILL.md")), /the page opens in the installed Chrome or Edge, never a downloaded browser/);

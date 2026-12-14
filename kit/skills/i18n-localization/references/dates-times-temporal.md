@@ -21,11 +21,17 @@ package manager at a pinned version, never from a CDN). Server code follows the 
 `engines` (native from Node 26), detected the same way.
 
 ```js
+let TemporalIntl = Intl; // formats Temporal objects
 if (typeof globalThis.Temporal === "undefined") {
-  const { Temporal } = await import("temporal-polyfill"); // the listed package
-  globalThis.Temporal = Temporal; // not set by the package
+  const polyfill = await import("temporal-polyfill"); // the listed package
+  globalThis.Temporal = polyfill.Temporal; // not set by the package
+  TemporalIntl = polyfill.Intl; // the native Intl.DateTimeFormat throws on polyfilled objects
 }
 ```
+
+Format a Temporal object with its `toLocaleString()` or `TemporalIntl.DateTimeFormat`, never the
+global `Intl.DateTimeFormat` (it throws `TypeError` on polyfilled objects). `temporal-polyfill`
+covers only the ISO and Gregorian calendars: other calendars need `temporal-polyfill/full`.
 
 Never patch `Date.prototype`. Without native support or a listed polyfill, keep `Date` +
 `Intl`, return the polyfill as a recommendation and state the limits: milliseconds only, math

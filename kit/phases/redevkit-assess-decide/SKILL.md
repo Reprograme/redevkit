@@ -63,7 +63,7 @@ asking.
    | Criterion | Source |
    | --- | --- |
    | Problem validity | `definition.md`, `research.md` |
-   | Evidence strength | `research.md` |
+   | Evidence strength | `research.md`; when research was skipped, the sourced evidence in `intake.md` and `definition.md` |
    | Value vs. cost of inaction | `definition.md` |
    | Feasibility and appetite fit | `shape.md` |
    | Strategic fit | constitution and project memory |

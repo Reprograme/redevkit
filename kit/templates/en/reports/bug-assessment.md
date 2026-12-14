@@ -11,7 +11,7 @@ type: bug-assessment
 - **Test report**: `specs/[NNN-short-name]/test-report.md`, run [YYYY-MM-DD HH:MM], or none
 - **Related bug**: `.redevkit/bugs/[PREVIOUS-SLUG]/`, or none
 - **Verdict**: [valid | likely-valid | invalid]
-- **Severity**: [critical | high | medium | low]
+- **Severity**: [critical | high | medium | low] — [rationale: impact and reach]
 
 <!--
 Never write secrets in this file; redact them, also inside quotes.

@@ -7,8 +7,10 @@ Usage:
     python lint_runner.py <project_path>
 
 Supports:
-    - Node.js: npm run lint, eslint, tsc --noEmit (project-local binaries only)
-    - Python: ruff check, mypy (PATH executable or module of the current interpreter)
+    - Node.js: npm run lint, eslint, tsc --noEmit (node_modules/.bin of the project or of a
+      parent folder, where workspaces hoist them; never npx)
+    - Python: ruff check, mypy (the project's .venv/venv, else a PATH executable, else a
+      module of the current interpreter)
 
 A linter that is not installed is SKIPPED, never FAIL and never PASS. When
 every linter is skipped the script exits 3 (SKIPPED).
@@ -52,10 +54,26 @@ def which(name: str) -> Optional[str]:
 
 
 def local_bin(project_path: Path, name: str) -> Optional[str]:
-    folder = project_path / "node_modules" / ".bin"
-    if not folder.is_dir():
-        return None
-    return shutil.which(name, path=str(folder))
+    """node_modules/.bin executable of the project or of a parent folder (workspaces hoist
+    dependencies), as test_runner.py and type_coverage.py look it up."""
+    for parent in (project_path, *project_path.parents):
+        folder = parent / "node_modules" / ".bin"
+        if folder.is_dir():
+            found = shutil.which(name, path=str(folder))
+            if found:
+                return found
+    return None
+
+
+def venv_tool(project_path: Path, name: str) -> Optional[List[str]]:
+    """A Python tool installed in the project's ``.venv``/``venv`` (as test_runner.py prefers it)."""
+    for venv in (".venv", "venv"):
+        for scripts in ("Scripts", "bin"):
+            folder = project_path / venv / scripts
+            found = shutil.which(name, path=str(folder)) if folder.is_dir() else None
+            if found:
+                return [found]
+    return None
 
 
 def python_tool(name: str) -> Optional[List[str]]:
@@ -117,9 +135,9 @@ def detect_project_type(project_path: Path) -> Dict[str, Any]:
     python_markers = ("pyproject.toml", "requirements.txt", "setup.py", "setup.cfg")
     if any((project_path / name).exists() for name in python_markers):
         result["type"] = "python" if result["type"] == "unknown" else f"{result['type']}+python"
-        result["linters"].append(_linter("ruff", python_tool("ruff"), ["check", "."], "ruff is not installed"))
+        result["linters"].append(_linter("ruff", venv_tool(project_path, "ruff") or python_tool("ruff"), ["check", "."], "ruff is not installed"))
         if (project_path / "mypy.ini").exists() or (project_path / "pyproject.toml").exists():
-            result["linters"].append(_linter("mypy", python_tool("mypy"), ["."], "mypy is not installed"))
+            result["linters"].append(_linter("mypy", venv_tool(project_path, "mypy") or python_tool("mypy"), ["."], "mypy is not installed"))
 
     return result
 

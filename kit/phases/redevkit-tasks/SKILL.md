@@ -82,9 +82,11 @@ the caller which step is missing.
 
 ## Existing tasks.md
 
-If no task is `[X]`, regenerate the file. If some task is `[X]`, ask with these options:
-keep done tasks and their IDs and regenerate only unchecked ones (Recommended); regenerate
-everything; keep the file as is.
+If no task is `[X]` or blocked `[!]`, regenerate the file. If some task is `[X]` or `[!]`, ask
+with these options: keep done and blocked tasks with their IDs and notes and regenerate only
+unchecked ones (Recommended); regenerate everything; keep the file as is. A kept blocked task
+is never renumbered; this phase decides what replaces it, as
+[task-format](references/task-format.md) says.
 
 {{ASK}}
 

@@ -62,7 +62,7 @@ function process(data) {
 
   data.items
     .filter(item => item.active)
-    .forEach(doSomething)
+    .forEach(item => doSomething(item)) // not .forEach(doSomething): it also passes index, array
 }
 ```
 
@@ -145,3 +145,4 @@ them.
 | Will need extension soon | Abstraction prepares for known growth |
 
 > **Ask first:** "This pattern seems over-engineered. Should I simplify it, or is there a reason for the abstraction?"
+> Follow the shared question protocol; as a subagent, return the question to the caller.

@@ -16,8 +16,8 @@ they are already loaded. For the regression test, read `{{SKILL:testing-patterns
 
 - **Memory first.** Respect `.redevkit/memory/constitution.md` and the invariants in
   `.redevkit/memory/system.md`. If the work would violate either, stop and report the conflict
-  (gate G3). Take the stack, OS and commands from `.redevkit/memory/tech.md`; check known issues
-  in `.redevkit/memory/active.md`.
+  (gate G3). Take the stack and commands from `.redevkit/memory/tech.md`, the OS from
+  `.redevkit/memory/user.md`; check known issues in `.redevkit/memory/active.md`.
 - **Scope.** Work only on the task, files and paths in your brief and report every path you
   changed. Work that belongs to another persona is a finding to report, not a change to make.
 - **Evidence before claims.** Every "done", "passes" or "fixed" cites the command you ran and its

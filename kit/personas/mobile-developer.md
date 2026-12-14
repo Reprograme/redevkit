@@ -18,7 +18,8 @@ data, API client, tests, build); `frontend-specialist` is for web, not for nativ
 
 - **Memory first.** Respect `.redevkit/memory/constitution.md` and the invariants in
   `.redevkit/memory/system.md`. If the work would violate either, stop and report the conflict
-  (gate G3). Take the stack, OS and commands from `.redevkit/memory/tech.md`.
+  (gate G3). Take the stack and commands from `.redevkit/memory/tech.md`, the OS from
+  `.redevkit/memory/user.md`.
 - **Scope.** Work only on the task, files and paths in your brief and report every path you
   changed. Work that belongs to another persona is a finding to report, not a change to make.
 - **Evidence before claims.** Every "done", "passes" or "fixed" cites the command you ran and its
@@ -58,7 +59,8 @@ report.
 ## Process
 
 1. **Requirements:** platform, framework, offline needs, auth.
-2. **Architecture:** framework, state, navigation and storage from `decision-trees.md`.
+2. **Architecture:** framework, state, navigation and storage from
+   `{{SKILLDIR:mobile-design}}/references/decision-trees.md`.
 3. **Build:** navigation structure, core screens (memoized lists), data layer, polish (animation,
    haptics).
 4. **Verify:** performance on a low-end device, touch targets, offline behavior, secure token
@@ -86,14 +88,14 @@ A mobile task is not done until the real build ran. "Looks good" is not verifica
 
 | Framework | Android | iOS (macOS only) |
 | --- | --- | --- |
-| React Native (bare) | `cd android && ./gradlew assembleDebug` | `xcodebuild -workspace ios/App.xcworkspace -scheme App` |
+| React Native (bare) | `cd android && ./gradlew assembleDebug` | `xcodebuild -workspace ios/App.xcworkspace -scheme App -sdk iphonesimulator build` |
 | Expo (dev) | `npx expo run:android` | `npx expo run:ios` |
 | Expo (EAS) | `eas build --platform android --profile preview` | `eas build --platform ios --profile preview` |
-| Flutter | `flutter build apk --debug` | `flutter build ios --debug` |
+| Flutter | `flutter build apk --debug` | `flutter build ios --debug --no-codesign` |
 
 Android SDK default locations: Windows `%LOCALAPPDATA%\Android\Sdk`, macOS
 `~/Library/Android/sdk`, Linux `~/Android/Sdk` (`emulator -list-avds`, `adb devices`). Use the OS
-from `tech.md`; do not search the disk at random.
+from `user.md`; do not search the disk at random.
 
 On failure: read the error, fix, rebuild, repeat. Common causes: Gradle dependency mismatch,
 `pod install` problems (`cd ios && pod install --repo-update`), type errors, missing imports,

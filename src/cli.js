@@ -1,4 +1,4 @@
-// redevkitCLI entry (commander). Exit codes: 0 ok, 1 error, 2 usage, 130 interrupted.
+// redevkitCLI entry (commander). Exit codes: 0 ok, 1 error, 2 usage, 130 interrupted (Ctrl+C), 143 terminated (SIGTERM).
 import { Command, CommanderError } from "commander";
 import { runDoctor } from "./commands/doctor.js";
 import { runInit } from "./commands/init.js";
@@ -17,12 +17,15 @@ let sigintInstalled = false;
 export const installSigint = () => {
   if (sigintInstalled) return;
   sigintInstalled = true;
-  process.on("SIGINT", () => {
-    cleanupPendingTemps(); // C2: temp files live next to their targets and are removed here
-    releaseAllLocks(); // B14: an interrupted command never leaves its write lock behind
-    process.stderr.write(`\n${t("interrupted")}\n`);
-    process.exit(130);
-  });
+  // SIGTERM (a CI timeout, `kill`) gets the same cleanup as Ctrl+C (B8), with its own exit code.
+  for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]]) {
+    process.on(signal, () => {
+      cleanupPendingTemps(); // C2: temp files live next to their targets and are removed here
+      releaseAllLocks(); // B14: an interrupted command never leaves its write lock behind
+      process.stderr.write(`\n${t("interrupted")}\n`);
+      process.exit(code);
+    });
+  }
 };
 
 export const buildProgram = () => {
@@ -63,7 +66,7 @@ export const buildProgram = () => {
   program
     .command("rollback")
     .description("restore a backup (the current state is saved first)")
-    .option("--backup <id>", "backup id (default: most recent)")
+    .option("--backup <id>", "backup id or an unambiguous prefix (default: the backup that undoes the last operation)")
     .option("--list", "list backups")
     .option("--dry-run", "show what would be restored")
     .action((opts) => runRollback(opts));
@@ -134,7 +137,7 @@ export const main = async (argv = process.argv) => {
       process.exitCode = err.exitCode === 0 ? 0 : 2;
       return;
     }
-    process.stderr.write(`${err.message}\n`);
-    process.exitCode = err.exitCode ?? 1;
+    process.stderr.write(`${err?.message ?? String(err)}\n`); // B8: a thrown non-Error still gets a message
+    process.exitCode = err?.exitCode ?? 1;
   }
 };

@@ -20,8 +20,9 @@ scanned and marked ``context: test``: they are inventory, never a reason to
 fail ``--fail-on``.
 
 Trust material (certificates, keys, keystores) is listed by path and kind
-only: at most the first 256 bytes of a PEM file are read to find its
-``-----BEGIN ...-----`` label, and no byte of key material is ever printed.
+only: at most the first 64 KiB of a PEM file are read to find its
+``-----BEGIN ...-----`` labels (every label, so a certificate followed by its
+private key is a private key), and no byte of key material is ever printed.
 Hard-coded secrets are ranked by ``security_scan.py``, not here.
 
 Run by the ``redevkit-post-quantum`` command and by the VERIFY lines of the
@@ -35,6 +36,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 from datetime import datetime, timezone
@@ -91,7 +93,7 @@ CONFIG_NAMES = frozenset({
     "Makefile", "Procfile",
 })
 LOCKFILES = frozenset({
-    "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lockb",
+    "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock", "bun.lockb",
     "poetry.lock", "Pipfile.lock", "uv.lock", "go.sum", "Cargo.lock", "Gemfile.lock",
     "composer.lock", "packages.lock.json", "gradle.lockfile",
 })
@@ -102,6 +104,7 @@ TRUST_SUFFIXES = frozenset({
 KEYSTORE_SUFFIXES = frozenset({".p12", ".pfx", ".jks", ".keystore", ".bks"})
 SSH_KEY_NAME = re.compile(r"^id_(?:rsa|dsa|ecdsa|ed25519)(?:\.pub)?$")
 PEM_LABEL = re.compile(rb"-----BEGIN ([A-Z0-9 ]{3,40})-----")
+PEM_READ_BYTES = 64 * 1024  # enough for a certificate chain followed by its key; only the labels are kept
 TEST_DIRS = frozenset({"test", "tests", "__tests__", "spec", "testdata", "fixtures", "e2e", "test-audits"})
 TEST_NAME = re.compile(r"(?:\.(?:test|spec)\.[^.]+$)|(?:^test_.+\.py$)|(?:_test\.(?:py|go)$)|(?:Tests?\.(?:java|kt|cs)$)")
 
@@ -168,10 +171,11 @@ def _re(expr: str, flags: int = 0) -> "re.Pattern[str]":
 
 I = re.IGNORECASE
 # A group list that keeps the library default ("auto") or names a hybrid ML-KEM group is fine;
-# under cnsa2 only ML-KEM-1024 counts (ML-KEM-768 and X25519 hybrids are not CNSA 2.0).
+# under cnsa2 only ML-KEM-1024 counts (ML-KEM-768 and X25519 hybrids are not CNSA 2.0), and
+# "auto" does not: the OpenSSL 3.5+ default prefers X25519MLKEM768.
 GROUP_OK = {
     "commercial": _re(r"MLKEM|ML-KEM|ML_KEM|\bauto\b", I),
-    "cnsa2": _re(r"MLKEM1024|ML-KEM-1024|ML_KEM_1024|\bauto\b", I),
+    "cnsa2": _re(r"MLKEM1024|ML-KEM-1024|ML_KEM_1024", I),
 }
 
 RULES: Tuple[Rule, ...] = (
@@ -193,7 +197,7 @@ RULES: Tuple[Rule, ...] = (
          _re(r"(?<![\w-])DSA\b|\bssh-dss\b|DSAPrivateKey"),
          {"commercial": "high", "cnsa2": "high"}),
     Rule("PQ105", 1, "vulnerability", "EdDSA (Ed25519/Ed448): quantum-vulnerable signature, not in CNSA",
-         _re(r"\bEdDSA\b|\bEd(?:25519|448)\b|\bed25519\b"),
+         _re(r"\bEdDSA\b|\b[Ee]d(?:25519|448)\b"),
          {"commercial": "medium", "cnsa2": "high"}),
     # (?!MLKEM) keeps the hybrid groups SecP256r1MLKEM768 and friends out.
     Rule("PQ106", 1, "vulnerability", "Elliptic curve other than P-384/P-521 (quantum-vulnerable)",
@@ -412,11 +416,12 @@ def trust_material(path: Path, rel: str) -> Dict[str, Any]:
         return {"file": rel, "kind": kind, "note": ""}
     try:
         with open(path, "rb") as handle:
-            head = handle.read(4096)
+            head = handle.read(PEM_READ_BYTES)
     except OSError as error:
         return {"file": rel, "kind": "unreadable", "note": str(error)}
-    match = PEM_LABEL.search(head)
-    label = match.group(1).decode("ascii") if match else ""
+    labels = [match.group(1).decode("ascii") for match in PEM_LABEL.finditer(head)]
+    # A file that holds a private key anywhere (a certificate followed by its key) is a private key.
+    label = next((item for item in labels if "PRIVATE KEY" in item), labels[0] if labels else "")
     if "PRIVATE KEY" in label:
         kind = "private-key"
     elif "CERTIFICATE REQUEST" in label:
@@ -444,7 +449,11 @@ def normalize_scope(project: Path, value: str) -> str:
             candidate = candidate.resolve().relative_to(project)
         except ValueError:
             raise ValueError(f"--only path outside the project: {value}") from None
-    parts = [part for part in candidate.as_posix().split("/") if part not in {"", "."}]
+    # "src/../lib" is "lib", and "../other" is outside the project (a usage error, not 0 files).
+    normalized = os.path.normpath(candidate.as_posix()).replace("\\", "/")
+    if normalized == ".." or normalized.startswith("../"):
+        raise ValueError(f"--only path outside the project: {value}")
+    parts = [part for part in normalized.split("/") if part not in {"", "."}]
     return "/".join(parts)
 
 
@@ -484,6 +493,12 @@ def scan(project_path: str, profile: str = "commercial", path_filter=None, only:
     lockfiles: List[str] = []
     gaps: List[str] = []
     counts = {"code": 0, "config": 0, "doc": 0}
+    # The walk applies .gitignore unless --no-gitignore.
+    private_key_label = (
+        "Private key file in the project"
+        + (", not ignored by git" if getattr(path_filter, "gitignore", True) else " (.gitignore not applied: --no-gitignore)")
+        + " (kind from its name or PEM label; key material never printed)"
+    )
 
     for path in path_filter.walk(project):
         if path.resolve() == SELF_PATH or path.is_symlink():
@@ -492,21 +507,29 @@ def scan(project_path: str, profile: str = "commercial", path_filter=None, only:
         if not _in_scope(rel, only):
             continue
         kind = file_kind(path)
-        if path.name in TEXT_MANIFESTS or path.name in JSON_MANIFESTS:
-            libs, rts = scan_manifest(path, rel)
+        manifest = path.name in TEXT_MANIFESTS or path.name in JSON_MANIFESTS
+        if manifest:
+            try:
+                libs, rts = scan_manifest(path, rel)
+            except OSError as error:
+                gaps.append(f"{rel}: {error}")
+                libs, rts = [], []
             libraries.extend(libs)
             runtimes.extend(rts)
             for lib in libs:
                 if lib["library"] in UNMAINTAINED:
                     findings.append(_finding(5, "vulnerability", "PQ501", "Unmaintained cryptography library",
-                                             "high", rel, 0, lib["library"], "config"))
+                                             "high", rel, 0, lib["library"], "test" if is_test_path(rel) else "config"))
         if path.name in {".nvmrc", ".node-version"} or path.name.startswith("Dockerfile") or path.name == "Containerfile":
-            for runtime in scan_runtime_file(path, rel):
-                runtimes.append(runtime)
+            try:
+                runtimes.extend(scan_runtime_file(path, rel))
+            except OSError as error:
+                gaps.append(f"{rel}: {error}")
         if kind is None:
             continue
         if kind == "doc":
-            counts["doc"] += 1
+            if not manifest:  # requirements*.txt was read above as a manifest
+                counts["doc"] += 1
             continue
         if kind == "lockfile":
             lockfiles.append(rel)
@@ -515,8 +538,7 @@ def scan(project_path: str, profile: str = "commercial", path_filter=None, only:
             item = trust_material(path, rel)
             trust.append(item)
             if item["kind"] in {"private-key", "ssh-private-key"}:
-                findings.append(_finding(1, "vulnerability", "PQ115",
-                                         "Private key file in the project, not ignored by git (content not read)",
+                findings.append(_finding(1, "vulnerability", "PQ115", private_key_label,
                                          "critical", rel, 0, item["kind"], "test" if is_test_path(rel) else "config"))
             continue
         try:
@@ -549,7 +571,8 @@ def scan(project_path: str, profile: str = "commercial", path_filter=None, only:
     for runtime in runtimes:
         if runtime["runtime"] == "go" and runtime["note"].startswith("below"):
             findings.append(_finding(5, "lead", "PQ502", "Go below 1.24: no hybrid ML-KEM default in crypto/tls",
-                                     "low", runtime["file"], 0, f"go {runtime['declared']}", "config"))
+                                     "low", runtime["file"], 0, f"go {runtime['declared']}",
+                                     "test" if is_test_path(runtime["file"]) else "config"))
 
     findings.sort(key=lambda f: (-SEVERITY_RANK[f["severity"]], f["context"] == "test", f["action"], f["file"], f["line"]))
     for index, finding in enumerate(findings, 1):

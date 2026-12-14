@@ -36,3 +36,19 @@ jobs:
         run: npx markdownlint-cli2
       - name: Package allowlist
         run: node test/pack-check.mjs
+
+  # The audits promise Python 3.9+ (doctor.js PYTHON_MIN, kit/audits/README.md): run their tests on
+  # that floor too (H20).
+  audits-python-floor:
+    name: audit tests (Python 3.9)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.9"
+      - name: Audit tests (python unittest)
+        run: python -m unittest discover -s test-audits -v

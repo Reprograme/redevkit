@@ -105,7 +105,7 @@ def analyze(root: Path, file_warn_kib: int, file_fail_kib: int, total_fail_kib: 
             findings.append({"severity": "medium", "issue": "Large asset", "file": asset["file"], "size": human_bytes(asset["bytes"])})
 
     js_total = sum(a["bytes"] for a in assets if a["type"] in {"js", "mjs"})
-    if js_total / 1024 >= total_fail_kib:
+    if js_total and js_total / 1024 >= total_fail_kib:  # no JavaScript asset: no JavaScript payload
         findings.append({"severity": "high", "issue": "Large total JavaScript payload", "file": "<all JS assets>", "size": human_bytes(js_total)})
 
     assets.sort(key=lambda item: item["bytes"], reverse=True)
@@ -160,11 +160,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         reason = "no JavaScript or CSS asset in " + ", ".join(report["build_roots_checked"]) + "; nothing to measure"
     if reason:
         if args.output == "json":
-            report.update({"status": "skipped", "reason": reason})
+            # One JSON object (no text after it); its "verdict" is the SKIPPED line.
+            report.update({"status": "skipped", "reason": reason, "verdict": f"SKIPPED ({reason})"})
             print(json.dumps(report, indent=2, ensure_ascii=False))
         else:
             print(f"Bundle Analysis: {root}")
-        print(f"SKIPPED ({reason})")
+            print(f"SKIPPED ({reason})")
         return EXIT_SKIPPED
     if args.output == "json":
         print(json.dumps(report, indent=2, ensure_ascii=False))

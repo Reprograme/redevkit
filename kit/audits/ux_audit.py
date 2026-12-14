@@ -99,6 +99,7 @@ With no such file the audit is SKIPPED.
 from __future__ import annotations
 
 import argparse
+import colorsys
 import json
 import os
 import re
@@ -112,6 +113,8 @@ if str(Path(__file__).resolve().parent) not in sys.path:
 from audit_common import (  # noqa: E402
     PathFilter, add_exclusion_arguments, path_filter_from_args, read_markup_source,
 )
+# JSX-aware tag reading (``onClick={() => go()}`` does not end the tag) and comment removal.
+from accessibility_checker import _opening_tag_attributes, strip_comments  # noqa: E402
 
 
 EXIT_PASS, EXIT_FAIL, EXIT_USAGE, EXIT_SKIPPED = 0, 1, 2, 3
@@ -147,7 +150,7 @@ _CONTROL_SELECTOR = re.compile(
     r'|(?<![\w-])a(?![\w-])|\[role=["\']?(?:button|link|tab|menuitem)',
     re.IGNORECASE,
 )
-_CONTROL_TAG = re.compile(r'<(?:button|a|input|select|textarea|summary|Button|IconButton|Link)\b([^>]*)>')
+_CONTROL_TAGS = 'button|a|input|select|textarea|summary|Button|IconButton|Link'
 
 
 def has_small_touch_targets(content: str) -> bool:
@@ -157,8 +160,38 @@ def has_small_touch_targets(content: str) -> bool:
             return True
     return any(
         _SMALL_TAILWIND_HEIGHT.search(attributes) or _SMALL_HEIGHT.search(attributes)
-        for attributes in _CONTROL_TAG.findall(content)
+        for attributes in _opening_tag_attributes(content, _CONTROL_TAGS)
     )
+
+
+# Form fields that need a label: not hidden, and not a button-like input (its name is its value or alt).
+_UNLABELLED_INPUT_TYPES = re.compile(r'\btype\s*=\s*\{?\s*["\']?(?:hidden|submit|reset|button|image)\b')
+_SPREAD = r'\{\s*\.\.\.\s*[A-Za-z_$]'  # ``{...props}``; a PHP block masked as ``{...}`` is not a spread
+_LABEL_HINT = re.compile(r'<label\b|placeholder\s*=|aria-label(?:ledby)?\s*=|htmlFor\s*=|\btitle\s*=|' + _SPREAD, re.IGNORECASE)
+# A native <img> without an alt attribute; ``{...props}`` may carry one, so it counts as unknown.
+_ALT_ATTRIBUTE = re.compile(r'\balt\s*=|' + _SPREAD)
+
+
+def needs_form_labels(source: str) -> bool:
+    """True when the source has a form field that needs a label and no label of any kind."""
+    fields = [attributes for attributes in _opening_tag_attributes(source, 'input|select|textarea')
+              if not _UNLABELLED_INPUT_TYPES.search(attributes)]
+    return bool(fields) and not _LABEL_HINT.search(source)
+
+
+def has_img_without_alt(source: str) -> bool:
+    return any(not _ALT_ATTRIBUTE.search(attributes) for attributes in _opening_tag_attributes(source, 'img'))
+
+
+# JavaScript scroll code: a scroll listener or handler. A CSS selector (``.scroll-progress``) or copy is not.
+_JS_SCROLL_HANDLER = re.compile(r'addEventListener\(\s*["\']scroll["\']|\bon[Ss]croll\s*[=:({]')
+
+
+def _is_blue_hex(digits: str) -> bool:
+    """True for a 6-digit hex color whose hue is blue (190-250 degrees) and that is not near gray."""
+    red, green, blue = (int(digits[i:i + 2], 16) / 255 for i in (0, 2, 4))
+    hue, lightness, saturation = colorsys.rgb_to_hls(red, green, blue)
+    return 190 <= hue * 360 <= 250 and saturation > 0.3 and 0.1 < lightness < 0.9
 
 
 # CSS scroll-driven animations run off the main thread: there is nothing to throttle with
@@ -182,11 +215,12 @@ def utf8_stdio() -> None:
 SKIP_DIRS = {"ui"}
 
 class UXAuditor:
-    def __init__(self):
+    def __init__(self, root: Optional[str] = None):
         self.issues = []
         self.warnings = []
         self.passed_count = 0
         self.files_checked = 0
+        self.root = root  # findings name the path relative to it (many files are called page.tsx)
 
     def audit_file(self, filepath: str) -> None:
         try:
@@ -197,7 +231,8 @@ class UXAuditor:
             return  # a PHP file without markup (controller, model): not a view
 
         self.files_checked += 1
-        filename = os.path.basename(filepath)
+        filename = Path(os.path.relpath(filepath, self.root)).as_posix() if self.root else os.path.basename(filepath)
+        source = strip_comments(content)  # for the tag checks: a tag inside a comment is not markup
 
         # Pre-calculate common flags
         has_long_text = bool(re.search(r'<p|<div.*class=.*text|article|<span.*text', content, re.IGNORECASE))
@@ -226,7 +261,9 @@ class UXAuditor:
         # Serial Position Effect - Important items at beginning/end
         if nav_items > 3:
             # Check if last nav item is important (contact, login, etc.)
-            nav_content = re.findall(r'<NavLink|<Link|<a\s+href[^>]*>([^<]+)</a>', content, re.IGNORECASE)
+            # The text of each <NavLink>, <Link> or <a href> (an item without plain text is left out).
+            nav_content = [text.strip() for _, text in re.findall(
+                r'<(NavLink|Link|a)\b[^>]*>([^<{]*\w[^<{]*)</\1\s*>', content, re.IGNORECASE)]
             if nav_content and len(nav_content) > 2:
                 last_item = nav_content[-1].lower() if nav_content else ''
                 if not any(x in last_item for x in ['contact', 'login', 'sign', 'get started', 'cta', 'button']):
@@ -295,11 +332,9 @@ class UXAuditor:
         if has_many_colors and has_many_borders:
             self.warnings.append(f"[Cognitive Load] {filename}: High visual noise detected. Many colors and borders increase cognitive load.")
 
-        # Familiar patterns
-        if re.search(r'<input|<select|<textarea', content, re.IGNORECASE):
-            has_standard_labels = bool(re.search(r'<label|placeholder|aria-label|htmlFor', content, re.IGNORECASE))
-            if not has_standard_labels:
-                self.issues.append(f"[Cognitive Load] {filename}: Form inputs without labels. Use <label> for accessibility and clarity.")
+        # Familiar patterns (a hidden or button-like input needs no label)
+        if needs_form_labels(source):
+            self.issues.append(f"[Cognitive Load] {filename}: Form inputs without labels. Use <label> for accessibility and clarity.")
 
         # --- 1.8 PERSUASIVE DESIGN (Ethical) ---
 
@@ -368,7 +403,7 @@ class UXAuditor:
             line_heights = re.findall(r'(?:leading-|line-height:\s*)([\d.]+)', content)
             for lh in line_heights:
                 if (_float(lh) or 0) > 1.5:
-                    self.warnings.append(f"[Typography] {filename}: Heading has line-height {lh} (>1.3). Headings should be tighter (1.1-1.3).")
+                    self.warnings.append(f"[Typography] {filename}: Heading has line-height {lh} (>1.5). Headings should be tighter (1.1-1.3).")
 
         # 2.4 Letter Spacing (Tracking)
         # Uppercase without tracking
@@ -383,10 +418,10 @@ class UXAuditor:
 
         # 2.5 Weight and Emphasis - Contrast levels
         # Check for adjacent weight levels (poor contrast)
-        weights = re.findall(r'font-weight:\s*(\d+)|font-(?:thin|extralight|light|normal|medium|semibold|bold|extrabold|black)|fw-(\d+)', content, re.IGNORECASE)
+        weights = re.findall(r'font-weight:\s*(\d+)|\bfont-(thin|extralight|light|normal|medium|semibold|bold|extrabold|black)\b|fw-(\d+)', content, re.IGNORECASE)
         weight_values = []
         for w in weights:
-            val = w[0] or w[1]
+            val = w[0] or w[1] or w[2]
             if val:
                 # Map named weights to numbers
                 weight_map = {'thin': '100', 'extralight': '200', 'light': '300', 'normal': '400', 'medium': '500', 'semibold': '600', 'bold': '700', 'extrabold': '800', 'black': '900'}
@@ -535,7 +570,7 @@ class UXAuditor:
 
         # --- 3.5 GLOW EFFECTS ---
         # Check for text-shadow or multiple box-shadow layers (glow effects)
-        text_shadows = re.findall(r'text-shadow:', content)
+        text_shadows = re.findall(r'text-shadow:\s*([^;}]+)', content)
         for ts in text_shadows:
             # Multiple text-shadow layers indicate glow
             if ',' in ts:
@@ -617,22 +652,24 @@ class UXAuditor:
 
         # 4.4 Dark Mode Compliance
         # Check for pure black (#000000) or pure white (#FFFFFF) text (forbidden)
-        if re.search(r'color:\s*#000000|#000\b', content):
+        if re.search(r'(?<![\w-])color:\s*#000(?:000)?\b', content, re.IGNORECASE):
             self.warnings.append(f"[Color] {filename}: Pure black (#000000) detected. Use #1a1a1a or darker grays for better dark mode.")
-        if re.search(r'background:\s*#ffffff|#fff\b', content) and re.search(r'dark:\s*|dark:', content):
+        if re.search(r'background(?:-color)?:\s*#fff(?:fff)?\b', content, re.IGNORECASE) and re.search(r'dark:', content):
             self.warnings.append(f"[Color] {filename}: Pure white background in dark mode context. Use slight off-white (#f9fafb) for reduced eye strain.")
 
         # 4.5 WCAG Contrast Pattern Check
         # Look for potential low-contrast combinations
-        light_bg_light_text = bool(re.search(r'bg-(?:gray|slate|zinc)-50|bg-white.*text-(?:gray|slate)-[12]', content))
-        dark_bg_dark_text = bool(re.search(r'bg-(?:gray|slate|zinct)-9|bg-black.*text-(?:gray|slate)-[89]', content))
+        light_bg_light_text = bool(re.search(r'(?:bg-(?:gray|slate|zinc)-50|bg-white)\b.*text-(?:gray|slate|zinc)-[12]00\b', content))
+        dark_bg_dark_text = bool(re.search(r'(?:bg-(?:gray|slate|zinc)-9[05]0|bg-black)\b.*text-(?:gray|slate|zinc)-[89]00\b', content))
         if light_bg_light_text or dark_bg_dark_text:
             self.warnings.append(f"[Color] {filename}: Possible low-contrast combination detected. Verify WCAG AA (4.5:1 for text).")
 
         # 4.6 Color Psychology Context Check
         # Warn if blue used for food/restaurant context
-        has_blue = bool(re.search(r'bg-blue|text-blue|from-blue|#[0-9a-fA-F]*00[0-9A-Fa-f]{2}|#[0-9a-fA-F]*1[0-9A-Fa-f]{2}', content))
-        has_food_context = bool(re.search(r'restaurant|food|cooking|recipe|menu|dish|meal', content, re.IGNORECASE))
+        has_blue = bool(re.search(r'\b(?:bg|text|from)-blue', content)) or any(
+            _is_blue_hex(digits) for digits in re.findall(r'#([0-9a-fA-F]{6})\b', content))
+        # "menu" is left out: every navigation has one.
+        has_food_context = bool(re.search(r'\b(?:restaurants?|food|cooking|recipes?|dish(?:es)?|meals?)\b', content, re.IGNORECASE))
         if has_blue and has_food_context:
             self.warnings.append(f"[Color] {filename}: Blue color in food context. Blue suppresses appetite; consider warm colors (red, orange, yellow).")
 
@@ -736,8 +773,10 @@ class UXAuditor:
 
         # 6.6 Scroll-Driven Animation Performance
         # CSS timelines (animation-timeline: view()/scroll(), view-timeline, scroll-timeline) are not JS scroll code.
+        # ``scroll.*progress`` counts only next to a JavaScript scroll handler: a ``.scroll-progress`` selector or copy is not code.
         js_scroll_source = _CSS_SCROLL_TIMELINE.sub('', content)
-        has_scroll_driven = bool(re.search(r'IntersectionObserver.*animate|scroll.*progress', js_scroll_source))
+        has_scroll_driven = bool(re.search(r'IntersectionObserver.*animate', js_scroll_source)) or bool(
+            _JS_SCROLL_HANDLER.search(js_scroll_source) and re.search(r'scroll.*progress', js_scroll_source))
         if has_scroll_driven:
             # Check for throttling/debouncing
             has_throttle = bool(re.search(r'throttle|debounce|requestAnimationFrame', content))
@@ -758,7 +797,7 @@ class UXAuditor:
                 self.warnings.append(f"[Motion] {filename}: Many animations ({total_animations}). Ensure majority serve functional purpose (feedback, guidance), not decoration.")
 
         # --- 7. ACCESSIBILITY ---
-        if re.search(r'<img(?![^>]*alt=)[^>]*>', content):
+        if has_img_without_alt(source):
             self.issues.append(f"[Accessibility] {filename}: Missing img alt text")
 
     def audit_directory(self, directory: str, path_filter: Optional[PathFilter] = None) -> None:
@@ -790,15 +829,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(json.dumps({"error": f"Path not found: {path}"}))
         return EXIT_USAGE
 
-    auditor = UXAuditor()
     if os.path.isfile(path):
+        auditor = UXAuditor()
         auditor.audit_file(path)
     else:
+        auditor = UXAuditor(root=str(Path(path).resolve()))
         auditor.audit_directory(path, path_filter_from_args(path, args, extra_dirs=SKIP_DIRS))
 
     report = auditor.get_report()
     if report["files_checked"] == 0:
-        print("SKIPPED (no frontend source files found)")
+        reason = "no frontend source files found"
+        if is_json:  # same shape as the other audits: the JSON, then the SKIPPED line the orchestrators read
+            print(json.dumps({**report, "status": "skipped", "reason": reason}))
+        print(f"SKIPPED ({reason})")
         return EXIT_SKIPPED
 
     if is_json:

@@ -279,11 +279,14 @@ def _toml_requirements(data: Dict[str, Any]) -> Tuple[List[str], List[str]]:
 def _toml_strip_comment(line: str) -> str:
     """``line`` without its ``#`` comment (a ``#`` inside a string is kept)."""
     quote = ""
+    escaped = False
     for index, char in enumerate(line):
         if quote:
-            if char == "\\" and quote == '"':
-                continue
-            if char == quote:
+            if escaped:
+                escaped = False  # the character after a backslash (\" too) never closes the string
+            elif char == "\\" and quote == '"':
+                escaped = True
+            elif char == quote:
                 quote = ""
         elif char in "\"'":
             quote = char
@@ -910,7 +913,8 @@ _TEST_EVIDENCE = (
     re.compile(r"\bExecuted\s+[1-9]\d*\s+of\b"),                 # karma
     re.compile(r"\bTests run:\s*[1-9]\d*\b"),                    # JUnit, Maven Surefire
     re.compile(r"^ok\s+\d+\b", re.MULTILINE),                    # TAP: "ok 1 - adds"
-    re.compile(r"^ok\s+\S+\s+\(?\d[\d.]*m?s\)?", re.MULTILINE),  # go test: "ok  pkg  0.012s"
+    # go test: "ok  pkg  0.012s", or "ok  pkg  (cached)" for a package whose passing result is cached
+    re.compile(r"^ok\s+\S+\s+(?:\(?\d[\d.]*m?s\)?|\(cached\))", re.MULTILINE),
     re.compile(r"^[ \t]*(?:---[ \t]+)?PASS\b", re.MULTILINE),    # jest "PASS src/a.test.js", go "--- PASS:"
     # Check marks of spec reporters; a build tool's "✓ 34 modules transformed" or "✓ built in 1s" is not a test.
     re.compile(r"^[ \t]*[✓✔√][ \t]+(?!(?i:\d+\s+modules?\b|built\b|compiled\b|done\b))\S", re.MULTILINE),
@@ -939,13 +943,6 @@ _FAILURE_SIGNALS = (
 _NPM_LIFECYCLE = re.compile(r"^> \S+ ((?:pre|post)?test)(?:\s.*)?$")
 
 
-def _last(pattern: "re.Pattern[str]", text: str) -> Optional["re.Match[str]"]:
-    found = None
-    for found in pattern.finditer(text):
-        pass
-    return found
-
-
 def _count(word: str, text: str) -> int:
     match = re.search(r"(\d+)\s+" + word + r"\b", text)
     return int(match.group(1)) if match else 0
@@ -961,7 +958,7 @@ def _parse_counts(output: str, result: Dict[str, Any]) -> bool:
 
     An output may hold several summaries of the same runner (several unittest starts, a
     wrapper script that runs one suite after another): the unittest, pytest, jest/vitest,
-    cargo, Maven Surefire and per-project dotnet summaries are added up, so a failure
+    node --test, mocha, cargo, Maven Surefire and dotnet summaries are added up, so a failure
     reported before a later green summary is never lost.
     """
     output = strip_ansi(output)
@@ -982,9 +979,13 @@ def _parse_counts(output: str, result: Dict[str, Any]) -> bool:
         passed = max(run - failed - skipped - numbers.get("expected failures", 0), 0)
     else:
         tests_lines = [m.group(1) for m in _TESTS_LINE.finditer(output) if re.search(r"\d+\s+(?:passed|failed|total|skipped|todo)\b", m.group(1))]
-        node = {m.group(1): int(m.group(2)) for m in _NODE_TEST.finditer(output)}
+        node: Dict[str, int] = {}
+        for m in _NODE_TEST.finditer(output):
+            node[m.group(1)] = node.get(m.group(1), 0) + int(m.group(2))
         pytest_summaries = [m.group(1) for m in _PYTEST_SUMMARY.finditer(output)]  # one per session
-        mocha = {m.group(2): int(m.group(1)) for m in _MOCHA.finditer(output)}
+        mocha: Dict[str, int] = {}
+        for m in _MOCHA.finditer(output):  # one summary per run, added up
+            mocha[m.group(2)] = mocha.get(m.group(2), 0) + int(m.group(1))
         if tests_lines:  # jest, vitest: one summary per run, added up
             for details in tests_lines:
                 line_passed, line_failed = _count("passed", details), _count("failed", details)
@@ -992,7 +993,7 @@ def _parse_counts(output: str, result: Dict[str, Any]) -> bool:
                 passed, failed = passed + line_passed, failed + line_failed
                 skipped += _count("skipped", details) + _count("todo", details)
                 run += int(total.group(1)) if total else line_passed + line_failed
-        elif "tests" in node:  # node --test (spec and TAP reporters)
+        elif "tests" in node:  # node --test (spec and TAP reporters): one summary per run, added up
             run, passed = node["tests"], node.get("pass", 0)
             failed = node.get("fail", 0) + node.get("cancelled", 0)
             skipped = node.get("skipped", 0) + node.get("todo", 0)
@@ -1040,10 +1041,10 @@ def _parse_counts(output: str, result: Dict[str, Any]) -> bool:
                 failed += int(match.group(2)) + int(match.group(3))
                 skipped += int(match.group(4))
             passed = max(run - failed - skipped, 0)
-        elif _last(_DOTNET_SUMMARY, output):
-            summary = _last(_DOTNET_SUMMARY, output)
-            run, failed, passed = (int(summary.group(n)) for n in (1, 2, 3))  # type: ignore[union-attr]
-            skipped = int(summary.group(4) or 0)  # type: ignore[union-attr]
+        elif _DOTNET_SUMMARY.search(output):  # one summary per `dotnet test` run, added up
+            for summary in _DOTNET_SUMMARY.finditer(output):
+                run, failed = run + int(summary.group(1)), failed + int(summary.group(2))
+                passed, skipped = passed + int(summary.group(3)), skipped + int(summary.group(4) or 0)
         elif _DOTNET_PROJECT.search(output):  # one line per test project
             for match in _DOTNET_PROJECT.finditer(output):
                 failed, passed, run = failed + int(match.group(1)), passed + int(match.group(2)), run + int(match.group(4))
@@ -1267,7 +1268,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if not info["cmd"]:
         reason = info["skip_reason"] or "no test command"
         print(f"SKIPPED ({reason})")
-        output.update({"status": "skipped", "timed_out": False, "reason": reason})
+        # The same keys as a run (nothing ran: no exit code, zero counts), so a reader needs no special case.
+        output.update({
+            "command": None, "status": "skipped", "timed_out": False, "exit_code": None, "duration_seconds": 0.0,
+            "tests_run": 0, "tests_passed": 0, "tests_failed": 0, "tests_skipped": 0, "counts_parsed": False,
+            "coverage": "skipped (no test command)" if args.coverage else "not requested", "reason": reason,
+        })
         print(json.dumps(output, indent=2))
         return EXIT_SKIPPED
 

@@ -68,7 +68,7 @@ What are you building?
 ### Native TypeScript
 
 ```text
-Node.js 24+ (Active LTS): type-stripping ON by default
+Node.js 24+ (LTS): type-stripping ON by default
 ├── Run .ts files directly: node file.ts (no flag, stable since 24.12)
 ├── Erasable syntax only — enums, runtime namespaces, param properties error out
 ├── For non-erasable syntax, use tsx or a build step (tsc, esbuild)

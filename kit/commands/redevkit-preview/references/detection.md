@@ -31,7 +31,7 @@ Use the first source that answers; state which one was used.
 | FastAPI with uvicorn | `uvicorn <module>:app --reload` | 8000 | `--port <port>` |
 | Rails `bin/rails` | `bin/rails server` | 3000 | `-p <port>` |
 | Phoenix `mix.exs` | `mix phx.server` | 4000 | env `PORT=<port>` |
-| Static `index.html` only | `npx serve .` | 3000 | `-l <port>` |
+| Static `index.html` only | `npx serve@<version> .` (`<version>` from `npm view serve version`, stated in the report); no Node: `python -m http.server <port>` | 3000 (Python: 8000) | `-l <port>` (Python: the port argument) |
 
 ## 4. Ask
 

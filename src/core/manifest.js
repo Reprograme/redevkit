@@ -1,6 +1,7 @@
 // .redevkit/manifest.json: CLI state (not memory). Written atomically (Y18).
 import path from "node:path";
 import { atomicWrite, exists, isSafeRelative, readText } from "./fsutil.js";
+import { LANGS } from "./render.js";
 
 export const SCHEMA_VERSION = 1;
 export const MANIFEST_REL = ".redevkit/manifest.json";
@@ -15,14 +16,17 @@ const isCodexKey = (k) => isPlainObject(k) && typeof k.table === "string" && k.t
 
 /**
  * Name of the first field the commands read that has the wrong shape, or null.
+ * - `version` (a non-empty string) and `lang` (one of LANGS) are required.
  * - `targets` must be a non-empty list of known targets without duplicates (B01): an empty or
  *   unknown list would make update plan the removal of every agent file.
  * - The nested fields of `context` and `config` are checked too (B19): a hand-edited
  *   `config.codexKeys: 123` must stop every command before it writes, not halfway through an install.
  */
 export const manifestFieldError = (data) => {
-  if (!isOptional(data.version, (v) => typeof v === "string")) return "version";
-  if (!isOptional(data.lang, (v) => typeof v === "string")) return "lang";
+  // A2: every manifest the CLI writes has both. Without `version` the downgrade guard is off; a
+  // `lang` outside LANGS names no kit/templates/<lang>/ (and "../x" would leave kit/templates/).
+  if (typeof data.version !== "string" || data.version === "") return "version";
+  if (!LANGS.includes(data.lang)) return "lang";
   if (!isOptional(data.lastRunId, (v) => typeof v === "string")) return "lastRunId";
   const tg = data.targets;
   if (!Array.isArray(tg) || tg.length === 0 || !tg.every((x) => KNOWN_TARGETS.includes(x)) || new Set(tg).size !== tg.length) return "targets";
@@ -46,6 +50,8 @@ const FIELD_HINT = {
   targets: " (expected a non-empty list of claude and/or codex, without duplicates)",
   "config.codexKeys": " (expected a list of { table, key })",
   "config.claudeAllow": " (expected a list of strings)",
+  version: " (expected the version string the CLI wrote)",
+  lang: ` (expected ${LANGS.join(" or ")})`,
 };
 
 /** Error text for manifest data, or null when every field the commands read is valid. */

@@ -360,12 +360,13 @@ export const planRollback = ({ projectDir, backupId = null, state = undefined, b
       target = matches[0] ?? null;
     }
     if (!target) {
-      const dir = isSafeRelative(backupId) && !backupId.includes("/") ? path.join(projectDir, ...BACKUP_ROOT.split("/"), backupId) : null;
+      // One path segment only, with either separator (B2).
+      const dir = isSafeRelative(backupId) && !/[\\/]/.test(backupId) ? path.join(projectDir, ...BACKUP_ROOT.split("/"), backupId) : null;
       if (dir && exists(dir)) throw new BackupError("backupIncoherent", { id: backupId, detail: `${BACKUP_META} is missing or unreadable` }, `Backup ${backupId} is incoherent`);
-      throw new Error(`Backup not found: ${backupId}`);
+      throw new BackupError("backupNotFound", { id: backupId }, `Backup not found: ${backupId}`); // localized by rollback (B2)
     }
   }
-  if (!backups.length) throw new Error("No backups found");
+  if (!backups.length) throw new BackupError("noBackups", {}, "No backups found");
   const newestUpdate = backups.find((b) => !isPreRollback(b)) ?? backups[0];
   if (state === undefined) return { selected: target ?? newestUpdate, chain: [target ?? newestUpdate] };
   if (!state.known) {
@@ -387,6 +388,40 @@ export const planRollback = ({ projectDir, backupId = null, state = undefined, b
   }
   // A pre-rollback backup written before the state fields existed: only as the newest backup.
   if (backupLink(target).result === undefined && target === backups[0]) return { selected: target, chain: [target] };
+  try {
+    return { selected: target, chain: greedyChain(backups, target, start, leaves) };
+  } catch (err) {
+    // B2: the greedy walk takes the first undo at each state and never backtracks, so in a branched
+    // history (redo a rollback, then undo again) it can miss a chain that exists. Search them all
+    // (breadth-first, shortest chain); with none, the greedy walk's error stands.
+    if (!(err instanceof BackupError)) throw err;
+    const found = searchChain(backups, target, start, leaves);
+    if (!found) throw err;
+    return { selected: target, chain: found };
+  }
+};
+
+/** Shortest chain of backups from state `start` to one `target` restores directly, or null. */
+const searchChain = (backups, target, start, leaves) => {
+  const queue = [{ state: start, path: [] }];
+  const seen = new Set([start]);
+  while (queue.length) {
+    const { state, path: steps } = queue.shift();
+    if (leaves(target, state)) return [...steps, target];
+    const edges = backups.filter((b) => b !== target && leaves(b, state) && backupLink(b).previous !== undefined);
+    // Undo before redo at each state, as the greedy walk prefers.
+    for (const b of [...edges.filter((x) => !isPreRollback(x)), ...edges.filter(isPreRollback)]) {
+      const next = backupLink(b).previous;
+      if (seen.has(next)) continue;
+      seen.add(next);
+      queue.push({ state: next, path: [...steps, b] });
+    }
+  }
+  return null;
+};
+
+/** The chain the greedy walk finds (the behaviour before B2); throws rollbackChainBroken. */
+const greedyChain = (backups, target, start, leaves) => {
   const chain = [];
   const used = new Set();
   let cur = start;
@@ -405,7 +440,7 @@ export const planRollback = ({ projectDir, backupId = null, state = undefined, b
     used.add(next.id);
     cur = backupLink(next).previous;
   }
-  return { selected: target, chain };
+  return chain;
 };
 
 /**

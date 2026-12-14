@@ -7,8 +7,9 @@ description: Write a requirements-quality checklist for one domain from spec.md.
 
 Internal phase. Writes "unit tests for requirements": a checklist that checks whether the
 spec's requirements in one domain are complete, clear, consistent and measurable. It never
-tests the implementation. Called by `{{CMD:redevkit-plan}}` when the risk calls for it (UI,
-security, public API, performance).
+tests the implementation. Called by `{{CMD:redevkit-plan}}` when the risk calls for it (its
+step 7 lists the triggers: authentication, payments, personal data, public API, UI-heavy
+feature).
 
 Write the checklist in the project language ({{LANG}}).
 

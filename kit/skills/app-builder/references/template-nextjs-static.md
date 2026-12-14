@@ -120,6 +120,10 @@ Use `import { motion } from "motion/react"` inside `'use client'` leaf component
 | Parallax | Background images or floating elements | `useScroll` & `useTransform` |
 | Micro-interactions | Hover buttons, click effects | `const hover = { scale: 1.05 }`, `const tap = { scale: 0.95 }`, then `whileHover={hover} whileTap={tap}` |
 
+Every pattern honors reduced motion: with `useReducedMotion()` true, render the final state
+(no `initial` offset, no parallax, no scale); in CSS, gate animations with `motion-safe:`
+(`{{SKILLDIR:frontend-design}}/references/motion-performance.md` 6.B).
+
 ---
 
 ## Setup Steps
@@ -129,6 +133,7 @@ Use `import { motion } from "motion/react"` inside `'use client'` leaf component
    ```bash
    npx create-next-app@<version> my-site --typescript --tailwind --eslint
    # Select 'Yes' for App Router
+   # Select 'Yes' for src directory (this template uses src/)
    # Select 'No' for 'Would you like to customize the default import alias?'
    ```
 
@@ -145,7 +150,7 @@ Use `import { motion } from "motion/react"` inside `'use client'` leaf component
    @import "tailwindcss";
 
    @theme {
-     --color-primary: #3b82f6;
+     --color-primary: #3b82f6; /* DESIGN.md colors.primary */
      --font-sans: 'Your DESIGN.md font', system-ui, sans-serif; /* load it with next/font */
    }
    ```
@@ -153,7 +158,8 @@ Use `import { motion } from "motion/react"` inside `'use client'` leaf component
 4. Development:
 
    ```bash
-   npm run dev --turbopack
+   npm run dev
+   # Turbopack is the default bundler in Next.js 16
    ```
 
 ---

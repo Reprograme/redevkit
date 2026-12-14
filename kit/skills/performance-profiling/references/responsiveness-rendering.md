@@ -81,13 +81,22 @@ export async function processAll(items, processItem) {
 - `scrollend` is Newly available. Fallback: a passive `scroll` listener with a 100 ms debounce.
 
 ```js
+// Returns a cleanup function; the handler gets the event (the last `scroll` in the fallback)
 export function onScrollEnd(target, handler) {
-  if ("onscrollend" in window) return target.addEventListener("scrollend", handler);
+  if ("onscrollend" in window) {
+    target.addEventListener("scrollend", handler);
+    return () => target.removeEventListener("scrollend", handler);
+  }
   let timer;
-  target.addEventListener("scroll", () => {
+  const onScroll = (event) => {
     clearTimeout(timer);
-    timer = setTimeout(handler, 100);
-  }, { passive: true });
+    timer = setTimeout(() => handler(event), 100);
+  };
+  target.addEventListener("scroll", onScroll, { passive: true });
+  return () => {
+    clearTimeout(timer);
+    target.removeEventListener("scroll", onScroll);
+  };
 }
 ```
 

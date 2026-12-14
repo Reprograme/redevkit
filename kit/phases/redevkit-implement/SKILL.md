@@ -62,8 +62,8 @@ and the linter or formatter ignore settings that exist. Append missing essential
 
 ### 4. Execute phase by phase
 
-A phase starts when every task of the previous one is `[X]` or blocked `[!]`; tasks that
-depend on a blocked task are skipped and stay `[ ]` (step 7). Within a phase:
+A phase starts when every task of the previous one is `[X]`, blocked `[!]`, or skipped because
+it depends on a blocked task (a skipped task stays `[ ]`, step 7). Within a phase:
 
 - Delegate each task to its `@persona` through `{{SKILL:redevkit-orchestrate}}`. Pass the
   task line, the spec and plan excerpts it needs, the reference files the plan's Domain
@@ -115,7 +115,10 @@ After the last task in scope, check with evidence:
 - lint on the changed files.
 
 Each item is `PASS` with the command and its observed result, `FAIL` with the output
-summary, or `SKIPPED (reason)`; never `PASS` without a command that ran.
+summary, or `SKIPPED (reason)`; never `PASS` without a command that ran. A failure caused by
+this run's work is fixed now (same task, same persona), within the retry budget of step 7; one
+still failing after it, and anything else, goes to the report for the caller to record in
+`active.md` › Known issues.
 
 ## Report to the caller
 

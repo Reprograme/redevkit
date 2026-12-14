@@ -26,7 +26,7 @@ Decide by scheme and host, in this order.
    - Schemes other than `http` and `https`: `file:`, `ftp:`, `ssh:`, `data:`,
      `javascript:` and so on.
    - Loopback and link-local: `localhost`, `127.0.0.0/8`, `::1`, `169.254.0.0/16`,
-     `fe80::/10`.
+     `fe80::/10`, and the unspecified addresses `0.0.0.0/8` and `::` (they reach the local host).
    - Private space: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`, and any
      IPv4-mapped IPv6 form of these (`::ffff:10.0.0.1`).
    - Cloud metadata endpoints: `169.254.169.254`, `metadata.google.internal`,
@@ -61,7 +61,7 @@ For every URL, record in the artifact:
 
 | Field | Rule |
 | --- | --- |
-| URL | Sanitized: drop `user:password@`, drop query or fragment parameters that may carry credentials or signatures (`token`, `sig`, `signature`, `key`, `password`, `access_token`, `X-Amz-*`, `Goog-*`); keep scheme, host and path. Never store a verbatim URL that may embed a secret. |
+| URL | Sanitized: drop `user:password@`, drop query or fragment parameters that may carry credentials or signatures (`token`, `sig`, `signature`, `key`, `password`, `access_token`, `X-Amz-*`, `X-Goog-*`); keep scheme, host and path. Never store a verbatim URL that may embed a secret. |
 | Host | Parsed from the URL as given (no redirect following). |
 | Policy branch | `allowlisted`, `confirmed-by-user` or `auto-refused: <reason>`. |
 

@@ -12,7 +12,7 @@
 | State | Pinia | v3+ (setup store syntax) |
 | Database | PostgreSQL | Prisma ORM |
 | Styling | Tailwind CSS | v4 (@tailwindcss/vite plugin) |
-| UI Lib | Nuxt UI | v3 (Tailwind v4 native) |
+| UI Lib | Nuxt UI | v4, optional: install only if the plan lists it (its module sets up Tailwind v4 itself) |
 | Validation | Zod | Schema validation |
 
 ---
@@ -67,7 +67,7 @@ project-name/
 |----------|---------|
 | DATABASE_URL | Prisma connection string (PostgreSQL) |
 | NUXT_PUBLIC_APP_URL | Canonical URL |
-| NUXT_SESSION_PASSWORD | Session encryption key |
+| NUXT_SESSION_PASSWORD | Session encryption key (`nuxt-auth-utils`, if used) |
 
 ---
 
@@ -76,13 +76,13 @@ project-name/
 1. Initialize project:
 
    ```bash
-   npx nuxi@<version> init my-app
+   npm create nuxt@<version> my-app
    ```
 
 2. Install core deps:
 
    ```bash
-   npm install @pinia/nuxt @prisma/client zod
+   npm install @pinia/nuxt @prisma/client @prisma/adapter-pg zod   # Prisma 7 needs the driver adapter
    npm install -D prisma
    ```
 
@@ -97,6 +97,7 @@ project-name/
    ```ts
    import tailwindcss from '@tailwindcss/vite'
    export default defineNuxtConfig({
+     modules: ['@pinia/nuxt'],
      vite: { plugins: [tailwindcss()] },
      css: ['~/assets/css/main.css']
    })
@@ -107,7 +108,7 @@ project-name/
    ```css
    @import "tailwindcss";
    @theme {
-     --color-primary: oklch(0.6 0.15 150);
+     --color-primary: oklch(0.6 0.15 150); /* DESIGN.md colors.primary */
    }
    ```
 

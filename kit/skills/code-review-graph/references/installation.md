@@ -6,22 +6,26 @@
 
 ### Prerequisites
 
-- Python 3.9+ (`python3 --version`)
+- Python 3.10+ (`python3 --version`)
 - pip or pipx installed
 - An MCP-capable client (Claude Code or Codex)
 - Git-tracked codebase (for incremental updates)
 
 ### Step 1: Install the Package
 
+Install an exact version, never the latest by default: resolve `<version>` with
+`pip index versions code-review-graph` (first version listed) and record it in
+`.redevkit/memory/tech.md` › Dependencies, as the plan's Versions rule does for npm packages.
+
 ```bash
 # Recommended: isolated environment
-pipx install code-review-graph
+pipx install code-review-graph==<version>
 
 # Alternative: fastest, no permanent install
-uvx code-review-graph install
+uvx code-review-graph@<version> install
 
 # Alternative: global pip
-pip install code-review-graph
+pip install code-review-graph==<version>
 ```
 
 ### Step 2: Configure MCP Client
@@ -34,9 +38,10 @@ code-review-graph install
 code-review-graph install --platform claude-code
 ```
 
-For Codex, check the tool's documentation for a Codex option. If there is none, register its
-MCP server under `[mcp_servers]` in the Codex `config.toml`, using the server command the
-tool documents. Do not guess the command.
+For Codex, use `code-review-graph install --platform codex` (check `code-review-graph install
+--help` for the option in your version). If there is none, register its MCP server under
+`[mcp_servers]` in the Codex `config.toml`, using the server command the tool documents. Do not
+guess the command.
 
 > **Restart the client session** after this step. The MCP server activates on restart.
 

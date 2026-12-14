@@ -157,17 +157,22 @@ For AI crawlers and agents:
 
 ```markdown
 # Project Name
+
 > One-line objective.
 
-## Core Files
-- [src/index.ts]: Main entry
-- [src/api/]: API routes
-- [docs/]: Documentation
+Key concepts:
 
-## Key Concepts
 - Concept 1: Brief explanation
 - Concept 2: Brief explanation
+
+## Core Files
+
+- [Main entry](src/index.ts): where the app starts
+- [API routes](src/api/): HTTP handlers
+- [Documentation](docs/): guides and reference
 ```
+
+Free text goes before the first H2; each H2 section is a list of links (llms.txt format).
 
 ### MCP-Ready Documentation
 

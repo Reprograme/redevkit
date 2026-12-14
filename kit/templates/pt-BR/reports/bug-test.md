@@ -29,7 +29,7 @@ failed: o sintoma ainda se reproduz, ou a correção quebra a suíte.
 | --- | --- | --- | --- |
 | Reprodução original (após a correção) | `[COMANDO OU PASSOS]` | PASS / FAIL / SKIPPED ([MOTIVO]) | [PASS = o sintoma não ocorre mais] |
 | Teste de regressão | `[COMANDO]` | PASS / FAIL | [OBSERVAÇÃO] |
-| Suíte relevante | `[COMANDO]` | PASS / FAIL / SKIPPED ([MOTIVO]) | [N aprovados, N falharam, N ignorados] |
+| Suíte relevante | `[COMANDO]` | PASS / FAIL / SKIPPED ([MOTIVO]) | [N aprovados, N falharam, N pulados] |
 | Lint / checagem de tipos | `[COMANDO]` | PASS / FAIL / SKIPPED ([MOTIVO]) | [OBSERVAÇÃO] |
 
 ## Trechos de saída
@@ -49,6 +49,8 @@ failed: o sintoma ainda se reproduz, ou a correção quebra a suíte.
 
 ## Recomendação
 
-[verified: seguir para o redevkit-verify, que encerra o bug quando confirmar a correção /
-partial: seguir para o redevkit-verify; dizer o que ainda não foi provado /
-failed: seguir para o redevkit-verify; o próximo debug abre um bug novo ligado a este.]
+[Todo resultado volta ao laço que enviou a falha: redevkit-test (escopo spec) ou
+redevkit-verify (escopo global).
+verified: o bug é encerrado quando o verify confirmar a correção /
+partial: dizer o que ainda não foi provado /
+failed: o próximo debug abre um bug novo ligado a este.]

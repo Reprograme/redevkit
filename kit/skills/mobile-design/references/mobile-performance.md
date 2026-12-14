@@ -61,7 +61,7 @@ If your code takes longer:
 
 ### FlatList Optimization Checklist
 
-```javascript
+```tsx
 // ✅ CORRECT: All optimizations applied
 
 // 1. Memoize the item component
@@ -128,8 +128,8 @@ import { FlashList } from "@shopify/flash-list";
 <FlashList
   data={items}
   renderItem={renderItem}
-  estimatedItemSize={ITEM_HEIGHT}
   keyExtractor={keyExtractor}
+  // FlashList v2 measures items itself: no estimatedItemSize
 />
 
 // Benefits over FlatList:
@@ -170,7 +170,7 @@ Animated.timing(value, {
 ### Reanimated for Complex Animations
 
 ```javascript
-// For animations native driver can't handle, use Reanimated 3
+// For animations native driver can't handle, use Reanimated (v4 needs the New Architecture)
 
 import Animated, {
   useSharedValue,
@@ -318,6 +318,7 @@ class _GoodCounterState extends State<GoodCounter> {
 setState(() => _value = newValue);
 
 // ✅ ValueListenableBuilder: surgical rebuilds
+// (inline for brevity: in real code a State owns the notifier and dispose()s it)
 class TargetedState extends StatelessWidget {
   final ValueNotifier<int> counter = ValueNotifier(0);
   
@@ -341,14 +342,14 @@ class TargetedState extends StatelessWidget {
 ### Riverpod/Provider Best Practices
 
 ```dart
-// ❌ WRONG: Reading entire provider in build
-Widget build(BuildContext context) {
+// ❌ WRONG: Reading entire provider in build (ConsumerWidget)
+Widget build(BuildContext context, WidgetRef ref) {
   final state = ref.watch(myProvider); // Rebuilds on ANY change
   return Text(state.name);
 }
 
 // ✅ CORRECT: Select only what you need
-Widget build(BuildContext context) {
+Widget build(BuildContext context, WidgetRef ref) {
   final name = ref.watch(myProvider.select((s) => s.name));
   return Text(name); // Only rebuilds when name changes
 }
@@ -406,7 +407,8 @@ class MyWidget extends StatefulWidget {
   State<MyWidget> createState() => _MyWidgetState();
 }
 
-class _MyWidgetState extends State<MyWidget> {
+class _MyWidgetState extends State<MyWidget>
+    with SingleTickerProviderStateMixin { // required for vsync: this
   late final StreamSubscription _subscription;
   late final AnimationController _controller;
   late final TextEditingController _textController;
@@ -448,7 +450,7 @@ class _MyWidgetState extends State<MyWidget> {
 - [ ] Image caching with size limits
 
 ## Before Any Animation
-- [ ] Using Impeller (Flutter 3.16+)
+- [ ] Impeller renderer active (default on iOS since Flutter 3.10, on Android since 3.27)
 - [ ] Avoiding Opacity widget (use FadeTransition)
 - [ ] TickerProviderStateMixin for AnimationController
 
@@ -510,7 +512,9 @@ withSpring(targetValue, {
   stiffness: 150,   // How "tight" the spring (higher = faster)
   mass: 1,          // Weight of the object
 })
+```
 
+```dart
 // Flutter
 SpringSimulation(
   SpringDescription(
@@ -566,8 +570,7 @@ React Native:
 └── Android Studio Profiler
 
 Flutter:
-├── DevTools → Memory tab
-├── Observatory
+├── DevTools → Memory tab (Observatory was removed)
 └── flutter run --profile
 ```
 
@@ -597,7 +600,8 @@ Dark mode savings:
 ├── Any color → Some power
 └── White (#FFFFFF) → Maximum power
 
-RULE: On dark mode, use true black for backgrounds.
+RULE: On dark mode, use the platform's dark background (iOS system background,
+Material #121212 / surface roles); true black only as an opt-in OLED theme.
 ```
 
 ### Background Task Guidelines
@@ -672,7 +676,7 @@ COMPRESS: Reduce payload size
 | **Frame rate** | ≥ 60fps | Performance overlay |
 | **Memory** | Stable, no growth | Profiler |
 | **Cold start** | < 2s | Manual timing |
-| **TTI (Time to Interactive)** | < 3s | Lighthouse |
+| **TTI (Time to Interactive)** | < 3s | Startup tracing (Instruments, Android Macrobenchmark) |
 | **List scroll** | No jank | Manual feel |
 | **Animation smoothness** | No drops | Performance monitor |
 
@@ -715,17 +719,15 @@ COMPRESS: Reduce payload size
 
 ### React Native Essentials
 
-```javascript
-// List: Always use
-<FlatList
-  data={data}
-  renderItem={useCallback(({item}) => <MemoItem item={item} />, [])}
-  keyExtractor={useCallback(item => item.id, [])}
-  getItemLayout={useCallback((_, i) => ({length: H, offset: H*i, index: i}), [])}
-/>
+```jsx
+// List: Always use (callbacks hoisted to the component body, stable)
+const renderItem = useCallback(({ item }) => <MemoItem item={item} />, []);
+const keyExtractor = useCallback((item) => item.id, []);
+const getItemLayout = useCallback((_, i) => ({ length: H, offset: H * i, index: i }), []);
+<FlatList data={data} renderItem={renderItem} keyExtractor={keyExtractor} getItemLayout={getItemLayout} />
 
 // Animation: Always native
-useNativeDriver: true
+Animated.timing(value, { toValue: 1, duration: 200, useNativeDriver: true }).start();
 
 // Cleanup: Always present
 useEffect(() => {

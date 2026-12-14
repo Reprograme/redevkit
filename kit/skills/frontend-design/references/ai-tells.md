@@ -10,7 +10,7 @@ Avoid these signatures unless the brief explicitly asks for them.
 ### 9.A Visual & CSS
 
 - **NO neon / outer glows** by default. Use inner borders or subtle tinted shadows.
-- **NO pure black (`#000000`).** Off-black, zinc-950, or charcoal.
+- **NO pure black (`#000000`).** Off-black, zinc-950, or charcoal (exceptions: Section 8.B).
 - **NO oversaturated accents.** Desaturate to blend with neutrals.
 - **NO excessive gradient text** for large headers.
 - **NO custom mouse cursors.** Outdated, accessibility-hostile, perf-hostile.
@@ -30,13 +30,13 @@ Avoid these signatures unless the brief explicitly asks for them.
 
 - **NO generic names.** "John Doe", "Sarah Chan", "Jack Su" → use creative, realistic, locale-appropriate names.
 - **NO generic avatars.** No SVG "egg" or Lucide user icons → use believable photo placeholders or specific styling.
-- **NO fake-perfect numbers.** Avoid `99.99%`, `50%`, `1234567`. Use organic, messy data (`47.2%`, `+1 (312) 847-1928`).
+- **NO fake-perfect numbers.** Avoid `99.99%`, `50%`, `1234567`. Use organic, messy data (`47.2%`, `+1 (312) 847-1928`), and label invented figures as mock (Section 4.9, fake-precise numbers).
 - **NO startup-slop brand names.** "Acme", "Nexus", "SmartFlow", "Cloudly" → invent contextual, premium names that sound real.
 - **NO filler verbs.** "Elevate", "Seamless", "Unleash", "Next-Gen", "Revolutionize" → concrete verbs only.
 
 ### 9.E External Resources & Components
 
-- **NO hand-rolled SVG icons.** Use Phosphor / HugeIcons / Radix / Tabler. Lucide on explicit request only.
+- **NO hand-rolled SVG icons.** Use Phosphor / HugeIcons / Radix / Tabler. Lucide only on explicit request or when the project already depends on it (Section 3.C).
 - **Hand-rolled decorative SVGs strongly discouraged** as default (see Section 4.8).
 - **NO div-based fake screenshots.** Never build a fake product UI out of `<div>` rectangles to simulate a screenshot. Use real images, generated images, or skip the preview.
 - **NO broken Unsplash links.** Use `https://picsum.photos/seed/{descriptive-string}/{w}/{h}`, or generated photo placeholders, or actual assets.
@@ -56,7 +56,7 @@ These patterns came out of real LLM-generated landing-page tests. They are the s
 
 - **NO section-number eyebrows.** `00 / INDEX`, `001 · Capabilities`, `002 · Featured commission`, `06 · how it works`, `05 · The honest table` - banned. Eyebrows should name the topic in plain language, not enumerate.
 - **NO `01 / 4`-style pagination on images or bento tiles.** If the user can count, they don't need the label.
-- **NO `Scroll · 001 Capabilities`-style scroll cues.** A simple arrow or "Scroll" is enough; no section-number prefix.
+- **NO `Scroll · 001 Capabilities`-style scroll cues.** No scroll cue at all (see "Scroll cues are banned" below).
 - **NO "Index of Work, 2018 - 2026"-style range labels** as eyebrows. Just say what the section is.
 
 **Separators & dots**
@@ -95,7 +95,7 @@ These patterns came out of real LLM-generated landing-page tests. They are the s
 **Decoration text strips**
 
 - **NO decoration text strip at hero bottom.** Patterns like `BRAND. MOTION. SPATIAL.`, `TYPE / FORM / MOTION`, `DESIGN · BUILD · SHIP`, `ESTD. 2018 · LISBON · BRAND. MOTION. SPATIAL.` as a small mono-caps strip across the bottom of the hero are an agency-portfolio cliché. Banned by default. Only acceptable when the strip carries real, navigable links (sticky bottom nav) or real status info (cookie banner, build info on a docs site).
-- **NO floating top-right sub-text in section headings.** Pattern: section has a giant left-aligned headline; in the top-right corner of the same section header there is a small explainer paragraph floating with no clear alignment to anything else. That floater is the Tell. Either put the sub-text directly under the headline, or build a clean 2-column header (left: headline, right: aligned body), but not a tiny corner paragraph.
+- **NO floating top-right sub-text in section headings.** Pattern: section has a giant left-aligned headline; in the top-right corner of the same section header there is a small explainer paragraph floating with no clear alignment to anything else. That floater is the Tell. Put the sub-text directly under the headline; a 2-column header only when the right column carries a visual or interactive element (Section 4.7 Split-Header Ban), never a tiny corner paragraph.
 
 **Lists, dividers and scoring**
 

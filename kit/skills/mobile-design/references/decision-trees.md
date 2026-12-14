@@ -58,13 +58,13 @@ WHAT ARE YOU BUILDING?
 
 | Factor | React Native | Flutter | Native (Swift/Kotlin) |
 |--------|-------------|---------|----------------------|
-| **OTA Updates** | ✅ Expo | ❌ No | ❌ No |
+| **OTA Updates** | ✅ Expo | ⚠️ Shorebird (third-party) | ❌ No |
 | **Learning Curve** | Low (React devs) | Medium | Higher |
 | **Performance** | Good | Excellent | Best |
 | **UI Consistency** | Platform-native | Identical | Platform-native |
 | **Bundle Size** | Medium | Larger | Smallest |
-| **Native Access** | Via bridges | Via channels | Direct |
-| **Hot Reload** | ✅ | ✅ | ✅ (Xcode 15+) |
+| **Native Access** | JSI / Turbo Modules | Via channels / FFI | Direct |
+| **Hot Reload** | ✅ | ✅ | ⚠️ Previews (SwiftUI, Compose) |
 
 ### When to Choose Native
 
@@ -111,7 +111,7 @@ WHAT'S YOUR STATE COMPLEXITY?
         ├── Complex app with many features
         │   │
         │   └── Redux Toolkit + RTK Query
-        │       ├── Predicable, debuggable
+        │       ├── Predictable, debuggable
         │       ├── RTK Query for API
         │       └── Good for large teams
         │
@@ -131,13 +131,13 @@ WHAT'S YOUR STATE COMPLEXITY?
         ├── Simple app, learning Flutter
         │   │
         │   └── Provider (or setState)
-        │       ├── Official, simple
-        │       ├── Built into Flutter
+        │       ├── Simple, widely used package
+        │       ├── setState is built into Flutter
         │       └── Good for small apps
         │
         ├── Modern, type-safe, testable
         │   │
-        │   └── Riverpod 2.0
+        │   └── Riverpod 3
         │       ├── Compile-time safety
         │       ├── Code generation
         │       ├── Excellent for medium-large apps
@@ -227,7 +227,7 @@ WHAT TYPE OF DATA?
         │   │
         │   └── ✅ Secure Storage
         │       ├── iOS: Keychain
-        │       ├── Android: EncryptedSharedPreferences
+        │       ├── Android: Keystore key + encrypted DataStore (EncryptedSharedPreferences is deprecated)
         │       └── RN: expo-secure-store / react-native-keychain
         │
         ├── User preferences (settings, theme)
@@ -241,7 +241,7 @@ WHAT TYPE OF DATA?
         │   │
         │   └── ✅ Database
         │       ├── SQLite (expo-sqlite, sqflite)
-        │       ├── Realm (NoSQL, reactive)
+        │       ├── Realm (deprecated by MongoDB: not for new apps)
         │       └── WatermelonDB (large datasets)
         │
         ├── Large files (images, documents)
@@ -312,7 +312,7 @@ HOW CRITICAL IS OFFLINE?
    Action → Write to local DB → Queue sync → Sync when online
    
 4. SYNC ENGINE
-   Use: Firebase, Realm Sync, Supabase realtime
+   Use: Firebase, Supabase realtime (Realm Sync is end-of-life)
    Handles conflict resolution automatically
 ```
 
@@ -362,7 +362,7 @@ WHAT AUTH TYPE NEEDED?
 
 ✅ ALWAYS store tokens in:
 ├── iOS: Keychain
-├── Android: EncryptedSharedPreferences
+├── Android: Keystore-backed storage (not the deprecated EncryptedSharedPreferences)
 ├── Expo: SecureStore
 ├── Biometric-protected if available
 ```
@@ -380,7 +380,7 @@ RECOMMENDED STACK:
 ├── State: TanStack Query (products) + Zustand (cart)
 ├── Storage: SecureStore (auth) + SQLite (cart cache)
 ├── Offline: Cache products, queue cart actions
-└── Auth: Email/password + Social + Apple Pay
+└── Auth: Email/password + Social + Sign in with Apple
 
 KEY DECISIONS:
 ├── Product images: Lazy load, cache aggressively

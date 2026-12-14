@@ -1,7 +1,7 @@
 # Mobile Backend Patterns
 
 > **This file covers backend/API patterns SPECIFIC to mobile clients.**
-> Generic backend patterns are in `nodejs-best-practices` and `api-patterns`.
+> Generic backend patterns are in `{{SKILL:nodejs-best-practices}}` and `{{SKILL:api-patterns}}`.
 > **Mobile backend is NOT the same as web backend. Different constraints, different patterns.**
 
 ---
@@ -78,7 +78,7 @@ Mobile clients are DIFFERENT from web clients:
 | Overload with pushes | Batch, dedupe, respect quiet hours |
 | Same message to all | Segment by user preference, timezone |
 | Ignore failed tokens | Clean up invalid tokens regularly |
-| Skip APNs for iOS | FCM alone doesn't guarantee iOS delivery |
+| Skip APNs for iOS | FCM reaches iOS only through APNs: upload the APNs key to FCM |
 
 ### Token Management
 
@@ -377,7 +377,7 @@ GET /media/{id}/download       → Full file for offline
 
 ```text
 VERIFY REAL DEVICE (not emulator/bot):
-├── iOS: DeviceCheck API
+├── iOS: App Attest (DeviceCheck framework; the older DeviceCheck bits API is per-device state only)
 │   └── Server verifies with Apple
 ├── Android: Play Integrity API (replaces SafetyNet)
 │   └── Server verifies with Google
@@ -388,7 +388,8 @@ VERIFY REAL DEVICE (not emulator/bot):
 
 ```text
 CLIENT:
-├── Create signature = HMAC(timestamp + path + body, secret)
+├── Create signature = HMAC(timestamp + path + body, key)
+│   └── key: per-session, issued by the server; never a secret shipped in the app
 ├── Send: X-Signature: {signature}
 ├── Send: X-Timestamp: {timestamp}
 └── Send: X-Device-ID: {device_id}

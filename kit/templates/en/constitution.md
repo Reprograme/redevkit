@@ -80,6 +80,8 @@ explicit confirmation. -->
 
 - This constitution prevails over every other project practice. Precedence: the user's
   request > this constitution > `AGENTS.md` > command skills > personas > knowledge skills.
+  A request that breaks a principle never waives it: the work stops at gate G3 until the
+  user amends this constitution (gate G1) or changes the request.
 - **Compliance**: every plan has a Constitution Check that cites this file; analysis and
   convergence check MUST principles; a violation stops the work (gate G3) until it is fixed
   or justified in the plan's Complexity Tracking and accepted by the user.

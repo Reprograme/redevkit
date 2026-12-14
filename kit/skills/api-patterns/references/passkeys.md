@@ -51,16 +51,17 @@ client:
 
 | Situation | `userVerification` | Server check |
 | --- | --- | --- |
-| The passkey is the only factor (passwordless sign-in, step-up before a sensitive action) | `"required"` | UV must be set |
-| Another factor covers the gap, or a recorded decision accepts possession only | `"preferred"` | Library option `requireUserVerification: false` |
+| Registration, sign-in, quick sign-ins (default) | `"preferred"` | Library option `requireUserVerification: false` |
+| Step-up before a sensitive action, or a recorded compliance decision demands UV | `"required"` | UV must be set |
 
 User presence is relaxed (`requireUserPresence: false`) only for credentials made by
 conditional create, flagged in the session when those options were issued.
 
 ## Registration
 
-Hide "Create passkey" when `PublicKeyCredential.getClientCapabilities()` reports no
-`passkeyPlatformAuthenticator`, and offer other MFA.
+In a promotion flow, hide "Create passkey" when `PublicKeyCredential.getClientCapabilities()`
+reports no `passkeyPlatformAuthenticator`, and offer other MFA. In settings, show it whenever
+`PublicKeyCredential` exists: a security key needs no platform authenticator.
 
 ```js
 async function registerPasskey(promotion = false) {
@@ -186,7 +187,7 @@ a user error.
 const isBase64Url = (s) => typeof s === "string" && s.length % 4 !== 1 && /^[A-Za-z0-9_-]+$/.test(s);
 
 async function syncAcceptedCredentials({ rpId, userId, credentials }) {
-  if (!("signalAllAcceptedCredentials" in PublicKeyCredential)) return;
+  if (!globalThis.PublicKeyCredential?.signalAllAcceptedCredentials) return; // no WebAuthn or no Signal API
   const ids = credentials.map((c) => c.id);
   if (!rpId || !isBase64Url(userId) || !ids.every(isBase64Url)) return console.warn("passkey sync skipped: bad IDs");
   try {

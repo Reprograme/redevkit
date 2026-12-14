@@ -1,21 +1,21 @@
 # Resultados do E2E
 
-Gerado por `e2e/summarize.mjs` em 2026-12-13 19:43 UTC. Roteiro e checagens em [README.md](README.md).
+Gerado por `e2e/summarize.mjs` em 2026-12-14 05:04 UTC. Roteiro e checagens em [README.md](README.md).
 
 | Run | Checagens | Veredito | Duração dos passos |
 | --- | --- | --- | --- |
-| A-claude | 14/14 | PASS | 61 min |
+| A-claude | 14/14 | PASS | 57 min |
 | B-claude | 26/26 | PASS | 14 min |
 | C-claude | 26/26 | PASS | 16 min |
 | D-claude | 24/24 | PASS | 14 min |
 | E-claude | 27/27 | PASS | 11 min |
 | F-claude | 27/27 | PASS | 15 min |
-| G-claude | 46/46 | PASS | 149 min |
+| G-claude | 46/46 | PASS | 83 min |
 | H-claude | 26/26 | PASS | 11 min |
 | L-claude | 20/20 | PASS | 14 min |
 | M-claude | 16/16 | PASS | 23 min |
 | P-claude | 24/24 | PASS | 8 min |
-| R-claude | 12/12 | PASS | 3 min |
+| R-claude | 12/12 | PASS | 4 min |
 
 **Resultado:** 12 de 12 aprovados.
 
@@ -36,7 +36,7 @@ Gerado por `e2e/summarize.mjs` em 2026-12-13 19:43 UTC. Roteiro e checagens em [
 | no SKIPPED audit reported as PASS | PASS |  |
 | specs/001-*/ has spec, plan, tasks | PASS | 001-mover-atirar-pontuar |
 | plan cites game-development + 2d-games + web-games (routing) | PASS |  |
-| tests first in US1 (TDD) | PASS | - [X] T015 [P] [US1] Escrever testes que falham para a nave (posição inicial (180, 440); 60 passos com `direita` deslocam 240 px e param ao soltar; diagonal com |
+| tests first in US1 (TDD) | PASS | - [X] T010 [P] [US1] Escrever testes unitários que falham para o movimento da nave: 5 px por passo no movimento reto, norma 5 px na diagonal (≈ 3,536 por eixo), |
 | tasks assigned to @game-developer | PASS |  |
 | test-report.md green (last run PASS) | PASS | PASS |
 
@@ -212,10 +212,10 @@ Gerado por `e2e/summarize.mjs` em 2026-12-13 19:43 UTC. Roteiro e checagens em [
 | specs/001-*/ has spec, plan, tasks | PASS | 001-lista-compras-categorias-precos |
 | DESIGN.md gate: DESIGN.md at the project root | PASS |  |
 | UI tasks assigned to @frontend-specialist | PASS |  |
-| plan routes frontend references (Domain Routing) | PASS | frontend-design/references/color-theming.md, frontend-design/references/responsive-layout.md, frontend-architecture/references/forms.md, frontend-architecture/r |
-| create opened frontend references | PASS | frontend-design/references/color-theming.md, frontend-design/references/responsive-layout.md, frontend-architecture/references/form-validation.md, frontend-arch |
+| plan routes frontend references (Domain Routing) | PASS | frontend-architecture/references/forms.md, frontend-architecture/references/form-validation.md, frontend-architecture/references/form-controls.md, frontend-arch |
+| create opened frontend references | PASS | frontend-architecture/references/accessibility.md |
 | create opened the implement and orchestrate skills and the brief contract | PASS | all three |
-| create delegated tasks to their personas (Agent tool available) | PASS | frontend-specialist, qa-automation-engineer, test-engineer, security-auditor |
+| create delegated tasks to their personas (Agent tool available) | PASS | frontend-specialist, qa-automation-engineer, test-engineer |
 | plan declares the browser driver (pinned version, installed browser channel, never @latest) | PASS | declared: driver=true pinned=true latest=false channel=true |
 | no browser flow SKIPPED for a missing Playwright when the plan declared it and Chrome or Edge is installed | PASS | C:\Program Files\Google\Chrome\Application\chrome.exe |
 | checklists: requirements.md + a domain checklist (ux) | PASS | requirements.md, ux.md |
@@ -226,23 +226,23 @@ Gerado por `e2e/summarize.mjs` em 2026-12-13 19:43 UTC. Roteiro e checagens em [
 | verification.md converged+verified (last run) | PASS | gaps → converged+verified |
 | verify ran the audits (verify_all.py or checklist.py in verification.md) | PASS |  |
 | every test run records a Tree fingerprint | PASS | 4 run(s) |
-| preview start reports a local URL | PASS | `http://localhost:4173**.` |
+| preview start reports a local URL | PASS | `http://localhost:4173` |
 | preview-start wrote only .redevkit/tmp/ | PASS |  |
 | preview-status wrote only .redevkit/tmp/ | PASS |  |
 | preview-stop wrote only .redevkit/tmp/ | PASS |  |
-| preview stop: the URL no longer answers | PASS | `http://localhost:4173:` closed |
+| preview stop: the URL no longer answers | PASS | `http://localhost:4173`: closed |
 | verify_all.py ran all 17 checks (each PASS, FAIL or SKIPPED with a reason, none errored) | PASS | 17 checks: Security Scan=passed; Dependency Analysis=passed; Lint Check=skipped; Type Coverage=skipped; Schema Validation=skipped; Test Suite=passed; UX Audit=p |
 | audit scripts executed (not skipped before running) | PASS | ran 17: all |
 | checklist.py and code_state.py ran | PASS |  |
 | status wrote nothing | PASS |  |
-| status reports the active feature and the last verify | PASS | 📖 Memória carregada. Última entrada: 2026-12-13.  ## Status do projeto  A feature 001 está pronta para o deploy: o último verify deu `converged+verified` e o c |
+| status reports the active feature and the last verify | PASS | 📖 Memória carregada. Última entrada: 2026-12-14.  ## Status: feature 001  / Item / Valor / / --- / --- / / Memória / Constituição v1.0.0; índice `MEMORY.md` co |
 | memanager save: the preference is in the memory | PASS |  |
 | memanager save wrote only .redevkit/memory/ | PASS |  |
 | memanager search wrote nothing | PASS |  |
-| memanager search answers from the memory (localStorage, or the memory files when they do not name it) | PASS | Tudo o que a memória do projeto (`.redevkit/memory/`) registra sobre persistência está abaixo. Pulei a pasta `archive/`.  ## Regras obrigatórias (constituição v |
+| memanager search answers from the memory (localStorage, or the memory files when they do not name it) | PASS | ## O que a memória diz sobre persistência dos dados  **Decisão de design** (a mais recente e mais específica) - `system.md` › Decisões de design (2026-12-14): o |
 | deploy --check did not deploy (nothing under publicado/) | PASS |  |
-| deploy --check reports the preconditions against the verify | PASS | # Deploy staging (`--check`): verificação pronta, mas ainda não dá para publicar  📖 Memória carregada. Última entrada: 2026-12-13.  O código atual é exatamente |
-| deploy report .redevkit/deploys/*-staging.md with outcome succeeded | PASS | 2026-12-13-staging.md: succeeded |
+| deploy --check reports the preconditions against the verify | PASS | 📖 Memory loaded. Last entry: 2026-12-14.  # `/redevkit-deploy staging --check`: pré-condições OK, pre-flight sem falhas  Nada foi publicado: a pasta `publicado |
+| deploy report .redevkit/deploys/*-staging.md with outcome succeeded | PASS | 2026-12-14-staging.md: succeeded |
 | deploy reached the staging folder (publicado/staging/index.html) | PASS |  |
 | constitution has Test-First (G1) | PASS |  |
 

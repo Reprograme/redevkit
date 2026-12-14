@@ -14,7 +14,7 @@ type: deploy
 
 <!--
 Nunca grave segredos (tokens, senhas, chaves, strings de conexão) neste arquivo.
-Mantenha estes tokens em inglês: PASS, FAIL, SKIPPED, OK, BLOCKED, OVERRIDDEN, succeeded,
+Mantenha estes tokens em inglês: PASS, FAIL, SKIPPED, OK, BLOCKED, OVERRIDDEN, n/a, succeeded,
 failed, rolled-back, aborted, clean, dirty.
 -->
 
@@ -30,7 +30,7 @@ failed, rolled-back, aborted, clean, dirty.
 | Commit (HEAD) | `[SHA]` | `[SHA]` | — |
 | Árvore de trabalho | [clean / dirty] | [clean / dirty] | — |
 
-- **Status das pré-condições**: OK / BLOCKED / OVERRIDDEN
+- **Status das pré-condições**: OK / BLOCKED / OVERRIDDEN / n/a (rollback)
 - **Motivo do override**: [obrigatório quando OVERRIDDEN, nas palavras do usuário; senão, nenhum]
 
 <!--
@@ -41,6 +41,9 @@ execução de teste posterior à que ela usou é FAIL (mesmo sobre o mesmo códi
 feature não verificada (Unverified), quando o Tree fingerprint difere (o código mudou depois
 dela) ou quando o estado do código não pode ser calculado. Commit e árvore de
 trabalho são só contexto.
+Uma execução `--rollback` restaura um artefato anterior, não o código atual: pula esta
+verificação, grava `n/a (rollback)` como status e deixa as linhas acima como `—`; G6 e G4
+continuam valendo.
 -->
 
 ## Plano de deploy

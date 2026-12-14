@@ -47,7 +47,7 @@ Tree fingerprint é igual.
 
 | # | Comando | Código de saída | Duração | Resumo |
 | --- | --- | --- | --- | --- |
-| 1 | `[COMANDO]` | [CÓDIGO DE SAÍDA] | [DURAÇÃO] | [N aprovados, N falharam, N ignorados] |
+| 1 | `[COMANDO]` | [CÓDIGO DE SAÍDA] | [DURAÇÃO] | [N aprovados, N falharam, N pulados] |
 
 ### Resultados
 
@@ -72,8 +72,9 @@ Tree fingerprint é igual.
 - **Testes gerados nesta execução**: [lista, ou nenhum]
 - **Testes corrigidos nesta execução** (test-defect, com o cenário da spec ou o erro que comprova): [lista, ou nenhum]
 - **Cenários ainda sem teste** (automatizáveis: classe test-defect, mais uma tentativa de gerar, depois uma pergunta ao usuário): [lista, ou nenhum]
-- **Não verificado** (não automatizável aqui; nunca conta como PASS): [cenário — checagem
-  manual necessária, ou nenhum]
+- **Não verificado** (não automatizável aqui, ou precisa de uma ferramenta não instalada;
+  nunca conta como PASS): [cenário — SKIPPED (needs a person), ou SKIPPED (tool missing:
+  <ferramenta>) com o comando de instalação, ou nenhum]
 
 ### Suposições
 

@@ -22,8 +22,8 @@ code, never runs `git init` and never commits.
 
 ## Preconditions
 
-- `.redevkit/manifest.json` exists (written by `npx redevkit init`). If not, tell the user to
-  run `npx redevkit init` first and stop.
+- `.redevkit/manifest.json` exists (written by `redevkit init`). If not, tell the user to
+  run `npx redevkit@{{VERSION}} init` first and stop.
 - Templates resolve per T10: `.redevkit/templates/overrides/<name>` if it exists, otherwise
   `.redevkit/templates/<name>`.
 
@@ -61,7 +61,8 @@ Collect facts before asking anything (read-only):
 
 ### 2. New or existing
 
-Skip this question when the input already says "new" or "existing". Otherwise ask whether the
+Skip this question when step 3 applies (memory already initialized) or the input already
+says "new" or "existing". Otherwise ask whether the
 project is new or existing. Recommend **Existing** when code or manifests were found,
 **New** otherwise, and state the evidence in one line.
 
@@ -74,9 +75,11 @@ If `MEMORY.md` and `constitution.md` already exist, do not bootstrap. Ask:
 3. Exit without changes
 
 - **Resync:** run the `sync` operation of `{{SKILL:redevkit-memanager}}`, report what changed,
-  then regenerate `MEMORY.md` as step 9 describes. Do not touch `active.md` › Active feature.
+  then update `MEMORY.md` in place as step 9 describes. Do not touch `active.md` › Active
+  feature.
 - **Amend:** follow `{{SKILL:redevkit-constitution}}` in `amend` mode (semver bump, Sync
-  Impact Report in `changelog.md`). Gate G1. Then regenerate `MEMORY.md` as step 9 describes.
+  Impact Report in `changelog.md`). Gate G1. Then update `MEMORY.md` in place as step 9
+  describes.
   Do not touch `active.md` › Active feature.
 - **Exit:** stop. Nothing is written.
 
@@ -85,6 +88,10 @@ If `MEMORY.md` and `constitution.md` already exist, do not bootstrap. Ask:
 Run the `bootstrap` operation of `{{SKILL:redevkit-memanager}}`: it creates the core files of
 `.redevkit/memory/` from the {{LANG}} templates. Fields that depend on the user start as
 `<PENDING INTERVIEW — reason>` (in pt-BR: `<PENDENTE DE ENTREVISTA — motivo>`).
+
+When `.redevkit/memory/` already exists without `MEMORY.md` and `constitution.md` (an earlier
+run stopped at G1), keep the files it holds, create only the missing core files from the
+templates and go on: this run counts as the bootstrap for step 9.
 
 ### 5. Legacy memory (G7)
 
@@ -153,8 +160,10 @@ Follow `{{SKILL:redevkit-constitution}}` to write `.redevkit/memory/constitution
   `- Correction cycle:` with every counter at 0, `- Unverified: none`; Next steps. In `--auto`,
   record the input description as the first MVP feature (`MVP: <description>`) for the
   plan.
-- `MEMORY.md`: regenerate the index through `{{SKILL:redevkit-memanager}}` (entries
-  `- [type] summary → file.md`, one per core file).
+- `MEMORY.md` through `{{SKILL:redevkit-memanager}}`: after a bootstrap, create it from its
+  template; otherwise Read it and refresh its Core lines in place, keeping its frontmatter and
+  the other sections (entries `- [type] summary → file.md`, one per core file). Never write it
+  whole from memory.
 
 ## Gates that apply
 
@@ -189,5 +198,5 @@ source file for every discovered fact, and never present a pending marker as a f
   first) → `{{CMD:redevkit-brainstorm}}` to assess the idea.
 - Otherwise → `{{CMD:redevkit-plan}}` with the first feature.
 - `--auto`: after G1 approval, continue with `{{CMD:redevkit-plan}}` `--auto` using the MVP
-  description (chain: new → plan → create or enhance → test).
+  description (chain: new → plan → create → test → verify).
 - Memory resync or exit only: `{{CMD:redevkit-status}}` to review the state.

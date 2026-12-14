@@ -159,7 +159,7 @@ Material Dark Theme:
 ├── Reduce saturation on colors
 └── Check contrast ratios
 
-Elevation overlays (dark mode):
+Elevation overlays (dark mode, Material 2; Material 3 uses tonal surface-container roles):
 ├── 0dp → 0% overlay
 ├── 1dp → 5% overlay
 ├── 3dp → 8% overlay
@@ -395,9 +395,9 @@ Types:
 
 ┌─────────────────────────────────────┐
 │  Label                              │ ← Floats up on focus
-│  ________________________________________________
+│  _________________________________  │
 │  │     Input text here...          │ ← Leading/trailing icons
-│  ‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾
+│  ‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾  │
 │  Supporting text or error           │
 └─────────────────────────────────────┘
 

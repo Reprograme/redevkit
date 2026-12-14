@@ -50,8 +50,9 @@ Keep the token strategy of Section 8.A in [motion-performance](motion-performanc
    scrollbars and native controls.
 3. Tokens built with `light-dark()` (Widely available) from raw `-light` and `-dark` custom
    properties. Only a recorded policy older than that needs the media-query fallback below (with
-   a toggle, also flip those tokens under the meta selectors of Theme Toggle); otherwise keep just
-   the `light-dark()` block:
+   a toggle, also flip those tokens under the meta selectors of Theme Toggle); otherwise keep
+   `color-scheme` on `:root` and the `light-dark()` tokens, without the media query and the
+   `@supports` wrapper:
 
 ```css
 :root {
@@ -112,8 +113,9 @@ toggle only where users switch often (developer tools).
 <meta name="color-scheme" content="light dark">
 <script>
   try {
+    const stored = localStorage.getItem("color-scheme");
     document.querySelector('meta[name="color-scheme"]').content =
-      localStorage.getItem("color-scheme") ?? "light dark";
+      stored === "light" || stored === "dark" ? stored : "light dark";
   } catch { /* storage blocked: follow the system */ }
 </script>
 ```
@@ -167,7 +169,7 @@ pre, .media-player {
 - Do not only shift lightness (`oklch(from var(--accent) 0.9 c h)`): browsers do not gamut-map
   yet, so the result is unpredictable. Mixing with a neutral (the lightest for tints, the darkest
   for shades) stays in gamut but washes colors out; to balance both, mix the shifted color with
-  part of that neutral:
+  part of that neutral, at most 30%:
   `color-mix(in oklab, oklch(from var(--accent) 0.9 c h), var(--neutral-50) 30%)`.
 
 ```css

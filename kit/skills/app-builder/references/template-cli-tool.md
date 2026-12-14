@@ -58,8 +58,9 @@ project-name/
 
 1. Create project directory
 2. `npm init -y` then set `"type": "module"`
-3. Install deps: `npm install commander @inquirer/prompts chalk ora cosmiconfig`
-4. Point `bin` at compiled `./dist/index.js`, keep `#!/usr/bin/env node` shebang
+3. Install deps: `npm install commander @inquirer/prompts chalk ora cosmiconfig`, then
+   `npm install -D typescript @types/node` and a `build` script (`tsc`, `outDir: "dist"` in `tsconfig.json`)
+4. Point `bin` at compiled `./dist/index.js`, keep `#!/usr/bin/env node` shebang; run `npm run build` first
 5. `npm link` for local testing
 
 ---
@@ -77,7 +78,7 @@ npm publish
 
 - Keep `src/index.ts` thin; attach commands via `.addCommand()` factories in `src/commands/`
 - Put business logic in `lib/`/`utils/` so commands stay testable wrappers
-- ESM by default; build with tsup/esbuild
+- ESM by default; build with `tsc` or a bundler (tsdown, esbuild); tsup is no longer maintained
 - Support both interactive and non-interactive (`--yes`) modes
 - Validate inputs with Zod; exit with proper codes (0 success, 1 error)
 - Alternatives worth knowing: @clack/prompts (polished prompts), citty (lightweight ESM command framework)

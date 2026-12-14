@@ -14,7 +14,7 @@ description: Organize frontend code - UI/logic/data/type layers, state, API serv
 
 ## 1. Separation of Concerns — the core rule
 
-Split code into four layers by responsibility. A unit of code does ONE of these, not several:
+Split code into layers by responsibility. A unit of code does ONE of these, not several:
 
 | Layer | Holds | Lives in |
 |-------|-------|----------|

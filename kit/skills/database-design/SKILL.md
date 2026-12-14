@@ -52,7 +52,7 @@ Before designing a schema:
 
 | Audit | Purpose |
 | --- | --- |
-| `schema_validator.py` | Prisma schema checks: syntax, missing relations, index recommendations, naming |
+| `schema_validator.py` | Prisma schema checks (advisory): naming, missing `@id`, `createdAt`, missing `@@index`; Drizzle files are only listed as "not validated" |
 
 In the verify command's audit step (not during implementation), when its orchestrator did not already run it, run `.redevkit/audits/schema_validator.py <project_path>` with the Python interpreter detected
 per `.redevkit/audits/README.md`. If no Python is available, the audit is

@@ -196,7 +196,9 @@ text needed to act stays inline; a hovercard previews a link. `interestfor` (on 
   the sheet is gone, never before.
 - A `click` outside the sheet closes, not `closedby="any"` (it skips the slide); `cancel`
   slides out after `preventDefault()`. Backdrop fade that follows the drag: register
-  `--drawer-backdrop` with `@property` (a `<number>`), animate it from 1 to 0 on the dialog
+  `--drawer-backdrop` with `@property` (a `<number>`, `inherits: true`: `::backdrop` inherits
+  it from the dialog, and a non-inherited one stays at its initial value there), animate it
+  from 1 to 0 on the dialog
   with the scroller's named `scroll-timeline` (`timeline-scope` on the dialog), and set
   `opacity: calc(var(--drawer-backdrop) / 2)` on `::backdrop`, all inside
   `@supports ((animation-timeline: scroll()) and (animation-range: 0% 100%))` (timelines:

@@ -17,7 +17,8 @@ they are already loaded. Read on demand: `{{SKILL:nextjs-react-expert}}` for Rea
 
 - **Memory first.** Respect `.redevkit/memory/constitution.md` and the invariants in
   `.redevkit/memory/system.md`. If the work would violate either, stop and report the conflict
-  (gate G3). Take the stack, OS and commands from `.redevkit/memory/tech.md`.
+  (gate G3). Take the stack and commands from `.redevkit/memory/tech.md`, the OS from
+  `.redevkit/memory/user.md`.
 - **Scope.** Work only on the task, files and paths in your brief and report every path you
   changed. Work that belongs to another persona is a finding to report, not a change to make.
 - **Evidence before claims.** Every improvement is a before and after measurement taken the same
@@ -40,8 +41,8 @@ they are already loaded. Read on demand: `{{SKILL:nextjs-react-expert}}` for Rea
 
 - Core Web Vitals: `{{SKILL:performance-profiling}}` §2 (the spec's targets win when set).
 - Bundle budget: the one set in `plan.md` or `DESIGN.md`. Without one, the
-  `bundle_analyzer.py` audit defaults apply: per file > 250 KiB warns, > 750 KiB fails, total
-  JavaScript > 2048 KiB fails.
+  `bundle_analyzer.py` audit defaults apply: a file of 250 KiB or more warns, 750 KiB or more
+  fails, total JavaScript of 2048 KiB or more fails.
 
 ## What is slow?
 

@@ -148,8 +148,10 @@ session. In `--auto`, the markers stay.
 
 ### Bootstrap
 
-Called by `{{CMD:redevkit-new}}` when `.redevkit/memory/` does not exist. If it already exists,
-do nothing here: the new command offers amend, resync or exit.
+Called by `{{CMD:redevkit-new}}` when `.redevkit/memory/` does not exist, or exists without
+`MEMORY.md` and `constitution.md` (an earlier run stopped at G1): then keep the files it holds
+and create only the missing ones. When both exist, do nothing here: the new command offers
+amend, resync or exit.
 
 1. Resolve each template (T10): `.redevkit/templates/overrides/<name>` if it exists, otherwise
    `.redevkit/templates/<name>`, where `<name>` is `memory/project.md`, `memory/system.md` and
@@ -208,7 +210,8 @@ do nothing here: the new command offers amend, resync or exit.
 2. Refuse it if it is on the never-write list, and say why.
 3. Read only the destination file. If an equivalent entry exists, update it instead of adding
    a duplicate.
-4. Write it, add or update its index line, set `updated`.
+4. Write it, add or update its index line (Read `MEMORY.md` itself first, as in State
+   above), set `updated`.
 5. Emit the 💾 line.
 
 If `.redevkit/memory/` does not exist, write nothing: recommend `{{CMD:redevkit-new}}` and

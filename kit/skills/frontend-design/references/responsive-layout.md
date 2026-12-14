@@ -124,8 +124,8 @@ Size queries and `cq*` units are Widely available.
   other target and stays on screen.
 - `min-*-size` does not apply to inline boxes: make links and labels `inline-flex`.
 - `ux_audit.py` warns "Small targets (< 24px, WCAG 2.5.8 minimum)" for a button, link or form
-  field with a literal `height` or `min-height` of 10 to 23px (Tailwind `h-1` to `h-5`), the
-  floor above whatever the pointer. It does not check the project target on coarse pointers.
+  field with a literal `height` or `min-height` of 10 to 23px, or Tailwind `h-1` to `h-5` (4 to
+  20px), the floor above whatever the pointer. It does not check the project target on coarse pointers.
 
 ```css
 :root { --target: 24px; }

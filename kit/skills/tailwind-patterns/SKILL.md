@@ -42,7 +42,7 @@ paths: "**/*.css, **/*.html, **/*.jsx, **/*.tsx, **/*.vue, **/*.svelte"
 ```css
 @theme {
   /* Colors - use semantic names */
-  --color-primary: oklch(0.7 0.15 250);
+  --color-primary: oklch(0.7 0.15 250); /* DESIGN.md colors.primary */
   --color-surface: oklch(0.98 0 0);
   --color-surface-dark: oklch(0.15 0 0);
   
@@ -135,24 +135,27 @@ installed Tailwind version.
 
 ### Configuration Strategies
 
+Tailwind v4 has no `darkMode` config key: `dark:` follows `prefers-color-scheme` by default,
+and `@custom-variant dark (...)` in the CSS replaces it.
+
 | Method | Behavior | Use When |
 |--------|----------|----------|
-| `class` | `.dark` class toggles | Only when the server renders the class; a client toggle uses the custom variant below |
-| `media` | Follows system preference | No user control |
-| `selector` | Custom selector (v4) | Complex theming |
+| Default (no config) | Follows system preference (media query) | No user control |
+| `@custom-variant dark (&:where(.dark, .dark *));` | `.dark` class toggles | Only when the server renders the class; a client toggle uses the meta variant below |
+| `@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));` | Custom selector or attribute | Complex theming, set on the server |
 
 ### Dark Mode Pattern
 
 | Element | Light | Dark |
 |---------|-------|------|
-| Background | `bg-white` | `dark:bg-zinc-900` |
+| Background | `bg-zinc-50` | `dark:bg-zinc-900` |
 | Text | `text-zinc-900` | `dark:text-zinc-100` |
 | Borders | `border-zinc-200` | `dark:border-zinc-700` |
 
 Whatever the strategy, add `<meta name="color-scheme" content="light dark">` and keep
 `color-scheme` in step with the `dark:` colors, so native controls and scrollbars match:
 
-- **No toggle:** the `media` strategy and `color-scheme: light dark` on the root. The page
+- **No toggle:** the default (media query) strategy and `color-scheme: light dark` on the root. The page
   follows the system, with or without JavaScript.
 - **With a toggle:** follow the meta model of
   `{{SKILLDIR:frontend-design}}/references/color-theming.md` › Theme Toggle (the toggle writes
@@ -199,7 +202,7 @@ Whatever the strategy, add `<meta name="color-scheme" content="light dark">` and
 
 | Pattern | Classes |
 |---------|---------|
-| Auto-fit responsive | `grid grid-cols-[repeat(auto-fit,minmax(250px,1fr))]` |
+| Auto-fit responsive | `grid grid-cols-[repeat(auto-fit,minmax(min(15rem,100%),1fr))]` |
 | Asymmetric (Bento) | `grid grid-cols-3 grid-rows-2` with spans |
 | Sidebar layout | `grid grid-cols-[auto_1fr]` |
 
@@ -265,14 +268,18 @@ are in Section 4.1 of `{{SKILL:frontend-design}}`). Examples, each with a fallba
 | `animate-pulse` | Subtle opacity pulse |
 | `animate-bounce` | Bouncing effect |
 
+Write each as `motion-safe:animate-*` (row Reduced motion in Section 4). A loop that runs more
+than 5 seconds beside other content needs a pause control (Section 6.B of
+`{{SKILL:frontend-design}}`).
+
 ### Transition Patterns
 
 | Pattern | Classes |
 |---------|---------|
-| Transform and opacity | `transition-[transform,translate,scale,rotate,opacity] duration-200` (v4 `scale-*`, `rotate-*`, `translate-*` set the individual properties) |
+| Transform and opacity | `motion-safe:transition-[transform,translate,scale,rotate,opacity] duration-200` (v4 `scale-*`, `rotate-*`, `translate-*` set the individual properties) |
 | Specific | `transition-colors duration-150` |
 | With easing | `ease-out` or `ease-in-out` |
-| Hover effect | `hover:scale-105 transition-transform` |
+| Hover effect | `motion-safe:hover:scale-105 motion-safe:transition-transform` |
 
 ---
 

@@ -1,6 +1,7 @@
 # Aceite da 1.0 — evidências
 
-Checklist do PLANO §15.3. Cada decisão (D01–D56) e cada achado do relatório (§13, 143 IDs)
+Checklist do §15.3 do plano de implementação da 1.0 (documento interno que não acompanha o
+repositório; as decisões e os achados dele estão listados aqui). Cada decisão (D01–D56) e cada achado do relatório (§13, 143 IDs)
 aponta para onde está implementado e como é verificado. Legenda dos achados: **C** corrigido
 com teste · **R** resolvido por decisão · **E** eliminado (componente não portado) · **N/A**.
 
@@ -18,7 +19,7 @@ Comandos de verificação usados abaixo:
 | --- | --- |
 | D01 | CLI só instala, renderiza e atualiza: `src/commands/*`; conteúdo em `kit/` (MD). Sem catálogos/trust store/auth. Projeto novo e existente: `test/cli.test.js` (init vazio e com `CLAUDE.md`/`AGENTS.md`). |
 | D02 | `src/core/targets/claude.js` e `codex.js`; `test/render.test.js` (snapshots por alvo). |
-| D03 | Comandos, fases, conhecimento e personas são skills: `kit/{commands,phases,memory,skills}`; personas também viram skill fina no Claude. `test/kit.test.js` (88/69 entradas). |
+| D03 | Comandos, fases, conhecimento e personas são skills: `kit/{commands,phases,memory,skills}`; personas também viram skill fina no Claude. `test/kit.test.js` (89/70 entradas). |
 | D04 | Caminhos de artefatos fixos em `docs/kit-authoring.md` §6 e no bloco do `AGENTS.md` (`kit/context/AGENTS.block.md`, seção Artifacts). |
 | D05 | Regra "evidence before claims" no bloco do `AGENTS.md`; seção Evidence rule em cada comando (`kit/commands/*/SKILL.md`). |
 | D06 | Nenhum arquivo do Antigravity/Gemini; validador falha em `antigravity`/`gemini` (`src/core/validate.js` `FORBIDDEN`); `test/render.test.js` "validator flags…". |
@@ -30,7 +31,7 @@ Comandos de verificação usados abaixo:
 | D12 | Node ≥ 20, ESM, npm (`package.json`), base no `managed-tree` do AG Kit (`src/core/managed-tree.js`). |
 | D13 | Prefixo `redevkit-` em comandos e fases; personas e conhecimento com nome original (`src/core/validate.js` `NAMES`). |
 | D14 | Nenhum script auxiliar do Spec Kit; numeração e pré-requisitos descritos em `kit/phases/redevkit-specify/SKILL.md`. |
-| D15 | 17 auditorias + 3 orquestradores em `kit/audits/` (mais o módulo compartilhado `audit_common.py`, desde a 1.0.2); fallback SKIPPED em `kit/audits/README.md`; `test-audits/test_skipped_contract.py`. |
+| D15 | 17 auditorias + 3 orquestradores em `kit/audits/` (mais o módulo compartilhado `audit_common.py`, desde a 1.0.2, o `code_state.py`, desde a 1.1.0, e a auditoria `pqc_audit.py`, desde a 1.4.0); fallback SKIPPED em `kit/audits/README.md`; `test-audits/test_skipped_contract.py`. |
 | D16 | Sem hook e sem deny-list (nada em `kit/runtime/` além de allow); seção Safety do bloco do `AGENTS.md`. |
 | D17 | `.claude/agents/<p>.md` + skill fina (`claude.js` `personaFile`/`personaSkill`); `test/render.test.js`. |
 | D18 | `.codex/agents/<p>.toml` via `smol-toml`; fallback inline no `{{DELEGATE}}` do Codex; `test/render.test.js`. |
@@ -41,16 +42,16 @@ Comandos de verificação usados abaixo:
 | D23 | `redevkit-create` e `redevkit-enhance` usam `redevkit-implement` + `redevkit-orchestrate`; enhance redireciona mudança grande ao plan. |
 | D24 | Fases com `user-invocable: false` no Claude e `[internal]` no Codex (`targets/*.js`); `test/render.test.js`. |
 | D25 | Verificação leve em create/enhance/debug; completa em `redevkit-verify`. |
-| D26 | Handoffs test → deploy (verde) / debug → verify (vermelho) nos `## Handoff` dos comandos. |
+| D26 | Handoffs nos `## Handoff` dos comandos; desde a 1.2.0 (§8): test verde → verify (o único caminho para o deploy) ou novo plan; debug → o laço de origem (test no escopo `spec`, verify no `global`); verify `converged+verified` → deploy, só por você. |
 | D27 | `kit/commands/redevkit-deploy/SKILL.md` + `kit/commands/redevkit-test/references/code-state.md` (HEAD e Tree fingerprint do conteúdo; produção com confirmação; override com motivo). |
 | D28 | `invocation: user-only` → `disable-model-invocation: true` e `agents/openai.yaml`; `test/kit.test.js`. |
 | D29 | Handoff em todos os comandos; `--auto` e gates no bloco do `AGENTS.md` e nos comandos. |
-| D30 | `kit/commands/redevkit-preview/SKILL.md` só MD; `auto_preview.py`/`session_manager.py` ausentes (`test_skipped_contract.py` checa os 20 scripts). |
+| D30 | `kit/commands/redevkit-preview/SKILL.md` só MD; `auto_preview.py`/`session_manager.py` ausentes (`test_skipped_contract.py` checa os 22 scripts). |
 | D31 | Estrutura da memória: `kit/memory/redevkit-memanager/SKILL.md` + `kit/templates/*/memory/`. |
 | D32 | Tabela de política de escrita no memanager; confirmação para constituição, invariantes e exclusões. |
 | D33 | Precedência sobre a memória nativa: `kit/memory/PROTOCOL.md` (incluído no bloco do `AGENTS.md`); nenhuma config de memória nativa é gravada (D51). |
 | D34 | `kit/memory/redevkit-memanager/references/legacy-import.md` (3 opções, G7). |
-| D35 | Nada da memória no `.redevkit/.gitignore` (só `backups/`, `tmp/`, `conflicts/`). |
+| D35 | Nada da memória no `.redevkit/.gitignore` (só `backups/`, `tmp/`, `conflicts/` e `redevkit.lock`). |
 | D36 | Protocolo `{{ASK}}` (`targets/*.js`) + seção Questions dos comandos. |
 | D37 | Princípio Test-First padrão em `kit/templates/*/constitution.md`; `redevkit-tasks` com testes primeiro; E2E A verifica. |
 | D38 | Oferta de branch em `redevkit-specify`/`redevkit-plan`; seção Git do bloco do `AGENTS.md` (sem `git init`, sem commit); E2E verifica "nenhum commit". |
@@ -59,7 +60,7 @@ Comandos de verificação usados abaixo:
 | D41 | 8 comandos da CLI em `src/cli.js`. |
 | D42 | `package.json` `name: redevkit`, `bin.redevkit`. |
 | D43 | `LICENSE` (MIT) e `NOTICE` (AG Kit, Spec Kit, Modern Web Guidance sob Apache-2.0, com o texto da licença). |
-| D44 | `npm test` + `e2e/run.mjs` (2 cenários × 2 runtimes). |
+| D44 | `npm test` + `e2e/run.mjs` (na 1.0, 2 cenários × 2 runtimes; hoje os cenários A a R de [e2e/RESULTS.md](../e2e/RESULTS.md), só no Claude Code desde a 1.4.0). |
 | D45 | Repositório `REDEVKIT/redevkit/` com git próprio; fontes intocadas. |
 | D46 | Sub-skills como referências; descrições ≤ 160; orçamento por alvo (`src/core/catalog-budget.js`, `test/kit.test.js`). |
 | D47 | Absorções: memanager, orchestrate, route, plan/tasks, verify, brainstorm/clarify; `behavioral-modes` ausente. |
@@ -93,7 +94,7 @@ Comandos de verificação usados abaixo:
 | S3 | C | `test-audits/test_s3_security_sql.py`. |
 | S4 | C | `test-audits/test_s4_i18n_flat_layout.py`. |
 | S5 | C | `test-audits/test_s5_react_performance.py`. |
-| S6 | E | `convert_rules.py` ausente (`test_skipped_contract.py` lista os 20 scripts). |
+| S6 | E | `convert_rules.py` ausente (`test_skipped_contract.py` lista os 22 scripts). |
 | S7 | C | `test-audits/test_s7_lint_runner.py`. |
 | S8 | C | `test-audits/test_s8_type_coverage_timeout.py`. |
 | S9 | C | `test-audits/test_s9_accessibility.py`. |
@@ -110,7 +111,7 @@ Comandos de verificação usados abaixo:
 | --- | --- | --- |
 | M1 | R | Memória única (D31–D34, D47): `kit/memory/`. |
 | M2 | R | Versão só no `package.json`, injetada por `{{VERSION}}`; `test/render.test.js` "version comes from package.json only". |
-| M3 | R | Contagens geradas pelo validador (`validate-kit` imprime totais); nenhuma contagem manual que possa divergir na documentação. |
+| M3 | R | Contagens geradas pelo validador (`validate-kit` imprime totais). As poucas contagens escritas à mão nos READMEs (12 comandos, 18 fases, 39 skills de conhecimento, 19 personas) batem com o inventário que `test/kit.test.js` fixa: mudar o kit quebra esse teste antes de os READMEs ficarem errados. Dentro do kit, nenhuma contagem à mão em prosa (`docs/kit-authoring.md` §9). |
 | M4 | E | `CHANGELOG.md` novo a partir de 1.0.0. |
 | M5, M6 | E | Documentos não portados; validador de links (`validate.js`, `test/docs.test.js`). |
 | M7 | C | `kit/personas/project-planner.md` sem `CODEBASE.md`; `code-review-graph` opcional; validador proíbe `CODEBASE.md`. |
@@ -410,7 +411,7 @@ mudou em relação ao pacote de origem, e por quê:
 
 | No pacote de origem | No kit | Por quê |
 | --- | --- | --- |
-| O agente roda `npx -y modern-web-guidance@latest search`/`retrieve` e recebe o guia pela rede | 29 referências condensadas (cerca de 298 KB, de 2,1 MB) nas pastas `references/` das skills | Sem rede, sem código remoto sem versão fixa, nada fora do allowlist |
+| O agente roda `npx -y modern-web-guidance@latest search`/`retrieve` e recebe o guia pela rede | 29 referências condensadas (cerca de 300 KB, de 2,1 MB) nas pastas `references/` das skills | Sem rede, sem código remoto sem versão fixa, nada fora do allowlist |
 | Polyfills de CDN com `@latest` | Polyfill é dependência: versão fixada, listado no `plan.md` ou `tasks.md`, carregado com `import()` depois da detecção | Mesma regra das outras dependências do projeto |
 | `as any` nos exemplos de React | Um helper tipado, `platformAttrs()`, o único cast do projeto | Decisão do usuário |
 | Cada guia com seu próprio rótulo Baseline, às vezes contraditório (Anchor Positioning "Baseline" num guia e "Limited" noutro) | Política de navegador do projeto em `.redevkit/memory/tech.md` › Technical constraints; um rótulo e um teste `@supports` por recurso | Um lugar só por decisão |
@@ -570,3 +571,18 @@ erro; as duas mudanças entram na 1.5.0.
 
 A matriz de `e2e/RESULTS.md` (12 de 12) usa a rodada mais recente de cada cenário: A do `r20`,
 B, D, E e F do `r18`, G do `r22`, R do `r19`, e C, H, L, M e P do `r17`.
+
+## 12. Itens abertos da auditoria de produção da 1.3.0 (1.5.1, 2026-12-13)
+
+A versão 1.5.1 está no código-fonte (`package.json`), mas ainda não foi publicada: sem tag, sem
+GitHub Release e sem pacote no npm (a publicada mais recente é a 1.5.0). Os quatro itens mudam
+só o texto do kit; o catálogo Claude continua em 7985 caracteres.
+
+| Item | Onde | Verificação |
+| --- | --- | --- |
+| A1 | Uma feature cujo plano nunca foi aprovado (`- Plan approved: no`, nenhuma tarefa `[X]`) não entra na lista Unverified: `kit/commands/redevkit-test/references/loops.md` § Unverified e o passo 10 da `redevkit-specify` | `test/kit-rules.test.js` "audit P1 A1" |
+| AF1 | O comando de teste do `tech.md` roda a suíte inteira e nunca é reduzido para conseguir um verde: passo 3 do `redevkit-test` e os dois templates `memory/tech.md` | `test/kit-rules.test.js` "audit P1 AF1" |
+| A2/F4 | No `--auto`, o test nunca responde sozinho a pergunta "o teste está errado?": a falha fica `test-defect` e a execução para (passo 4 do `redevkit-test`) | `test/kit-rules.test.js` "audit P1 A2/F4" |
+| F7 | As correções da verificação leve do create e do enhance ficam dentro do limite de tentativas do `redevkit-orchestrate`; o resto vai para Known issues | `test/kit-rules.test.js` "audit P1 F7" |
+
+Nenhum cenário E2E rodou nesta versão: a matriz de `e2e/RESULTS.md` continua sendo a da 1.5.0.

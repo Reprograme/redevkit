@@ -4,13 +4,85 @@ All notable changes to REDEVKIT are documented in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.5.1] - 2026-12-13
+## [1.5.1] - 2026-12-14
 
 Four open items of the 1.3.0 production audit, checked again against 1.5.0 and fixed in the
-kit text. No command, phase, persona, skill or gate was added; the Claude catalog does not
-change.
+kit text, then two full reviews of 1.5.1 (an internal one by 11 reviewers and an external one,
+117 findings): every claim was checked against the code, and only the true ones were fixed.
+No command, phase, persona, skill or gate was added; the Claude catalog does not change.
+
+### Changed
+
+- Audits that now report more: a bare CORS `*` (also unquoted, in Nginx or YAML) is a high
+  finding, comments no longer count as security headers; `git+https://` and `git+ssh://`
+  dependencies are high findings; private keys in `RSA`, `EC`, `DSA`, `OPENSSH` and `ENCRYPTED`
+  PEM form are detected (only PKCS#8 was); `pqc_audit` with the `cnsa2` profile flags `auto`
+  group lists.
+- Audits that now block less: the Mobile Audit touch-target rule applies only to touchable
+  widgets and styles (a `SizedBox(height: 16)` failed almost every Flutter project); the Security
+  Scan skips UI text with spaces for the `Password`, `Token` and `API Key` rules; the i18n checker
+  ignores a JSON in a locale folder whose name is not a locale code, and a `.json` named like a
+  language outside a locale folder; the API validator's "no error handling" is a warning; JSX
+  attributes with `=>` no longer cut a tag short in the accessibility, UX and SEO checks; a link
+  or button named by an image `alt`, `aria-labelledby` or `value` passes the Playwright smoke
+  test; a Go suite answered from cache counts as run.
+- A Project Type `api` audits with `--no-runtime` (Lighthouse and the Playwright smoke test need
+  an HTML page; endpoint checks are the verify's step 3). A non-HTML URL in the Playwright smoke
+  test is `SKIPPED`, not FAIL.
+- On Windows, Lighthouse goes through the same cmd.exe argument check as every other tool; a URL
+  holding `%` or `!` is `SKIPPED` with the reason.
+- `redevkit-enhance` writes `- Plan approved: no` whenever it writes a delta without approval,
+  also over an earlier approval date or when it switches features, so create never builds
+  unapproved tasks; a re-run with the delta already written goes straight to the approval. G2 is
+  listed in its gates.
+- The verify decides the convergence round once per run and passes it to the converge phase for
+  every feature in scope (one shared Convergence section), so the second feature's LOW findings
+  are not mistaken for later-round polish.
+- The verify's G5 from an environment failure fires only when the hand-off would go to debug.
+- `deploy --rollback` is no longer blocked by the verified-code precondition (the report says
+  `n/a (rollback)`); G6 and G4 still apply.
+- A phase starts when every earlier task is `[X]`, `[!]` or skipped because it depends on a
+  blocked task (it could never start before).
+- Plan approval sets `status: approved` in `spec.md` and `plan.md`; a revision sets `draft`.
+- The bug test and the debug light verification reuse the checks of the same debug run when no
+  file changed since, instead of running them three times.
+- Passkeys: registration and sign-in use `userVerification: "preferred"`, as Modern Web Guidance
+  does; `"required"` is for step-up or a recorded compliance decision.
+- Install commands in skills and audit hints use `@<version>` (or `==<version>`), resolved with
+  `npm view` or `pip index versions` and recorded, as the plan's Versions rule says.
+- CLI: `redevkit target add claude` asks about migrating `CLAUDE.md` in a terminal; a SIGTERM
+  exits with 143; `version --check` no longer claims "latest" when the answer is unknown; the
+  manifest must have a `version` and a `lang` the kit knows (every manifest since 1.0.2 does).
+- `npm run test:audits` finds Python 3 as `python`, `python3` or `py -3`; CI also runs the
+  audit tests on Python 3.9, the documented minimum.
 
 ### Fixed
+
+- CLI: a stale lock that cannot be deleted times out instead of spinning; the preflight checks
+  directories and files in the way before the first write; a file that cannot be read
+  (`EBUSY`, `EACCES`) is no longer taken as deleted (a rollback could remove it); `doctor`
+  finds `node.exe` on Windows, reads a non-list `permissions.allow` as an error of shape, not of
+  JSON, and checks dates as real calendar dates; `--conflict-report` paths, duplicate AGENTS.md
+  markers, the frontmatter parser, `validate-kit` checks and counts, and untranslated messages.
+- `geo_checker` no longer hangs on an unclosed backtick followed by dots (exponential regex).
+- Audit JSON output stays parseable when a check is `SKIPPED`; `pqc_audit` reads only the PEM
+  labels of a key file and never prints key material, finds a key after a certificate in one
+  file, and rejects `--only` paths outside the project.
+- Personas take the operating system from `user.md` (14 of 19 read it from `tech.md`, which has
+  no such field).
+- The `bug-test` report template returns to the loop that sent the failure, not always to the
+  verify; the `pqc-audit` template matches the post-quantum command's scanner call.
+- About 300 corrections in skill references: code examples that did not compile or run
+  (Next.js `after()`, cookie parsing, GSAP pinning, `view-transitions`, React Native, Flutter,
+  PowerShell batch edits that rewrote every file with a BOM), CSS that broke contrast or dark
+  mode (reduced transparency over dark mode, minimalist and brutalist palettes below WCAG AA),
+  and wrong facts. The docs, READMEs and `docs/aceite.md` follow the kit.
+- E2E runner, two false alarms found in E2E r23 G: a skill file read with `cat` after a `cd`
+  into the skills folder now counts as opened, and the kit's own Playwright Smoke Test, named
+  without its script, is not taken for a skipped project browser flow. With them, E2E r23 A, G
+  and R pass on Claude Code; `e2e/RESULTS.md` keeps the other scenarios from r17 and r18.
+
+### Fixed (1.3.0 audit items)
 
 - A feature whose plan was never approved (`- Plan approved: no`, no task `[X]`) no longer goes
   to the Unverified list when the active feature changes, so the verify cannot turn its scope
@@ -38,7 +110,7 @@ End-to-end runs of this version are on Claude Code only; Codex was not tested.
 
 ### Added
 
-- **29 references** condensed from the upstream guides (about 298 KB, from 2.1 MB), each with an
+- **29 references** condensed from the upstream guides (about 300 KB, from 2.1 MB), each with an
   attribution header, a browser support paragraph and, for UI, a framework line:
   - `frontend-design`: `platform-motion`, `view-transitions`, `scroll-effects`,
     `scroll-and-overflow`, `color-theming`, `type-rendering`, `effects-shapes`, `modern-css`,
@@ -79,7 +151,8 @@ End-to-end runs of this version are on Claude Code only; Codex was not tested.
   `qa-automation-engineer`, `test-engineer` and `code-archaeologist`.
 - Each rule has one owner reference and the others point to it; example token names are one
   family (`--surface`, `--text`, `--accent`, `--error`, `--focus`; Tailwind v4 exposes them as
-  `--color-*`), and every announcement goes through the page's one polite live region.
+  `--color-*`; `@theme` examples built from a `DESIGN.md` keep its names, such as
+  `--color-primary` for `colors.primary`), and every announcement goes through the page's one polite live region.
 
 ### Fixed
 

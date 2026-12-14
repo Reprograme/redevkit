@@ -67,14 +67,19 @@ export const isStaleLock = (lock, now = Date.now()) => {
   return !pidAlive(lock.info.pid);
 };
 
-/** Remove a stale lock, but only if it is still the very lock judged stale (same content and mtime). */
+/**
+ * Remove a stale lock, but only if it is still the very lock judged stale (same content and mtime).
+ * False when it could not be deleted (EACCES, EPERM: a read-only directory, another owner): the caller
+ * then waits and times out like for a busy lock instead of retrying in a tight loop (A1).
+ */
 const removeStale = (abs, seen) => {
   const again = readLock(abs);
-  if (!again || again.raw !== seen.raw || again.mtimeMs !== seen.mtimeMs) return;
+  if (!again || again.raw !== seen.raw || again.mtimeMs !== seen.mtimeMs) return true; // changed: retry now
   try {
     fs.unlinkSync(abs);
-  } catch {
-    // someone else removed it first
+    return true;
+  } catch (err) {
+    return err.code === "ENOENT"; // someone else removed it first
   }
 };
 
@@ -91,7 +96,7 @@ export class LockBusyError extends Error {
  * `onWait(info)` is called once when the lock is busy and the command starts waiting.
  */
 export const acquireLock = async (projectDir, { command = "", waitMs = lockWaitMs(), onWait = null } = {}) => {
-  const dir = path.join(projectDir, ".redevkit");
+  const dir = path.join(path.resolve(projectDir), ".redevkit"); // one key for "." and its absolute path (M14)
   const abs = path.join(dir, path.basename(LOCK_REL));
   if (held.has(abs)) return { path: abs, release: () => {} }; // re-entrant within one process
   if (crossesLink(projectDir, abs)) throw new Error(`Refusing to write through a symbolic link: ${LOCK_REL}`);
@@ -117,10 +122,7 @@ export const acquireLock = async (projectDir, { command = "", waitMs = lockWaitM
       }
     }
     const current = readLock(abs);
-    if (current && isStaleLock(current)) {
-      removeStale(abs, current);
-      continue;
-    }
+    if (current && isStaleLock(current) && removeStale(abs, current)) continue;
     if (Date.now() >= deadline) {
       if (createdDir) pruneDir(dir);
       throw new LockBusyError(current?.info);
@@ -178,18 +180,19 @@ process.on("exit", releaseAllLocks);
  * A busy lock becomes an error with exitCode 1 and a localized message; nothing was changed.
  */
 export const withWriteLock = async (projectDir, command, fn, { log = console.log } = {}) => {
+  // The waiting and busy messages come before the command reads the manifest: use the installation
+  // language now, as the command would (M14). The command sets it again from the manifest it reads.
+  try {
+    const m = JSON.parse(readText(path.join(projectDir, ".redevkit", "manifest.json")));
+    if (m && typeof m.lang === "string") setLang(m.lang);
+  } catch {
+    // no manifest yet, or unreadable: keep the current language
+  }
   let handle;
   try {
     handle = await acquireLock(projectDir, { command, onWait: (info) => log(t("lockWaiting", { pid: info.pid ?? "?", command: info.command || "?" })) });
   } catch (err) {
     if (!(err instanceof LockBusyError)) throw err;
-    // Messages in the installation language, as the command would have used.
-    try {
-      const m = JSON.parse(readText(path.join(projectDir, ".redevkit", "manifest.json")));
-      if (m && typeof m.lang === "string") setLang(m.lang);
-    } catch {
-      // keep the current language
-    }
     const e = new Error(t("lockBusy", { pid: err.info.pid ?? "?", command: err.info.command || "?", since: err.info.startedAt ?? "?", file: LOCK_REL }));
     e.exitCode = 1;
     throw e;

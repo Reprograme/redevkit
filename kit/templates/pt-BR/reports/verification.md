@@ -59,7 +59,8 @@ Convergência, Evidência de execução e Auditorias ficam SKIPPED (test run FAI
 <!--
 Achados LOW viram tarefas só na primeira rodada de convergência. Da segunda rodada em diante,
 um achado LOW novo é listado aqui e não ganha tarefa: não é lacuna e nunca muda o veredito.
-Achados CRITICAL, HIGH e MEDIUM viram tarefas em toda rodada.
+Achados CRITICAL, HIGH e MEDIUM viram tarefas em toda rodada. Um achado de auditoria no escopo
+com severidade `low` segue a mesma regra de rodada de um achado LOW.
 -->
 
 ### Evidência de execução
@@ -90,7 +91,8 @@ Achados CRITICAL, HIGH e MEDIUM viram tarefas em toda rodada.
 | [NOME DA AUDITORIA] | `[COMANDO]` | PASS / FAIL / SKIPPED ([MOTIVO]) | [no escopo: N achados; linha de base (preexistentes): N achados em N arquivos; fora do escopo (terceiros/gerado): caminhos] |
 
 <!--
-Só os achados no escopo (arquivos que esta feature criou ou alterou) viram tarefas ou failed.
+Só os achados no escopo (arquivos que as features no escopo criaram ou alteraram) viram tarefas
+ou failed.
 Achados de linha de base e fora do escopo ficam em Observações e nunca mudam o veredito.
 -->
 
@@ -111,13 +113,14 @@ converged+verified: execução da suíte inteira PASS (falhas de baseline à par
 lacuna de convergência em nenhuma feature no escopo (a lista de Polimento não é lacuna); build e fluxos
 críticos passam; nenhuma auditoria com FAIL por achados no escopo (achados de linha de base,
 em arquivos que as features no escopo não tocaram, e achados em código de terceiros ou gerado vão para
-Observações e nunca viram tarefas).
+Observações e nunca viram tarefas; um achado `low` de auditoria numa rodada posterior é
+Polimento e também não conta).
 gaps: execução de testes PASS e a execução passa, mas a convergência ou auditorias não
-críticas anexaram tarefas.
+críticas anexaram tarefas, ou tarefas abertas já cobrem uma lacuna (`tasks_open`).
 failed: a execução de testes é FAIL, ou o build, um fluxo crítico ou uma auditoria
 bloqueante falha.
 -->
 
-- **Ciclo de correção** (depois desta execução): debug rounds [N]/3 · rounds without convergence [N]/3
+- **Correction cycle** (depois desta execução): debug rounds [N]/3 · rounds without convergence [N]/3
 - **Unverified** (depois desta execução): [none | specs/NNN-nome, …]
 - **Próximo passo**: [redevkit-deploy (disparado pelo usuário) ou redevkit-plan | redevkit-create ou redevkit-enhance (gaps) | redevkit-debug (failed) | redevkit-create (failed: not-implemented) | corrigir o ambiente e rodar o redevkit-verify de novo (failed: environment) | responder a pergunta que a execução de testes nomeia e rodar o redevkit-verify de novo (failed: test-defect) | G5 atingido: aguardando o usuário]

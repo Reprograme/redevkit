@@ -37,6 +37,9 @@ chain and never triggered by another command's handoff.
      state cannot be computed, say so instead of asking for another verify. The only way past
      is `OVERRIDDEN`: the user states a reason, recorded in their words in the report; the
      run still stops at G6.
+   - `--rollback` skips this precondition: it restores an earlier artifact, not the current
+     code, so an unverified working tree never blocks it. The report's precondition status is
+     `n/a (rollback)`; G6 and G4 still apply (§ Rollback mode).
 4. Templates resolve per T10: `.redevkit/templates/overrides/reports/deploy.md` if it exists,
    otherwise `.redevkit/templates/reports/deploy.md`.
 

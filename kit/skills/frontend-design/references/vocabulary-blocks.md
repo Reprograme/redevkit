@@ -83,7 +83,7 @@ This is a vocabulary, not a library. The agent should KNOW these pattern names t
 
 ### Animation Library Choice
 
-- **Motion (`motion/react`)** - default for UI / Bento / state-change motion.
+- **Motion (`motion/react`)** - default for UI / Bento / state-change motion when `DESIGN.md` or `plan.md` lists it (Section 5); otherwise the native platform path.
 - **GSAP + ScrollTrigger** - for full-page scrolltelling and scroll hijacks. Isolate in dedicated leaf components with `useEffect` cleanup.
 - **Three.js / WebGL** - for canvas backgrounds and 3D scenes. Same isolation rule.
 - **NEVER mix GSAP / Three.js with Motion in the same component tree.** They fight over the same frames.
@@ -151,4 +151,4 @@ stack: ["react", "next", "tailwind", "motion"]
 - One block per file. No multi-block files.
 - Every block must work standalone (drop it into a page, it renders).
 - Every block must pass the Pre-Flight Check (Section 14).
-- Blocks that depend on a design system from Section 2.A live under `blocks/<category>/<name>--<system>.md` (e.g. `feature/bento-grid--material.md`).
+- Blocks that depend on a design system from Section 2.A live under `design/blocks/<category>/<name>--<system>.md` (e.g. `feature/bento-grid--material.md`).

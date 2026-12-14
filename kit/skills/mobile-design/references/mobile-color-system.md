@@ -60,9 +60,9 @@ Color energy consumption (relative):
 #FFFFFF (White)       ██████████  100%
 
 Saturated colors also use significant power:
-├── Blue pixels: Most efficient
-├── Green pixels: Medium
-├── Red pixels: Least efficient
+├── Green pixels: Most efficient
+├── Red pixels: Medium
+├── Blue pixels: Least efficient
 └── Desaturated colors save more
 ```
 
@@ -81,7 +81,8 @@ Saturated colors also use significant power:
 ├── Slightly softer on eyes
 └── Material Design recommendation
 
-RECOMMENDATION: #000000 for backgrounds, #0D0D0D-#1A1A1A for surfaces
+RECOMMENDATION: the platform default first (iOS system background; Android #121212 /
+Material surface roles); #000000 only as an opt-in "true black" OLED theme
 ```
 
 ---
@@ -232,7 +233,7 @@ iOS:
 
 Android:
 ├── Light: #B3261E
-├── Dark: #F2B8B5 (on error container)
+├── Dark: #F2B8B5
 ```
 
 ---
@@ -258,10 +259,14 @@ Your app automatically gets:
 
 ```kotlin
 // Jetpack Compose
-MaterialTheme(
-    colorScheme = dynamicColorScheme()
-        ?: staticColorScheme() // Fallback for older Android
-)
+val context = LocalContext.current
+val colorScheme = when {
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+        if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    darkTheme -> darkColorScheme()   // static fallback for Android < 12
+    else -> lightColorScheme()
+}
+MaterialTheme(colorScheme = colorScheme) { content() }
 
 // React Native
 // Limited support - consider react-native-material-you

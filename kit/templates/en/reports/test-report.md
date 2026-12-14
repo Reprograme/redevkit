@@ -72,8 +72,9 @@ Tree fingerprint is equal.
 - **Tests generated in this run**: [list, or none]
 - **Tests corrected in this run** (test-defect, with the spec scenario or the error that proves it): [list, or none]
 - **Scenarios still without a test** (automatable: class test-defect, one more generation attempt, then a question for the user): [list, or none]
-- **Not verified** (cannot be automated here; never counted as PASS): [scenario — manual check
-  needed, or none]
+- **Not verified** (cannot be automated here, or needs a tool that is not installed; never
+  counted as PASS): [scenario — SKIPPED (needs a person), or SKIPPED (tool missing: <tool>)
+  with the install command, or none]
 
 ### Assumptions
 

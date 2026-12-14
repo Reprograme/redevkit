@@ -54,7 +54,11 @@ EXIT_USAGE = 2
 EXIT_SKIPPED = 3
 
 AUDITS_DIR = Path(__file__).resolve().parent
-SKIP_LINE = re.compile(r"SKIPPED \((?P<reason>[^\n]*)\)")
+# An audit's own SKIPPED line: at the start of a line (indented or not), after "name: " or
+# "name - " ([SKIP] lines of lint_runner.py), or as a JSON string value ("overall_status":
+# "SKIPPED (...)"). A test runner's "tests/a.py::test_b SKIPPED (no db)" in the output tail of
+# test_runner.py is a skipped TEST, not a skipped check, and is not copied into the notes.
+SKIP_LINE = re.compile(r"(?:^[ \t]*|(?<=: )|(?<=- )|(?<=\"))SKIPPED \((?P<reason>[^\n]*)\)", re.MULTILINE)
 TIMEOUT_LINE = re.compile(r"^[ \t]*\[TIMEOUT\][ \t]+(?P<reason>[^\n]+)$", re.MULTILINE)
 
 # Limits of the checks whose audit has its own time limits (see the module docstring).

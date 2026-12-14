@@ -131,9 +131,13 @@ the original reproduction. `test.md` records the result: `verified`, `partial` o
 
 ### 5. Light verification (D25)
 
-On the changed files, with evidence: build or type check, touched tests, lint. This is not the
-test run: the command this run hands back to runs the tests next (the spec tests, or the
-whole suite and the full verification).
+On the changed files, with evidence: build or type check, touched tests, lint. The fix and
+confirm phases (steps 3 and 4) already ran the tests of the changed modules and the lint or
+type-check on this code: when no file changed after the bug test, cite them from `test.md`
+(and `fix.md` › Light verification) instead of running them again, and run here only what
+they did not run (the build, a check they skipped). A file changed after step 4 → run the
+three checks on it. This is not the test run: the command this run hands back to runs the
+tests next (the spec tests, or the whole suite and the full verification).
 
 ## Gates that apply
 

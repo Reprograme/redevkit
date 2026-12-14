@@ -126,7 +126,7 @@ page-experience ranking signal; measure field data where available.
 
 In the verify command's audit step (not during implementation), when its orchestrator did not already run it, run `.redevkit/audits/seo_checker.py <project_path>` with the Python interpreter detected per
 `.redevkit/audits/README.md`. It checks public pages (HTML, JSX/TSX page components) for
-titles, meta descriptions, Open Graph tags, heading hierarchy and image `alt` attributes.
+titles, meta descriptions, Open Graph tags, a single H1 and image `alt` attributes.
 
 - The checker fails an `<img>` without `alt` and accepts `alt=""` on decorative images. It
   fails an empty `alt` only when the image is the sole content of a link (the link then has no

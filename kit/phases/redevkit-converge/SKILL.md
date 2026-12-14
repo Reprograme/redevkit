@@ -14,6 +14,8 @@ code only: no git history, no branch comparison.
 - Feature directory (default: the active feature in `.redevkit/memory/active.md`).
 - The `tasks.md` that receives appended tasks: the feature's own by default; the active
   feature's when `{{CMD:redevkit-verify}}` converges an Unverified feature.
+- The convergence round (`first` or `later`), when `{{CMD:redevkit-verify}}` passes it: it
+  decides the round once per run, before its first call (step 6).
 
 ## Prerequisites
 
@@ -28,7 +30,9 @@ template, skip the constitution checks and say so.
 
 The only write this phase may make is appending one new
 `## Phase N: Convergence` (`## Fase N: Convergência` in pt-BR) section at the end of the
-receiving `tasks.md` (Input). It must not:
+receiving `tasks.md` (Input), or, when an earlier call of the same verify run already appended
+that run's section, adding tasks at its end, which is still the end of the file (step 6). It
+must not:
 
 - modify `spec.md` or `plan.md`;
 - rewrite, renumber, reorder or delete any existing task, including earlier Convergence
@@ -99,14 +103,20 @@ When nothing remains, `tasks.md` stays byte-for-byte unchanged (no empty header)
    finding.
 6. **Append or report converged.** First tell which round this is. It is the **first**
    convergence round when the receiving `tasks.md` has no `## Phase N: Convergence` section
-   yet (this phase is the only writer of that section, so it is the round counter), and a
-   **later** round when it has one, whatever that section holds. CRITICAL, HIGH and MEDIUM
+   yet (only the verification writes that section, through this phase or the audit fix policy
+   of the verify, so it is the round counter), and a **later** round when it has one, whatever
+   that section holds (in pt-BR artifacts the heading is `## Fase N: Convergência`). When the caller passes the round (the verify decides
+   it once per run, before its first call, and passes the same value for every feature in
+   scope), use that value: a section an earlier call of the same run appended does not make
+   the round later, and this call adds its new tasks at the end of that section (still at the
+   end of the file) instead of appending another one. CRITICAL, HIGH and MEDIUM
    findings become tasks in every round. LOW findings become tasks in the first round only: in
    a later round a new LOW finding is **polish**, not a gap. It gets no task, it is listed in
    the report under Polish (not blocking), and it never changes the outcome. Without this
    limit each round could find a smaller LOW gap and the loop would run until G5.
    - **New findings** (`tasks_appended`): next ID = highest `T` number + 1; next phase number =
-     highest phase number + 1. Write one task per finding except `unrequested` and, in a
+     highest phase number + 1, unless an earlier call of the same verify run already appended
+     this run's section: then add the tasks at its end, with no new heading. Write one task per finding except `unrequested` and, in a
      later round, LOW (polish); CRITICAL and constitution findings first, following
      the grammar in `{{SKILLDIR:redevkit-tasks}}/references/task-format.md`. Choose the
      persona with `{{SKILL:redevkit-route}}`. Put the trace and gap type in the description:
@@ -132,7 +142,7 @@ When nothing remains, `tasks.md` stays byte-for-byte unchanged (no empty header)
 - The convergence round (`first` or `later`) and, in a later round, the Polish (not blocking)
   list: the LOW findings that got no task, each with its evidence. The caller records it in
   its report.
-- Gaps skipped because an open Convergence task already covers them, with the task IDs.
+- Gaps skipped because an open `[ ]` or blocked `[!]` task already covers them, with the task IDs.
 - CRITICAL constitution findings: gate G3, the calling command stops for the user.
 - Next step: `tasks_appended` or `tasks_open` → the calling command hands off to the create
   command, which implements the open Convergence tasks; `converged` → continue the

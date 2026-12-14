@@ -7,6 +7,11 @@ import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const dirs = process.argv.slice(2);
+if (!dirs.length) {
+  // B6: without run directories there is nothing to summarize; never overwrite RESULTS.md with "0 de 0".
+  console.error("Usage: node e2e/summarize.mjs <runDir> [<runDir> …]");
+  process.exit(2);
+}
 const rows = [];
 const details = [];
 for (const dir of dirs) {
@@ -22,7 +27,16 @@ for (const dir of dirs) {
   rows.push(`| ${r.id} | ${passed}/${r.results.length} | ${r.verdict ?? (r.passed ? "PASS" : "FAIL")} | ${minutes} min |`);
   details.push(`### ${r.id}`, "", "| Check | Result | Detail |", "| --- | --- | --- |");
   // A URL in a detail (the preview's http://localhost:8000) goes in backticks: a bare URL is MD034.
-  const cell = (text) => String(text ?? "").replace(/\|/g, "/").replace(/\n/g, " ").slice(0, 160).replace(/(?<!`)\bhttps?:\/\/[^\s`)]+/g, (url) => `\`${url}\``);
+  // B6: CR, LF or CRLF all end a Markdown line. B7: trailing ** . , : ; are not part of a URL.
+  const cell = (text) =>
+    String(text ?? "")
+      .replace(/\|/g, "/")
+      .replace(/\r\n|\r|\n/g, " ")
+      .slice(0, 160)
+      .replace(/(?<!`)\bhttps?:\/\/[^\s`)]+/g, (m) => {
+        const url = m.replace(/[*.,:;]+$/, "");
+        return `\`${url}\`${m.slice(url.length)}`;
+      });
   for (const x of r.results) details.push(`| ${x.name} | ${x.ok === null ? "SKIPPED" : x.ok ? "PASS" : "FAIL"} | ${cell(x.detail)} |`);
   details.push("");
 }

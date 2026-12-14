@@ -18,6 +18,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import sys
@@ -28,6 +29,7 @@ sys.dont_write_bytecode = True  # importing the shared helper must not leave __p
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 from audit_common import PathFilter, add_exclusion_arguments, path_filter_from_args  # noqa: E402
+from accessibility_checker import _opening_tag_end  # noqa: E402  (JSX-aware end of an opening tag)
 
 EXIT_PASS, EXIT_FAIL, EXIT_USAGE, EXIT_SKIPPED = 0, 1, 2, 3
 
@@ -67,6 +69,21 @@ def utf8_stdio() -> None:
             pass
 
 
+def _dependency_names(package_text: str) -> set:
+    """Package names in the dependency fields of a package.json (a value such as ``"pkg": "next"`` is a
+    version tag, not the Next.js package). Unreadable JSON falls back to a ``"name":`` key search."""
+    try:
+        data = json.loads(package_text.lstrip("\ufeff"))  # npm accepts a UTF-8 BOM
+    except ValueError:
+        return {name for name in ("next", "react") if re.search(rf'"{name}"\s*:', package_text)}
+    names = set()
+    if isinstance(data, dict):
+        for field in ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies"):
+            if isinstance(data.get(field), dict):
+                names.update(data[field])
+    return names
+
+
 def find_components(content: str) -> List[str]:
     return [a or b for a, b in COMPONENT_PATTERN.findall(content)]
 
@@ -97,10 +114,11 @@ class PerformanceChecker:
                 package_text = package_json.read_text(encoding="utf-8", errors="replace")
             except OSError:
                 continue
-            if not any(name in package_text for name in ('"next"', '"react"')):
+            dependencies = _dependency_names(package_text)
+            if not dependencies & {"next", "react"}:
                 continue
             self.is_react_project = True
-            if '"next"' in package_text:
+            if "next" in dependencies:
                 self.is_next_project = True
                 self.images_unoptimized = self.images_unoptimized or self._next_config_unoptimized(base)
             source = base / "src"
@@ -227,7 +245,7 @@ class PerformanceChecker:
     def _has_optimizable_img(content: str) -> bool:
         """True when a ``<img>`` of ``content`` could be a next/image (not an SVG, data: or blob: source)."""
         for match in _IMG_START.finditer(content):
-            tag = content[match.start():match.start() + 400].split(">", 1)[0]
+            tag = content[match.end():_opening_tag_end(content, match.end())]  # onError={() => ...} keeps going
             src = _IMG_SRC.search(tag)
             value = next((group for group in src.groups() if group is not None), "") if src else None
             if value is None or not _NOT_OPTIMIZABLE_SRC.search(value):

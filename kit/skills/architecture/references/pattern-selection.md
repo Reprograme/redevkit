@@ -46,7 +46,7 @@ START: What's your MAIN concern?
    │  VALIDATE: Can you handle eventual consistency?
    │     ├─ YES → Event-driven valid
    │     └─ NO  → Synchronous with polling
-   └─ LOW (eventual consistency acceptable)
+   └─ LOW (updates may arrive late; request/response is enough)
       → Synchronous (REST/GraphQL)
       Simpler = Better, Faster
 ```

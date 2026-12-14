@@ -6,7 +6,7 @@ Django, FastAPI and background-task guidance for `python-patterns`.
 
 ## Django Principles
 
-### Django Async (Django 5.0+)
+### Django Async (views 3.1+, ORM API 4.1+)
 
 ```text
 Django supports async:

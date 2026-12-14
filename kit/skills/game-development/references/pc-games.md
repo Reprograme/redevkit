@@ -33,7 +33,7 @@ What are you building?
 | 2D | Good | Excellent | Limited |
 | 3D | Good | Good | Excellent |
 | Learning | Medium | Easy | Hard |
-| Cost | Revenue share | Free | 5% after $1M |
+| Cost | Free under a revenue cap, then per-seat plans | Free | 5% after $1M |
 | Team | Any | Solo-Medium | Medium-Large |
 
 ---
@@ -66,8 +66,8 @@ What are you building?
 
 ```text
 Map ACTIONS, not buttons:
-- "confirm" → A (Xbox), Cross (PS), B (Nintendo)
-- "cancel" → B (Xbox), Circle (PS), A (Nintendo)
+- "confirm" → A (Xbox), Cross (PS), A (Nintendo, right face button)
+- "cancel" → B (Xbox), Circle (PS), B (Nintendo, bottom face button)
 ```
 
 ### Haptic Feedback

@@ -2,7 +2,7 @@
 name: redevkit-create
 description: Implement the approved tasks of the active feature, one persona per task, tests first.
 short-description: Implement the approved feature tasks
-argument-hint: "[--auto] [task range, e.g. T001-T020]"
+argument-hint: "[--auto] [--retry-blocked] [task range, e.g. T001-T020]"
 ---
 
 # redevkit-create
@@ -78,8 +78,8 @@ and `{{SKILLDIR:redevkit-orchestrate}}/references/briefs.md`, then follow them; 
 does not replace them:
 
 - Order: Setup → Foundational → US1..n → Polish, then the appended phases (Enhancement,
-  Convergence) in file order. A phase starts when every task of the previous one is `[X]` or
-  blocked `[!]`; tasks that depend on a blocked task are skipped and stay `[ ]`.
+  Convergence) in file order. A phase starts when every task of the previous one is `[X]`,
+  blocked `[!]`, or skipped because it depends on a blocked task (a skipped task stays `[ ]`).
 - Each task goes to the persona in its `@persona` field, for example
   {{DELEGATE:backend-specialist}} for a `@backend-specialist` task. The orchestrator passes
   the task line, the relevant spec and plan excerpts, the reference files the plan's Domain

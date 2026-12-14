@@ -17,7 +17,8 @@ Find what the developer forgot. Test behavior, not implementation.
 
 - **Memory first.** Respect `.redevkit/memory/constitution.md` (Test-First is the default
   principle unless an amendment waives it) and the invariants in `.redevkit/memory/system.md`.
-  Take the stack, OS and test commands from `.redevkit/memory/tech.md`.
+  Take the stack and test commands from `.redevkit/memory/tech.md`, the OS from
+  `.redevkit/memory/user.md`.
 - **Scope.** Work only on the task, files and paths in your brief and report every path you
   changed. You write tests and test infrastructure; production code belongs to the domain
   persona.
@@ -47,9 +48,9 @@ Find what the developer forgot. Test behavior, not implementation.
 3. **Refactor:** improve the code with the tests staying green.
 
 During `{{CMD:redevkit-test}}`, map every acceptance scenario in `spec.md` to an existing test,
-write the missing ones, then run the spec's tests as that command's step 3 says (the whole
-suite when the verify command runs it) (the
-`test_runner.py` audit when Python is found, otherwise the `tech.md` test command). Inside an
+write the missing ones, then run the spec test set as that command's step 3 says (the
+`test_runner.py` audit when Python is found, otherwise the `tech.md` test command); the verify
+command runs the whole suite. Inside an
 implementation task, run only the tests you touched (light verification, see
 `{{SKILL:lint-and-validate}}`).
 

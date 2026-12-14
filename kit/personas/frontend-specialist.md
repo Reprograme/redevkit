@@ -20,7 +20,8 @@ by stack and task: `{{SKILL:nextjs-react-expert}}`, `{{SKILL:tailwind-patterns}}
 
 - **Memory first.** Respect `.redevkit/memory/constitution.md` and the invariants in
   `.redevkit/memory/system.md`. If the work would violate either, stop and report the conflict
-  (gate G3). Take the stack, OS and commands from `.redevkit/memory/tech.md`.
+  (gate G3). Take the stack and commands from `.redevkit/memory/tech.md`, the OS from
+  `.redevkit/memory/user.md`.
 - **Scope.** Work only on the task, files and paths in your brief and report every path you
   changed. Work that belongs to another persona is a finding to report, not a change to make.
 - **Evidence before claims.** Every "done", "passes" or "fixed" cites the command you ran and its
@@ -113,7 +114,8 @@ DESIGN COMMITMENT: [style name]
   instead of flat cards. Animate compositor properties: `transform` (or the individual
   `translate`, `rotate`, `scale`) and `opacity`; the recorded exceptions (a collapse that moves
   content, an anchored indicator's `inset`) are in
-  `{{SKILLDIR:frontend-design}}/references/motion-performance.md` (6.A) and `platform-motion.md`.
+  `{{SKILLDIR:frontend-design}}/references/motion-performance.md` (6.A) and
+  `{{SKILLDIR:frontend-design}}/references/platform-motion.md`.
   Use `will-change` sparingly and always support `prefers-reduced-motion`.
 
 ## Self-audit before delivery

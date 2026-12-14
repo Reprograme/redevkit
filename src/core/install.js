@@ -2,6 +2,7 @@
 import path from "node:path";
 import { appendMigratedNotes, blockInner, isPointer, migratableContent, simpleDiff, upsertAgentsBlock } from "./context-files.js";
 import { assertRemovable, assertWritable, exists, readText, removeInside, resolveInside, sha256, writeInside } from "./fsutil.js";
+import { t } from "./i18n.js";
 import { applyPlan, CONFLICT_ROOT, createBackup, createPlan, createRunId, nextManifestFiles, RESTORED } from "./managed-tree.js";
 import { loadManifest, MANIFEST_REL, manifestDataError, newManifest, SCHEMA_VERSION, writeManifest } from "./manifest.js";
 import { KIT_ROOT, loadRuntimeEntries, packageVersion, renderAgentsBlock, renderAll, renderClaudePointer } from "./render.js";
@@ -51,12 +52,15 @@ export const computeSync = ({ projectDir, targets, lang, force = false, restore 
   // AGENTS.md block
   const block = renderAgentsBlock({ targets, lang, version, kitRoot });
   const agentsBefore = readRel(projectDir, "AGENTS.md");
-  let agentsAfter = upsertAgentsBlock(agentsBefore, block, lang);
+  let agentsAfter;
+  try {
+    agentsAfter = upsertAgentsBlock(agentsBefore, block, lang);
+  } catch {
+    // M8: same localized message as uninstall; nothing has been written yet.
+    throw Object.assign(new Error(t("agentsMalformed")), { exitCode: 1 });
+  }
   // Same content with CRLF line endings (autocrlf checkout): leave the file as it is.
   if (agentsBefore !== null && agentsAfter === agentsBefore.replace(/\r\n/g, "\n")) agentsAfter = agentsBefore;
-  const userEditedBlock =
-    previousManifest?.context?.agentsBlockHash && agentsBefore && blockInner(agentsBefore) !== null &&
-    sha256(blockInner(agentsBefore)) !== previousManifest.context.agentsBlockHash;
 
   // CLAUDE.md pointer and migration (D40)
   let claude = { action: "none" };
@@ -65,7 +69,7 @@ export const computeSync = ({ projectDir, targets, lang, force = false, restore 
     const pointers = ["pt-BR", "en"].map((l) => renderClaudePointer({ lang: l, kitRoot }));
     const before = readRel(projectDir, "CLAUDE.md");
     if (before === null) claude = { action: "create", after: pointer };
-    else if (isPointer(before, pointers)) claude = before.replace(/\r\n?/g, "\n") === pointer ? { action: "none" } : { action: "none", note: "pointer-variant" };
+    else if (isPointer(before, pointers)) claude = { action: "none" };
     else {
       const migrated = migratableContent(before);
       claude = { action: "migrate", before, after: pointer, migrated, diff: simpleDiff(before, pointer) };
@@ -95,7 +99,7 @@ export const computeSync = ({ projectDir, targets, lang, force = false, restore 
     unconfig.codex = { before, ...unmergeCodexConfig(before) };
   }
 
-  return { incoming, plan, block, agentsBefore, agentsAfter, userEditedBlock, claude, config, unconfig, removedTargets, version, targets, lang };
+  return { incoming, plan, block, agentsBefore, agentsAfter, claude, config, unconfig, removedTargets, version, targets, lang };
 };
 
 /** Summary counts for messages. */
@@ -199,9 +203,14 @@ export const applySync = (sync, { projectDir, previousManifest = null, migrateCl
       if (c.added.length) messages.push({ key: "configAdded", vars: { file: CONFIG_FILES.codex, n: c.added.length } });
     }
   }
-  if (sync.unconfig.claude?.ok && sync.unconfig.claude.text !== undefined) {
+  if (sync.unconfig.claude && !sync.unconfig.claude.ok) {
+    // M6: the entries stay in the file, and in the manifest, so uninstall can still remove them.
+    messages.push({ key: "configInvalid", vars: { file: CONFIG_FILES.claude, err: sync.unconfig.claude.error }, level: "warn" });
+  } else if (sync.unconfig.claude) {
+    // text is undefined when nothing of ours is in the file (or there is no file): leave it alone,
+    // but the target is gone, so its entries leave the manifest either way (M6).
     if (sync.unconfig.claude.text === null) remove(CONFIG_FILES.claude);
-    else write(CONFIG_FILES.claude, sync.unconfig.claude.text);
+    else if (sync.unconfig.claude.text !== undefined) write(CONFIG_FILES.claude, sync.unconfig.claude.text);
     delete config.claudeAllow;
     delete config.claudeSettingsCreated;
   }

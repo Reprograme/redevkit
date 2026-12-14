@@ -11,7 +11,7 @@
 | ORM | SQLAlchemy 2.0 (async) |
 | Validation | Pydantic v2 |
 | Migrations | Alembic |
-| Auth | JWT + passlib |
+| Auth | JWT (PyJWT) + pwdlib (Argon2); passlib is unmaintained |
 
 ---
 
@@ -71,11 +71,13 @@ project-name/
 ## Setup Steps
 
 1. `python -m venv venv`
-2. `source venv/bin/activate`
-3. `pip install fastapi uvicorn "sqlalchemy[asyncio]" alembic pydantic pydantic-settings`
+2. `source venv/bin/activate` (Windows: `venv\Scripts\activate`)
+3. `pip install fastapi uvicorn "sqlalchemy[asyncio]" alembic pydantic pydantic-settings pyjwt "pwdlib[argon2]"`
+   plus the async driver of the database (`asyncpg` for PostgreSQL, `aiosqlite` for SQLite)
 4. Create `.env`
-5. `alembic upgrade head`
-6. `uvicorn src.main:app --reload`
+5. `alembic init -t async alembic` (once; point `alembic/env.py` at the settings and models)
+6. `alembic upgrade head`
+7. `uvicorn src.main:app --reload`
 
 ---
 

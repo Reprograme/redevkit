@@ -12,7 +12,7 @@ never reads the user's input on its own.
 ## Output
 
 1. One announcement line, in the user's language:
-   `Routing: @persona (+ @persona) · skills: a, b · reason: <domain>`.
+   `Routing: @persona (+ @persona) · skills: a, b · references: <paths, or none> · reason: <domain>`.
 2. The selection handed back to the caller: personas, skills, the references of those skills
    that the work touches (see § Domain table), and any assumption you made.
 3. The caller then delegates per `{{SKILL:redevkit-orchestrate}}`, or applies the persona file
@@ -92,7 +92,8 @@ Triggers are examples in English and Portuguese, not an exhaustive list.
 | Multi-domain | 2 or more domains in the same request | `orchestrator` (the main session coordinates per rule 3; never a subagent, never a task owner) | `redevkit-orchestrate`, `context-compression`, `batch-operations` |
 
 Load only the skills the work needs: the table lists candidates, not a mandatory bundle. Pick
-shell skills by the OS in `.redevkit/memory/tech.md` (`bash-linux` or `powershell-windows`).
+shell skills by the OS in `.redevkit/memory/user.md` › Environment and tools (`bash-linux` or
+`powershell-windows`).
 `code-review-graph` is optional and only applies when a `.code-review-graph/` map exists.
 
 A skill's `SKILL.md` maps its `references/` files to topics, and the detail lives in those

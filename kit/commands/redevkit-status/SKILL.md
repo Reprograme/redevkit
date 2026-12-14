@@ -39,7 +39,7 @@ Collect each fact from its source; show the source when it is not obvious.
 
 | Fact | Source |
 | --- | --- |
-| Last memory entry | `updated` in the frontmatter of the memory files (latest date) |
+| Last memory entry | The date of the 📖 line, as `{{SKILL:redevkit-memanager}}` defines it (the newest event in `active.md` › Recent events, else its `updated` value, else `n/a`) |
 | Active feature and phase | `.redevkit/memory/active.md` line `- Feature: specs/NNN-short-name` (or `none` / `nenhuma`); check that the path exists |
 | Task progress per phase | `tasks.md`: per `## Phase N:` heading (`## Fase N:` in pt-BR artifacts), count `- [X]`/`- [x]` over all task lines; list blocked `- [!]` tasks with their `BLOCKED` note; count and list the `- MANUAL` and `- SKIPPED` notes under `[X]` tasks as pending checks (a person's, or a missing tool with its install command; the task stays counted as done) |
 | Plan approval | `active.md` › Active feature › `- Plan approved:` (date, or `no`) |
@@ -93,12 +93,12 @@ Suggest one next command from the facts, with the reason. The first row that mat
 | No active feature, pending assessment | `{{CMD:redevkit-brainstorm}}` |
 | No active feature, parked post-quantum audit | `{{CMD:redevkit-plan}}` with the parked report's path |
 | No active feature | `{{CMD:redevkit-plan}}` |
-| Plan not approved | `{{CMD:redevkit-plan}}` |
+| Plan not approved | `{{CMD:redevkit-plan}}`; for a change of the enhance command waiting for approval (the newest phase of `tasks.md` is an Enhancement phase with no `[X]` task, or a lightweight spec without `plan.md`), `{{CMD:redevkit-enhance}}`, whose step 4 asks for it |
 | Open `[ ]` tasks that can run (any phase, including Enhancement and Convergence) | `{{CMD:redevkit-create}}` |
 | Only blocked `[!]` tasks and their dependents remain | Resolve what each blocked task needs, then `{{CMD:redevkit-create}}` `--retry-blocked`; or `{{CMD:redevkit-plan}}` |
 | Latest test on the current code is `FAIL` with `test-defect` left (also after a `failed` verify) | Answer the question it names (a spec decision, or how to test a scenario still `MISSING`), then the command that runs that test again: `{{CMD:redevkit-verify}}` when the run's Scope is `global` (its step 1 never reuses a `test-defect` `FAIL`), otherwise `{{CMD:redevkit-test}}` |
 | Latest verify is `failed` and the code did not change after it | The next step that run recorded (usually `{{CMD:redevkit-debug}}`) |
-| Latest test on the current code is `FAIL` | By its failure class: `environment` → fix it, then `{{CMD:redevkit-test}}`; `not-implemented` → `{{CMD:redevkit-create}}`; `product-defect` → `{{CMD:redevkit-debug}}` |
+| Latest test on the current code is `FAIL` | By its failure class: `environment` → fix it, then `{{CMD:redevkit-verify}}` when the run's Scope is `global`, otherwise `{{CMD:redevkit-test}}`; `not-implemented` → `{{CMD:redevkit-create}}`; `product-defect` → `{{CMD:redevkit-debug}}` |
 | Failing scope `spec` or `global` and the code changed after that run (a debug ran) | `{{CMD:redevkit-test}}` for `spec`, `{{CMD:redevkit-verify}}` for `global` |
 | No test on the current code | `{{CMD:redevkit-test}}` |
 | `converged+verified` on the current code, not `invalidated`, and no Unverified feature | `{{CMD:redevkit-deploy}}` (user-triggered), or `{{CMD:redevkit-plan}}` for the next feature (with the parked post-quantum audit's path when one exists) |

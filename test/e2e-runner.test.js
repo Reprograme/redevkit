@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { which } from "../src/commands/doctor.js";
-import { browserDriverDeclared, browserDriverDecision, COORDINATOR, check, missingDriverSkips, delegatedPersonas, overallVerdict, runStep, runtimeCommand, SCENARIOS, STEPS_CHECK, stepFailed, stepsCriterion } from "../e2e/run.mjs";
+import { browserDriverDeclared, browserDriverDecision, COORDINATOR, check, missingDriverSkips, delegatedPersonas, openedSkillFiles, overallVerdict, runStep, runtimeCommand, SCENARIOS, STEPS_CHECK, stepFailed, stepsCriterion } from "../e2e/run.mjs";
 import { BIN, ROOT } from "./helpers.js";
 
 const BASE = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "redevkit-e2e-runner-")));
@@ -332,6 +332,21 @@ test("1.5.0 browser driver: the G check wants a pinned driver, an installed brow
   assert.deepEqual(missingDriverSkips("- SKIPPED 2026-12-08: Q9 needs Playwright, not installed\n- [X] T1 done\n- SKIPPED: Q4 needs lighthouse"), ["- SKIPPED 2026-12-08: Q9 needs Playwright, not installed"]);
   const r20 = "| Playwright E2E | `verify_all.py` (P8) | SKIPPED (tool missing: Playwright is not installed for this Python) | install: `python -m pip install playwright` |";
   assert.deepEqual(missingDriverSkips(r20), [], "the kit audit smoke pass is not a project flow (r20 G)");
+  const r23 = "- Playwright Smoke Test do orquestrador — SKIPPED (Playwright is not installed for this\n  Python)";
+  assert.deepEqual(missingDriverSkips(r23), [], "the kit smoke test named without its script is still the kit audit (r23 G)");
+});
+
+test("openedSkillFiles: cat with paths relative to a cd into the skills folder counts (r23 G false positive)", () => {
+  const file = path.join(BASE, "r23-create.jsonl");
+  const bash = (command) => JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", name: "Bash", input: { command } }] } });
+  fs.writeFileSync(file, [
+    bash('cd "C:/x/projeto/.claude/skills" && cat redevkit-implement/SKILL.md redevkit-orchestrate/SKILL.md redevkit-orchestrate/references/briefs.md'),
+    bash("cat .agents/skills/clean-code/SKILL.md"),
+    bash("cd src && cat app/SKILL.md"),
+  ].join("\n"));
+  const opened = openedSkillFiles(file);
+  for (const f of ["redevkit-implement/SKILL.md", "redevkit-orchestrate/SKILL.md", "redevkit-orchestrate/references/briefs.md", "clean-code/SKILL.md"]) assert.ok(opened.has(f), f);
+  assert.ok(!opened.has("app/SKILL.md"), "a cd outside the skills folder does not count");
 });
 
 test("1.5.0 browser driver: none is a valid decision only with the reason in tech.md (r19 G false positive)", () => {

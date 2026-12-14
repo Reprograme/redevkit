@@ -84,7 +84,8 @@ exigem confirmação explícita. -->
 
 - Esta constituição prevalece sobre qualquer outra prática do projeto. Precedência: o pedido
   do usuário > esta constituição > `AGENTS.md` > skills de comando > personas > skills de
-  conhecimento.
+  conhecimento. Um pedido que quebra um princípio nunca o dispensa: o trabalho para no gate G3
+  até o usuário emendar esta constituição (gate G1) ou mudar o pedido.
 - **Conformidade**: todo plano tem uma Verificação da Constituição que cita este arquivo; a
   análise e o converge checam os princípios DEVE; uma violação para o trabalho (gate G3) até
   ser corrigida ou justificada no Controle de Complexidade do plano e aceita pelo usuário.

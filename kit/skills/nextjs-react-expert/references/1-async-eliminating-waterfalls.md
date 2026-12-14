@@ -7,7 +7,7 @@
 
 ## Overview
 
-This section contains **6 rules** focused on eliminating waterfalls, now including Next.js 16 `after()` and `connection()` patterns.
+This section contains **6 rules** focused on eliminating waterfalls, now including the Next.js `after()` and `connection()` patterns (Next.js 15+).
 
 ---
 
@@ -170,7 +170,11 @@ export async function GET(request: Request) {
 export async function GET(request: Request) {
   const sessionPromise = auth()
   const configPromise = fetchConfig()
+  // Mark it handled now: a rejection while auth() is still pending would otherwise be
+  // an unhandled rejection. Promise.all below still receives the error.
+  configPromise.catch(() => {})
   const session = await sessionPromise
+  if (!session) return Response.json({ error: 'Unauthorized' }, { status: 401 })
   const [config, data] = await Promise.all([
     configPromise,
     fetchData(session.user.id)
@@ -312,12 +316,13 @@ Both components share the same promise, so only one fetch occurs. Layout renders
 
 ---
 
-## Rule 1.6: Use `after()` and `connection()` (Next.js 16+)
+## Rule 1.6: Use `after()` and `connection()` (Next.js 15+)
 
 **Impact:** HIGH  
-**Tags:** nextjs16, async, runtime, performance
+**Tags:** nextjs15, nextjs16, async, runtime, performance
 
-Next.js 16 introduced APIs to prevent "Blocking the Main Thread" and ensure "Dynamic Runtime" awareness.
+Next.js 15 introduced these server APIs (`after()` stable since 15.1): `after()` keeps
+non-critical work from blocking the response, and `connection()` marks request-time rendering.
 
 ### 1. `after()` for Non-Blocking Logic
 
@@ -337,6 +342,9 @@ export default async function Page() {
   return <View data={data} />
 }
 ```
+
+Caveats (request APIs inside the callback, awaiting async work, best-effort): Rule 3.7 in
+[3-server](3-server-server-side-performance.md).
 
 ### 2. `connection()` for Dynamic Intent
 

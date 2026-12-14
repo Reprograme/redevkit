@@ -25,6 +25,6 @@ What's the context?
 | ORM | Best For | Trade-offs |
 |-----|----------|------------|
 | **Drizzle** | Edge, TypeScript | Newer, less examples |
-| **Prisma** | DX, schema management | Heavier, not edge-ready |
+| **Prisma** | DX, schema management | Heavier; edge runtimes need a driver adapter |
 | **Kysely** | Type-safe SQL builder | Manual migrations |
 | **Raw SQL** | Complex queries, control | Manual type safety |

@@ -49,7 +49,7 @@ What are you building?
 | Factor | FastAPI | Django | Flask |
 |--------|---------|--------|-------|
 | **Best for** | APIs, microservices | Full-stack, CMS | Simple, learning |
-| **Async** | Native | Django 5.0+ | Via extensions |
+| **Async** | Native | Views 3.1+, ORM API 4.1+ | Via extensions |
 | **Admin** | Manual | Built-in | Via extensions |
 | **ORM** | Choose your own | Django ORM | Choose your own |
 | **Learning curve** | Low | Medium | Low |
@@ -298,7 +298,8 @@ Common fixtures:
 
 Before implementing:
 
-- [ ] **Asked user about framework preference?**
+- [ ] **Framework preference known?** (from the brief, `.redevkit/memory/tech.md` or the plan;
+  if not, asked per the shared question protocol, or returned to the caller as a subagent)
 - [ ] **Chosen framework for THIS context?** (not just default)
 - [ ] **Decided async vs sync?**
 - [ ] **Planned type hint strategy?**
@@ -322,7 +323,8 @@ Before implementing:
 ### ✅ DO
 
 - Choose framework based on context
-- Ask about async requirements
+- Resolve unclear async requirements via the shared question protocol (subagents return the
+  question)
 - Use Pydantic for validation
 - Separate concerns (routes → services → repos)
 - Test critical paths

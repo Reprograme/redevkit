@@ -42,7 +42,10 @@ export const mergeClaudeSettings = (existing, entries) => {
   return { ok: true, text: `${JSON.stringify(data, null, 2)}\n`, added, created, changed: added.length > 0 || created };
 };
 
-/** Remove previously added entries. Returns { ok, text|null (null = delete file), removed }. */
+/**
+ * Remove previously added entries. Returns { ok, text|null (null = delete file), removed }: `text` is
+ * undefined when none of the entries is in the file, which is then left alone (M6, as A16 for Codex).
+ */
 export const unmergeClaudeSettings = (existing, entries, { deleteIfEmpty = false } = {}) => {
   if (existing === null || existing === undefined) return { ok: true, text: undefined, removed: [] };
   let data;
@@ -55,6 +58,7 @@ export const unmergeClaudeSettings = (existing, entries, { deleteIfEmpty = false
   if (!Array.isArray(allow)) return { ok: true, text: undefined, removed: [] };
   const set = new Set(entries);
   const removed = allow.filter((e) => set.has(e));
+  if (removed.length === 0) return { ok: true, text: undefined, removed };
   data.permissions.allow = allow.filter((e) => !set.has(e));
   if (data.permissions.allow.length === 0) delete data.permissions.allow;
   if (Object.keys(data.permissions).length === 0) delete data.permissions;

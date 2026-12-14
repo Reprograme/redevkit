@@ -52,10 +52,16 @@ SECRET_PATTERNS: Tuple[Tuple[str, str, str], ...] = (
     (r"GOOGLE[_-]?[A-Z_]+\s*[=:]\s*[\"'][^\"']+[\"']", "GCP Credential", "critical"),
     (r"password\s*[=:]\s*[\"'][^\"']{6,}[\"']", "Password", "high"),
     (r"(?:mongodb|postgres(?:ql)?|mysql|redis):\/\/[^\s\"']+", "Database Connection String", "critical"),
-    (r"-----BEGIN\s+(?:RSA|PRIVATE|EC|OPENSSH)\s+KEY-----", "Private Key", "critical"),
+    # PKCS#8 (``PRIVATE KEY``, ``ENCRYPTED PRIVATE KEY``) and the typed headers (``RSA``, ``EC``,
+    # ``DSA``, ``OPENSSH`` ``PRIVATE KEY``; ``PGP PRIVATE KEY BLOCK``).
+    (r"-----BEGIN\s+(?:[A-Z0-9]+\s+){0,2}PRIVATE\s+KEY(?:\s+BLOCK)?-----", "Private Key", "critical"),
     (r"ssh-rsa\s+[A-Za-z0-9+/]{80,}", "SSH Key", "critical"),
     (r"eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+", "JWT Token", "high"),
 )
+# A quoted value with white space in it is UI text ("Enter your password"), not a secret:
+# these name-based rules skip it (real keys, tokens and passwords rarely hold a space).
+PROSE_EXEMPT_SECRETS = frozenset({"API Key", "Token", "Password"})
+_QUOTED_VALUE = re.compile(r"[\"']([^\"']*)[\"']\s*$")
 
 # Applied to code with strings AND comments removed, so text inside string
 # literals (documentation, error messages) never triggers them.
@@ -71,11 +77,18 @@ DANGEROUS_PATTERNS: Tuple[Tuple[str, str, str, str], ...] = (
     (r"\.innerHTML\s*=", "innerHTML assignment", "medium", "XSS risk"),
     (r"document\.write\s*\(", "document.write", "medium", "XSS risk"),
     (r"verify\s*=\s*False", "SSL verification disabled", "high", "MITM risk"),
-    (r"--insecure\b", "Insecure flag", "medium", "Security disabled"),
     (r"disable[_-]?ssl", "SSL disabled", "high", "MITM risk"),
     (r"pickle\.loads?\s*\(", "pickle usage", "high", "Unsafe deserialization risk"),
     (r"yaml\.load\s*\(", "yaml.load usage", "high", "Unsafe deserialization risk"),
 )
+# A command-line flag lives inside a string literal (``["curl", "--insecure", url]``), so this
+# rule runs on the comment-free source with its strings kept.
+STRING_PATTERNS: Tuple[Tuple[str, str, str, str], ...] = (
+    (r"--insecure\b", "Insecure flag", "medium", "Security disabled"),
+)
+# ``subprocess.run(\n    cmd,\n    shell=True)``: the call written over several lines (the line rule
+# above sees one line). Reported at the line of ``subprocess.``.
+SHELL_TRUE_CALL = re.compile(r"subprocess\.(?:call|run|Popen)\s*\((?:[^()]|\([^()]*\))*?\bshell\s*=\s*True")
 
 # SQL-building rules (S3). SQL lives inside string literals, so these rules run
 # on the comment-free source BEFORE strings are stripped. They do not require
@@ -99,6 +112,10 @@ _OPERAND_GAP = 200  # white space (line breaks included) accepted between "+" an
 SQL_PATTERNS: Tuple[Tuple["re.Pattern[str]", str, str, str], ...] = (
     (
         re.compile(r"\b(?:[fF][rR]?|[rR][fF])[\"'][^\n]*?" + _SQL_KEYWORD + r"[^\n]*?\{"),
+        "SQL f-string", "critical", "SQL injection risk",
+    ),
+    (  # the same in a triple-quoted f-string written over several lines (reported at its first line)
+        re.compile(r"\b(?:[fF][rR]?|[rR][fF])(\"\"\"|''')(?:(?!\1).)*?" + _SQL_KEYWORD + r"(?:(?!\1).)*?\{", re.DOTALL),
         "SQL f-string", "critical", "SQL injection risk",
     ),
     (
@@ -210,7 +227,7 @@ for _name in ("FSTRING_START", "FSTRING_MIDDLE", "FSTRING_END", "TSTRING_START",
 
 def _python_views(text: str) -> Tuple[str, str]:
     """Return (code without comments, code without comments and strings)."""
-    split = text.splitlines(keepends=True)
+    split = io.StringIO(text).readlines()  # "\n" only, as tokenize reads it (splitlines also breaks at \u2028)
     no_comments = [list(line) for line in split]
     no_strings = [list(line) for line in split]
 
@@ -452,6 +469,19 @@ def scan_dependencies(project_path: str, path_filter: Optional[PathFilter] = Non
     return result
 
 
+def _lines(text: str) -> List[str]:
+    """Lines of ``text`` split at "\\n" only, the break every line number here counts.
+
+    ``str.splitlines`` also breaks at \\x0c, \\x1c-\\x1e, \\x85, \\u2028 and \\u2029: one of them in a
+    file shifted every later line (an allow marker read on the wrong line, a sanitized
+    ``dangerouslySetInnerHTML`` mixed up with a raw one).
+    """
+    lines = text.splitlines()
+    if len(lines) == text.count("\n") + (bool(text) and not text.endswith("\n")):
+        return lines  # no other line break in the text: the same lines
+    return text.split("\n")
+
+
 def scan_secrets(project_path: str, path_filter: Optional[PathFilter] = None) -> Dict[str, Any]:
     project = Path(project_path).resolve()
     result = _new_result("secret_scanner", "[OK] No secrets detected")
@@ -463,7 +493,7 @@ def scan_secrets(project_path: str, path_filter: Optional[PathFilter] = None) ->
             content = path.read_text("utf-8", errors="ignore")
         except OSError:
             continue
-        lines = content.splitlines()
+        lines = _lines(content)
         for pattern, secret_type, severity in SECRET_PATTERNS:
             for match in re.finditer(pattern, content, re.IGNORECASE):
                 matched = match.group(0)
@@ -471,6 +501,10 @@ def scan_secrets(project_path: str, path_filter: Optional[PathFilter] = None) ->
                 source_line = lines[line - 1].lower() if line <= len(lines) else ""
                 if _is_placeholder(matched) or any(marker in source_line for marker in ALLOW_MARKERS):
                     continue
+                if secret_type in PROSE_EXEMPT_SECRETS:
+                    value = _QUOTED_VALUE.search(matched)
+                    if value and re.search(r"\s", value.group(1)):
+                        continue
                 result["findings"].append({
                     "file": _relative(path, project), "line": line, "type": secret_type,
                     "severity": severity, "preview": _redact(matched),
@@ -502,26 +536,40 @@ def scan_code_patterns(project_path: str, path_filter: Optional[PathFilter] = No
         by_category[category] = by_category.get(category, 0) + 1
 
     for path in _iter_files(project, CODE_EXTENSIONS, path_filter):
+        if path.suffix.lower() not in CODE_EXTENSIONS:
+            continue  # .env files: configuration values, read by the secret and config scans, not code
         result["scanned_files"] += 1
         try:
             text = path.read_text("utf-8", errors="ignore")
         except OSError:
             continue
-        original = text.splitlines()
+        original = _lines(text)
         without_comments, without_strings = code_views(text, path.suffix)
 
-        # 1. SQL rules first, while string literals are still present.
+        # 1. Rules that read string literals first, while they are still present.
         for line_number, name, severity, category in find_sql_injection(without_comments):
             record(path, line_number, name, severity, category, original)
+        for line_number, code_line in enumerate(_lines(without_comments), 1):
+            for pattern, name, severity, category in STRING_PATTERNS:
+                if re.search(pattern, code_line, re.IGNORECASE):
+                    record(path, line_number, name, severity, category, original)
 
         # 2. Everything else on code without strings or comments.
         raw_inner_html = _raw_inner_html_lines(without_strings)  # a sanitized value is not a finding
-        for line_number, code_line in enumerate(without_strings.splitlines(), 1):
+        shell_lines = set()
+        for line_number, code_line in enumerate(_lines(without_strings), 1):
             for pattern, name, severity, category in DANGEROUS_PATTERNS:
                 if re.search(pattern, code_line, re.IGNORECASE):
                     if name == "dangerouslySetInnerHTML" and line_number not in raw_inner_html:
                         continue
+                    if name == "subprocess shell=True":
+                        shell_lines.add(line_number)
                     record(path, line_number, name, severity, category, original)
+        for match in SHELL_TRUE_CALL.finditer(without_strings):
+            line_number = without_strings.count("\n", 0, match.start()) + 1
+            if line_number not in shell_lines:
+                shell_lines.add(line_number)
+                record(path, line_number, "subprocess shell=True", "high", "Command injection risk", original)
 
     result["by_category"] = by_category
     critical = sum(f["severity"] == "critical" for f in result["findings"])
@@ -617,6 +665,27 @@ def _looks_like_web_project(project: Path) -> bool:
     return False
 
 
+_JS_CONFIG_SUFFIXES = {".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"}
+_HASH_COMMENT_SUFFIXES = {".yaml", ".yml", ".toml", ".ini", ".conf", ".env"}
+_HASH_COMMENT = re.compile(r"(?:^|(?<=\s))#[^\n]*", re.MULTILINE)
+
+
+def _config_without_comments(content: str, path: Path) -> str:
+    """Configuration text without its comments, line numbers kept.
+
+    A commented-out header (``// TODO: add Content-Security-Policy``) is no configuration, and a
+    comment that names a forbidden value is no finding. JavaScript/TypeScript files lose ``//``
+    and ``/* */`` comments (strings kept); YAML, TOML, INI, ``.conf`` and ``.env`` files lose
+    ``#`` comments that start a line or follow white space. JSON has no comments.
+    """
+    suffix = path.suffix.lower()
+    if suffix in _JS_CONFIG_SUFFIXES:
+        return _generic_views(content)[0]
+    if suffix in _HASH_COMMENT_SUFFIXES or path.name.startswith(".env") or path.name == "nginx.conf":
+        return _HASH_COMMENT.sub("", content)
+    return content
+
+
 def scan_configuration(project_path: str, path_filter: Optional[PathFilter] = None) -> Dict[str, Any]:
     project = Path(project_path).resolve()
     result = _new_result("config_scanner", "[OK] Configuration checks passed")
@@ -625,7 +694,10 @@ def scan_configuration(project_path: str, path_filter: Optional[PathFilter] = No
         (r'"DEBUG"\s*:\s*true', "Debug mode enabled", "high"),
         (r"\bdebug\s*=\s*True", "Debug mode enabled", "high"),
         (r'"CORS_ALLOW_ALL"\s*:\s*true', "CORS allows every origin", "high"),
-        (r'Access-Control-Allow-Origin[^\n]*["\'`]\*["\'`]', "CORS wildcard", "high"),
+        # A quoted "*" anywhere after the name, or a bare * right after it (nginx ``add_header
+        # Access-Control-Allow-Origin *;``, Apache ``Header set Access-Control-Allow-Origin *``).
+        (r'Access-Control-Allow-Origin(?:[^\n]*["\'`]\*["\'`]|["\'`]?[ \t]*[:=,]?[ \t]*\*(?=[\s;]|$))',
+         "CORS wildcard", "high"),
         (r"allowCredentials[^\n]*true[^\n]*origin[^\n]*\*", "Credentials with wildcard CORS", "critical"),
     )
 
@@ -656,7 +728,7 @@ def scan_configuration(project_path: str, path_filter: Optional[PathFilter] = No
             continue
         result["scanned_files"] += 1
         try:
-            content = path.read_text("utf-8", errors="ignore")
+            content = _config_without_comments(path.read_text("utf-8", errors="ignore"), path)
         except OSError:
             continue
         if (filename in header_files or is_middleware) and header_pattern.search(content):
@@ -742,10 +814,14 @@ NOTHING_TO_SCAN = "no source, configuration or dependency file to scan"
 
 def _nothing_scanned(report: Dict[str, Any]) -> bool:
     project = Path(report["project"])
+    # A dependency manifest counts only when the dependency scan ran (not with --scan-type patterns).
+    manifests_checked = "dependencies" in report["scans"] and any(
+        (project / name).exists() for name in DEPENDENCY_MANIFESTS
+    )
     return (
         not report["summary"]["skipped"]
         and all(scan.get("scanned_files", 0) == 0 for scan in report["scans"].values())
-        and not any((project / name).exists() for name in DEPENDENCY_MANIFESTS)
+        and not manifests_checked
     )
 
 

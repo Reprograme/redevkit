@@ -78,8 +78,10 @@ Tells the debug command where to hand back.
   counter: the code was not judged. An `environment` `FAIL` is never reused, so the next
   verify runs the suite again; neither is a `test-defect` `FAIL`, whose test correction or
   question for the user only the test procedure resolves.
-- **G5:** a verify reaches G5 when its verdict is `failed` while debug rounds is 3 or more, or
-  when rounds without convergence reaches 3.
+- **G5:** a verify reaches G5 when its verdict is `failed` while debug rounds is 3 or more
+  and that verdict would hand off to the debug command, or when rounds without convergence
+  reaches 3. A `failed` verdict by `environment` or `test-defect` names its fix or question
+  instead, as in the spec loop.
 
 Both cycles reset when the user chooses continue at G5 (only the cycle that reached it), and
 a new active feature starts new lines.

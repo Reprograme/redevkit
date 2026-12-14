@@ -48,13 +48,15 @@ async function getStockInfo() {
 
 ### Profile Reference
 
-- `default`: Base profile (1 year stale time).
+- `default`: Applies when no `cacheLife` is called (stale 5 minutes, revalidate 15 minutes, never expires).
 - `seconds`: High-frequency updates.
 - `minutes`: Standard dynamic content.
 - `hours`: Stable content (e.g., blog posts).
 - `days`: Semi-static content.
 - `weeks`: Static-like content.
-- `max`: Permanent cache until invalidated.
+- `max`: Rarely changing content (revalidate 30 days, expire 1 year).
+
+Exact values: the `cacheLife` API reference; a project can redefine profiles in `next.config.ts`.
 
 ## 3. On-Demand Invalidation with `cacheTag`
 
@@ -77,13 +79,20 @@ async function getProfile(user: string) {
 In a Server Action:
 
 ```tsx
+'use server' // required: updateTag works only inside a Server Action
+
 import { revalidateTag, updateTag } from 'next/cache'
 
-export async function updateProfile(user: string, data: any) {
-  await db.user.update(...)
+export async function updateProfile(user: string, data: unknown) {
+  // A Server Action is a public endpoint: authorize and validate before writing
+  const session = await auth()
+  if (session?.user?.id !== user) throw new Error('Forbidden')
+  const input = ProfileSchema.parse(data) // for example a Zod schema
+  await db.user.update({ where: { id: user }, data: input })
   
-  // Choice A: Background revalidation (Stale-While-Revalidate)
-  revalidateTag(`profile-${user}`)
+  // Pick one of the two choices below.
+  // Choice A: Background revalidation (Stale-While-Revalidate); Next.js 16 needs the profile
+  revalidateTag(`profile-${user}`, 'max')
   
   // Choice B: Immediate "Read-Your-Writes" update
   updateTag(`profile-${user}`)
@@ -96,7 +105,8 @@ Next.js 16 stabilizes PPR via the `cacheComponents` flag in `next.config.ts`.
 
 ### Pattern: Suspense Boundaries
 
-Always wrap dynamic "Cache Components" in `<Suspense>` to enable PPR.
+Wrap components that read request-time data (not cached with `use cache`, or with a
+short-lived `cacheLife`) in `<Suspense>`; the static shell around them is prerendered.
 
 ```tsx
 import { Suspense } from 'react'

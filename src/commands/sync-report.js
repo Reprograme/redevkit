@@ -18,8 +18,11 @@ export const printPlan = (sync, { verbose = false, out = console.log } = {}) => 
   }
 };
 
-/** Messages printConfigPreview already showed before the run: printed once, not again after it. */
-export const PREVIEWED = new Set(["configInvalid", "configKept", "configSkipped"]);
+/**
+ * Messages printConfigPreview already showed before the run: printed once, not again after it.
+ * configAdded is the "config <file>: +N" preview line (H13: it was printed twice).
+ */
+export const PREVIEWED = new Set(["configAdded", "configInvalid", "configKept", "configSkipped"]);
 
 export const printMessages = (messages, { out = console.log } = {}) => {
   for (const m of messages.filter((x) => !PREVIEWED.has(x.key))) out(`${m.level === "warn" ? "! " : ""}${t(m.key, m.vars)}`);
@@ -54,6 +57,15 @@ export const printConfigPreview = (sync, { out = console.log } = {}) => {
     else if (c.changed) out(`  config ${file}: +${c.added.length}`);
     for (const k of c.kept ?? []) out(`  ${t("configKept", { file, key: `${k.table}.${k.key}`, val: JSON.stringify(k.userValue) })}`);
     for (const k of c.skipped ?? []) out(`! ${t("configSkipped", { file, key: `${k.table}.${k.key}`, table: k.table, val: k.value })}`);
+  }
+  // Targets being removed (M6): what leaves their config file.
+  for (const [target, c] of Object.entries(sync.unconfig ?? {})) {
+    if (!c) continue;
+    const file = target === "claude" ? ".claude/settings.json" : ".codex/config.toml";
+    const n = Array.isArray(c.removed) ? c.removed.length : c.removed ?? 0;
+    if (!c.ok) out(`! ${t("configInvalid", { file, err: c.error })}`);
+    else if (c.text === null) out(`  config ${file}: -${n} (file removed)`);
+    else if (c.text !== undefined) out(`  config ${file}: -${n}`);
   }
 };
 

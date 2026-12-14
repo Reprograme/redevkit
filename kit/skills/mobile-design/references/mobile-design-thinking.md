@@ -303,7 +303,7 @@ GESTURE: [Gesture Type]
 
 ## 📝 MOBILE DESIGN COMMITMENT
 
-### Fill This at the Start of Every Mobile Project
+### Optional Worksheet (feeds the SKILL.md Checkpoint)
 
 ```text
 📱 MOBILE DESIGN COMMITMENT
@@ -334,7 +334,7 @@ Platform: iOS / Android / Both
 
 ---
 
-## 🚨 MANDATORY: Before Every Mobile Work
+## 🚨 Self-Check: Before Every Mobile Work
 
 ```text
 ┌─────────────────────────────────────────────────────────────────┐
@@ -348,7 +348,7 @@ Platform: iOS / Android / Both
 │  □ Did I analyze Interaction Breakdown?                         │
 │  □ Did I fill the Mobile Design Commitment?                     │
 │                                                                 │
-│  ⚠️ Do not write code without completing these!                 │
+│  Self-check: the required gate is the SKILL.md Checkpoint (§4). │
 │                                                                 │
 └─────────────────────────────────────────────────────────────────┘
 ```

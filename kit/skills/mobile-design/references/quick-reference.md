@@ -33,7 +33,7 @@ Error Dialogs       -                             ✅ Platform conventions for a
 | **Min Touch Target** | 44pt × 44pt | 48dp × 48dp |
 | **Back Navigation** | Edge swipe left | System back button/gesture |
 | **Bottom Tab Icons** | SF Symbols | Material Symbols |
-| **Action Sheet** | UIActionSheet from bottom | Bottom Sheet / Dialog |
+| **Action Sheet** | Action sheet (`confirmationDialog`, `UIAlertController`) | Bottom Sheet / Dialog |
 | **Progress** | Spinner | Linear progress (Material) |
 | **Pull to Refresh** | Native UIRefreshControl | SwipeRefreshLayout |
 
@@ -47,7 +47,7 @@ Error Dialogs       -                             ✅ Platform conventions for a
 Desktop: Cursor is precise (1px)
 Mobile:  Finger is imprecise (~7mm contact area)
 
-→ Touch targets MUST be 44-48px minimum
+→ Touch targets MUST be 44pt (iOS) / 48dp (Android) minimum
 → Important actions in THUMB ZONE (bottom of screen)
 → Destructive actions AWAY from easy reach
 ```

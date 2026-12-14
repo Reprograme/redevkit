@@ -1,6 +1,7 @@
 # Notas de runtime (reconfirmações RC1–RC5)
 
-Itens que o PLANO (§16) mandou reconfirmar durante a implementação. Datas e versões são as
+Itens que o plano de implementação da 1.0 (§16, documento interno que não acompanha o
+repositório) mandou reconfirmar durante a implementação. Datas e versões são as
 da verificação.
 
 | ID | Item | Resultado (2026-11-06) | Efeito no REDEVKIT |

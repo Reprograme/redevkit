@@ -167,7 +167,8 @@ width (sideways growth jumps). Fallback: the default fixed size with scrolling.
   `::-moz-progress-bar` (separate rules), transparent `::-webkit-progress-bar`.
 - Indeterminate bar: move the fill with `translate` in `cqi` (`container-type: inline-size` on
   `progress`), size it with `inline-size` in the keyframes, never move it with margins (RTL
-  breaks; `margin-right: auto` in the keyframes only pins it left in Chromium); reverse it under
+  breaks). Keep `margin-right: auto` in the keyframes: it pins the fill to the physical left,
+  where Chromium would lay it out at the inline start; reverse the animation under
   `:dir(rtl)`. Never `animation: none` there: Chromium shows an empty bar.
 - Ring and spinner (`class="round ring"` or `"round spinner"`): a `conic-gradient` hollowed by
   a mask (`background-clip: border-area` is Limited); `--accent` over `--track`, as on the slider.

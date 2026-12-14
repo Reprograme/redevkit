@@ -80,8 +80,9 @@ subagent, return the question to the orchestrator instead of asking.
    without consent and record `SKIPPED (reason)`.
 7. **If the fix does not hold** or the root cause is elsewhere, stop changing code, record
    it under Deviations, set status `partial` or `not-applied`, write `fix.md` (steps 8–9)
-   and continue to `{{SKILL:redevkit-bug-test}}`: the calling debug continues to the verify
-   command, and the next debug opens a new bug folder linked to this one. Never start a new
+   and continue to `{{SKILL:redevkit-bug-test}}`: the calling debug hands back to the loop
+   that sent the failure (the test or the verify command), and the next debug opens a new bug
+   folder linked to this one. Never start a new
    assessment inside the same debug run.
 8. **Record the code state**: `git rev-parse HEAD` and `git status --porcelain`.
 9. **Write** `.redevkit/bugs/<slug>/fix.md`. Template: use

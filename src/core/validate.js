@@ -5,7 +5,7 @@ import path from "node:path";
 import { parse as tomlParse } from "smol-toml";
 import { measureCatalog } from "./catalog-budget.js";
 import { asList, parseFrontmatter } from "./frontmatter.js";
-import { renderAgentsBlock, renderAll, TARGET_IDS } from "./render.js";
+import { LANGS, loadRuntimeEntries, renderAgentsBlock, renderAll, renderClaudePointer, TARGET_IDS } from "./render.js";
 
 export const NAMES = {
   command: ["redevkit-new", "redevkit-brainstorm", "redevkit-plan", "redevkit-create", "redevkit-enhance", "redevkit-test", "redevkit-debug", "redevkit-verify", "redevkit-preview", "redevkit-deploy", "redevkit-status", "redevkit-post-quantum"],
@@ -197,7 +197,11 @@ export const validateRendered = (files, targetId) => {
       if (String(data.description ?? "").length > MAX_DESCRIPTION) issues.push(issue("error", rel, "description over 160 chars"));
     }
     if (targetId === "claude" && /^\.claude\/agents\/[^/]+\.md$/.test(rel)) {
-      const { data } = parseFrontmatter(text);
+      // M7: the subagent frontmatter is checked as fully as a SKILL.md's.
+      const { data, errors, hasFrontmatter } = parseFrontmatter(text);
+      if (!hasFrontmatter) issues.push(issue("error", rel, "missing frontmatter"));
+      for (const e of errors) issues.push(issue("error", rel, `frontmatter: ${e}`));
+      if (!data.name || !data.description) issues.push(issue("error", rel, "name and description are required"));
       for (const k of Object.keys(data)) if (!CLAUDE_AGENT_KEYS.has(k)) issues.push(issue("error", rel, `agent key "${k}" not allowed`));
       if (asList(data.skills).length > 3) issues.push(issue("error", rel, "more than 3 preloaded skills"));
     }
@@ -218,7 +222,8 @@ export const validateRendered = (files, targetId) => {
 
 export const validateAgentsBlock = (block) => {
   const issues = [];
-  const lines = block.split("\n").length;
+  // A final newline is not an extra line (M7): the same count as doctor, which passes the inner text.
+  const lines = block.replace(/\n$/, "").split("\n").length;
   const bytes = Buffer.byteLength(block, "utf8");
   if (lines > AGENTS_BLOCK_MAX_LINES) issues.push(issue("error", "AGENTS.md block", `${lines} lines (max ${AGENTS_BLOCK_MAX_LINES})`));
   if (bytes > AGENTS_BLOCK_MAX_BYTES) issues.push(issue("error", "AGENTS.md block", `${bytes} bytes (max ${AGENTS_BLOCK_MAX_BYTES})`));
@@ -233,24 +238,59 @@ export const validateKit = ({ kit, kitRoot, langs = ["pt-BR", "en"] }) => {
   const issues = [...validateSource(kit)];
   const budgets = {};
   const blocks = {};
+  // M7: one report per problem, however many languages render it; the largest size of each.
+  const push = (i) => {
+    if (!issues.some((x) => x.file === i.file && x.message === i.message)) issues.push(i);
+  };
+  const largest = (a, b) => (!a || b.total > a.total ? b : a);
   for (const lang of langs) {
     const { perTarget, files } = renderAll({ targets: TARGET_IDS, lang, kitRoot, kit });
     for (const t of TARGET_IDS) {
       const merged = new Map([...files].filter(([rel]) => rel.startsWith(".redevkit/")));
       for (const [k, v] of perTarget[t]) merged.set(k, v);
       const r = validateRendered(merged, t);
-      for (const i of r.issues) if (!issues.some((x) => x.file === i.file && x.message === i.message)) issues.push(i);
-      budgets[t] = r.budget;
+      for (const i of r.issues) push(i);
+      budgets[t] = largest(budgets[t], r.budget);
     }
     for (const [rel, content] of files) {
-      if (rel.startsWith(".redevkit/audits/") && rel.endsWith(".py")) checkText(rel, String(content), issues);
+      if (rel.startsWith(".redevkit/audits/") && rel.endsWith(".py")) {
+        const found = [];
+        checkText(rel, String(content), found);
+        for (const i of found) push(i);
+      }
       if (rel.startsWith(".redevkit/templates/") && /\{\{\s*[A-Z#/]/.test(String(content))) issues.push(issue("error", rel, "templates must not contain {{...}}"));
     }
     for (const targets of [["claude"], ["codex"], ["claude", "codex"]]) {
       const block = renderAgentsBlock({ targets, lang, kitRoot });
       const r = validateAgentsBlock(block);
-      blocks[`${targets.join("+")}`] = { lines: r.lines, bytes: r.bytes };
-      for (const i of r.issues) if (!issues.some((x) => x.file === i.file && x.message === i.message)) issues.push(i);
+      const k = `${targets.join("+")}`;
+      blocks[k] = { lines: Math.max(r.lines, blocks[k]?.lines ?? 0), bytes: Math.max(r.bytes, blocks[k]?.bytes ?? 0) };
+      for (const i of r.issues) push(i);
+    }
+  }
+  // M7: the runtime entries and the CLAUDE.md pointers are kit files too (init reads them).
+  try {
+    const { claudeAllow, codexEntries } = loadRuntimeEntries(kitRoot);
+    if (!Array.isArray(claudeAllow) || !claudeAllow.length || !claudeAllow.every((e) => typeof e === "string" && e)) {
+      push(issue("error", "kit/runtime/claude-allow.json", "expected a non-empty list of strings"));
+    }
+    if (!codexEntries.length) push(issue("error", "kit/runtime/codex-config.toml", "no table.key entry found"));
+    for (const e of codexEntries) {
+      try {
+        tomlParse(`v = ${e.value}`);
+      } catch (err) {
+        push(issue("error", "kit/runtime/codex-config.toml", `${e.table}.${e.key}: invalid TOML value (${err.message})`));
+      }
+    }
+  } catch (err) {
+    push(issue("error", "kit/runtime", `cannot read the runtime entries: ${err.message}`));
+  }
+  for (const lang of LANGS) {
+    const rel = `kit/context/CLAUDE.${lang}.md`;
+    try {
+      if (!/^@AGENTS\.md\s*$/m.test(renderClaudePointer({ lang, kitRoot }))) push(issue("error", rel, "does not import @AGENTS.md"));
+    } catch (err) {
+      push(issue("error", rel, `cannot read: ${err.message}`));
     }
   }
   return { issues, budgets, blocks };

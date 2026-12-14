@@ -86,7 +86,8 @@ attributes, SSR guards, polyfills).
 
 - `aria-invalid="false"` from the start (Firefox and Safari expose an empty required field as
   invalid on load; Chromium needs `"true"` after interaction), `"true"` only while
-  `:user-invalid` matches. A `"true"` set by a server check is left alone.
+  `:user-invalid` matches. A `"true"` set by a server check is left alone until the user edits
+  that field.
 - Never put the error's id in `aria-describedby` in markup (except on a server-flagged field,
   whose error shows): referenced text is read even while hidden. The script adds the
   `data-error` id while the field is invalid.
@@ -159,7 +160,11 @@ if (!CSS.supports("selector(:user-invalid)")) {
 document.querySelectorAll(FIELDS).forEach((el) => sync(el));
 document.addEventListener("blur", (e) => sync(e.target, true), true);
 document.addEventListener("change", (e) => sync(e.target, true), true);
-document.addEventListener("input", (e) => sync(e.target));
+document.addEventListener("input", (e) => {
+  // An edit voids a server-flagged "true": sync() may clear it now.
+  if (e.target.getAttribute?.("aria-invalid") === "true") flagged.add(e.target);
+  sync(e.target);
+});
 document.addEventListener("invalid", (e) => { announced.add(e.target); sync(e.target); }, true);
 // :user-invalid clears only after the reset event.
 document.addEventListener("reset", (e) => setTimeout(() => [...e.target.elements].forEach((el) => sync(el))), true);

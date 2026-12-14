@@ -116,7 +116,8 @@ def _class_to_regex(pattern: str, start: int) -> Tuple[Optional[str], int]:
         i += 1
     if i >= len(pattern):
         return None, start
-    body = pattern[body_start:i].replace("\\", "\\\\").replace("^", "\\^").replace("[", "\\[")
+    body = (pattern[body_start:i].replace("\\", "\\\\").replace("^", "\\^").replace("[", "\\[")
+            .replace("]", "\\]"))  # a leading "]" is literal: "[!]]" must not compile to "[^/]]"
     if negate:
         return f"[^/{body}]", i + 1
     return f"[{body}]", i + 1
@@ -522,10 +523,11 @@ def batch_file(cmd: Sequence[str]) -> bool:
 
 
 def unsafe_batch_argument(cmd: Sequence[str]) -> Optional[str]:
-    """The first argument of a batch-file command that cmd.exe would expand even quoted, or None."""
+    """The first word of a batch-file command (its path included) that cmd.exe would expand even
+    quoted, or None."""
     if not batch_file(cmd):
         return None
-    return next((str(arg) for arg in cmd[1:] if _CMD_UNQUOTABLE.intersection(str(arg))), None)
+    return next((str(arg) for arg in cmd if _CMD_UNQUOTABLE.intersection(str(arg))), None)
 
 
 class CommandResult(NamedTuple):

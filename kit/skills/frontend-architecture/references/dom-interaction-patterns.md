@@ -32,11 +32,13 @@ attributes, SSR guards, polyfills).
 
 ```js
 function moveNode(parent, node, before = null) {
-  if ("moveBefore" in Element.prototype) return parent.moveBefore(node, before);
+  // moveBefore() throws HierarchyRequestError unless both share a root (a new node is not connected)
+  const sameRoot = parent.getRootNode({ composed: true }) === node.getRootNode({ composed: true });
+  if ("moveBefore" in Element.prototype && sameRoot) return parent.moveBefore(node, before);
   // insertBefore() resets iframes, animations and focus, and closes open overlays inside the node
   const open = [node, ...node.querySelectorAll("dialog, [popover]")]
-    .filter((el) => el.matches(":is(:modal, :popover-open)"))
-    .map((el) => [el, el.matches(":modal")]);
+    .filter((el) => el.matches(":is(dialog:modal, :popover-open)"))
+    .map((el) => [el, el.matches("dialog:modal")]); // a fullscreen element also matches :modal
   parent.insertBefore(node, before);
   for (const [el, modal] of open) {
     if (modal) { el.close(); el.showModal(); } // still [open] but no longer modal
@@ -48,7 +50,9 @@ function moveNode(parent, node, before = null) {
 - `moveBefore()` (Limited, no Safari) keeps iframes loaded, animations running, focus and
   pointer capture. The fallback reopens the overlays it closes, as
   [native-overlays](native-overlays.md) says (a reopened dialog fires its `close` event once,
-  so a `close` handler must not treat that as the user closing it); restore focus yourself.
+  so a `close` handler must not treat that as the user closing it); restore focus yourself. A
+  reopened popover loses its invoker as implicit anchor: give an anchored popover an explicit
+  `position-anchor`.
 - Custom elements: `connectedMoveCallback()` runs on a move instead of disconnect and connect
   ([web-components](web-components.md)).
 - Moves are user-triggered, never drop focus to `<body>`, never break content read in sequence.

@@ -37,7 +37,7 @@ npm install @primer/react-brand
 npm install govuk-frontend
 
 # USWDS (US Web Design System)
-npm install uswds
+npm install @uswds/uswds
 
 # Atlassian Design System (Atlaskit)
 yarn add @atlaskit/css-reset @atlaskit/tokens @atlaskit/button @atlaskit/badge @atlaskit/section-message @atlaskit/card
@@ -236,9 +236,20 @@ But that is **web glassmorphism / frosted-glass approximation**, not official Ap
     -webkit-backdrop-filter: none;
   }
 }
+
+@media (prefers-reduced-transparency: reduce) and (prefers-color-scheme: dark) {
+  .liquid-glass-web-approx {
+    background: rgb(15 23 42 / .96);
+  }
+}
 ```
 
 **Important:** `prefers-reduced-transparency` has uneven browser support; test it. Always provide enough contrast even without blur.
+
+The `prefers-color-scheme` blocks follow the system only (the last one keeps the solid fallback
+dark, so light text never lands on near-white). With a theme toggle, apply the dark values
+under the toggle's meta selectors too, or build the colors with `light-dark()`
+([color-theming](color-theming.md) › Theme Toggle).
 
 ---
 

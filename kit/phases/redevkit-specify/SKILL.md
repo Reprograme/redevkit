@@ -6,8 +6,8 @@ description: Create specs/NNN-name/spec.md, run its quality loop and set it acti
 # redevkit-specify
 
 Internal phase. Writes WHAT the feature must do and WHY, never HOW. Called by
-`{{CMD:redevkit-plan}}` (step specify) and by `{{CMD:redevkit-enhance}}` (light spec when no
-feature matches).
+`{{CMD:redevkit-plan}}` (step specify), by `{{CMD:redevkit-enhance}}` (light spec when no
+feature matches) and by `{{CMD:redevkit-post-quantum}}` (the fix spec of an audit).
 
 Write the spec in the project language ({{LANG}}). Answer the user in their language.
 
@@ -87,7 +87,8 @@ a feature with the same intent, update that spec instead of creating a new one.
     active feature to `- Unverified:` unless its latest verify is `converged+verified` on the
     current code, or its plan was never approved and nothing was built for it (rules in
     `{{SKILLDIR:redevkit-test}}/references/loops.md`). Tell the user in one line when a
-    feature was added to the list, or left out as unapproved.
+    feature was added to the list, or left out as unapproved (also recorded in `changelog.md`,
+    as loops.md says).
 11. **Offer the branch** as described below.
 
 ## Branch offer (D38)

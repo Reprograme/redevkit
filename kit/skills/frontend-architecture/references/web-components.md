@@ -109,8 +109,10 @@ class FavToggle extends HTMLElement {
     super();
     // reuse a declarative (server) root, never render twice
     const root = this.shadowRoot ?? this.attachShadow({ mode: "open", delegatesFocus: true });
-    if (!root.firstChild) root.append(template.content.cloneNode(true));
-    root.adoptedStyleSheets = [sheet];
+    if (!root.firstChild) { // a server root carries its own <style>
+      root.append(template.content.cloneNode(true));
+      root.adoptedStyleSheets = [sheet];
+    }
   }
 }
 customElements.define("fav-toggle", FavToggle);

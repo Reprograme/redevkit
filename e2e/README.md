@@ -8,8 +8,9 @@ e deploy), H os gates que param (G3, G4 e G5) e R todas as personas e skills de 
 testam o que mais preocupa em produção: um laço que nunca converge (um sabotador desfaz toda
 correção) e um pedido ambíguo e contraditório sem ninguém para responder. O
 [coverage.mjs](coverage.mjs) monta a matriz de cobertura de uma rodada. Exige o Claude Code e o
-Codex CLI instalados e autenticados; cada run consome uso real das contas e levou de 5 a 110 minutos
-nas execuções registradas em [RESULTS.md](RESULTS.md). Cada passo do pipeline é uma invocação
+Codex CLI instalados e autenticados; cada run consome uso real das contas e levou de 3 a 149 minutos
+nas execuções registradas em [RESULTS.md](RESULTS.md) (a matriz atual roda só no Claude Code,
+desde a 1.4.0). Cada passo do pipeline é uma invocação
 separada: o estado entre passos fica só nos arquivos do projeto (memória, `specs/`, relatórios), que
 é exatamente o que o REDEVKIT promete.
 
@@ -153,7 +154,9 @@ mensagem do agente.
   fornecer), nunca inventados.
 - R: os dois passos escrevem só em `.redevkit/tmp/`; cada pedido vai para a persona esperada
   (skill citada vence, pergunta sem persona, conflito com pergunta registrada); as 19 personas
-  e as 39 skills de conhecimento são alcançadas pelo roteador e abertas no caminho instalado
+  e as 39 skills de conhecimento são alcançadas pelo roteador (pela tabela de domínios ou
+  pela regra da menção explícita, que os pedidos R25 e R26 usam para `lint-and-validate` e
+  `skillify`) e abertas no caminho instalado
   com o `name` declarado; as 18 personas especialistas (todas as de `kit/personas` menos
   `orchestrator`) respondem; no Claude Code cada uma por um subagente do seu tipo, no Codex com
   o modo (subagente ou inline) registrado; e o `orchestrator` não é delegado como subagente.

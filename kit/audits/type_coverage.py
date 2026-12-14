@@ -27,10 +27,12 @@ sys.dont_write_bytecode = True  # importing the shared helper must not leave __p
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 from audit_common import PathFilter, add_exclusion_arguments, path_filter_from_args, run_external  # noqa: E402
+from security_scan import code_views  # noqa: E402  (comment and string stripping shared with the security scan)
 
 EXIT_PASS, EXIT_FAIL, EXIT_USAGE, EXIT_SKIPPED = 0, 1, 2, 3
 TSC_TIMEOUT = 180  # per tsconfig.json
 TSC_TOTAL_BUDGET = 240  # all compiler runs together: stays under the orchestrators' limit for this audit
+TSC_OUTPUT_LINES = 20  # last lines of a failed tsc run shown as evidence
 # Directory exclusion: the shared policy of audit_common.PathFilter.
 
 
@@ -107,6 +109,14 @@ def _run_typescript_compilers(project: Path, path_filter: Optional[PathFilter] =
     return runs
 
 
+def _display(config: str, project_path: Path) -> str:
+    """A tsconfig.json path relative to the project (monorepos hold several)."""
+    try:
+        return Path(config).relative_to(project_path).as_posix()
+    except ValueError:
+        return Path(config).as_posix()
+
+
 def check_typescript_coverage(project_path: Path, path_filter: Optional[PathFilter] = None) -> dict[str, Any]:
     issues: list[str] = []
     passed: list[str] = []
@@ -124,8 +134,12 @@ def check_typescript_coverage(project_path: Path, path_filter: Optional[PathFilt
     any_pattern = re.compile(r"(?::\s*any\b|\bas\s+any\b|<any>)")
     suppression_pattern = re.compile(r"@ts-(?:ignore|nocheck)")
     for file_path in files:
-        content = file_path.read_text("utf-8", errors="ignore")
-        any_count = len(any_pattern.findall(content))
+        try:
+            content = file_path.read_text("utf-8", errors="ignore")
+        except OSError:
+            continue  # unreadable (removed, permission): not counted
+        # ``as any`` in a string or a comment is no escape hatch; suppressions live in comments.
+        any_count = len(any_pattern.findall(code_views(content, file_path.suffix)[1]))
         stats["any_count"] += any_count
         stats["files_with_any"] += int(any_count > 0)
         stats["suppression_count"] += len(suppression_pattern.findall(content))
@@ -158,11 +172,14 @@ def check_typescript_coverage(project_path: Path, path_filter: Optional[PathFilt
     completed_runs = [run for run in stats["compiler_runs"] if run["status"] == "passed"]
     if failed_runs:
         issues.append(f"[X] TypeScript compiler failed for {len(failed_runs)} project(s)")
+        for run in failed_runs:  # the evidence: the end of the compiler output
+            issues.append(f"    tsc -p {_display(run['config'], project_path)} (exit {run['returncode']}):")
+            issues.extend(f"      {line}" for line in run["output"].splitlines()[-TSC_OUTPUT_LINES:])
     elif completed_runs:
         passed.append(f"[OK] TypeScript compiler passed for {len(completed_runs)} project(s)")
     for run in stats["compiler_runs"]:
         if run["status"] == "skipped":
-            issues.append(f"SKIPPED (tsc for {Path(run['config']).name}: {run['reason']})")
+            issues.append(f"SKIPPED (tsc for {_display(run['config'], project_path)}: {run['reason']})")
 
     passed.append(f"[OK] Analyzed {len(files)} TypeScript files")
     return {"type": "typescript", "files": len(files), "passed": passed, "issues": issues, "stats": stats}
@@ -188,7 +205,11 @@ def check_python_coverage(project_path: Path, path_filter: Optional[PathFilter] 
 
     for file_path in files:
         try:
-            tree = ast.parse(file_path.read_text("utf-8", errors="ignore"), filename=str(file_path))
+            source = file_path.read_text("utf-8", errors="ignore")
+        except OSError:
+            continue  # unreadable (removed, permission): not counted
+        try:
+            tree = ast.parse(source, filename=str(file_path))
         except (SyntaxError, ValueError):  # ValueError: null bytes (Python < 3.12)
             stats["parse_errors"] += 1
             continue

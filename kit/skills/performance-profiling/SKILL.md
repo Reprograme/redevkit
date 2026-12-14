@@ -19,7 +19,7 @@ Python, record each one as `SKIPPED (no Python)` and use the fallback.
 | Audit | Command | Needs | Fallback |
 | --- | --- | --- | --- |
 | Bundle size | `.redevkit/audits/bundle_analyzer.py <project_path>` | A production build (`.next/static`, `dist`, `build`, `out`) | The framework's own build output or bundle analyzer plugin |
-| Lighthouse | `.redevkit/audits/lighthouse_audit.py <url>` | Lighthouse CLI on the `PATH` (`npm install -g lighthouse`) and a running app | `npx lighthouse <url>` or Chrome DevTools > Lighthouse |
+| Lighthouse | `.redevkit/audits/lighthouse_audit.py <url>` | Lighthouse CLI on the `PATH` (`npm install -g lighthouse@<version>`) and a running app | `npx lighthouse@<version> <url>` (`<version>` from `npm view lighthouse version`, stated in the report) or Chrome DevTools > Lighthouse |
 
 - Both accept thresholds; run them with `--help` to see the options.
 - Build first for the bundle audit; start the app (`{{CMD:redevkit-preview}}`) for Lighthouse.
@@ -64,8 +64,8 @@ and field data for INP (how to collect it: [field-measurement](references/field-
 ## 4. Bundle Analysis
 
 Budget: the one set in `plan.md` or `DESIGN.md`. Without one, `bundle_analyzer.py` defaults
-apply: per file, warn above 250 KiB and fail above 750 KiB; total JavaScript, fail above
-2048 KiB.
+apply: per file, warn at 250 KiB or more and fail at 750 KiB or more; total JavaScript, fail at
+2048 KiB or more.
 
 | Issue | Indicator |
 | --- | --- |

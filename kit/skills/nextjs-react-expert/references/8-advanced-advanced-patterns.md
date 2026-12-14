@@ -91,7 +91,7 @@ function useWindowEvent(event: string, handler: (e) => void) {
 }
 ```
 
-**Alternative: use `useEffectEvent` if you're on latest React:**
+**Alternative: use `useEffectEvent` (React 19.2+; Rule 8.3):**
 
 ```tsx
 import { useEffectEvent } from 'react'
@@ -106,7 +106,9 @@ function useWindowEvent(event: string, handler: (e) => void) {
 }
 ```
 
-`useEffectEvent` provides a cleaner API for the same pattern: it creates a stable function reference that always calls the latest version of the handler.
+`useEffectEvent` provides a cleaner API for the same pattern: the function always calls the latest
+version of the handler. Its identity changes on every render, so call it only inside effects (or
+other Effect Events): never list it as a dependency or pass it to other components or hooks.
 
 ---
 

@@ -11,7 +11,7 @@
 | Language | TypeScript | v5+ (Strict Mode) |
 | Database | PostgreSQL | Prisma ORM (Serverless friendly) |
 | Styling | Tailwind CSS | v4.0 (Zero-config, CSS-first) |
-| Auth | Auth.js v5 (`next-auth@beta`) / Clerk | Protected routes via `proxy.ts` |
+| Auth | Auth.js v5 (`next-auth`, `beta` dist-tag) / Clerk | Protected routes via `proxy.ts` |
 | UI Logic | React 19 | Server Actions, useActionState |
 | Validation | Zod | Schema validation (API & Forms) |
 
@@ -39,7 +39,8 @@ project-name/
 │   │   ├── utils.ts        # Helper functions
 │   │   └── dal.ts          # Data Access Layer (Server-only)
 │   ├── actions/            # Server Actions (Mutations)
-│   └── types/              # Global TS Types
+│   ├── types/              # Global TS Types
+│   └── proxy.ts            # Auth and redirects (same level as app/)
 ├── public/
 ├── DESIGN.md               # Visual source-of-truth tokens & rationale (MANDATORY before UI)
 ├── next.config.ts          # TypeScript Config
@@ -79,14 +80,14 @@ project-name/
    ```bash
    npx create-next-app@<version> my-app --typescript --tailwind --eslint
    # Select Yes for App Router
-   # Select No for src directory (optional, this template uses src)
+   # Select Yes for src directory (this template uses src/)
    ```
 
 2. Install DB & Validation:
 
    ```bash
-   npm install prisma @prisma/client zod
-   npm install -D ts-node # For running seed scripts
+   npm install @prisma/client @prisma/adapter-pg zod
+   npm install -D prisma tsx # tsx runs the seed script
    ```
 
 3. Configure Tailwind v4 (If missing):
@@ -96,7 +97,7 @@ project-name/
    @import "tailwindcss";
 
    @theme {
-     --color-primary: oklch(0.5 0.2 240);
+     --color-primary: oklch(0.5 0.2 240); /* DESIGN.md colors.primary */
      --font-sans: "Your DESIGN.md font", system-ui, sans-serif; /* load it with next/font */
    }
    ```
@@ -106,14 +107,19 @@ project-name/
    ```bash
    npx prisma init
    # Update schema.prisma
-   npm run db:push
+   npx prisma db push
    ```
+
+   Prisma 7: `lib/db.ts` passes a driver adapter
+   (`new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }) })`),
+   and the CLI reads `DATABASE_URL` through `prisma.config.ts`, which loads no env file by itself:
+   `import "dotenv/config"` there reads `.env` (not `.env.local`; `dotenv` is a dev dependency).
 
 5. Run Developer Server:
 
    ```bash
-   npm run dev --turbo
-   # --turbo to enable faster Turbopack
+   npm run dev
+   # Turbopack is the default bundler in Next.js 16
    ```
 
 ---

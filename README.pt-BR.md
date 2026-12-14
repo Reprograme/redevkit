@@ -100,7 +100,7 @@ redevkit init meu-app
 | --- | --- |
 | Ver a versão publicada mais recente | `redevkit version --check` ou `npm view redevkit version` |
 | Atualizar a CLI global | `npm install -g redevkit@latest` |
-| Usar uma versão específica sem instalar | `npx redevkit@1.1.0 init --here` |
+| Usar uma versão específica sem instalar | `npx redevkit@1.5.0 init --here` |
 | Remover a CLI global | `npm uninstall -g redevkit` |
 
 Atualizar a CLI não altera os seus projetos; rode `redevkit update` em cada um (ver
@@ -178,13 +178,15 @@ spec com as correções, que segue o mesmo pipeline.
 O `redevkit-test` testa só a spec ativa, então você pode seguir para um novo
 `redevkit-plan` assim que ele fica verde; o `redevkit-verify` roda a suíte inteira, mais
 convergência, execução e auditorias, e só o `converged+verified` dele libera o deploy. Uma
-feature que você deixa sem verify entra na lista Unverified, e o próximo verify a cobre.
+feature que você deixa sem verify entra na lista Unverified (a menos que o plano dela nunca
+tenha sido aprovado), e o próximo verify a cobre.
 
 Com `--auto`, a cadeia segue sozinha: new → plan → create/enhance → test → verify. O teste
 vermelho vai para onde a classe da falha indica: um bug vai para o debug e volta ao test (laço
 da spec), um comportamento que não foi construído volta para o create, e um problema de
-ambiente ou uma tarefa bloqueada param a cadeia. Um verify `failed` vai para o debug e volta
-ao verify (laço global). Ela sempre para nos gates, e o deploy nunca faz parte da cadeia:
+ambiente, uma tarefa bloqueada ou um teste errado que depende da sua resposta param a cadeia.
+Um verify `failed` vai para o debug e volta ao verify (laço global). Ela sempre para nos
+gates, e o deploy nunca faz parte da cadeia:
 
 | Gate | Quando a cadeia para |
 | --- | --- |
@@ -231,6 +233,7 @@ Artefatos criados durante o trabalho:
 | Bugs | `.redevkit/bugs/<slug>/{assessment,fix,test}.md` |
 | Avaliações de ideia | `.redevkit/assessments/<slug>/{intake,research,definition,shape,decision}.md` |
 | Relatórios de deploy | `.redevkit/deploys/AAAA-MM-DD-<ambiente>.md` |
+| Auditorias pós-quânticas | `specs/NNN-nome/pqc-audit.md`, ou `.redevkit/post-quantum/AAAA-MM-DD-audit.md` quando estacionada |
 | Memória e constituição | `.redevkit/memory/` |
 | Fonte da verdade visual | `DESIGN.md` na raiz do projeto |
 | Suas próprias instruções | `AGENTS.md`, fora do bloco `REDEVKIT` |
@@ -245,7 +248,7 @@ Arquivos que a CLI instala:
 | `.redevkit/manifest.json` | Versão instalada, alvos, idioma e hashes dos arquivos |
 | `.redevkit/templates/` | Templates no idioma escolhido; os de `.redevkit/templates/overrides/` têm precedência |
 | `.redevkit/audits/` | Auditorias Python opcionais |
-| `.redevkit/.gitignore` | Ignora `backups/`, `tmp/` e `conflicts/` |
+| `.redevkit/.gitignore` | Ignora `backups/`, `tmp/`, `conflicts/` e `redevkit.lock` |
 
 ## Memória do projeto
 
@@ -313,7 +316,7 @@ Confiança no projeto:
   `redevkit-status` acompanha o desenvolvimento.
 - As mensagens seguem o idioma do manifesto; os achados do `doctor` e alguns avisos técnicos
   ficam em inglês.
-- Códigos de saída: `0` sucesso, `1` erro, `2` uso incorreto, `130` interrompido (Ctrl+C).
+- Códigos de saída: `0` sucesso, `1` erro, `2` uso incorreto, `130` interrompido (Ctrl+C), `143` encerrado (SIGTERM, por exemplo um timeout de CI ou um `kill`).
 
 ## Atualização e recuperação
 
@@ -334,10 +337,11 @@ versão nova vai para `.redevkit/conflicts/<id>/`. Fim de linha não é alteraç
 que regrava os arquivos com CRLF (`core.autocrlf=true`) não aparece como alterado.
 
 Um arquivo gerenciado que você apagou continua apagado: o `update` diz quantos estão ausentes e
-o `redevkit update --restore` (ou o `init --force`) os traz de volta sem tocar nos arquivos que
-você alterou. O `redevkit doctor` trata como erro a falta de um arquivo do pipeline (uma skill
-`redevkit-*`, uma auditoria ou um template) e como aviso a falta de uma skill de conhecimento
-ou de uma persona.
+o `redevkit update --restore` os traz de volta sem tocar nos arquivos que você alterou (o
+`init --force` também os traz, mas sobrescreve os arquivos em conflito, depois do backup).
+O `redevkit doctor` trata como erro a falta de um arquivo do pipeline (uma skill `redevkit-*`,
+uma auditoria ou um template) e como aviso a falta de uma skill de conhecimento ou de uma
+persona.
 
 `init`, `update`, `target` e `uninstall` fazem backup dos arquivos que vão mudar em
 `.redevkit/backups/<id>/`:

@@ -43,7 +43,7 @@ VERIFICATION_SUITE = (
     CheckSpec("API Validation", "api_validator.py", "P7 Platform Quality", excludes=True),
     CheckSpec("Lighthouse Audit", "lighthouse_audit.py", "P8 Runtime", target="url", required=True,
               timeout=LIGHTHOUSE_CHECK_TIMEOUT),
-    CheckSpec("Playwright E2E", "playwright_runner.py", "P8 Runtime", target="url", timeout=120),
+    CheckSpec("Playwright Smoke Test", "playwright_runner.py", "P8 Runtime", target="url", timeout=120),
 )
 
 SUITE = VERIFICATION_SUITE

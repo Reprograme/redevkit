@@ -14,8 +14,8 @@ projeto instalado, ela fica em `.claude/skills/mcp-builder/references/configure-
 - Adicionar um servidor que roda código ou acessa a rede é uma decisão de segurança: confira
   a entrada exata antes de gravá-la.
 - Depois de adicionar, confirme que o servidor sobe e lista as ferramentas.
-- Na linha de comando, as opções vêm **antes** do nome do servidor; tudo depois de `--` é a
-  linha de comando do próprio servidor.
+- No `claude mcp add`, as opções vêm **antes** do nome do servidor; nos dois agentes, tudo
+  depois de `--` é a linha de comando do próprio servidor.
 
 ## Claude Code
 
@@ -28,7 +28,7 @@ projeto instalado, ela fica em `.claude/skills/mcp-builder/references/configure-
 ```bash
 claude mcp add --transport stdio <nome> -- <comando> [args...]
 claude mcp add --transport http <nome> <url>
-claude mcp add --transport http <nome> --scope project <url>   # grava .mcp.json
+claude mcp add --transport http --scope project <nome> <url>   # grava .mcp.json
 claude mcp list
 claude mcp remove <nome>
 ```
@@ -54,18 +54,20 @@ codex mcp list
 
 O context7 serve documentação atualizada de bibliotecas e funciona sem chave de API (uma
 chave só aumenta os limites de uso e, se usada, vem de variável de ambiente). Precisa de
-Node.js com `npx` no `PATH`.
+Node.js com `npx` no `PATH`. Fixe a versão do pacote: resolva `<versão>` com
+`npm view @upstash/context7-mcp version` e mostre-a com a entrada; um `npx -y` sem versão roda
+a release mais nova a cada início.
 
 Claude Code:
 
 ```bash
-claude mcp add --transport stdio context7 -- npx -y @upstash/context7-mcp
+claude mcp add --transport stdio context7 -- npx -y @upstash/context7-mcp@<versão>
 ```
 
 Codex:
 
 ```bash
-codex mcp add context7 -- npx -y @upstash/context7-mcp
+codex mcp add context7 -- npx -y @upstash/context7-mcp@<versão>
 ```
 
 Ou, no `config.toml` do Codex:
@@ -73,10 +75,10 @@ Ou, no `config.toml` do Codex:
 ```toml
 [mcp_servers.context7]
 command = "npx"
-args = ["-y", "@upstash/context7-mcp"]
+args = ["-y", "@upstash/context7-mcp@<versão>"]
 ```
 
-Se o `npx` não subir no Windows nativo, tente `cmd /c npx -y @upstash/context7-mcp`.
+Se o `npx` não subir no Windows nativo, tente `cmd /c npx -y @upstash/context7-mcp@<versão>`.
 
 ## Problemas comuns
 

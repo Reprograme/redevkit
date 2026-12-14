@@ -59,10 +59,10 @@ iOS System Fonts:
 
 | Style | Default Size | Weight | Usage |
 |-------|--------------|--------|-------|
-| **Large Title** | 34pt | Bold | Navigation bar (scroll collapse) |
-| **Title 1** | 28pt | Bold | Page titles |
-| **Title 2** | 22pt | Bold | Section headers |
-| **Title 3** | 20pt | Semibold | Subsection headers |
+| **Large Title** | 34pt | Regular (emphasized: Bold) | Navigation bar (scroll collapse) |
+| **Title 1** | 28pt | Regular (emphasized: Bold) | Page titles |
+| **Title 2** | 22pt | Regular (emphasized: Bold) | Section headers |
+| **Title 3** | 20pt | Regular (emphasized: Semibold) | Subsection headers |
 | **Headline** | 17pt | Semibold | Emphasized body |
 | **Body** | 17pt | Regular | Primary content |
 | **Callout** | 16pt | Regular | Secondary content |
@@ -82,9 +82,9 @@ Text("Hello")
 Text("Hello")
     .font(.body) // Scales with user settings
 
-// React Native equivalent
-<Text style={ { fontSize: 17 } }> // ❌ Fixed
-<Text style={styles.body}> // Use a dynamic scale system
+// React Native: <Text> scales with the system text size by default
+// (allowFontScaling). Never set allowFontScaling={false} on content;
+// cap with maxFontSizeMultiplier only where a layout breaks.
 ```
 
 ### Font Weight Usage
@@ -282,9 +282,9 @@ Rules:
 Button Styles (UIKit/SwiftUI):
 
 ┌──────────────────────────────┐
-│         Tinted               │ ← Primary action (filled)
+│  Filled (.borderedProminent) │ ← Primary action
 ├──────────────────────────────┤
-│         Bordered             │ ← Secondary action (outline)
+│  Tinted/Gray (.bordered)     │ ← Secondary (tinted fill)
 ├──────────────────────────────┤
 │         Plain                │ ← Tertiary action (text only)
 └──────────────────────────────┘
@@ -301,7 +301,7 @@ Sizes:
 ```text
 List Styles:
 
-.plain         → No separators, edge-to-edge
+.plain         → Edge-to-edge rows with separators
 .insetGrouped  → Rounded cards (default iOS 14+)
 .grouped       → Full-width sections
 .sidebar       → iPad sidebar navigation
