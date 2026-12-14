@@ -11,8 +11,11 @@ user the exact entry before writing it.
 - Prefer project scope only for servers the whole team needs; personal servers go in user scope.
 - After adding a server, check that it starts (see "Verify" in each section) and report the
   observed result.
-- Options of the CLI come **before** the server name; everything after `--` is the server's own
-  command line, passed through untouched.
+- Pin a package the server runs from a registry (`npx -y <package>@<version>`): resolve
+  `<version>` with `npm view <package> version` and show it to the user with the entry. An
+  unpinned `npx -y <package>` runs whatever release is newest at each start.
+- In Claude Code, options of the CLI come **before** the server name. In both, everything after
+  `--` is the server's own command line, passed through untouched.
 
 ## Claude Code
 
@@ -31,13 +34,13 @@ user the exact entry before writing it.
 claude mcp add --transport stdio <name> -- <command> [args...]
 
 # stdio server with environment variables (keep another option between --env and the name)
-claude mcp add --env API_KEY=value --transport stdio <name> -- npx -y <package>
+claude mcp add --env API_KEY=value --transport stdio <name> -- npx -y <package>@<version>
 
 # Streamable HTTP server
 claude mcp add --transport http <name> <url>
 
 # shared with the team: writes .mcp.json
-claude mcp add --transport http <name> --scope project <url>
+claude mcp add --transport http --scope project <name> <url>
 
 # manage
 claude mcp list
@@ -54,7 +57,7 @@ claude mcp remove <name>
   "mcpServers": {
     "local-tool": {
       "command": "npx",
-      "args": ["-y", "some-mcp-package"],
+      "args": ["-y", "some-mcp-package@<version>"],
       "env": {
         "SOME_TOKEN": "${SOME_TOKEN}"
       }
@@ -95,7 +98,7 @@ Each server is a table named `[mcp_servers.<name>]`.
 ```toml
 [mcp_servers.local-tool]
 command = "npx"                        # required
-args = ["-y", "some-mcp-package"]
+args = ["-y", "some-mcp-package@<version>"]
 env_vars = ["SOME_TOKEN"]              # forward these variables from your environment
 # cwd = "path/to/start/in"            # optional working directory
 
@@ -142,7 +145,7 @@ committed file.
 Claude Code:
 
 ```bash
-claude mcp add --transport stdio context7 -- npx -y @upstash/context7-mcp
+claude mcp add --transport stdio context7 -- npx -y @upstash/context7-mcp@<version>
 ```
 
 Or, shared with the team in `.mcp.json`:
@@ -152,7 +155,7 @@ Or, shared with the team in `.mcp.json`:
   "mcpServers": {
     "context7": {
       "command": "npx",
-      "args": ["-y", "@upstash/context7-mcp"]
+      "args": ["-y", "@upstash/context7-mcp@<version>"]
     }
   }
 }
@@ -161,7 +164,7 @@ Or, shared with the team in `.mcp.json`:
 Codex:
 
 ```bash
-codex mcp add context7 -- npx -y @upstash/context7-mcp
+codex mcp add context7 -- npx -y @upstash/context7-mcp@<version>
 ```
 
 Or in `~/.codex/config.toml` (or the trusted project's `.codex/config.toml`):
@@ -169,11 +172,11 @@ Or in `~/.codex/config.toml` (or the trusted project's `.codex/config.toml`):
 ```toml
 [mcp_servers.context7]
 command = "npx"
-args = ["-y", "@upstash/context7-mcp"]
+args = ["-y", "@upstash/context7-mcp@<version>"]
 ```
 
 Requires Node.js with `npx` on the `PATH`. If `npx` does not start on native Windows, try
-wrapping the command as `cmd /c npx -y @upstash/context7-mcp`.
+wrapping the command as `cmd /c npx -y @upstash/context7-mcp@<version>`.
 
 ## Troubleshooting
 

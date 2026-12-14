@@ -55,20 +55,21 @@ folders after a debug).
    | --- | --- | --- |
    | `web`, `fullstack`, `mobile`, `game` with the app running (the one step 3 started) | `verify_all.py` with the app URL | none |
    | `web`, `fullstack`, `mobile`, `game` whose app did not start in step 3 | `checklist.py` | `--no-runtime` |
-   | `api` | `checklist.py` | `--url` of the server step 3 started; `--no-runtime` when it did not start |
+   | `api` | `checklist.py` | `--no-runtime` (its runtime checks audit a web page; step 3 already called the endpoints) |
    | `cli`, `library`, `desktop`, `other` | `checklist.py` | `--no-runtime` |
 
    Always add `--no-tests`: step 1 already ran or reused the test suite, so the orchestrator
-   reports its Test Runner check as `SKIPPED` instead of running the suite again. Other
-   arguments follow the README. An orchestrator run can take minutes: give the call a timeout
-   above that, or run it in the background and wait for it.
+   reports its test check (Test Runner, or Test Suite in `verify_all.py`) as `SKIPPED`
+   instead of running the suite again. Other arguments follow the README. An orchestrator
+   run can take minutes: give the call a timeout above that, or run it in the background and
+   wait for it.
 3. One orchestrator run is the audit suite. `checklist.py` runs security, lint, types,
    schema, UX, accessibility, SEO and (with `--url`) the runtime checks;
    `verify_all.py` adds dependencies, GEO, bundle, React, mobile, i18n and API. Never run an
    audit again on its own when the orchestrator already ran it. Run a single audit (the
    knowledge skills give its command) only when the chosen orchestrator does not include it
    and the feature touches its domain, or to re-check one finding.
-4. No Python: every audit is `SKIPPED (no Python interpreter)`. Fall back to the project's
+4. No Python: every audit is `SKIPPED (no Python)`. Fall back to the project's
    own lint, type check and dependency audit commands from `tech.md`, and report them as
    such.
 5. Report each audit as `PASS`, `FAIL` or `SKIPPED (reason)`. A tool that is missing is
@@ -112,8 +113,8 @@ only: Audits step 6; baseline and out-of-scope findings never count) become eith
   run's `## Phase N: Convergence` in the active feature's `tasks.md` (the one step 2
   appended, otherwise a new one; a finding in an Unverified feature's file cites that
   feature), same grammar as the other tasks. An in-scope audit finding of `low` severity
-  follows the round rule of a LOW convergence finding (`{{SKILL:redevkit-converge}}` step 6):
-  a task in the first convergence round only; in a later round it is listed under Polish (not
+  follows the round rule of a LOW convergence finding (`{{SKILL:redevkit-converge}}` step 6,
+  with the round the verify decided in its step 2): a task in the first convergence round only; in a later round it is listed under Polish (not
   blocking), gets no task and does not change the verdict; or
 - **failed** — a `FAIL` test run (step 1), build failure, application that does not start,
   broken critical flow, or a Security or Lint failure of error severity. The handoff follows
@@ -131,8 +132,8 @@ only: Audits step 6; baseline and out-of-scope findings never count) become eith
 
 | Verdict | When |
 | --- | --- |
-| `converged+verified` | Test run `PASS`, no convergence gaps, every executed step passed, no audit `FAIL` with in-scope findings (baseline and out-of-scope findings do not count) |
-| `gaps` | Test run `PASS` and execution passed, but convergence or non-critical audits appended tasks |
+| `converged+verified` | Test run `PASS`, no convergence gaps (a Polish list is not a gap), every executed step passed, no audit `FAIL` with in-scope findings (baseline, out-of-scope and later-round `low` polish findings do not count) |
+| `gaps` | Test run `PASS` and execution passed, but convergence left gaps (`tasks_appended`, or `tasks_open`: gaps already covered by open tasks) or non-critical in-scope audit findings appended or cited tasks |
 | `failed` | Any condition listed under **failed** above |
 
 `SKIPPED` items never upgrade a verdict; they are listed so the user sees what was not

@@ -103,5 +103,6 @@ Finding IDs use the pass letter plus a number (A1, D2, G3).
   applies the fixes and runs this phase again: **at most 3 analyze rounds** per plan run.
   If CRITICAL findings remain after round 3, the caller stops and asks the user; a
   remaining constitution finding stops at gate G3 instead.
-- Only MEDIUM or LOW: the plan may proceed; list improvement suggestions.
+- No CRITICAL finding (only HIGH, MEDIUM or LOW): the plan may proceed; list improvement
+  suggestions.
 - Zero findings: report success with the coverage metrics.

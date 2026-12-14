@@ -7,8 +7,9 @@ description: Resolve spec ambiguities: up to 5 questions, one at a time, with re
 
 Internal phase. Finds the decisions the active spec still leaves open, asks about the ones
 that matter, and writes each answer back into `spec.md`. Called by
-`{{CMD:redevkit-brainstorm}}` (active feature), by `{{CMD:redevkit-plan}}` and by
-`redevkit-specify` (to resolve `[NEEDS CLARIFICATION]` markers).
+`{{CMD:redevkit-brainstorm}}` (active feature) and by `redevkit-specify` (to resolve
+`[NEEDS CLARIFICATION]` markers, for `{{CMD:redevkit-plan}}` and the other commands that
+write a spec).
 
 Write into the spec in the project language ({{LANG}}). Ask the user in their language.
 Build every question with [dynamic-questioning](references/dynamic-questioning.md).

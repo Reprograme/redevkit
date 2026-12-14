@@ -137,8 +137,13 @@ def ignores_case(project: Path) -> bool:
         swapped = name.swapcase()
         if swapped == name or swapped.swapcase() != name:
             continue  # no letter to swap, or a swap that changes the length
+        # lstat, not samefile: a broken symlink cannot be followed, yet its name still answers.
         try:
-            return os.path.samefile(str(project / name), str(project / swapped))
+            entry = os.lstat(str(project / name))
+        except OSError:
+            continue  # gone since the listing: probe the next entry
+        try:
+            return os.path.samestat(entry, os.lstat(str(project / swapped)))
         except OSError:
             return False  # the swapped name does not exist: case-sensitive
     return False
@@ -226,8 +231,11 @@ def git_files(project: Path, ignore_case: bool = False, gitlinks: Optional[Dict[
         mode, oid = index.get(rel, ("", ""))
         if mode == "160000":
             checked_out = (project / rel / ".git").exists()
-            if checked_out and _add_nested(project, rel, files, gitlinks, executables):
-                continue
+            if checked_out:
+                if _add_nested(project, rel, files, gitlinks, executables):
+                    continue
+                # Its recorded commit would hide the edits made inside it: never in silence.
+                raise UnlistedFolder(f"{rel}/ (git fails in this submodule)")
             if gitlinks is not None:
                 gitlinks[rel] = oid
         elif mode == "100755" and executables is not None:

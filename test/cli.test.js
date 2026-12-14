@@ -317,7 +317,7 @@ test("a CRLF checkout is not drift: status is clean, update updates, uninstall r
 
     const un = cli(["uninstall", "--yes"], dir);
     assert.equal(un.status, 0, un.stderr);
-    assert.match(un.stdout, /; 0 locally modified kept/);
+    assert.match(un.stdout, /; 0 modificado\(s\) localmente mantido\(s\)/); // B1: localized (pt-BR install)
     for (const rel of [".claude/skills", ".claude/agents", ".agents", ".codex/agents", ".redevkit/audits", ".redevkit/templates", ".redevkit/manifest.json"]) {
       assert.equal(has(dir, rel), false, `${rel} is removed`);
     }

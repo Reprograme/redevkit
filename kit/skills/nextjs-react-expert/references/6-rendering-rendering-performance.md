@@ -26,7 +26,7 @@ Many browsers don't have hardware acceleration for CSS3 animations on SVG elemen
 function LoadingSpinner() {
   return (
     <svg 
-      className="animate-spin"
+      className="animate-spin motion-reduce:animate-[spin_3s_linear_infinite]"
       width="24" 
       height="24" 
       viewBox="0 0 24 24"
@@ -42,7 +42,7 @@ function LoadingSpinner() {
 ```tsx
 function LoadingSpinner() {
   return (
-    <div className="animate-spin">
+    <div className="animate-spin motion-reduce:animate-[spin_3s_linear_infinite]">
       <svg 
         width="24" 
         height="24" 
@@ -56,6 +56,9 @@ function LoadingSpinner() {
 ```
 
 This applies to all CSS transforms and transitions (`transform`, `opacity`, `translate`, `scale`, `rotate`). The wrapper div allows browsers to use GPU acceleration for smoother animations.
+
+A spinner is an activity indicator: under reduced motion it spins slower, never stops; decorative
+loops (`animate-pulse`) take `motion-safe:` (`{{SKILL:tailwind-patterns}}`, Reduced motion).
 
 ---
 
@@ -117,7 +120,7 @@ Extract static JSX outside components to avoid re-creation.
 
 ```tsx
 function LoadingSkeleton() {
-  return <div className="animate-pulse h-20 bg-gray-200" />
+  return <div className="motion-safe:animate-pulse h-20 bg-gray-200" />
 }
 
 function Container() {
@@ -133,7 +136,7 @@ function Container() {
 
 ```tsx
 const loadingSkeleton = (
-  <div className="animate-pulse h-20 bg-gray-200" />
+  <div className="motion-safe:animate-pulse h-20 bg-gray-200" />
 )
 
 function Container() {
@@ -175,7 +178,7 @@ Reduce SVG coordinate precision to decrease file size. The optimal precision dep
 **Automate with SVGO:**
 
 ```bash
-npx svgo --precision=1 --multipass icon.svg
+npx svgo@<version> --precision=1 --multipass icon.svg   # version resolved by the plan
 ```
 
 ---
@@ -230,7 +233,7 @@ function DensityWrapper({ children }: { children: ReactNode }) {
 
 Component first renders with default value (`comfortable`), then updates after hydration, causing a visible flash of incorrect content.
 
-**Correct (no flicker, no hydration mismatch):**
+**Correct (no flicker, expected mismatch silenced on one element):**
 
 ```tsx
 const DENSITIES = ['comfortable', 'compact']
@@ -239,7 +242,8 @@ function DensityWrapper({ children }: { children: ReactNode }) {
   const id = useId() // unique per instance: never a fixed id in a reusable component
   return (
     <>
-      <div id={id}>
+      {/* the script sets className before hydration: expected attribute mismatch */}
+      <div id={id} suppressHydrationWarning>
         {children}
       </div>
       <script
@@ -262,7 +266,14 @@ function DensityWrapper({ children }: { children: ReactNode }) {
 }
 ```
 
-The inline script executes synchronously before showing the element, ensuring the DOM already has the correct value. No flickering, no hydration mismatch. Stored values are untrusted input: the script applies only a value from the allowlist, never the raw string.
+The inline script executes synchronously before showing the element, ensuring the DOM already has the correct value. No flickering; the class the script adds is an expected attribute mismatch, silenced by `suppressHydrationWarning` on that one element (Rule 6.6). Stored values are untrusted input: the script applies only a value from the allowlist, never the raw string.
+
+The script runs only from the server HTML. React never executes a `<script>` it inserts on the
+client, so a wrapper first mounted by a client-side navigation gets no class: render it in the
+root layout (part of the first response, kept across navigations). `security_scan` reports this
+`dangerouslySetInnerHTML` as high; it is expected (the string holds only constants and
+`JSON.stringify` values): resolve it in review, as
+`{{SKILLDIR:vulnerability-scanner}}/references/dom-xss.md` › Known Scanner Findings says.
 
 Use it for user preferences and client-only data, not the color theme: that follows
 `{{SKILLDIR:frontend-design}}/references/color-theming.md` › Theme Toggle. Under a CSP the
@@ -388,7 +399,7 @@ Use `useTransition` instead of manual `useState` for loading states. This provid
 ```tsx
 function SearchResults() {
   const [query, setQuery] = useState('')
-  const [results, setResults] = useState([])
+  const [results, setResults] = useState<Result[]>([]) // typed: a bare [] is never[] under strict
   const [isLoading, setIsLoading] = useState(false)
 
   const handleSearch = async (value: string) => {
@@ -401,7 +412,7 @@ function SearchResults() {
 
   return (
     <>
-      <input onChange={(e) => handleSearch(e.target.value)} />
+      <input value={query} onChange={(e) => handleSearch(e.target.value)} />
       {isLoading && <Spinner />}
       <ResultsList results={results} />
     </>
@@ -416,7 +427,7 @@ import { useTransition, useState } from 'react'
 
 function SearchResults() {
   const [query, setQuery] = useState('')
-  const [results, setResults] = useState([])
+  const [results, setResults] = useState<Result[]>([])
   const [isPending, startTransition] = useTransition()
 
   const handleSearch = (value: string) => {
@@ -425,13 +436,14 @@ function SearchResults() {
     startTransition(async () => {
       // Fetch and update results
       const data = await fetchResults(value)
-      setResults(data)
+      // State updates after an await need their own startTransition
+      startTransition(() => setResults(data))
     })
   }
 
   return (
     <>
-      <input onChange={(e) => handleSearch(e.target.value)} />
+      <input value={query} onChange={(e) => handleSearch(e.target.value)} />
       {isPending && <Spinner />}
       <ResultsList results={results} />
     </>
@@ -444,6 +456,6 @@ function SearchResults() {
 - **Automatic pending state**: No need to manually manage `setIsLoading(true/false)`
 - **Error resilience**: Pending state correctly resets even if the transition throws
 - **Better responsiveness**: Keeps the UI responsive during updates
-- **Interrupt handling**: New transitions automatically cancel pending ones
+- **Interrupt handling**: Urgent updates (typing) interrupt a pending transition render; React does not cancel the async work, so responses can still arrive out of order (ignore stale ones)
 
 Reference: [useTransition](https://react.dev/reference/react/useTransition)

@@ -41,11 +41,17 @@ export const isSafeRelative = (rel) => {
   return !norm.split("/").some((seg) => seg === ".." || seg === "" || seg === ".");
 };
 
+/** `dir` with exactly one trailing separator: a drive or file-system root (C:\, /) already has one (M9). */
+const withSep = (dir) => (dir.endsWith(path.sep) ? dir : dir + path.sep);
+
+/** True when the relative path `rel` (from path.relative) leaves its base: "..", "../x", not "..x" (M9). */
+const leavesBase = (rel) => rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel);
+
 export const resolveInside = (root, rel) => {
   if (!isSafeRelative(rel)) throw new Error(`Unsafe relative path: ${rel}`);
   const abs = path.resolve(root, ...toPosix(rel).split("/"));
   const rootAbs = path.resolve(root);
-  if (abs !== rootAbs && !abs.startsWith(rootAbs + path.sep)) throw new Error(`Path escapes root: ${rel}`);
+  if (abs !== rootAbs && !abs.startsWith(withSep(rootAbs))) throw new Error(`Path escapes root: ${rel}`);
   return abs;
 };
 
@@ -70,7 +76,7 @@ export const readText = (p) => {
 export const crossesLink = (root, abs) => {
   const rootAbs = path.resolve(root);
   const rel = path.relative(rootAbs, path.resolve(abs));
-  if (rel.startsWith("..") || path.isAbsolute(rel)) return true;
+  if (leavesBase(rel)) return true;
   let current = rootAbs;
   for (const seg of rel.split(path.sep).filter(Boolean)) {
     current = path.join(current, seg);
@@ -124,6 +130,23 @@ export const writeInside = (root, rel, data) => {
 export const assertWritable = (root, rel) => {
   const abs = resolveInside(root, rel);
   if (crossesLink(root, abs)) throw new Error(`Refusing to write through a symbolic link: ${rel}`);
+  // A3: a file where a parent directory must be, or a directory where the file must be, would make
+  // the write fail halfway through the operation (ENOTDIR, EISDIR): refuse it here instead.
+  const rootAbs = path.resolve(root);
+  let current = rootAbs;
+  const segs = path.relative(rootAbs, abs).split(path.sep).filter(Boolean);
+  for (const [i, seg] of segs.entries()) {
+    current = path.join(current, seg);
+    let st;
+    try {
+      st = fs.lstatSync(current);
+    } catch {
+      break; // does not exist yet: nothing below it can be in the way
+    }
+    const last = i === segs.length - 1;
+    if (!last && !st.isDirectory()) throw new Error(`A file is in the way of ${rel}: ${toPosix(path.relative(rootAbs, current))} is not a directory`);
+    if (last && st.isDirectory()) throw new Error(`Refusing to overwrite a directory with a file: ${rel}`);
+  }
   return abs;
 };
 
@@ -160,7 +183,7 @@ export const removeInside = (root, rel, { pruneParents = true } = {}) => {
 export const pruneEmptyParents = (root, startDir) => {
   const rootAbs = path.resolve(root);
   let current = path.resolve(startDir);
-  while (current.startsWith(rootAbs + path.sep)) {
+  while (current !== rootAbs && current.startsWith(withSep(rootAbs))) {
     let entries;
     try {
       entries = fs.readdirSync(current);
@@ -206,17 +229,21 @@ export const listFiles = (root, { skipDirs = new Set(["node_modules", ".git", "_
  * hash is returned as is.
  */
 export const hashFileIfExists = (abs, recorded = null) => {
+  let st;
   try {
-    const st = fs.lstatSync(abs);
-    if (st.isSymbolicLink()) return "symlink";
-    if (!st.isFile()) return "not-a-file";
-    const buf = fs.readFileSync(abs);
-    const hash = contentHash(buf);
-    if (recorded && recorded !== hash && sha256(buf) === recorded) return recorded;
-    return hash;
-  } catch {
-    return undefined;
+    st = fs.lstatSync(abs);
+  } catch (err) {
+    // A4: only a path that is not there counts as absent. Any other error (EACCES, EBUSY, EPERM) is
+    // thrown: taken as "absent", the file would be reported deleted and a rollback would remove it.
+    if (err.code === "ENOENT" || err.code === "ENOTDIR") return undefined;
+    throw err;
   }
+  if (st.isSymbolicLink()) return "symlink";
+  if (!st.isFile()) return "not-a-file";
+  const buf = fs.readFileSync(abs);
+  const hash = contentHash(buf);
+  if (recorded && recorded !== hash && sha256(buf) === recorded) return recorded;
+  return hash;
 };
 
 export const cleanupPendingTemps = () => {

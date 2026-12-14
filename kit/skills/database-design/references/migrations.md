@@ -11,13 +11,13 @@ For zero-downtime changes:
 │   └── Add as nullable → backfill → add NOT NULL
 │
 ├── Removing column
-│   └── Stop using → deploy → remove column
+│   └── Stop using → deploy → remove column (destructive: gate G4)
 │
 ├── Adding index
-│   └── CREATE INDEX CONCURRENTLY (non-blocking)
+│   └── CREATE INDEX CONCURRENTLY (non-blocking; PostgreSQL, outside a transaction block)
 │
 └── Renaming column
-    └── Add new → migrate data → deploy → drop old
+    └── Add new → migrate data → deploy → drop old (destructive: gate G4)
 ```
 
 ## Migration Philosophy

@@ -41,8 +41,7 @@ nunca pelo valor.
 
 | Etapa | Como rodou | Resultado |
 | --- | --- | --- |
-| Scanner | `pqc_audit.py --profile [PERFIL] --output json` | saída [CÓDIGO]: [TOTAIS], ou `SKIPPED (motivo)` |
-| Checagem de segredos | `security_scan.py --scan-type secrets` (só quando há chaves privadas no inventário) | [RESULTADO], ou não necessária |
+| Scanner | `pqc_audit.py . --profile [PERFIL] [--only CAMINHO ...] --output summary --report .redevkit/tmp/pqc-scan.json` | saída [CÓDIGO]: [TOTAIS], ou `SKIPPED (motivo)` |
 | L1 inventário e legado | paralelo / inline ([MOTIVO]) | complete / partial / blocked |
 | L2 transporte e plataforma | paralelo / inline ([MOTIVO]) | complete / partial / blocked |
 | L3 confiança e assinatura | paralelo / inline ([MOTIVO]) | complete / partial / blocked |
@@ -62,7 +61,7 @@ nunca pelo valor.
 
 <!--
 Status: open; fixed-in-code (esta execução não o vê mais: o scanner e as frentes acharam a
-correção); observed (você deu evidência de runtime depois do deploy, como um handshake ou uma
+correção); observed (o usuário deu evidência de runtime depois do deploy, como um handshake ou uma
 linha de log TLS com o grupo novo, registrada numa execução seguinte); new (visto pela
 primeira vez nesta execução). Só
 os achados FIX e os FIX_WITH_APPROVAL aprovados viram requisitos na spec.
@@ -98,7 +97,7 @@ os achados FIX e os FIX_WITH_APPROVAL aprovados viram requisitos na spec.
 ```text
 Feature: Migração para criptografia pós-quântica ([PERFIL])
 Problema: [O QUE ESTÁ EXPOSTO E POR QUE IMPORTA, UMA LINHA]
-Abordagem: achados por risco, assinaturas em três etapas, regras do post-quantum.md § 5
+Abordagem: achados primeiro, por risco, assinaturas em três etapas, regras do post-quantum.md § 5
 Dentro do escopo: [IDS DOS ACHADOS: FIX e FIX_WITH_APPROVAL aprovados]
 Fora do escopo: [IDS DO PLANO DE MITIGAÇÃO]
 Métricas de sucesso: a reauditoria com o mesmo perfil e escopo não mostra achado FIX aberto; [OUTRAS]

@@ -6,8 +6,9 @@ description: Coordinate personas: smallest set, parallel only for disjoint [P] t
 # Orchestrate task execution
 
 You are the coordinator. You read, decide, brief, delegate, verify and integrate; the personas do
-the domain work. The calling command (`{{CMD:redevkit-create}}`, `{{CMD:redevkit-enhance}}`,
-`{{CMD:redevkit-debug}}`, usually through `{{SKILL:redevkit-implement}}`) gives you the work:
+the domain work. The calling command (`{{CMD:redevkit-create}}` and `{{CMD:redevkit-enhance}}`,
+usually through `{{SKILL:redevkit-implement}}`; `{{CMD:redevkit-debug}}` when its fix delegates
+to a persona; `{{CMD:redevkit-post-quantum}}` for its read-only audit lanes) gives you the work:
 the feature folder `specs/NNN-name/` (or the bug folder `.redevkit/bugs/<slug>/`), the phases to
 run and whether `--auto` is on. Memory recall, light verification, memory save and the handoff
 stay with the caller.
@@ -55,7 +56,8 @@ stay with the caller.
 Read, in this order, and keep what each task needs:
 
 1. `.redevkit/memory/constitution.md` and the invariants in `.redevkit/memory/system.md`.
-2. `.redevkit/memory/tech.md`: OS, build, test and lint commands.
+2. `.redevkit/memory/tech.md`: build, test and lint commands; the OS in
+   `.redevkit/memory/user.md`.
 3. `spec.md` (user stories, acceptance scenarios), `plan.md` (decisions, structure, Design
    Source-of-Truth), and as relevant `data-model.md`, `contracts/`, `research.md`.
 4. `DESIGN.md` at the root when any task touches UI.
@@ -166,6 +168,7 @@ in [patterns](references/patterns.md), never silently.
 - Ran in parallel: [batches and task IDs, or "none"]
 - Ran inline: [task IDs and why, or "none"]
 - Blocked: [task, reason, evidence, what is needed]
+- Checks left: [`MANUAL` and `SKIPPED` notes per task, or "none"]
 - Assumptions: [adopted recommendations]
 - Open questions: [with recommendation]
 ```

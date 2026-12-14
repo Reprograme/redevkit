@@ -30,7 +30,7 @@ Typography is the primary structural and decorative infrastructure. Imagery is s
 ### 3.1 Macro-Typography (Structural Headers)
 
 * **Classification:** Neo-Grotesque / Heavy Sans-Serif.
-* **Optimal Web Fonts:** Neue Haas Grotesk (Black), Inter (Extra Bold/Black), Archivo Black, Roboto Flex (Heavy), Monument Extended.
+* **Optimal Web Fonts:** Neue Haas Grotesk (Black), Inter Display (Black), Archivo Black, Roboto Flex (Heavy), Monument Extended. Plain `Inter` only under the Section 4.1 override.
 * **Implementation Parameters:**
   * **Scale:** Deployed at massive scales using fluid typography (e.g., `clamp(4rem, 2rem + 8vw, 10rem)`: `rem` bounds and a maximum at most 2.5× the minimum keep the text zoomable to 200%, WCAG 1.4.4).
   * **Tracking (Letter-spacing):** Extremely tight, often negative (`-0.03em` to `-0.06em`), forcing glyphs to form solid architectural blocks.
@@ -59,17 +59,21 @@ The color architecture is uncompromising. Gradients, soft drop shadows, and mode
 
 **CRITICAL: Choose ONE substrate palette per project and use it consistently. Never mix light and dark substrates within the same interface.**
 
+**Color mode (Section 6.C):** single mode is part of this variant. The brief or `DESIGN.md` choosing it is the explicit instruction Section 6.C asks for; record the mode in `DESIGN.md`. When the user wants the system scheme followed as well, the other substrate's colors become the second mode under `prefers-color-scheme` (same typography, grid and rules), switched for the whole page, never as sections side by side (Section 4.11).
+
+**Red on text (Section 8.B):** small red text needs 4.5:1. `#E61919` reaches 4.2:1 on `#F4F4F0` and 3.8:1 on `#EAE8E3`, `#FF2A2A` 3.4:1 and 3.1:1, and on the dark substrates `#E61919` reaches only 4.0 to 4.3:1. Use either red for lines, strike-throughs and large text (3:1 is enough there); for small red text use `#C41010` on the light substrates (5.0:1 or more) and `#FF2A2A` on the dark ones (5.0:1 or more).
+
 ### If Swiss Industrial Print (Light)
 
 * **Background:** `#F4F4F0` or `#EAE8E3` (Matte, unbleached documentation paper).
 * **Foreground:** `#050505` to `#111111` (Carbon Ink).
-* **Accent:** `#E61919` or `#FF2A2A` (Aviation/Hazard Red). This is the ONLY accent color. Used for strike-throughs, thick structural dividing lines, or vital data highlights.
+* **Accent:** `#E61919` or `#FF2A2A` (Aviation/Hazard Red). This is the ONLY accent color. Used for strike-throughs, thick structural dividing lines, or vital data highlights (small text in red: `#C41010`, see above).
 
 ### If Tactical Telemetry (Dark)
 
 * **Background:** `#0A0A0A` or `#121212` (Deactivated CRT. Avoid pure `#000000`).
 * **Foreground:** `#EAEAEA` (White phosphor). This is the primary text color.
-* **Accent:** `#E61919` or `#FF2A2A` (Aviation/Hazard Red). Same red, same rules.
+* **Accent:** `#E61919` or `#FF2A2A` (Aviation/Hazard Red). Same red, same rules (small text in red: `#FF2A2A` only).
 * **Terminal Green (`#4AF626`):** Optional. Use ONLY for a single specific UI element (e.g., one status indicator or one data readout) — never as a general text color. If it doesn't serve a clear purpose, omit it entirely.
 
 ## 5. Layout and Spatial Engineering
@@ -89,7 +93,7 @@ Standard web UI conventions are replaced with utilitarian, industrial graphic el
   * *Framing:* `[ DELIVERY SYSTEMS ]`, `< RE-IND >`
   * *Directional:* `>>>`, `///`, `\\\\`
 * **Industrial Markers:** Prominent integration of registration (`®`), copyright (`©`), and trademark (`™`) symbols functioning as structural geometric elements rather than legal text.
-* **Technical Assets:** Integration of crosshairs (`+`) at grid intersections, repeating vertical lines (barcodes), thick horizontal warning stripes, and randomized string data (e.g., `REV 2.6`, `UNIT / D-01`) to simulate active mechanical processes.
+* **Technical Assets:** Integration of crosshairs (`+`) at grid intersections, repeating vertical lines (barcodes), thick horizontal warning stripes, and technical labels (e.g., `REV 2.6`, `UNIT / D-01`) only when they carry the project's real data (a real revision, a real unit ID); never invented strings or fake-precise figures as decoration (Sections 4.9 and 9.F).
 
 ## 7. Textural and Post-Processing Effects
 
@@ -97,7 +101,7 @@ To prevent the design from appearing purely digital, simulated analog degradatio
 
 * **Halftone and 1-Bit Dithering:** Transforming continuous-tone images or large serif typography into dot-matrix patterns. Achieved via pre-processing or CSS `mix-blend-mode: multiply` overlays combined with SVG radial dot patterns.
 * **CRT Scanlines:** For terminal interfaces, applying a `repeating-linear-gradient` to the background to simulate horizontal electron beam sweeps (e.g., `repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.1) 2px, rgba(0,0,0,0.1) 4px)`).
-* **Mechanical Noise:** A global, low-opacity SVG static/noise filter applied to the DOM root to introduce a unified physical grain across both dark and light modes.
+* **Mechanical Noise:** A global, low-opacity SVG static/noise filter on a fixed, `pointer-events: none` overlay (never on the scrolling root, Section 6.E) to introduce a unified physical grain across both dark and light modes.
 
 ## 8. Web Engineering Directives
 

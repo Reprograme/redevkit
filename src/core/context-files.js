@@ -4,6 +4,7 @@ export const BEGIN = "<!-- REDEVKIT:BEGIN (managed by the redevkit CLI; edit out
 export const END = "<!-- REDEVKIT:END -->";
 const BEGIN_RE = /<!--\s*REDEVKIT:BEGIN[^>]*-->/;
 const END_RE = /<!--\s*REDEVKIT:END\s*-->/;
+const count = (re, text) => (text.match(new RegExp(re.source, "g")) ?? []).length;
 
 export const NOTES_HEADING = { "pt-BR": "## Notas do projeto", en: "## Project notes" };
 
@@ -11,12 +12,15 @@ const nl = (s) => s.replace(/\r\n?/g, "\n");
 
 export const wrapBlock = (block) => `${BEGIN}\n\n${block.trim()}\n\n${END}`;
 
-/** Locate the managed block. Returns {start, end} offsets or null; throws on malformed markers. */
+/**
+ * Locate the managed block. Returns {start, end} offsets or null; throws on malformed markers,
+ * including a second BEGIN or END (a merge conflict or a pasted copy, M8): only one block may exist.
+ */
 export const findBlock = (text) => {
   const b = BEGIN_RE.exec(text);
   const e = END_RE.exec(text);
   if (!b && !e) return null;
-  if (!b || !e || e.index < b.index) throw new Error("AGENTS.md has a malformed REDEVKIT block (BEGIN/END markers mismatch)");
+  if (!b || !e || e.index < b.index || count(BEGIN_RE, text) > 1 || count(END_RE, text) > 1) throw new Error("AGENTS.md has a malformed REDEVKIT block (BEGIN/END markers mismatch)");
   return { start: b.index, end: e.index + e[0].length, inner: text.slice(b.index + b[0].length, e.index).trim() };
 };
 

@@ -202,7 +202,9 @@ Quando o `init` (alvo claude) encontra um `CLAUDE.md` com outro conteúdo:
 
 Se você recusar, o `CLAUDE.md` fica como está e a CLI avisa que o Claude Code não vai ler o
 `AGENTS.md` enquanto o `CLAUDE.md` não apontar para ele. O `redevkit update` nunca faz essa
-migração; o `redevkit target add claude --yes` faz. O `redevkit doctor` avisa quando o
+migração. O `redevkit target add claude` faz: num terminal, mostra a diferença e pergunta,
+como o `init`; com `--yes`, migra sem perguntar; sem terminal e sem `--yes`, não migra e
+indica `redevkit init --yes`. O `redevkit doctor` avisa quando o
 `CLAUDE.md` tem conteúdo além do ponteiro. O `CLAUDE.local.md` nunca é tocado.
 
 Daí em diante, escreva as instruções do projeto no `AGENTS.md`, fora do bloco `REDEVKIT`

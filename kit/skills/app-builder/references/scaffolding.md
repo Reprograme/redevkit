@@ -33,7 +33,9 @@ project-name/
 │   │
 │   ├── actions/                    # Server Actions (mutations)
 │   │
-│   └── types/                      # Global TypeScript types
+│   ├── types/                      # Global TypeScript types
+│   │
+│   └── proxy.ts                    # Network boundary (auth, redirects), next to app/
 │
 ├── prisma/
 │   ├── schema.prisma
@@ -41,7 +43,6 @@ project-name/
 │   └── seed.ts
 │
 ├── public/
-├── proxy.ts                        # Network boundary (auth, redirects)
 ├── DESIGN.md                       # Design source-of-truth tokens & rationale (MANDATORY for UI)
 ├── .env.example
 ├── .env.local
@@ -68,7 +69,7 @@ project-name/
 
 | File | Purpose |
 |------|---------|
-| `proxy.ts` | Next.js 16 network boundary logic (auth, redirects). Renamed from `middleware.ts`, runs on Node.js runtime |
+| `src/proxy.ts` | Next.js 16 network boundary logic (auth, redirects). Renamed from `middleware.ts`, runs on Node.js runtime. Same level as `app/`: with a `src/` directory, a root `proxy.ts` is ignored |
 | `DESIGN.md` | Single source of truth for visual tokens (YAML frontmatter) & rationale (MANDATORY before UI) |
 | `package.json` | Dependencies |
 | `next.config.ts` | Next.js config (TypeScript) |

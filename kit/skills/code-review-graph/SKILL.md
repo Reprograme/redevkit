@@ -38,12 +38,13 @@ available before relying on it:
 3. If installed but the index is missing, get the user's confirmation before running
    `code-review-graph build` (it scans the whole project).
 4. If not installed and the project is large, propose installing it
-   (`pipx install code-review-graph`) and building a local map. Installing packages is the
-   user's call: never install or build without confirmation.
+   (`pipx install code-review-graph==<version>`, version resolved and recorded as
+   [installation](references/installation.md) Step 1 says) and building a local map.
+   Installing packages is the user's call: never install or build without confirmation.
+5. If the user declines, or Python/pip is unavailable, continue without the graph and say so.
 
 For steps 3–4 follow the shared question protocol; as a subagent, return the question to the
 caller instead of asking the user.
-5. If the user declines, or Python/pip is unavailable, continue without the graph and say so.
 
 ## When to Use vs When to Skip
 
@@ -69,7 +70,7 @@ caller instead of asking the user.
 ## How It Works (4 Layers)
 
 ```text
-Layer 1: PARSE    → Tree-sitter builds ASTs from 19 languages
+Layer 1: PARSE    → Tree-sitter builds ASTs (many languages)
 Layer 2: STORE    → Nodes + edges saved in SQLite graph
 Layer 3: TRACE    → BFS computes blast radius of changes
 Layer 4: SERVE    → MCP exposes graph to the agent
@@ -82,10 +83,11 @@ Layer 4: SERVE    → MCP exposes graph to the agent
 - **Metadata:** name, type, file path, line range per node
 - **Privacy:** structural metadata only, NO source code content in the graph
 
-### Supported Languages (19)
+### Supported Languages
 
-Python, TypeScript, JavaScript, Go, Rust, Java, C#, Ruby, Kotlin, Swift, PHP, C/C++, Vue SFC,
-Solidity, Dart, R, Perl, Lua, Jupyter/Databricks notebooks.
+Among others: Python, TypeScript, JavaScript, Go, Rust, Java, C#, Ruby, Kotlin, Swift, PHP,
+C/C++, Vue SFC, Solidity, Dart, R, Perl, Lua, Jupyter/Databricks notebooks. The list grows
+with each release: check the tool's documentation for the installed version.
 
 ## References
 

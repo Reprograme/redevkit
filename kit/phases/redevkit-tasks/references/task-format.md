@@ -86,16 +86,19 @@ A check the agent could run but whose tool is not installed (the Lighthouse CLI,
 such as Firefox) is neither a failure nor manual. As for a missing audit tool
 (`.redevkit/audits/README.md`), it is `SKIPPED`, never `PASS`. When the agent-runnable rest
 passes, the task becomes `- [X]` with one indented note line per kind, `MANUAL` for a check
-that needs a person and `SKIPPED` for one that needs a missing tool:
+that needs a person and `SKIPPED` for one that needs a missing tool (with several checks of a
+kind, one line per check, so each keeps its own evidence and install command):
 
 ```markdown
 - [X] T032 Validate every quickstart scenario — specs/001-list/quickstart.md — @qa-automation-engineer — VERIFY: Q4.2 Lighthouse score 90 or more; Q5.3 renders in Firefox; Q6.1 totals correct
-  - SKIPPED 2026-12-08: Q4.2 needs lighthouse, not installed (`lighthouse --version`: command not found); install: `npm install -g lighthouse`
+  - SKIPPED 2026-12-08: Q4.2 needs lighthouse, not installed (`lighthouse --version`: command not found); install: `npm install -g lighthouse@<version>`
 ```
 
 - `SKIPPED` needs evidence of absence: the command tried and its output (`lighthouse: command
   not found`, a `--version` that fails, no browser binary at its path). Without it the check
   is not skipped.
+- The install command names a version: the one `npm view <tool> version` (or the tool's own
+  registry) returns, written in place of `<version>`; never an unpinned or `@latest` install.
 - A tool that is installed but errors, a check that ran and failed, and a browser that
   launched and failed are failures, as is a permission or sandbox refusal (nothing proves the
   tool is absent): they follow the retry budget and, once that is spent, Blocked tasks (`[!]`).

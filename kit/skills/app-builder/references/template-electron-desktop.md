@@ -67,7 +67,8 @@ project-name/
 
 1. `npm create @quick-start/electron@<version> <project-name> -- --template react-ts`
 2. `cd <project-name> && npm install`
-3. Add Tailwind v4: `npm install tailwindcss @tailwindcss/vite`
+3. Add Tailwind v4: `npm install tailwindcss @tailwindcss/vite`, add `tailwindcss()` to `renderer.plugins`
+   in `electron.vite.config.ts`, and start the renderer CSS with `@import "tailwindcss";`
 4. Define IPC types in `src/preload/index.d.ts`
 5. `npm run dev`
 

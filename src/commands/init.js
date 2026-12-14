@@ -30,6 +30,8 @@ export class CliError extends Error {
 export const resolveProjectDir = (dir, opts = {}) => (opts.here || !dir ? process.cwd() : path.resolve(dir));
 
 export const runInit = async (dir, opts, { log = console.log } = {}) => {
+  // M13: --here and a directory contradict each other; never drop one silently.
+  if (opts.here && dir) throw new CliError(t("hereWithDir", { v: dir }), 2);
   const projectDir = resolveProjectDir(dir, opts);
   // B14: the manifest is read under the write lock. A project directory that does not exist yet is
   // locked right after it is created (see below).
@@ -47,7 +49,9 @@ const initProject = async (projectDir, opts, log, locked) => {
   if (previous) assertNoDowngrade(previous, opts); // A14
 
   const interactive = isInteractive();
-  if (!interactive && !opts.yes) throw new CliError(t("noTtyNeedsYes"), 2);
+  // M13: --dry-run asks nothing and writes nothing, so it runs without a terminal (as uninstall
+  // --dry-run does), with the --yes defaults for whatever is not given.
+  if (!interactive && !opts.yes && !opts.dryRun) throw new CliError(t("noTtyNeedsYes"), 2);
 
   let targets = parseTargets(opts.target);
   if (targets === undefined) throw new CliError(t("invalidTarget", { v: opts.target }), 2);

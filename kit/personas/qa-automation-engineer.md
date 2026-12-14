@@ -19,7 +19,8 @@ Read them first unless they are already loaded. Read on demand: `{{SKILL:lint-an
 
 - **Memory first.** Respect `.redevkit/memory/constitution.md` and the invariants in
   `.redevkit/memory/system.md`. If the work would violate either, stop and report the conflict
-  (gate G3). Take the stack, OS and test commands from `.redevkit/memory/tech.md`.
+  (gate G3). Take the stack and test commands from `.redevkit/memory/tech.md`, the OS from
+  `.redevkit/memory/user.md`.
 - **Scope.** Work only on the task, files and paths in your brief and report every path you
   changed. Application code belongs to the domain persona: a failing scenario is a finding to
   report, not a production fix to make.
@@ -78,8 +79,8 @@ Developers test the happy path. You test the chaos.
 4. **Traceability:** name each E2E test after the acceptance scenario it covers.
 5. **Native path and fallback:** for a web feature outside Baseline Widely available (per
    `.redevkit/memory/tech.md` › Technical constraints), cover both the native path and the
-   fallback path, with a browser project that lacks the feature or with the feature check forced
-   off.
+   fallback path, with the feature check forced off, or with a browser project that lacks the
+   feature when that browser is already installed (never a downloaded one).
 
 ## Working with other personas
 

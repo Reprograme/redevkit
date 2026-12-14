@@ -52,6 +52,14 @@ def positive_ms(value: str) -> int:
 
 
 BROWSER_CHANNELS = ("chrome", "msedge", None)  # None: a Chromium Playwright already has
+# Playwright's messages for a browser that is not on this machine (or not made for this platform).
+BROWSER_MISSING = ("Executable doesn't exist", "is not found", "is not supported on", "playwright install")
+NO_BROWSER_REASON = "no installed Chrome or Edge, and no Chromium that Playwright already has"
+HTML_TYPES = ("text/html", "application/xhtml+xml")
+
+
+def browser_missing(message: str) -> bool:
+    return any(marker in message for marker in BROWSER_MISSING)
 
 
 def launch_installed(runtime):
@@ -60,7 +68,7 @@ def launch_installed(runtime):
         try:
             return runtime.chromium.launch(headless=True, **({"channel": channel} if channel else {}))
         except Exception as exc:  # noqa: BLE001 - this browser is missing; try the next one
-            if "Executable doesn't exist" not in str(exc) and "is not found" not in str(exc) and "playwright install" not in str(exc):
+            if not browser_missing(str(exc)):
                 raise
     return None
 
@@ -68,14 +76,15 @@ def launch_installed(runtime):
 def run_test(url: str, screenshot: bool, accessibility_only: bool, timeout_ms: int) -> dict:
     if sync_playwright is None:
         return {"url": url, "status": "skipped", "passed": False, "reason": "Playwright is not installed for this Python",
-                "fix": "pip install playwright (the installed Chrome or Edge is used; no browser download)"}
+                "fix": "pip install playwright==<version> (pin the version, as for any dependency; "
+                       "the installed Chrome or Edge is used; no browser download)"}
 
     result = {"url": url, "timestamp": datetime.now(timezone.utc).isoformat(), "status": "pending"}
     try:
         with sync_playwright() as runtime:
             browser = launch_installed(runtime)
             if browser is None:
-                result.update({"status": "skipped", "passed": False, "reason": "no installed Chrome or Edge",
+                result.update({"status": "skipped", "passed": False, "reason": NO_BROWSER_REASON,
                                "fix": "install Chrome or Edge; never `playwright install`"})
                 return result
             context = browser.new_context(viewport={"width": 1280, "height": 720})
@@ -87,20 +96,32 @@ def run_test(url: str, screenshot: bool, accessibility_only: bool, timeout_ms: i
 
             response = page.goto(url, wait_until="networkidle", timeout=timeout_ms)
             status_code = response.status if response else None
+            content_type = (response.headers.get("content-type", "") if response else "").lower()
             title = page.title()
 
+            # Accessible names as browsers compute them, in short: text, aria-label, aria-labelledby, title,
+            # an <img alt> or <svg><title> inside (a logo link), the value of a button-like input, a placeholder.
             accessibility = page.evaluate(
                 """() => {
                     const text = (el) => (el.innerText || el.textContent || '').trim();
+                    const attr = (el, name) => (el.getAttribute(name) || '').trim();
+                    const labelledBy = (el) => attr(el, 'aria-labelledby').split(/\\s+/).filter(Boolean)
+                        .map(id => document.getElementById(id)).filter(Boolean).map(text).join(' ').trim();
+                    const named = (el) => text(el) || attr(el, 'aria-label') || labelledBy(el) || attr(el, 'title')
+                        || [...el.querySelectorAll('img[alt], [aria-label]')].some(child => attr(child, 'alt') || attr(child, 'aria-label'))
+                        || [...el.querySelectorAll('svg title')].some(child => child.textContent.trim());
+                    const selfNamed = (el) => el.tagName === 'INPUT' && ['submit', 'reset', 'button', 'image'].includes((el.type || '').toLowerCase())
+                        && (el.type.toLowerCase() !== 'image' || attr(el, 'alt') || attr(el, 'value'));
                     const interactive = [...document.querySelectorAll('button, a[href], input, select, textarea')];
                     return {
                         images_total: document.querySelectorAll('img').length,
                         images_without_alt: document.querySelectorAll('img:not([alt])').length,
-                        buttons_without_name: [...document.querySelectorAll('button')].filter(el => !text(el) && !el.getAttribute('aria-label') && !el.getAttribute('title')).length,
-                        links_without_name: [...document.querySelectorAll('a[href]')].filter(el => !text(el) && !el.getAttribute('aria-label') && !el.getAttribute('title')).length,
+                        buttons_without_name: [...document.querySelectorAll('button')].filter(el => !named(el)).length,
+                        links_without_name: [...document.querySelectorAll('a[href]')].filter(el => !named(el)).length,
                         inputs_without_label: [...document.querySelectorAll('input:not([type=hidden]), select, textarea')].filter(el => {
                             const id = el.id;
-                            return !el.getAttribute('aria-label') && !el.getAttribute('aria-labelledby') && !(id && document.querySelector(`label[for="${CSS.escape(id)}"]`)) && !el.closest('label');
+                            return !selfNamed(el) && !attr(el, 'aria-label') && !labelledBy(el) && !attr(el, 'title') && !attr(el, 'placeholder')
+                                && !(id && document.querySelector(`label[for="${CSS.escape(id)}"]`)) && !el.closest('label');
                         }).length,
                         h1_count: document.querySelectorAll('h1').length,
                         interactive_count: interactive.length,
@@ -148,12 +169,17 @@ def run_test(url: str, screenshot: bool, accessibility_only: bool, timeout_ms: i
 
             blocking_a11y = sum(accessibility[key] for key in ("images_without_alt", "buttons_without_name", "links_without_name", "inputs_without_label"))
             loaded = status_code is not None and status_code < 400
+            if loaded and content_type and not content_type.startswith(HTML_TYPES):
+                # An API answer (JSON, text) has no title and no page to check: not a FAIL, and not verified.
+                result.update({"status": "skipped", "passed": False,
+                               "reason": f"the URL did not return an HTML page (content-type: {content_type.split(';')[0]})"})
+                return result
             result["passed"] = bool(loaded and title and not page_errors and blocking_a11y == 0)
             result["status"] = "success" if result["passed"] else "failed"
     except Exception as exc:  # noqa: BLE001 - report any runtime failure
         message = str(exc)
-        if "Executable doesn't exist" in message or "playwright install" in message:
-            result.update({"status": "skipped", "passed": False, "reason": "no installed Chrome or Edge"})
+        if browser_missing(message):
+            result.update({"status": "skipped", "passed": False, "reason": NO_BROWSER_REASON})
         else:
             result.update({"status": "error", "passed": False, "error": message})
     return result

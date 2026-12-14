@@ -22,8 +22,9 @@ This skill teaches **deployment principles**, not bash scripts to copy.
 
 - Deploys run only when the user invokes `{{CMD:redevkit-deploy}}` (gate G6). Never deploy on
   your own initiative.
-- Precondition: the latest `{{CMD:redevkit-test}}` (or post-debug verify) is green for the
-  current code (same HEAD and tree state as recorded in `test-report.md`).
+- Precondition: verified evidence on the current code, as `{{CMD:redevkit-deploy}}` ›
+  Preconditions defines (the latest `{{CMD:redevkit-verify}}` run is `converged+verified` with
+  the current Tree fingerprint); a test run alone is never enough.
 - Production needs explicit user confirmation; write the deploy and rollback plan first.
 - Record the run in `.redevkit/deploys/YYYY-MM-DD-<environment>.md`, including the post-deploy
   smoke test and its observed result.

@@ -134,7 +134,7 @@ RSC→client serialization deduplicates by object reference, not value. Same ref
 
 // Client: transform there
 'use client'
-const sorted = useMemo(() => [...usernames].sort(), [usernames])
+const sorted = useMemo(() => usernames.toSorted(), [usernames])
 ```
 
 **Nested deduplication behavior:**
@@ -149,7 +149,7 @@ Deduplication works recursively. Impact varies by data type:
 usernames={['a','b']} sorted={usernames.toSorted()} // sends 4 strings
 
 // object[] - duplicates array structure only
-users={[{id:1},{id:2}]} sorted={users.toSorted()} // sends 2 arrays + 2 unique objects (not 4)
+users={[{id:1},{id:2}]} sorted={users.toSorted((a, b) => a.id - b.id)} // sends 2 arrays + 2 unique objects (not 4)
 ```
 
 **Operations breaking deduplication (create new references):**
@@ -461,7 +461,8 @@ export async function POST(request: Request) {
     const userAgent = (await headers()).get('user-agent') || 'unknown'
     const sessionCookie = (await cookies()).get('session-id')?.value || 'anonymous'
     
-    logUserAction({ sessionCookie, userAgent })
+    // Await it: the platform keeps the function alive only until this callback settles
+    await logUserAction({ sessionCookie, userAgent })
   })
   
   return new Response(JSON.stringify({ status: 'success' }), {
@@ -484,6 +485,8 @@ The response is sent immediately while logging happens in the background.
 **Important notes:**
 
 - `after()` runs even if the response fails or redirects
-- Works in Server Actions, Route Handlers, and Server Components
+- Works in Server Actions, Route Handlers, Server Components and Proxy
+- `cookies()` and `headers()` inside the callback work only in Server Actions and Route Handlers; in a Server Component they throw, so read them during render and pass the values in
+- Best-effort: no retry, and it stops at the route's `maxDuration`; work that must complete belongs in a background job
 
 Reference: [https://nextjs.org/docs/app/api-reference/functions/after](https://nextjs.org/docs/app/api-reference/functions/after)

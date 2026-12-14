@@ -52,7 +52,8 @@ Ask only what changes scope or architecture, one question at a time, at most 3 o
 the recommended one first and marked "(Recommended)", at most 5 questions in this run. Record
 every assumption in the report (Assumptions section). Personas never ask: they return the question to you. In
 `--auto` or non-interactive runs, adopt the recommendation and record it as an assumption,
-except at gates.
+except at gates and for the questions steps 3 and 4 keep for the user (a test command that
+runs fewer tests, a `test-defect` question): those are never answered by a recommendation.
 
 {{ASK}}
 
@@ -91,9 +92,9 @@ Every run is non-interactive and bounded:
 
 - Never start watch mode or a command that waits for input. Use the one-shot form
   (`vitest run`, `jest --ci`, `CI=1` in the environment); the audit runner already does.
-- A suite can take minutes: give the shell call a timeout above the expected duration (the
-  Claude Code Bash tool accepts up to 600000 ms), or run it in the background and wait for it
-  to finish. Never leave a suite running while you go on.
+- A suite can take minutes: give the shell call a timeout above the expected duration{{#claude}}
+  (the Bash tool accepts up to 600000 ms){{/claude}}, or run it in the background and wait for
+  it to finish. Never leave a suite running while you go on.
 - Keep the full output in `.redevkit/tmp/test-output.log` (create the folder when missing; git
   ignores it) and read the failing tests from the end of it.
 
@@ -105,8 +106,8 @@ Every run is non-interactive and bounded:
    the test command, pass it as `--cmd "<command>"` (a `{paths}` word in it marks where test
    files go); otherwise the runner detects it. In scope `spec` add `--paths` followed by the
    spec test set. Add `--coverage` to collect coverage, `--timeout SECONDS` when the suite
-   needs more than 300 seconds. Exit `3` means SKIPPED, never PASS: fall back to step 3. Exit
-   `2` with `invalid --cmd` means the command needs a shell (`&&`, a pipe): run it as step 3
+   needs more than 300 seconds. Exit `3` means SKIPPED, never PASS: fall back to item 3. Exit
+   `2` with `invalid --cmd` means the command needs a shell (`&&`, a pipe): run it as item 3
    says. A `[TIMEOUT]` line is an `environment` failure (step 4): do not run the same command
    again unchanged. The runner prints `Scope: paths (N)`, or `Scope: full suite (reason)` when
    the test command cannot take files: then the report's Scope is `spec (full suite)`.
@@ -116,6 +117,12 @@ Every run is non-interactive and bounded:
    record the command the runner printed (`Running:`, with the bare executable name and
    `{paths}` where files go), or detect it (`package.json` `scripts.test`, `pytest`,
    `vendor/bin/phpunit`, `go test ./...`, `cargo test`, `dotnet test`, …).
+   The test command recorded in `tech.md` runs the whole suite: no test-name filters, skip
+   or ignore lists, path subsets, `|| true` or flags that turn failures into success (the
+   spec scope comes from `--paths` or `{paths}`, never from the recorded command). Never
+   narrow it to get a green run. A change to it is recorded in `changelog.md` with the
+   reason; one that runs fewer tests is the user's decision (ask; in `--auto` or a
+   non-interactive run keep the current command).
 4. Collect coverage when the tool provides it. Capture for each command: the command line,
    exit code, duration, passed/failed/skipped counts and the message of each failing test.
 
@@ -137,7 +144,10 @@ after that keeps its class. When the debug command sent a failure back as a wron
 handoff, or the `assessment.md` of its bug folder, names the test and the evidence; in scope
 `global` it comes back through the verify command) and you still judge it a
 `product-defect`, the spec is unclear: it stays `test-defect` and you ask the user; never send
-it to the debug command again before the user answers. Record each answer to a `test-defect`
+it to the debug command again before the user answers. In `--auto` or a non-interactive run
+you never answer this question yourself (adopting a recommendation is not an answer here): the
+failure stays `test-defect`, nothing is written to Clarifications, and the run stops as the
+handoff says. Record each user answer to a `test-defect`
 question (a spec decision, how to test a `MISSING` scenario) in `spec.md` ›
 `## Clarifications` / `## Esclarecimentos` as `{{SKILL:redevkit-clarify}}` step 6 does; every
 later run follows it and never asks it again: a test that contradicts the answer is corrected

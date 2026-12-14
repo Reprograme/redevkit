@@ -76,6 +76,7 @@ if ("content" in HTMLCanvasElement.prototype) {
 // `mvp`: the column-major 4x4 the quad (-0.5 to 0.5 in model space) is drawn with.
 function computeCanvasTransform(canvas, el, mvp) {
   const [w, h] = [el.offsetWidth, el.offsetHeight];
+  if (!w || !h) return null; // zero-size (hidden): clearElementGeometry(el) instead
   const [cw, ch] = [canvas.clientWidth, canvas.clientHeight];
   // DOMMatrix methods multiply on the right: the last call applies to the point first.
   const normalize = new DOMMatrix().scale(1 / w, -1 / h, 1 / h).translate(-w / 2, -h / 2);

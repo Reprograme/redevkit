@@ -3,9 +3,10 @@
 
 Manifests are found with one directory walk under the shared exclusion policy
 (``audit_common.PathFilter``; node_modules is never entered). A package.json
-without dependencies needs no lock file, and a workspace package is covered by
-a lock file in any parent directory inside the project. With no manifest the
-audit is SKIPPED.
+without dependencies, or a pyproject.toml that only configures tools, needs no
+lock file, and a workspace package (npm, Cargo, uv, ...) is covered by a lock
+file in any parent directory inside the project. With no manifest the audit is
+SKIPPED.
 """
 from __future__ import annotations
 
@@ -21,6 +22,7 @@ sys.dont_write_bytecode = True  # importing the shared helper must not leave __p
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 from audit_common import PathFilter, add_exclusion_arguments, path_filter_from_args  # noqa: E402
+from security_scan import _python_has_dependencies  # noqa: E402  (the same rule as the security scan)
 
 EXIT_PASS, EXIT_FAIL, EXIT_USAGE, EXIT_SKIPPED = 0, 1, 2, 3
 SEVERITY = {"none": 99, "low": 1, "medium": 2, "high": 3, "critical": 4}
@@ -42,11 +44,11 @@ def iter_named_files(root: Path, names: set, path_filter: Optional[PathFilter] =
             yield path
 
 
-def _lock_files(package_dir: Path, root: Path) -> list[str]:
+def _lock_files(package_dir: Path, root: Path, names: Sequence[str] = JS_LOCK_FILES) -> list[str]:
     """Lock files next to the manifest, else in the nearest parent inside the project (workspaces)."""
     folder = package_dir
     while True:
-        locks = [name for name in JS_LOCK_FILES if (folder / name).exists()]
+        locks = [name for name in names if (folder / name).exists()]
         if locks or folder == root or root not in folder.parents:
             return locks
         folder = folder.parent
@@ -76,7 +78,7 @@ def analyze_package_json(path: Path, root: Path, findings: list[dict[str, Any]])
         normalized = spec.strip().lower()
         if normalized in {"*", "latest", "next"}:
             add(findings, "high", "Unbounded dependency version", path.relative_to(root), f"{name}: {spec}")
-        elif normalized.startswith(("http://", "https://", "git://", "git+http://")):
+        elif normalized.startswith(("http://", "https://", "git://", "git+http://", "git+https://", "git+ssh://")):
             add(findings, "high", "Dependency fetched from mutable remote", path.relative_to(root), f"{name}: {spec}")
         elif normalized.startswith("github:") and "#" not in normalized:
             add(findings, "medium", "GitHub dependency is not pinned to a ref", path.relative_to(root), f"{name}: {spec}")
@@ -136,7 +138,9 @@ def analyze(root: Path, path_filter: Optional[PathFilter] = None) -> dict[str, A
     ):
         for path in (p for p in named if p.name == manifest):
             other_manifests += 1
-            present = [name for name in locks if (path.parent / name).exists()]
+            if manifest == "pyproject.toml" and not _python_has_dependencies(path.parent):
+                continue  # it only configures tools (ruff, pytest, ...): nothing to lock
+            present = _lock_files(path.parent, root, locks)  # a workspace member uses the root lock file
             if not present:
                 add(findings, "medium", f"No recognized {ecosystem} lock/resolution file", path.relative_to(root), f"Expected one of: {', '.join(locks)}")
 
@@ -171,8 +175,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         parser.error(f"Project directory does not exist: {root}")
     report = analyze(root, path_filter_from_args(root, args))
     if not report["manifest_count"]:
-        print(f"Dependency Analysis: {root}")
-        print("SKIPPED (no dependency manifest found)")
+        reason = "no dependency manifest found"
+        if args.output == "json":  # one JSON object; its "verdict" is the SKIPPED line
+            report.update({"status": "skipped", "reason": reason, "verdict": f"SKIPPED ({reason})"})
+            print(json.dumps(report, indent=2, ensure_ascii=False))
+        else:
+            print(f"Dependency Analysis: {root}")
+            print(f"SKIPPED ({reason})")
         return EXIT_SKIPPED
     if args.output == "json":
         print(json.dumps(report, indent=2, ensure_ascii=False))

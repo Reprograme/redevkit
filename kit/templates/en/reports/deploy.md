@@ -14,7 +14,7 @@ type: deploy
 
 <!--
 Never write secrets (tokens, passwords, keys, connection strings) in this file.
-Keep these tokens in English: PASS, FAIL, SKIPPED, OK, BLOCKED, OVERRIDDEN, succeeded,
+Keep these tokens in English: PASS, FAIL, SKIPPED, OK, BLOCKED, OVERRIDDEN, n/a, succeeded,
 failed, rolled-back, aborted, clean, dirty.
 -->
 
@@ -30,7 +30,7 @@ failed, rolled-back, aborted, clean, dirty.
 | Commit (HEAD) | `[SHA]` | `[SHA]` | — |
 | Working tree | [clean / dirty] | [clean / dirty] | — |
 
-- **Precondition status**: OK / BLOCKED / OVERRIDDEN
+- **Precondition status**: OK / BLOCKED / OVERRIDDEN / n/a (rollback)
 - **Override reason**: [required when OVERRIDDEN, written in the user's words; otherwise none]
 
 <!--
@@ -39,6 +39,8 @@ definition). The reference is the latest verify of the active feature, never a t
 BLOCKED when there is no verify run, when it is not converged+verified, when a test run after
 the one it used is FAIL (even on the same code), when a feature is still Unverified, when the Tree fingerprint differs (the code changed after it) or when the
 code state cannot be computed. Commit and working tree are context only.
+A `--rollback` run restores an earlier artifact, not the current code: it skips this check,
+writes `n/a (rollback)` as the status and leaves the rows above as `—`; G6 and G4 still apply.
 -->
 
 ## Deploy plan

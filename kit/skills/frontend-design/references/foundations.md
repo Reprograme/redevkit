@@ -54,14 +54,14 @@ Unless the design read picks a real design system (Section 2.A), these are the d
   - **INTERACTIVITY ISOLATION:** Any component using Motion, scroll listeners, or pointer physics MUST be an isolated leaf with `'use client'` at the top. Server Components render static layouts only.
 - **Styling:** **Tailwind v4** (default). Tailwind v3 only if the existing project demands it.
   - For v4: do NOT use `tailwindcss` plugin in `postcss.config.js`. Use `@tailwindcss/postcss` or the Vite plugin.
-- **Animation:** **Motion** (the library formerly known as Framer Motion). Import from `motion/react` (`import { motion } from "motion/react"`). The `framer-motion` package still works as a legacy alias - prefer `motion/react` in new code.
+- **Animation:** **Motion** when `DESIGN.md` or `plan.md` lists it (Section 5); otherwise the native platform path. Motion is the library formerly known as Framer Motion. Import from `motion/react` (`import { motion } from "motion/react"`). The `framer-motion` package still works as a legacy alias - prefer `motion/react` in new code.
 - **Fonts:** Always use `next/font` (Next.js) or self-host with `@font-face` + `font-display: swap`. Never link Google Fonts via `<link>` in production. The swap jump shrinks with a fallback `@font-face` tuned with `size-adjust`, or a numeric `font-size-adjust` ([type-rendering](type-rendering.md)).
 
 ### 3.B State
 
 - Local `useState` / `useReducer` for isolated UI.
 - Global state ONLY for deep prop-drilling avoidance - Zustand, Jotai, or React context.
-- **NEVER** use `useState` to track continuous values driven by user input (mouse position, scroll progress, pointer physics, magnetic hover). Use Motion's `useMotionValue` / `useTransform` / `useScroll`. `useState` re-renders the React tree on every change and collapses on mobile.
+- **NEVER** use `useState` to track continuous values driven by user input (mouse position, scroll progress, pointer physics, magnetic hover). With Motion in the plan, use its `useMotionValue` / `useTransform` / `useScroll`; without it, CSS scroll-driven animations or custom properties written from the handler ([platform-motion](platform-motion.md) › Pointer Spotlight). `useState` re-renders the React tree on every change and collapses on mobile.
 
 ### 3.C Icons
 
@@ -87,7 +87,7 @@ Discouraged by default in code, markup, and visible text. Replace symbols with i
 - Standardize breakpoints (`sm 640`, `md 768`, `lg 1024`, `xl 1280`, `2xl 1536`).
 - Contain page layouts using `max-w-[1400px] mx-auto` or `max-w-7xl`.
 - **Viewport Stability:** NEVER use `h-screen` for full-height Hero sections. ALWAYS use `min-h-[100dvh]` to prevent layout jumping on mobile (iOS Safari address bar).
-- **Grid over Flex-Math:** NEVER use complex flexbox percentage math (`w-[calc(33%-1rem)]`). ALWAYS use CSS Grid (`grid grid-cols-1 md:grid-cols-3 gap-6`).
+- **Grid over Flex-Math:** NEVER use complex flexbox percentage math (`w-[calc(33%-1rem)]`). ALWAYS use CSS Grid (`grid grid-cols-1 md:grid-cols-[2fr_1fr] gap-6`).
 
 ### 3.F Dependency Verification (mandatory)
 

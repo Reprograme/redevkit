@@ -32,15 +32,15 @@ The graph finds nodes with **no incoming edges** — no callers, no importers, n
 ```bash
 # Surfaces functions/classes that are candidates for removal
 # Useful on mature codebases to reduce cruft
+code-review-graph dead-code
 ```
 
 ### 4. Refactoring Preview
 
-```bash
-code-review-graph rename preview --from OldClassName --to NewClassName
-```
+Rename preview is an MCP tool, not a CLI command: the agent calls `refactor_tool` (rename
+mode) to preview and `apply_refactor_tool` to apply a previewed change.
 
-Shows every file affected by a rename, and flags edge cases (dynamic string references that static analysis can't catch).
+The preview shows every file affected by a rename, and flags edge cases (dynamic string references that static analysis can't catch).
 
 ### 5. Architecture Visualization
 
@@ -81,7 +81,7 @@ Generates markdown wiki of codebase structure — every module, its public API, 
 
 | Tool | Approach | Pros | Cons | Best For |
 |------|----------|------|------|----------|
-| **code-review-graph** | Tree-sitter + SQLite | Fast, 19 languages, local, no deps | Static analysis only | General use, large codebases |
+| **code-review-graph** | Tree-sitter + SQLite | Fast, many languages, local, no deps | Static analysis only | General use, large codebases |
 | **Claudette** | Go rewrite | Single binary, no Python | Fewer languages, simpler | Python-averse teams |
 | **Serena** | LSP-based | Deep semantic precision, type resolution | Heavy setup, slower | Polymorphism-heavy codebases |
 | **code-graph-rag** | RAG + vector search | Natural language queries | Complex setup | Codebase exploration |

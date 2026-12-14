@@ -100,7 +100,7 @@ redevkit init my-app
 | --- | --- |
 | Check the latest published version | `redevkit version --check` or `npm view redevkit version` |
 | Update the global CLI | `npm install -g redevkit@latest` |
-| Run a specific version without installing | `npx redevkit@1.1.0 init --here` |
+| Run a specific version without installing | `npx redevkit@1.5.0 init --here` |
 | Remove the global CLI | `npm uninstall -g redevkit` |
 
 Updating the CLI does not change your projects; run `redevkit update` in each one (see
@@ -178,13 +178,14 @@ which then follows the same pipeline.
 `redevkit-test` tests only the active spec, so you can move on to a new `redevkit-plan` as
 soon as it is green; `redevkit-verify` runs the whole suite plus convergence, execution and
 audits, and only its `converged+verified` opens the deploy. A feature you leave without a
-verify goes to the Unverified list, and the next verify covers it.
+verify goes to the Unverified list (unless its plan was never approved), and the next verify
+covers it.
 
 With `--auto`, the chain runs on its own: new → plan → create/enhance → test → verify. A red
 test goes where its failure class says: a bug goes to debug and back to the test (spec loop),
-behavior that was not built goes back to create, and an environment problem or a blocked task
-stops the chain. A failed verify goes to debug and back to the verify (global loop). It always
-stops at the gates, and deploy is never part of the chain:
+behavior that was not built goes back to create, and an environment problem, a blocked task or
+a wrong test that needs your answer stops the chain. A failed verify goes to debug and back to
+the verify (global loop). It always stops at the gates, and deploy is never part of the chain:
 
 | Gate | When the chain stops |
 | --- | --- |
@@ -232,6 +233,7 @@ Artifacts created while you work:
 | Bugs | `.redevkit/bugs/<slug>/{assessment,fix,test}.md` |
 | Idea assessments | `.redevkit/assessments/<slug>/{intake,research,definition,shape,decision}.md` |
 | Deploy reports | `.redevkit/deploys/YYYY-MM-DD-<environment>.md` |
+| Post-quantum audits | `specs/NNN-name/pqc-audit.md`, or `.redevkit/post-quantum/YYYY-MM-DD-audit.md` when parked |
 | Memory and constitution | `.redevkit/memory/` |
 | Visual source of truth | `DESIGN.md` at the project root |
 | Your own instructions | `AGENTS.md`, outside the `REDEVKIT` block |
@@ -246,7 +248,7 @@ Files the CLI installs:
 | `.redevkit/manifest.json` | Installed version, targets, language and file hashes |
 | `.redevkit/templates/` | Templates in the chosen language; files in `.redevkit/templates/overrides/` take precedence |
 | `.redevkit/audits/` | Optional Python audits |
-| `.redevkit/.gitignore` | Ignores `backups/`, `tmp/` and `conflicts/` |
+| `.redevkit/.gitignore` | Ignores `backups/`, `tmp/`, `conflicts/` and `redevkit.lock` |
 
 ## Project memory
 
@@ -311,7 +313,7 @@ Project trust:
   command reports on the development work.
 - Messages follow the manifest language; `doctor` findings and some technical warnings are in
   English.
-- Exit codes: `0` success, `1` error, `2` usage error, `130` interrupted (Ctrl+C).
+- Exit codes: `0` success, `1` error, `2` usage error, `130` interrupted (Ctrl+C), `143` terminated (SIGTERM, for example a CI timeout or `kill`).
 
 ## Updating and recovery
 
@@ -332,9 +334,10 @@ version goes to `.redevkit/conflicts/<id>/`. Line endings are not a change: a ch
 rewrites the files with CRLF (`core.autocrlf=true`) is not reported as modified.
 
 A managed file you deleted stays deleted: `update` says how many are missing and
-`redevkit update --restore` (or `init --force`) brings them back without touching the files
-you changed. `redevkit doctor` reports a missing pipeline file (a `redevkit-*` skill, an audit
-or a template) as an error, and a missing knowledge skill or persona as a warning.
+`redevkit update --restore` brings them back without touching the files you changed
+(`init --force` brings them back too, but also overwrites conflicting files, after a backup).
+`redevkit doctor` reports a missing pipeline file (a `redevkit-*` skill, an audit or a
+template) as an error, and a missing knowledge skill or persona as a warning.
 
 `init`, `update`, `target` and `uninstall` back up the files they change to
 `.redevkit/backups/<id>/`:

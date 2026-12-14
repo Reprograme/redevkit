@@ -46,7 +46,7 @@ Web Debugging:      Mobile Debugging:
 | Tool | Purpose | Best For |
 |------|---------|----------|
 | **Reactotron** | State/API/Redux | JS side debugging |
-| **React Native DevTools** | Console/Network/Components/Profiler | Default debugger (RN 0.76+) |
+| **React Native DevTools** | Console/Components/Profiler (Network panel in recent releases) | Default debugger (RN 0.76+) |
 | **Expo Tools** | Element inspector | Quick UI checks |
 
 ### 🛠️ Native Layer (The Deep Dive)
@@ -74,7 +74,7 @@ Web Debugging:      Mobile Debugging:
 - **Cause:** Native module failure, memory OOM, permission usage without declaration.
 - **Tools:**
   - **Android:** `adb logcat *:E` (Filter for Errors)
-  - **iOS:** Open Xcode → Window → Devices → View Device Logs
+  - **iOS:** Console.app with the device selected (live logs); Xcode → Window → Organizer → Crashes (crash reports)
 
 > **💡 Pro Tip:** If app crashes immediately on launch, it's almost 100% a native configuration issue (Info.plist, AndroidManifest.xml).
 
@@ -109,7 +109,7 @@ Web Debugging:      Mobile Debugging:
 ### Android
 
 - **Gradle Sync Fail:** Usually Java version mismatch or duplicate classes.
-- **Emulator Network:** Emulator `localhost` is `10.0.2.2`, NOT `127.0.0.1`.
+- **Emulator Network:** Reach the host machine's `localhost` at `10.0.2.2`; `127.0.0.1` is the emulator itself.
 - **Cached Builds:** `./gradlew clean` is your best friend.
 
 ### iOS

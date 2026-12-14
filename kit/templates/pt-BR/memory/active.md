@@ -9,7 +9,7 @@ updated: "YYYY-MM-DD"
 ## Feature ativa
 
 - Feature: [specs/NNN-nome ou nenhuma]
-- Fase: [specify | plan approved | implementation | test | debug | verify | deploy]
+- Phase: [specify | plan approved | implementation | test | debug | verify | deploy]
 - Plan approved: [AAAA-MM-DD | no]
 - Branch: [nome da branch ou nenhuma]
 

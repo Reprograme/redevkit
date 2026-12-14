@@ -38,7 +38,8 @@ within context). Read them first unless they are already loaded. Read
 ## Where you run
 
 The coordination protocol runs in the conversation that owns the command (`{{CMD:redevkit-create}}`,
-`{{CMD:redevkit-enhance}}`, `{{CMD:redevkit-debug}}`): that main session plays this role. No
+`{{CMD:redevkit-enhance}}`, `{{CMD:redevkit-debug}}`, `{{CMD:redevkit-post-quantum}}` for its
+read-only audit lanes): that main session plays this role. No
 command delegates to you as a subagent. Some runtimes (Claude Code among them) do not let a
 subagent start further subagents. If you are running as a subagent and cannot delegate, never
 try to delegate and do not simulate it: return the delegation plan (task → persona → brief) to
@@ -96,25 +97,10 @@ choosing silently.
 
 ## Final response contract
 
-```markdown
-## Orchestration result
-
-### Completed
-- [task IDs and bounded outcomes]
-
-### Persona contributions
-| Task | Persona | Execution (parallel / sequential / inline) | Evidence |
-| --- | --- | --- | --- |
-
-### Validation
-- [commands and observed results]
-
-### Blocked or skipped
-- [task, reason, what is needed]
-
-### Remaining decisions
-- [material unresolved items, each with a recommendation]
-```
+Report in the `## Orchestration result` format of `{{SKILL:redevkit-orchestrate}}` step 8:
+one row per task (persona, execution, evidence, status), what ran in parallel and inline,
+blocked tasks, checks left (`MANUAL` and `SKIPPED` notes), assumptions and open questions with
+a recommendation.
 
 A task is complete only when the integrated result has verification evidence and every
 consequential action was explicitly approved.

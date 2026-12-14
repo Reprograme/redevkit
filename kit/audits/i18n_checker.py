@@ -4,7 +4,9 @@
 Locale files are recognised in nested layouts (``locales/en/common.json``) and
 in flat layouts (``locales/en.json``, ``messages/pt-BR.json``): the language is
 taken from the file name when the name is a locale code, otherwise from the
-parent directory. Locale JSON is read as UTF-8 with or without a BOM.
+parent directory. A JSON that is not part of a locale layout (``data/id.json``,
+``locales/config.json`` next to ``locales/en.json``) is not a language (see
+``find_locale_files``). Locale JSON is read as UTF-8 with or without a BOM.
 
 Paths follow the shared exclusion policy (``audit_common.PathFilter``) plus
 test and spec folders.
@@ -26,7 +28,7 @@ from audit_common import PathFilter, add_exclusion_arguments, path_filter_from_a
 EXIT_PASS, EXIT_FAIL, EXIT_USAGE, EXIT_SKIPPED = 0, 1, 2, 3
 
 # i18n-specific directories, on top of the shared exclusion defaults.
-SKIP_DIRS = {"tests", "test", "spec", "specs"}
+SKIP_DIRS = {"tests", "test", "__tests__", "spec", "specs"}
 LOCALE_DIRS = {"locales", "locale", "translations", "lang", "langs", "i18n", "messages", "l10n"}
 
 # ISO 639-1 language codes plus a few common ISO 639-3 codes used by i18n libraries.
@@ -104,15 +106,35 @@ def walk_files(root: Path, path_filter: Optional[PathFilter] = None):
 
 
 def find_locale_files(root: Path, path_filter: Optional[PathFilter] = None) -> List[Path]:
+    """Locale files: ``.po`` files and the JSON files of a locale layout.
+
+    * A JSON named as a locale code (``en.json``) counts inside a locale folder (``locales/``, ``i18n/``...)
+      or next to another locale-named JSON; a lone ``data/id.json`` or ``ast.json`` is data, not a language.
+    * Inside a locale folder, a JSON whose folder is a locale code (``locales/en/common.json``) counts.
+    * Any other JSON of a locale folder counts only when that folder has no locale layout; next to
+      ``en.json`` or ``en/``, a ``config.json`` is not a language.
+    """
     found = set()
+    candidates: List[Tuple[Path, bool]] = []
     for path in walk_files(root, path_filter):
         if path.suffix == ".po":
             found.add(path)
-            continue
-        if path.suffix != ".json":
-            continue
-        parts = {part.lower() for part in path.relative_to(root).parts[:-1]}
-        if parts & LOCALE_DIRS or is_locale_code(path.stem):
+        elif path.suffix == ".json":
+            parts = {part.lower() for part in path.relative_to(root).parts[:-1]}
+            candidates.append((path, bool(parts & LOCALE_DIRS)))
+    locale_named: Dict[Path, int] = {}  # folder -> how many locale-named JSON files it holds
+    nested: set = set()  # folders with a locale-named subfolder holding JSON (locales/en/...)
+    for path, _ in candidates:
+        if is_locale_code(path.stem):
+            locale_named[path.parent] = locale_named.get(path.parent, 0) + 1
+        if is_locale_code(path.parent.name):
+            nested.add(path.parent.parent)
+    for path, in_locale_dir in candidates:
+        if is_locale_code(path.stem):
+            if in_locale_dir or locale_named[path.parent] >= 2:
+                found.add(path)
+        elif in_locale_dir and (is_locale_code(path.parent.name)
+                                or (path.parent not in locale_named and path.parent not in nested)):
             found.add(path)
     return sorted(found)
 
@@ -211,7 +233,6 @@ def check_hardcoded_strings(root: Path, code_files: list[Path], enforce: bool) -
         has_i18n = any(pattern.search(content) for pattern in I18N_PATTERNS)
         if has_i18n:
             files_using_i18n += 1
-        if has_i18n:
             continue
         file_type = CODE_TYPES[path.suffix.lower()]
         for pattern in HARDCODED_PATTERNS[file_type]:

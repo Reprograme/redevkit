@@ -88,7 +88,7 @@ the command.
 
 Poll every 2 seconds for up to 60 seconds:
 `curl -s -o /dev/null -w "%{http_code}" http://localhost:<port>/` (on Windows PowerShell use
-`curl.exe` and `-o NUL`). Healthy = any HTTP status below 500.
+`curl.exe` and `-o NUL`). Healthy = any HTTP status below 500; `000` means no answer yet.
 
 Report the URL (`http://localhost:<port>`), the framework, the log path and how to stop it.
 Unhealthy: show the last 30 lines of the log and stop the process you started.
@@ -109,7 +109,10 @@ these checks.
 
 Stop the process tree recorded in `.redevkit/tmp/preview.pid` — Windows:
 `taskkill /PID <pid> /T /F`; macOS and Linux: `pkill -TERM -P <pid>; kill <pid>`. Then
-confirm the port is free and delete the pid file. Stopping a process this command did not
+confirm the port is free and delete the pid file. `pkill -P` reaches direct children only:
+when the port is still in use, stop the process listening on it
+(`lsof -t -iTCP:<port> -sTCP:LISTEN`) when its command line is the dev command this command
+started; otherwise it is a process this command did not start (below). Stopping a process this command did not
 start (found only by port) needs explicit confirmation (G4). If the sandbox or the OS refuses
 the stop (access denied), keep the pid file, report that the server is still running at its
 URL and give the user the exact stop command to run.

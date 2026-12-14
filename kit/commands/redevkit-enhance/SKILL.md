@@ -56,7 +56,9 @@ project). Warn about each conflict and ask how to proceed before going on.
 ### 2. Locate the feature and draft the delta
 
 Search `specs/` for the feature the change belongs to (spec titles, user stories, paths in
-`tasks.md`, the active feature in `active.md`).
+`tasks.md`, the active feature in `active.md`). When the delta and the tasks of this change
+are already written and wait for approval (an earlier non-interactive run ended at step 4),
+go to step 4 with them; never draft them again.
 
 - **Feature exists:** draft a dated section in its `spec.md` —
   `## Enhancements` › `### YYYY-MM-DD — <title>` with changed or added requirements,
@@ -67,7 +69,9 @@ Search `specs/` for the feature the change belongs to (spec titles, user stories
   `## Melhorias` › `### AAAA-MM-DD — <título>` and `## Fase N: Melhoria AAAA-MM-DD`. If that
   feature is not the active one, make it active in `active.md` (`- Feature:`, which also
   starts new loop lines and moves the previous feature to the Unverified list as
-  `{{SKILLDIR:redevkit-test}}/references/loops.md` defines).
+  `{{SKILLDIR:redevkit-test}}/references/loops.md` defines, judged on the previous feature's
+  `- Plan approved:` line), then set `- Plan approved: no` until step 4: the date on that
+  line belonged to the previous feature.
 - **No feature (D55):** create a lightweight spec with the light mode of
   `{{SKILL:redevkit-specify}}` (next `NNN`, template, only what the change needs: summary, the
   change's user story, acceptance scenarios, requirements delta, assumptions). Tasks follow `{{SKILL:redevkit-tasks}}` for the change only.
@@ -100,10 +104,14 @@ the tasks to append, risks and scope. Ask for approval (approve (Recommended) or
 changes). This approval stands in for G2 (for an existing feature and for a lightweight spec),
 so it is never adopted as an assumption: the run stops here even in `--auto`. Only the user
 approves: in the answer, or in this command's input when the user wrote it there ("I approve
-the change plan"). In a non-interactive run without that approval, write the delta and the
-tasks, keep `- Plan approved: no`, implement nothing and end the run reporting that approval
-is pending. On approval, write the delta and the tasks to the files and set `active.md` ›
-`- Plan approved: YYYY-MM-DD`.
+the change plan"). A delta written without that approval always leaves `- Plan approved: no`
+in `active.md`: when the line holds a date (an existing feature approved earlier), set it to
+`no` before writing, as the plan command does for a revision, so the create command never
+runs tasks nobody approved. In a non-interactive run without that approval, write the delta
+and the tasks, keep `- Plan approved: no`, implement nothing and end the run reporting that
+approval is pending. On approval, write the delta and the tasks to the files and set
+`active.md` › `- Plan approved: YYYY-MM-DD` (and, for a lightweight spec, `status: approved`
+in the front matter of its `spec.md`).
 
 ### 5. Implement
 
@@ -116,12 +124,15 @@ criterion was observed. Destructive or irreversible actions need confirmation (G
 ### 6. Light verification (D25)
 
 On the changed files, with evidence: build or type check, the touched and new tests, lint.
-Fix failures caused by this change; record the rest in `active.md` › Known issues.
+Fix failures caused by this change, within the retry budget of
+`{{SKILL:redevkit-orchestrate}}`; record the rest, and any still failing after it, in
+`active.md` › Known issues.
 
 ## Gates that apply
 
 | Gate | Where |
 | --- | --- |
+| G2 | Step 4, the approval of the change plan stands in for it |
 | G3 | Step 4 or 5, the change violates the constitution |
 | G4 | Step 5, deleting files or data, migrations that drop data, any irreversible action |
 
@@ -149,8 +160,9 @@ result. Conflicts and risks cite the file where they were found.
 - Blocked tasks (`[!]`) → as in `{{CMD:redevkit-create}}`: resolve what they need, revise
   with `{{CMD:redevkit-plan}}` or go on to the test; never repeat this command unchanged.
 - Redirected at step 3 → `{{CMD:redevkit-plan}}` with the drafted delta.
-- Approval pending (step 4) → no handoff until the user approves; then this command again
-  (or `{{CMD:redevkit-create}}`, which implements the approved tasks).
+- Approval pending (step 4) → no handoff until the user approves; then this command again:
+  with the pending delta and tasks already written, it goes to step 4 and records the
+  approval (`{{CMD:redevkit-create}}` refuses while `- Plan approved:` says `no`).
 - `--auto`: after the approval, continue with `{{CMD:redevkit-test}}` `--auto` (a blocked task stops the chain
   with the blocked list); at step 3 the recommendation
   (plan) is adopted and the chain continues with `{{CMD:redevkit-plan}}` `--auto`.

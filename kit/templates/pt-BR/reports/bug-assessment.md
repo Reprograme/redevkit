@@ -11,7 +11,7 @@ type: bug-assessment
 - **Relatório de testes**: `specs/[NNN-nome-curto]/test-report.md`, execução [AAAA-MM-DD HH:MM], ou nenhum
 - **Bug relacionado**: `.redevkit/bugs/[SLUG-ANTERIOR]/`, ou nenhum
 - **Veredito**: [valid | likely-valid | invalid]
-- **Severidade**: [critical | high | medium | low]
+- **Severidade**: [critical | high | medium | low] — [justificativa: impacto e alcance]
 
 <!--
 Nunca grave segredos neste arquivo; oculte-os, inclusive dentro de citações.

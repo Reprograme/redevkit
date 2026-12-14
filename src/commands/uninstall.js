@@ -1,6 +1,7 @@
 // redevkit uninstall [--dry-run] [--yes]  (§10)
 // Removes managed files and managed config entries. Keeps .redevkit/memory/, specs/, DESIGN.md,
 // the AGENTS.md notes and the CLAUDE.md pointer. Locally modified managed files are kept too.
+import path from "node:path";
 import { removeAgentsBlock } from "../core/context-files.js";
 import { assertRemovable, assertWritable, exists, hashFileIfExists, readText, removeInside, resolveInside, writeInside } from "../core/fsutil.js";
 import { isYes, t } from "../core/i18n.js";
@@ -82,8 +83,8 @@ const uninstall = async (opts, log, projectDir) => {
   }
   assertRemovable(projectDir, MANIFEST_REL);
 
-  log(`${remove.length} managed file(s) to remove; ${keptModified.length} locally modified kept.`);
-  for (const f of keptModified) log(`  kept (modified): ${f}`);
+  log(t("uninstallPlan", { n: remove.length, kept: keptModified.length })); // B1: localized, like init and update
+  for (const f of keptModified) log(`  ${t("uninstallKept")}: ${f}`);
   for (const w of warnings) log(w);
   if (opts.dryRun) {
     for (const f of remove) log(`  remove ${f}`);
@@ -117,6 +118,6 @@ const uninstall = async (opts, log, projectDir) => {
   }
   removeInside(projectDir, MANIFEST_REL, { pruneParents: false });
   log(t("uninstallDone"));
-  if (backupDir) log(t("backupAt", { v: backupDir }));
+  if (backupDir) log(t("backupAt", { v: path.relative(projectDir, backupDir) })); // relative, as init and update print it (B1)
   return { removed: remove, keptModified, backupDir };
 };

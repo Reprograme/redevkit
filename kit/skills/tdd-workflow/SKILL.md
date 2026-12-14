@@ -85,7 +85,8 @@ Rules:
 
 - All tests stay green after every step.
 - Small, incremental changes.
-- Re-run the suite before moving to the next test.
+- Re-run the tests you touched before moving to the next test (light verification,
+  `{{SKILL:lint-and-validate}}`; the whole suite runs in `{{CMD:redevkit-verify}}`).
 
 ## 7. AAA Pattern
 

@@ -42,9 +42,9 @@ project-name/
 │   ├── store/           # Zustand stores
 │   └── constants/       # Colors, Theme config
 ├── assets/              # Fonts, Images
-├── global.css           # NativeWind v5 entry: @import "tailwindcss"
-├── babel.config.js      # NativeWind Babel preset
-├── metro.config.js      # withNativeWind wrapper
+├── global.css           # NativeWind v5 entry: Tailwind imports + nativewind/theme
+├── postcss.config.mjs   # @tailwindcss/postcss
+├── metro.config.js      # withNativewind wrapper
 └── app.json             # Expo Config
 ```
 
@@ -86,19 +86,24 @@ project-name/
 2. Install Core Dependencies:
 
    ```bash
-   npx expo install expo-router react-native-safe-area-context react-native-screens expo-link expo-constants expo-status-bar
+   npx expo install expo-router react-native-safe-area-context react-native-screens expo-linking expo-constants expo-status-bar
    ```
 
 3. Install NativeWind v5 (pre-release, Tailwind v4 CSS-first):
 
    ```bash
-   npm install nativewind@next tailwindcss react-native-reanimated
+   npm install --save-exact nativewind@<version> react-native-css@<version>
+   npx expo install react-native-reanimated react-native-worklets react-native-safe-area-context
+   npm install -D --save-exact tailwindcss@<version> @tailwindcss/postcss@<version> postcss
+   # v5 is on a pre-release dist-tag (npm view nativewind dist-tags); use the nativewind and
+   # react-native-css pair, and any pins, that the NativeWind v5 installation page lists
    ```
 
-4. Configure NativeWind (Babel, Metro & CSS):
-   - Add the preset to `babel.config.js`: `presets: [["babel-preset-expo", { jsxImportSource: "nativewind" }], "nativewind/babel"]`.
-   - Wrap Metro: `withNativeWind(config, { input: './global.css' })` in `metro.config.js`.
-   - Create `global.css` with `@import "tailwindcss";` (theme via `@theme`, no `tailwind.config.js`).
+4. Configure NativeWind (Babel, Metro, PostCSS & CSS):
+   - Babel: keep `babel-preset-expo` only (v5 has no NativeWind Babel preset and no `jsxImportSource`).
+   - Wrap Metro: `module.exports = withNativewind(getDefaultConfig(__dirname))`, with `withNativewind` from `nativewind/metro`.
+   - `postcss.config.mjs`: `export default { plugins: { "@tailwindcss/postcss": {} } }`.
+   - Create `global.css` with `@import "tailwindcss/theme.css" layer(theme);`, `@import "tailwindcss/preflight.css" layer(base);`, `@import "tailwindcss/utilities.css";` (unlayered) and `@import "nativewind/theme";` (theme via `@theme`, no `tailwind.config.js`).
    - Import `global.css` in `src/app/_layout.tsx`.
 
 5. Run Project:
@@ -112,7 +117,7 @@ project-name/
 
 ## Best Practices (Updated)
 
-- **New Architecture**: Ensure `newArchEnabled: true` in `app.json` to leverage TurboModules and Fabric Renderer.
+- **New Architecture**: Always on (SDK 55+ removed the legacy architecture and the `newArchEnabled` option); check that each native library supports it.
 - **Typed Routes**: Use Expo Router's "Typed Routes" feature for type-safe routing (e.g., `router.push('/path')`).
 - **React 19**: Reduce usage of `useMemo` or `useCallback` thanks to React Compiler (if enabled).
 - **Components**: Build UI primitives (Box, Text) with NativeWind className for reusability.

@@ -18,16 +18,38 @@ const unquote = (raw) => {
 };
 
 const stripComment = (v) => {
-  // Remove ` # comment` outside quotes.
+  // Remove ` # comment` outside quotes. Inside "...", a backslash escapes the next character, so
+  // "C:\\" closes the string (M10).
   let inS = false;
   let inD = false;
   for (let i = 0; i < v.length; i += 1) {
     const c = v[i];
-    if (c === "'" && !inD) inS = !inS;
-    else if (c === '"' && !inS && v[i - 1] !== "\\") inD = !inD;
+    if (inD && c === "\\") i += 1;
+    else if (c === "'" && !inD) inS = !inS;
+    else if (c === '"' && !inS) inD = !inD;
     else if (c === "#" && !inS && !inD && (i === 0 || /\s/.test(v[i - 1]))) return v.slice(0, i).trimEnd();
   }
   return v;
+};
+
+/** Split a flow list's inner text on the commas outside quotes (M10: ["a, b", c] has two items). */
+const splitFlow = (inner) => {
+  const out = [];
+  let start = 0;
+  let quote = null;
+  for (let i = 0; i < inner.length; i += 1) {
+    const c = inner[i];
+    if (quote) {
+      if (c === "\\" && quote === '"') i += 1;
+      else if (c === quote) quote = null;
+    } else if (c === '"' || c === "'") quote = c;
+    else if (c === ",") {
+      out.push(inner.slice(start, i));
+      start = i + 1;
+    }
+  }
+  out.push(inner.slice(start));
+  return out;
 };
 
 const scalar = (raw) => {
@@ -36,8 +58,9 @@ const scalar = (raw) => {
   if (v.startsWith("[") && v.endsWith("]")) {
     const inner = v.slice(1, -1).trim();
     if (!inner) return [];
-    return inner.split(",").map((s) => unquote(s)).filter((s) => s !== "");
+    return splitFlow(inner).map((s) => unquote(s)).filter((s) => s !== "");
   }
+  if (v === "{}") return {};
   if (v === "true") return true;
   if (v === "false") return false;
   if (v === "null" || v === "~") return null;
@@ -91,19 +114,23 @@ export const parseFrontmatter = (text) => {
       currentKey = null;
       continue;
     }
-    const [, key, rest = ""] = m;
+    const [, key, raw = ""] = m;
     if (Object.prototype.hasOwnProperty.call(data, key)) errors.push(`line ${i + 1}: duplicate key "${key}"`);
-    if (rest.trim() === "" || rest.trim() === "|" || rest.trim() === ">") {
-      data[key] = rest.trim() === "" ? null : "";
+    // M10: "key:  # note" opens a map or list like "key:"; "|-", "|+", ">-", ">+" are block scalars
+    // too (the chomping indicator is accepted; the value is trimmed at the end either way).
+    const rest = stripComment(raw).trim();
+    const blockScalar = /^[|>][-+]?$/.test(rest);
+    if (rest === "" || blockScalar) {
+      data[key] = rest === "" ? null : "";
       currentKey = key;
-      if (rest.trim() === "|" || rest.trim() === ">") {
+      if (blockScalar) {
         // Block scalar: collect indented lines verbatim.
         const block = [];
         while (i + 1 < end && (/^\s+/.test(lines[i + 1]) || lines[i + 1].trim() === "")) {
           i += 1;
           block.push(lines[i].replace(/^\s{2}/, ""));
         }
-        data[key] = rest.trim() === "|" ? block.join("\n").trimEnd() : block.join(" ").replace(/\s+/g, " ").trim();
+        data[key] = rest.startsWith("|") ? block.join("\n").trimEnd() : block.join(" ").replace(/\s+/g, " ").trim();
         currentKey = null;
       }
     } else {
@@ -122,7 +149,7 @@ export const asList = (value) => {
   return String(value).split(",").map((s) => s.trim()).filter(Boolean);
 };
 
-const PLAIN_SAFE = /^[A-Za-z0-9_./(][^\n]*$/;
+const PLAIN_SAFE = /^[A-Za-z0-9_./(][^\n\r]*$/; // a CR is a line break in YAML: quote it (M10)
 
 /** Quote a YAML scalar only when needed. */
 export const yamlScalar = (value) => {
@@ -142,7 +169,9 @@ export const stringifyFrontmatter = (pairs) => {
   const out = ["---"];
   for (const [key, value] of pairs) {
     if (value === undefined || value === null) continue;
-    if (Array.isArray(value)) {
+    if (Array.isArray(value) && value.length === 0) out.push(`${key}: []`); // M10: "key:" alone reads back as null
+    else if (typeof value === "object" && !Array.isArray(value) && Object.keys(value).length === 0) out.push(`${key}: {}`);
+    else if (Array.isArray(value)) {
       out.push(`${key}:`);
       for (const item of value) out.push(`  - ${yamlScalar(item)}`);
     } else if (typeof value === "object") {

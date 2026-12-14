@@ -14,7 +14,7 @@ in phase 3, following the write policy (deletions need confirmation).
 | Type values | Core files: `MEMORY.md` → `index`, `constitution.md` → `constitution`, `project.md` → `project`, `system.md` → `system`, `tech.md` → `tech`, `active.md` → `active`, `changelog.md` → `changelog`, `user.md` → `user`. `topics/*.md`: `user`, `feedback`, `project` or `reference` | Set the right value |
 | Index size (error) | `MEMORY.md` has at most 256 lines | Merge entries, move detail into topics (**prune**) |
 | File size (warning) | Every other `.md` outside `archive/` has at most 256 lines; `changelog.md` at most 512 | Consolidate the file, or rotate `changelog.md` into `archive/changelog-YYYY-MM.md` (**prune**) |
-| Index links | Every entry target (`→ file.md`) exists, relative to `.redevkit/memory/` | Correct the path; if the target is gone, ask before removing the line |
+| Index links | Every entry target (`→ file.md`) exists, relative to `.redevkit/memory/` or, for a target outside it, from the project root (`specs/NNN-name/spec.md`) | Correct the path; if the target is gone, ask before removing the line |
 | Invariants | `system.md` has the heading `## Invariants` when `lang` in `.redevkit/manifest.json` is `en`, or `## Invariantes` when it is `pt-BR` | Restore the heading; an empty section is valid |
 | Active feature | When `active.md` › Active feature names `specs/NNN-name`, that directory exists | Point to the real feature, or set none, and report it |
 | Secrets | No basic secret pattern in any file, `archive/` included | Report at once, propose the redaction (a deletion, so ask) and recommend rotating the secret: git history keeps it |

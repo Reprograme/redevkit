@@ -183,7 +183,8 @@ verify is not `converged+verified` on the current code.
   that feature: they go to `{{CMD:redevkit-enhance}}`, never to a second spec. When the PQC
   feature is not the active one (it is on `- Unverified:`) and the active feature has work in
   progress, ask: enhance it later (Recommended; the delta waits in `pqc-audit.md`) or now (the
-  enhance makes it active and the current feature goes to `- Unverified:`). Non-interactive:
+  enhance makes it active and the current feature goes to `- Unverified:` by the rules of
+  `{{SKILLDIR:redevkit-test}}/references/loops.md` § Unverified). Non-interactive:
   later. No new finding → no spec change.
 - **Finished PQC feature** (step 1): this run is a new wave. It follows the first two cases
   above (open now, or park), and its "Delta from the previous run" compares with the last run

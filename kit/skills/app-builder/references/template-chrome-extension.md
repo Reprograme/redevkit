@@ -85,7 +85,7 @@ project-name/
 ## Best Practices
 
 - Use type-safe messaging
-- Wrap Chrome APIs in promises
+- Use the promise form of Chrome APIs (MV3 returns promises; no callback wrappers)
 - MV3 background is an ephemeral service worker — persist state in `chrome.storage`, not module globals; use event listeners + alarms, not long-lived timers
 - Minimize permissions
 - Scope content-script styles to avoid host-page bleed

@@ -319,9 +319,11 @@ let cookieCache: Record<string, string> | null = null
 
 function getCookie(name: string) {
   if (!cookieCache) {
-    cookieCache = Object.fromEntries(
-      document.cookie.split('; ').map(c => c.split('='))
-    )
+    cookieCache = {}
+    for (const pair of document.cookie.split('; ')) {
+      const i = pair.indexOf('=') // split at the first '=' only: values (JWT, Base64) may contain '='
+      if (i > 0) cookieCache[pair.slice(0, i)] = pair.slice(i + 1)
+    }
   }
   return cookieCache[name]
 }
@@ -339,9 +341,13 @@ window.addEventListener('storage', (e) => {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
     storageCache.clear()
+    cookieCache = null // cookies may have changed (server responses, other tabs)
   }
 })
 ```
+
+Also set `cookieCache = null` after code that writes `document.cookie` or calls an endpoint that
+sets cookies.
 
 ---
 
@@ -509,6 +515,7 @@ function Highlighter({ text, query }: Props) {
     () => new RegExp(`(${escapeRegex(query)})`, 'gi'),
     [query]
   )
+  if (!query) return <>{text}</> // an empty group would split between every character
   const parts = text.split(regex)
   return <>{parts.map((part, i) => ...)}</>
 }

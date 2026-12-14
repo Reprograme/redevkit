@@ -73,7 +73,7 @@ LLMs default to "static successful state only." Always implement full cycles:
 - **Loading:** Skeletal loaders matching the final layout's shape. Avoid generic circular spinners.
 - **Empty States:** Beautifully composed; indicate how to populate.
 - **Error States:** Clear, inline (forms), or contextual (toasts only for transient).
-- **Tactile Feedback:** On `:active`, use `-translate-y-[1px]` or `scale-[0.98]` to simulate a physical push.
+- **Tactile Feedback:** On `:active`, use `translate-y-px` (1px down) or `scale-[0.98]` to simulate a physical push.
 - **TOUCH TARGETS (a11y):** every control at least 24 × 24 CSS px (WCAG 2.5.8, AA; links inside sentences are exempt); on `pointer: coarse`, the `DESIGN.md` touch target (default 44 × 44, WCAG 2.5.5 AAA). Grow small icon buttons with a pseudo-element hit area, not a bigger glyph. Details: [responsive-layout](responsive-layout.md).
 - **BUTTON CONTRAST CHECK (mandatory, a11y):** Before shipping any button, verify the button text is readable against the button background. White button + white text, `bg-white` CTA with `text-white` label, transparent button against the page background with no border → all banned. Audit every CTA: contrast ratio WCAG AA min (4.5:1 for body, 3:1 for large text: at least 24px, or 18.66px bold). Same rule applies to ghost buttons over photographic backgrounds (use a backdrop, scrim, or stroke).
 - **CTA BUTTON WRAP BAN (mandatory):** Button text MUST fit on one line at desktop. If a label like "VIEW SELECTED WORK" wraps to 2 or 3 lines, the button is broken. Fix by EITHER shortening the label (3 words max for primary CTAs, ideally 1-2) OR widening the button (do not artificially constrain `max-width` on CTAs). Wrapped CTAs at desktop are a Pre-Flight Fail.
@@ -196,7 +196,7 @@ Landing pages live on the **first impression**, not the full read. Cut ruthlessl
 - For very small font sizes (e.g. footer-style testimonials), the line cap can stretch slightly. Spirit: "fits in a glance."
 - **No em-dashes inside the quote text** as design flourish (long pauses, kinetic em-dashes, em-dash-bullets). See Section 9.G - em-dash is completely banned.
 - Attribution: name + role + (optionally) company. Never name only ("- Sarah").
-- Quote marks: use real typographic quotes ( " " ) or none at all. Not straight ASCII ( " ).
+- Quote marks: use real typographic quotes ( “ ” ) or none at all. Not straight ASCII ( " ).
 
 ### 4.11 Page Theme Lock (Light / Dark Mode Consistency)
 

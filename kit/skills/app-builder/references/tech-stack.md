@@ -24,7 +24,7 @@ Database:
   hosting: Supabase / Neon
 
 Auth:
-  provider: Auth.js (v5) / Clerk
+  provider: Auth.js (v5, next-auth beta dist-tag) / Clerk
 
 Monorepo:
   tool: Turborepo 2.0
@@ -41,7 +41,7 @@ Monorepo:
 | Search | Algolia | Typesense, Orama |
 | AI / LLM SDK | Vercel AI SDK (`ai` + `@ai-sdk/*`) | LangChain.js, direct REST API |
 | Vector Database | PostgreSQL (pgvector via Supabase / Neon) | Pinecone, Qdrant |
-| ORM (SQL-first) | Prisma ORM | Drizzle ORM (`drizzle-orm` + `drizzle-kit`) |
+| ORM | Prisma ORM | Drizzle ORM, SQL-first (`drizzle-orm` + `drizzle-kit`) |
 
 ---
 
@@ -49,7 +49,7 @@ Monorepo:
 
 When building an AI or LLM-powered application:
 
-- **Streaming**: Use Vercel AI SDK `streamText` / `streamUI` in Route Handlers or Server Actions.
+- **Streaming**: Use Vercel AI SDK `streamText` in Route Handlers or Server Actions (`streamUI` belongs to the experimental AI SDK RSC, whose development is paused).
 - **UI State**: Leverage `useChat` / `useCompletion` with React 19 optimistic updates.
 - **Embeddings & Vector**: Store vectors in PostgreSQL using `pgvector` extension; query via cosine similarity.
 - **Safety & Rate Limits**: Protect AI endpoints with rate limiting (`{{SKILLDIR:api-patterns}}/references/rate-limiting.md`) and Zod schema parsing.

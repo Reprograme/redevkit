@@ -51,12 +51,13 @@ new → plan → create/enhance → test → verify runs on its own. The test ru
 tests (loop test → debug → test); the verify runs the whole suite and the full verification
 (loop verify → debug → verify) and only its `converged+verified` opens the deploy. A red test
 goes where its failure class says: a bug to debug, unbuilt behavior back to create; an
-environment problem or a blocked task stops the chain. It always stops at the gates: G1
-constitution creation or amendment, G2 plan approval, G3 constitution violation, G4
-destructive or irreversible action, G5 loop limit (5 debug rounds in the spec loop, 3 in the
-global loop; rules in `redevkit-test` references/loops.md), G6 deploy (user only), G7 legacy
-memory choice. Outside the gates, questions are answered with
-the recommendation and recorded as assumptions.
+environment problem, a wrong-test question for the user or a blocked task stops the chain.
+It always stops at the gates: G1 constitution creation or amendment, G2 plan approval, G3
+constitution violation, G4 destructive or irreversible action, G5 loop limit (5 debug rounds
+in the spec loop; 3 debug rounds or 3 rounds without convergence in the global loop; rules in
+`redevkit-test` references/loops.md), G6 deploy (user only), G7 legacy memory choice. Outside
+the gates and the questions a command keeps for the user, adopt the recommendation and
+record it as an assumption.
 
 Small, direct edits outside the pipeline are allowed; anything bigger goes through the commands
 so it leaves artifacts in `specs/NNN-name/`.
@@ -108,6 +109,7 @@ Subagents never ask the user; they return questions to the caller.
 | Test and verification reports | `specs/NNN-name/test-report.md`, `specs/NNN-name/verification.md` |
 | Bugs | `.redevkit/bugs/<slug>/{assessment,fix,test}.md` |
 | Idea assessments | `.redevkit/assessments/<slug>/` |
+| Post-quantum audits | `specs/NNN-name/pqc-audit.md`, parked in `.redevkit/post-quantum/` |
 | Deploys | `.redevkit/deploys/YYYY-MM-DD-<environment>.md` |
 | Memory and constitution | `.redevkit/memory/` |
 | Design source of truth | `DESIGN.md` |

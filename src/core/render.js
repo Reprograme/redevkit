@@ -142,7 +142,7 @@ export const renderAgentsBlock = ({ targets, lang, version = packageVersion(), k
   const src = readText(path.join(kitRoot, "context", "AGENTS.block.md"));
   const withIncludes = src.replace(/<!--\s*include:\s*([^\s]+)\s*-->/g, (_, rel) => {
     const inc = path.resolve(kitRoot, "context", rel);
-    if (!inc.startsWith(path.resolve(kitRoot))) throw new Error(`include escapes kit: ${rel}`);
+    if (!inc.startsWith(path.resolve(kitRoot) + path.sep)) throw new Error(`include escapes kit: ${rel}`);
     return readText(inc).trim();
   });
   const keep = new Set(targets);
@@ -159,6 +159,20 @@ export const renderClaudePointer = ({ lang, kitRoot = KIT_ROOT }) => {
   return readText(file).replace(/\r\n?/g, "\n").trim() + "\n";
 };
 
+/** A line without its `# comment`; a # inside a quoted string is kept (B8). */
+const stripTomlComment = (line) => {
+  let quote = null;
+  for (let i = 0; i < line.length; i += 1) {
+    const c = line[i];
+    if (quote) {
+      if (c === "\\" && quote === '"') i += 1;
+      else if (c === quote) quote = null;
+    } else if (c === '"' || c === "'") quote = c;
+    else if (c === "#") return line.slice(0, i);
+  }
+  return line;
+};
+
 /** Managed runtime entries (D51). */
 export const loadRuntimeEntries = (kitRoot = KIT_ROOT) => {
   const allow = JSON.parse(readText(path.join(kitRoot, "runtime", "claude-allow.json")));
@@ -166,7 +180,7 @@ export const loadRuntimeEntries = (kitRoot = KIT_ROOT) => {
   const codexEntries = [];
   let table = null;
   for (const raw of tomlText.replace(/\r\n?/g, "\n").split("\n")) {
-    const line = raw.replace(/#.*$/, "").trim();
+    const line = stripTomlComment(raw).trim();
     if (!line) continue;
     const t = /^\[([A-Za-z0-9_.-]+)\]$/.exec(line);
     if (t) {

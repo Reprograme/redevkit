@@ -104,7 +104,10 @@ Os gates G1–G7 estão descritos em [metodo.md](metodo.md#gates).
   5. **Tarefas:** `tasks.md` com fases, testes que falham primeiro e uma persona por tarefa.
   6. **Análise** somente leitura; achados `CRITICAL` são corrigidos, até 3 rodadas.
   7. **Checklist de domínio** opcional (`security`, `api`, `ux`…) quando o risco pede.
-  8. **Aprovação do plano.**
+  8. **Aprovação do plano:** grava `- Plan approved: AAAA-MM-DD` no `active.md` e
+     `status: approved` no front matter de `spec.md` e `plan.md`. Uma revisão de um plano já
+     aprovado (depois do G5, por exemplo) volta antes para `- Plan approved: no` e
+     `status: draft`, e só o passo 8 aprova de novo.
 - **Grava:** `specs/NNN-nome/` (`spec.md`, `checklists/requirements.md`, `plan.md`,
   `research.md`, `data-model.md`, `contracts/`, `quickstart.md`, `tasks.md`,
   `checklists/<domínio>.md`) e `DESIGN.md` na raiz quando há interface.
@@ -121,8 +124,10 @@ Os gates G1–G7 estão descritos em [metodo.md](metodo.md#gates).
 - **Entrada:** `[--auto] [--retry-blocked] [faixa de tarefas, por exemplo T001-T020]`. Sem
   faixa, todas as tarefas abertas; as bloqueadas (`[!]`) só rodam de novo com
   `--retry-blocked` ou quando você as nomeia.
-- **Pré-condições:** feature ativa com o plano aprovado no G2; `spec.md`, `plan.md` e
-  `tasks.md` existem; para tarefas de interface, o `DESIGN.md` existe.
+- **Pré-condições:** feature ativa com o plano aprovado no G2 (pelo plan, ou pelo enhance
+  quando aprovou uma spec leve); `spec.md`, `plan.md` e `tasks.md` existem (numa spec leve do
+  enhance não há `plan.md`: o contexto técnico vem do `tech.md` e do `system.md`); para tarefas
+  de interface, o `DESIGN.md` existe.
 - **Passos principais:** checa checklists abertos; scaffolding com o template do
   `app-builder` (só em pasta vazia ou nova); implementação fase por fase com
   `redevkit-implement` e `redevkit-orchestrate`; `[P]` em paralelo quando os arquivos são
@@ -149,17 +154,24 @@ Os gates G1–G7 estão descritos em [metodo.md](metodo.md#gates).
   1. `code-archaeologist` analisa a área afetada junto com a memória e aponta conflitos com
      a stack ou com invariantes.
   2. Localiza a feature em `specs/`. Se existe: seção `## Enhancements` datada na spec e uma
-     fase nova de Enhancement no `tasks.md`. Se não existe: spec leve num novo
-     `specs/NNN-nome/`, que vira a feature ativa.
+     fase nova de Enhancement no `tasks.md`; se ela não é a ativa, vira a ativa com
+     `- Plan approved: no` até o passo 4. Se não existe: spec leve num novo `specs/NNN-nome/`,
+     que vira a feature ativa. Quando o delta e as tarefas desta mudança já estão escritos à
+     espera da aprovação (uma execução não interativa anterior parou no passo 4), vai direto
+     ao passo 4, sem rascunhar de novo.
   3. Mudança grande (nova história de usuário, modelo de dados, arquitetura, contrato
      público, ou cerca de 10 tarefas ou mais): recomenda o plan e pergunta.
-  4. Apresenta o plano da mudança e pede aprovação.
+  4. Apresenta o plano da mudança e pede aprovação, que vale como o G2 (também no `--auto`).
+     Um delta gravado sem essa aprovação sempre deixa `- Plan approved: no` no `active.md`
+     (uma data de aprovação anterior vira `no`), para o create nunca rodar tarefas que ninguém
+     aprovou; numa execução não interativa, grava o delta e as tarefas e não implementa nada.
+     Aprovado, grava `- Plan approved: AAAA-MM-DD` (e `status: approved` numa spec leve).
   5. Implementa a fase anexada (persona por tarefa, testes primeiro) e faz a verificação
      leve.
 - **Grava:** `spec.md` (seção de enhancements) e `tasks.md` (fase anexada), ou a spec leve;
   código e testes.
-- **Gates:** G3 (mudança viola a constituição), G4 (apagar arquivos ou dados, migrations
-  destrutivas).
+- **Gates:** G2 (aprovação do plano da mudança, passo 4), G3 (mudança viola a constituição),
+  G4 (apagar arquivos ou dados, migrations destrutivas).
 - **Handoff:** pronto → `redevkit-test`; redirecionado → `redevkit-plan` com o delta
   rascunhado. No `--auto`, segue para o test (ou para o plan, quando a mudança é grande).
 
@@ -196,8 +208,10 @@ Os gates G1–G7 estão descritos em [metodo.md](metodo.md#gates).
   `FAIL`, marca a linha Verify `converged+verified` como `invalidated by test FAIL` (o deploy
   passa a exigir um novo verify); a resposta a uma pergunta de `test-defect` vai para os
   Esclarecimentos da `spec.md`, e as próximas execuções a seguem sem perguntar de novo.
-- **Veredito:** `PASS` só quando todos os comandos saíram com 0, nenhum teste falhou e todo
-  cenário automatizável mapeia para um teste que passa; senão `FAIL`. Cenários que não dá para
+- **Veredito:** `PASS` só quando nenhum teste do escopo da execução falhou (todos os comandos
+  saíram com 0, ou as únicas falhas estão em "Fora da spec", no escopo `spec (full suite)`, ou
+  são `baseline`, no escopo `global`) e todo cenário automatizável mapeia para um teste que
+  passa; senão `FAIL`. Cenários que não dá para
   automatizar ficam `SKIPPED (motivo)` em Não verificado e nunca contam como `PASS`.
 - **Dentro do verify:** os passos acima também são o passo 1 do `redevkit-verify`, que os
   executa no escopo `global` (a suíte inteira, com a classe `baseline`), sem as fases de
@@ -213,7 +227,8 @@ Os gates G1–G7 estão descritos em [metodo.md](metodo.md#gates).
   um cenário `MISSING`) e rodar o test de novo; `not-implemented` → `redevkit-create`; `product-defect` →
   `redevkit-debug`, que devolve ao test (com 5 rodadas de debug, o G5 pergunta antes). No
   `--auto`, o `PASS` segue para o verify, os `FAIL` seguem esses mesmos caminhos, e a cadeia
-  para na falha de ambiente, no G5 e quando só restam tarefas bloqueadas.
+  para na falha de ambiente, num `test-defect` que depende da sua resposta (no `--auto` o test
+  nunca a responde sozinho), no G5 e quando só restam tarefas bloqueadas.
 
 ## redevkit-debug
 
@@ -236,7 +251,10 @@ Os gates G1–G7 estão descritos em [metodo.md](metodo.md#gates).
      ataca a causa raiz, teste passando, prevenção quando a causa pode voltar.
   4. `redevkit-bug-test`: resultado `verified`, `partial` ou `failed`. Um `failed` não abre
      outra avaliação dentro do mesmo debug: o próximo debug abre um bug novo ligado a este.
-  5. Verificação leve.
+     Uma checagem que a verificação leve do `fix.md` rodou neste mesmo debug, sem arquivo
+     alterado depois, é citada de lá; a reprodução original sempre roda de novo.
+  5. Verificação leve: sem arquivo alterado depois do bug test, cita as checagens do
+     `test.md` (e do `fix.md`) e roda só o que elas não rodaram (o build, uma checagem pulada).
 - **Grava:** `.redevkit/bugs/<slug>/assessment.md`, `fix.md`, `test.md`; o teste de
   regressão e a correção; a linha Debug de `active.md` › Últimos resultados e uma rodada a
   mais no contador do laço para onde devolve (Test cycle ou Correction cycle).
@@ -278,8 +296,10 @@ Os gates G1–G7 estão descritos em [metodo.md](metodo.md#gates).
      mapeados e gerados, suíte inteira rodada, classe `baseline` para o que já falhava antes da
      primeira execução da suíte inteira toda verde) e grava a execução no `test-report.md`; um `FAIL` encerra a
      verificação com `failed`.
-  2. `redevkit-converge` para cada feature no escopo: cada lacuna vira uma tarefa anexada na
-     fase de Convergência do `tasks.md` da feature ativa, também as de uma feature Unverified
+  2. `redevkit-converge` para cada feature no escopo, com a rodada de convergência (primeira
+     ou seguinte) decidida uma vez por execução, antes da primeira feature: cada lacuna vira
+     uma tarefa anexada na fase de Convergência do `tasks.md` da feature ativa (uma seção só
+     para todas as features da execução), também as de uma feature Unverified
      (citando a spec dela), porque o create e o test trabalham só na feature ativa (somente
      acréscimo). Uma lacuna já coberta só por tarefa aberta no `tasks.md` da própria feature
      Unverified é trazida para a ativa como tarefa que a carrega (`carries <feature> T0NN`),
@@ -289,8 +309,9 @@ Os gates G1–G7 estão descritos em [metodo.md](metodo.md#gates).
      auditorias; para correções de bug,
      reproduzir o cenário original. A suíte não roda de novo: a evidência é a do passo 1.
   4. Auditorias: uma execução de `verify_all.py` ou `checklist.py` conforme o Tipo de
-     projeto, com `--url` da aplicação do passo 3 (`--no-runtime` só quando o tipo não tem
-     runtime ou a aplicação não subiu; sempre `--no-tests`, pois o passo 1 já é a evidência dos
+     projeto, com `--url` da aplicação do passo 3 (`--no-runtime` quando o tipo não tem
+     runtime, quando a aplicação não subiu e sempre num projeto `api`, cujas checagens de
+     runtime auditam uma página web e cujos endpoints o passo 3 já chamou; sempre `--no-tests`, pois o passo 1 já é a evidência dos
      testes). Ao fim, a aplicação é parada e a porta conferida, também em saída antecipada. Caminhos fora do escopo vão em `.redevkit/audit-ignore`
      ou `--exclude`. Sem Python: `SKIPPED (no Python
      interpreter)` mais o lint e a checagem de tipos do projeto. Só os achados em arquivos
@@ -306,7 +327,8 @@ Os gates G1–G7 estão descritos em [metodo.md](metodo.md#gates).
   aplicação.
 - **Gates:** G5 ([laço global](metodo.md#laços-de-teste-e-g5): 3 rodadas de debug ou 3
   rodadas sem convergir), G4 (testes ou fluxos que escrevem em sistemas externos reais ou
-  apagam dados), G3 (requisito só testável violando a constituição).
+  apagam dados), G3 (requisito só testável violando a constituição, ou um achado CRITICAL de
+  constituição na convergência: para e reporta).
 - **Handoff:** `converged+verified` → `redevkit-deploy` (por você) ou `redevkit-plan` para a
   próxima feature; `gaps` → `redevkit-create`, ou `redevkit-enhance` quando a lacuna pede
   mudança na spec, depois o test e de volta ao verify; `failed` → `redevkit-debug`, que
@@ -325,8 +347,9 @@ Os gates G1–G7 estão descritos em [metodo.md](metodo.md#gates).
 - **Pré-condições:** o projeto tem algo executável (script de dev, ponto de entrada de
   framework ou um `index.html` estático).
 - **Passos principais:** detecção pelo `tech.md`, pelos scripts do `package.json`, pelas
-  convenções do framework ou perguntando; no Claude Code, Bash em segundo plano; no Codex, o
-  comando de segundo plano do sistema operacional com o PID em `.redevkit/tmp/preview.pid`;
+  convenções do framework ou perguntando; nos dois agentes, o servidor sobe destacado da sessão,
+  pelo comando de segundo plano do sistema operacional, com o PID em `.redevkit/tmp/preview.pid`
+  (no Claude Code, nunca uma tarefa em segundo plano da sessão, que termina com ela);
   saudável é qualquer status HTTP abaixo de 500. `status` só checa porta, processo e HTTP;
   `stop` encerra a árvore de processos; `restart` é stop e start.
 - **Grava:** só `.redevkit/tmp/preview.log` e `.redevkit/tmp/preview.pid` (efêmeros, fora do
@@ -357,7 +380,8 @@ Os gates G1–G7 estão descritos em [metodo.md](metodo.md#gates).
      depois do verify o invalida, mesmo sobre o mesmo código), e a lista Unverified precisa
      estar vazia. Um test `PASS` nunca basta (cobre só a spec ativa).
      Qualquer outra situação é `BLOCKED`; a única saída é `OVERRIDDEN`, com o seu motivo
-     registrado.
+     registrado. O `--rollback` pula esta pré-condição (restaura um artefato anterior, não o
+     código atual): o status no relatório é `n/a (rollback)`, e o G6 e o G4 continuam valendo.
 - **Passos principais:** ambiente e plataforma (pelo `tech.md` ou pelos arquivos de deploy
   do projeto); plano com a persona `devops-engineer` e as skills `deployment-procedures` e
   `server-management` (pre-flight, plano de deploy, plano de rollback); rascunho do
@@ -380,17 +404,20 @@ Os gates G1–G7 estão descritos em [metodo.md](metodo.md#gates).
 - **Pré-condições:** nenhuma. Sem `.redevkit/memory/`, informa que a memória não foi
   inicializada.
 - **Mostra:** último registro da memória; feature ativa e fase; progresso do `tasks.md` por
-  fase, com as tarefas bloqueadas; aprovação do plano; último test (quem o executou e a
+  fase, com as tarefas bloqueadas e as notas `MANUAL` e `SKIPPED` das tarefas `[X]` como
+  checagens pendentes; aprovação do plano; último test (quem o executou e a
   classe da falha e o escopo), último verify, último debug, os laços (Failing scope, Test cycle,
   Correction cycle) e as features não verificadas; se o código mudou desde o último test e
-  desde o último verify; bugs abertos; avaliações pendentes; marcadores de entrevista pendentes; último deploy;
+  desde o último verify; bugs abertos; avaliações pendentes; marcadores de entrevista pendentes;
+  auditorias pós-quânticas estacionadas em `.redevkit/post-quantum/`; último deploy;
   branch e mudanças não commitadas. O que não consegue ler aparece como `unknown (motivo)`.
   Inconsistências são listadas, não corrigidas.
 - **Grava:** nada. Não pergunta nada.
 - **Gates:** nenhum.
 - **Handoff:** sugere um próximo comando a partir dos fatos, na ordem de uma tabela em que a
   primeira linha que se aplica vale (por exemplo: sem memória → `redevkit-new`; G5 sem
-  resposta → responder ao G5; tarefas abertas → `redevkit-create`; só tarefas bloqueadas →
+  resposta → responder ao G5; plano não aprovado → `redevkit-plan`, ou `redevkit-enhance`
+  quando é uma mudança do enhance à espera da aprovação; tarefas abertas → `redevkit-create`; só tarefas bloqueadas →
   resolver o que elas precisam; `test-defect` pendente, mesmo depois de um verify `failed` →
   responder a pergunta e rodar o comando que roda aquele teste de novo (o verify quando a
   execução é `global`, senão o test); último test vermelho → o comando da classe da falha;

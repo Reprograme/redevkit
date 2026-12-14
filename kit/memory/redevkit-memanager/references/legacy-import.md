@@ -60,6 +60,8 @@ Section-level detail (source headings may be in another language; match them by 
 
 ## Steps
 
+With **Do not import**, run only step 8 (record the choice) and the report; skip the rest.
+
 1. Read every source file in full before writing anything.
 2. For each mapping row, merge the source into the destination section. Keep facts, dates and
    reasons; drop template leftovers. Rewrite into the project language `{{LANG}}` when the
@@ -83,8 +85,8 @@ Section-level detail (source headings may be in another language; match them by 
      only the memory files: the rest of `.specify/` or `.agents/` stays untouched. If the
      archive folder already exists, add a suffix (`-2`). Do not stage or commit. Run the move
      as plain commands from the project root, one per call: create the folder (`mkdir -p
-     <archive>`), then move the files (`mv <source>/<file> <archive>/`, or `Move-Item` in
-     PowerShell), with no `cd`, `&&`, variables or loops, so a permission prompt shows exactly
+     <archive>`, and each subfolder a file sits in), then move the files (`mv <source>/<path>
+     <archive>/<path>`, or `Move-Item` in PowerShell), with no `cd`, `&&`, variables or loops, so a permission prompt shows exactly
      what moves. If the move is refused, never copy instead: the originals stay in place, as
      in "keep the originals", and the report gives the move commands still to run.
    - **Import and keep the originals:** leave every source file untouched. Record in

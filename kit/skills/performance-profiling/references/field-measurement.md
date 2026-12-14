@@ -56,6 +56,12 @@ import { queueMetric } from "./beacon.js";
 
 onINP(({ value, attribution: a }) => {
   const script = a.longestScript?.entry;
+  let styleDuration = 0; // rendering work summed over the interaction's frames
+  let layoutDuration = 0;
+  for (const frame of a.longAnimationFrameEntries) {
+    styleDuration += frame.styleDuration ?? 0;
+    layoutDuration += frame.layoutDuration ?? 0;
+  }
   queueMetric({
     name: "INP",
     value,
@@ -66,7 +72,11 @@ onINP(({ value, attribution: a }) => {
     scriptPhase: a.longestScript?.subpart,
     scriptURL: script?.sourceURL,
     scriptFunction: script?.sourceFunctionName,
-    forcedStyleAndLayout: script?.forcedStyleAndLayoutDuration,
+    forcedStyle: script?.forcedStyleDuration,
+    forcedLayout: script?.forcedLayoutDuration,
+    styleDuration,
+    layoutDuration,
+    forcedStyleAndLayout: script?.forcedStyleAndLayoutDuration, // fallbacks where the split is missing
     styleAndLayout: a.totalStyleAndLayoutDuration,
   });
 });
@@ -170,7 +180,7 @@ let queue = [];
 
 function flush() {
   if (queue.length === 0) return;
-  const body = JSON.stringify(queue);
+  const body = JSON.stringify(queue); // a string goes as text/plain: the server parses it as JSON
   queue = [];
   if (!navigator.sendBeacon(ENDPOINT, body)) {
     // Best effort: a rejection (network, keepalive quota) is dropped, never thrown into the page.

@@ -321,9 +321,14 @@ const [initialState, setInitialState] = useState();
 
 useEffect(() => {
   const loadState = async () => {
-    const savedState = await AsyncStorage.getItem('NAV_STATE');
-    if (savedState) setInitialState(JSON.parse(savedState));
-    setIsReady(true);
+    try {
+      const savedState = await AsyncStorage.getItem('NAV_STATE');
+      if (savedState) setInitialState(JSON.parse(savedState));
+    } catch {
+      // corrupt or unreadable state: start from the default route
+    } finally {
+      setIsReady(true); // never leave the app on a blank screen
+    }
   };
   loadState();
 }, []);
@@ -332,10 +337,16 @@ const handleStateChange = (state) => {
   AsyncStorage.setItem('NAV_STATE', JSON.stringify(state));
 };
 
-<NavigationContainer
-  initialState={initialState}
-  onStateChange={handleStateChange}
->
+if (!isReady) return null; // initialState is read only on the first render
+
+return (
+  <NavigationContainer
+    initialState={initialState}
+    onStateChange={handleStateChange}
+  >
+    {/* navigators */}
+  </NavigationContainer>
+);
 ```
 
 ---
@@ -386,7 +397,7 @@ Screen B: Product detail with same image (expanded)
 Image animates from card position to detail position.
 
 Implementation:
-├── React Navigation: shared element library
+├── React Native: Reanimated shared element transitions (sharedTransitionTag, experimental; react-navigation-shared-element is unmaintained)
 ├── Flutter: Hero widget
 ├── SwiftUI: matchedGeometryEffect
 └── Compose: Shared element transitions

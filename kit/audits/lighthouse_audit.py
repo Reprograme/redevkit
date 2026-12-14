@@ -5,7 +5,11 @@ The ``lighthouse`` CLI is resolved with ``shutil.which`` (``lighthouse.cmd`` on
 Windows) and run without a shell through audit_common.run_external: when
 ``--timeout`` expires, Lighthouse and the browser it started are killed. When
 the CLI is not installed or cannot start, the audit is SKIPPED (exit 3), never
-PASS.
+PASS. On Windows ``lighthouse.cmd`` runs through cmd.exe: run_external quotes
+its arguments and refuses a URL holding ``%`` or ``!`` (cmd.exe expands them even
+inside quotes), which is SKIPPED with that reason.
+
+The output is one JSON object; a skipped run carries ``"verdict": "SKIPPED (<reason>)"``.
 """
 from __future__ import annotations
 
@@ -22,7 +26,7 @@ from urllib.parse import urlparse
 sys.dont_write_bytecode = True  # importing the shared helper must not leave __pycache__ behind
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-from audit_common import run_external, windows_command_line  # noqa: E402
+from audit_common import UnsafeCommandLine, run_external  # noqa: E402
 
 EXIT_PASS, EXIT_FAIL, EXIT_USAGE, EXIT_SKIPPED = 0, 1, 2, 3
 
@@ -69,7 +73,7 @@ def positive_seconds(value: str) -> int:
 def run_lighthouse(url: str, timeout: int = 180) -> dict:
     executable = shutil.which("lighthouse")
     if not executable:
-        return {"url": url, "status": "skipped", "reason": "Lighthouse CLI not found on PATH", "fix": "npm install -g lighthouse"}
+        return {"url": url, "status": "skipped", "reason": "Lighthouse CLI not found on PATH", "fix": "npm install -g lighthouse@<version> (resolve <version> with npm view lighthouse version)"}
 
     output_path: Optional[Path] = None
     try:
@@ -85,11 +89,9 @@ def run_lighthouse(url: str, timeout: int = 180) -> dict:
             "--only-categories=performance,accessibility,best-practices,seo",
             "--quiet",
         ]
-        if os.name == "nt" and executable.lower().endswith((".cmd", ".bat")):
-            # cmd.exe runs the shim: an unquoted "&" in the URL would end the command there.
-            proc = run_external(windows_command_line(command), timeout=timeout)
-        else:
-            proc = run_external(command, timeout=timeout)
+        # A .cmd/.bat shim (Windows) runs through cmd.exe: run_external quotes every argument (an
+        # unquoted "&" in the URL would end the command there) and refuses one cmd.exe would expand.
+        proc = run_external(command, timeout=timeout)
         if proc.timed_out:
             return {"url": url, "status": "error", "error": f"Lighthouse timed out after {timeout}s"}
         if proc.returncode != 0 and (not output_path.exists() or output_path.stat().st_size == 0):
@@ -116,6 +118,8 @@ def run_lighthouse(url: str, timeout: int = 180) -> dict:
         return {"url": url, "status": "success", "scores": scores, "metrics": metrics}
     except FileNotFoundError as exc:
         return {"url": url, "status": "skipped", "reason": f"Lighthouse could not start: {exc}"}
+    except UnsafeCommandLine as exc:
+        return {"url": url, "status": "skipped", "reason": f"Lighthouse cannot receive this command line: {exc}"}
     except (OSError, json.JSONDecodeError, ValueError) as exc:
         return {"url": url, "status": "error", "error": str(exc)}
     finally:
@@ -141,8 +145,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     result = run_lighthouse(args.url, args.timeout)
     if result.get("status") == "skipped":
+        # One JSON object (no text after it); the verdict line the orchestrators read is in it.
+        result["verdict"] = f"SKIPPED ({result['reason']})"
         print(json.dumps(result, indent=2, ensure_ascii=False))
-        print(f"SKIPPED ({result['reason']})")
         return EXIT_SKIPPED
     thresholds = {
         "performance": args.min_performance,

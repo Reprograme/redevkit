@@ -22,15 +22,21 @@ Run `.redevkit/audits/playwright_runner.py <url>` with the Python interpreter de
 
 | Option | Purpose |
 | --- | --- |
-| (none) | Load the page and report status, title and console errors |
+| (none) | Load the page; report status, title, console errors, accessibility checks (an image without `alt`, an unnamed button or link, an unlabeled input fails), timing and element counts |
 | `--screenshot` | Also save a screenshot |
-| `--a11y` | Run lightweight accessibility checks |
+| `--a11y` | Only the accessibility checks: skips timing and element counts |
 
-- Requires the Python package (`pip install playwright`); the page opens in the installed
-  Chrome or Edge, never a downloaded browser.
-- No Python, no Playwright or no Chrome or Edge: record `SKIPPED (no Python)`, `SKIPPED
-  (Playwright not installed)` or `SKIPPED (no installed Chrome or Edge)` and use the project's
-  own e2e command (`npx playwright test`, Cypress...).
+- Requires the Python package (`pip install playwright==<version>`, with `<version>` from
+  `pip index versions playwright`, recorded in `.redevkit/memory/tech.md` › Dependencies);
+  the page opens in the installed Chrome or Edge, never a downloaded browser (a Chromium
+  that Playwright already has is the last fallback).
+- No Python, no Playwright or no browser: record `SKIPPED (no Python)`, `SKIPPED (Playwright
+  is not installed for this Python)` or `SKIPPED (no installed Chrome or Edge, and no
+  Chromium that Playwright already has)` and use the project's own e2e command
+  (`npx playwright test`, Cypress...).
+- A URL that answers with something other than HTML (an API's JSON or text) is
+  `SKIPPED (the URL did not return an HTML page (content-type: <type>))`: there is no page to
+  check, so it is neither a pass nor a failure.
 - The app must be running; `{{CMD:redevkit-preview}}` starts it.
 - A project whose `tech.md` declares a browser driver (`@playwright/test`, `pytest-playwright`)
   uses it with the browser already installed (`channel: 'chrome'` or `'msedge'`), never a

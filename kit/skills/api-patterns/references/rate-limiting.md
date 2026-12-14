@@ -27,5 +27,5 @@ Include in headers:
 ├── X-RateLimit-Limit (max requests)
 ├── X-RateLimit-Remaining (requests left)
 ├── X-RateLimit-Reset (when limit resets)
-└── Return 429 when exceeded
+└── Return 429 when exceeded, with Retry-After (seconds to wait)
 ```

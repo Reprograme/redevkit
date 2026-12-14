@@ -59,7 +59,7 @@ project-name/
 | Type | Structure |
 |------|-----------|
 | Success | `{ success: true, data: {...} }` |
-| Error | `{ error: "message", details: [...] }` |
+| Error | `{ success: false, error: { code: "...", message: "..." }, details: [...] }` |
 
 ---
 
@@ -67,11 +67,11 @@ project-name/
 
 1. Create project directory
 2. `npm init -y`
-3. Install deps: `npm install express @prisma/client zod bcrypt jsonwebtoken`
+3. Install deps: `npm install express @prisma/client @prisma/adapter-pg zod bcrypt jsonwebtoken` (Prisma 7 needs the driver adapter)
 4. Install devDeps: `npm install -D prisma typescript @types/node @types/express @types/bcrypt @types/jsonwebtoken`
 5. Configure Prisma (`npx prisma init`)
-6. `npm run db:push`
-7. `npm run dev`
+6. `npx prisma db push`
+7. Add a `dev` script (for example `tsx watch src/server.ts`, with `tsx` in devDeps), then `npm run dev`
 
 ---
 

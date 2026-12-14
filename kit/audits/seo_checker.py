@@ -41,6 +41,8 @@ if str(Path(__file__).resolve().parent) not in sys.path:
 from audit_common import (  # noqa: E402
     PathFilter, add_exclusion_arguments, is_server_template_suffix, path_filter_from_args, read_markup_source,
 )
+# JSX-aware tag reading (``onLoad={() => ...}`` does not end the tag) and comment removal.
+from accessibility_checker import _opening_tag_attributes, strip_comments  # noqa: E402
 
 EXIT_PASS, EXIT_FAIL, EXIT_USAGE, EXIT_SKIPPED = 0, 1, 2, 3
 
@@ -53,10 +55,16 @@ SKIP_DIRS = {
 # Whole words of a file name that mark non-page modules (and non-indexable error pages).
 SKIP_WORDS = {
     "config", "setup", "util", "utils", "helper", "helpers", "hook", "hooks", "context",
-    "store", "service", "services", "api", "lib", "constant", "constants", "type", "types",
-    "interface", "interfaces", "mock", "mocks", "test", "spec", "stories", "story",
+    "api", "lib", "constant", "constants", "type", "types",
+    "interface", "interfaces", "mock", "mocks", "test", "spec",
     "error", "exception", "404", "500",
 }
+# Words that mark a module only in a component file (a state store, a service, a Storybook story);
+# ``services.html`` or ``our-story.php`` are real pages.
+COMPONENT_SKIP_WORDS = {"store", "service", "services", "story", "stories"}
+OPEN_GRAPH = re.compile(r"\bog:")  # og:title, never the "og:" inside "blog:" or "dialog:"
+# ``{...props}`` may carry the alt: cannot tell. (A PHP block masked as ``{...}`` is not a spread.)
+IMG_ALT = re.compile(r"\balt\s*=|\{\s*\.\.\.\s*[A-Za-z_$]")
 PAGE_DIRS = {"pages", "app", "routes", "views", "screens"}
 PAGE_WORDS = {
     "page", "index", "home", "about", "contact", "blog", "post", "article", "product",
@@ -94,6 +102,8 @@ def is_page_file(file_path: Path, root: Optional[Path] = None) -> bool:
     """Check if this file is likely a public-facing page."""
     words = name_words(file_path.name)
     if any(word in SKIP_WORDS for word in words):
+        return False
+    if file_path.suffix.lower() in {".jsx", ".tsx"} and any(word in COMPONENT_SKIP_WORDS for word in words):
         return False
     if file_path.suffix.lower() in {".html", ".htm", ".php", ".phtml"}:
         return True  # markup documents (PHP: only views with markup, see find_pages)
@@ -137,6 +147,7 @@ def find_pages(project_path: Path, path_filter: Optional[PathFilter] = None) -> 
 def check_content(content: str) -> List[str]:
     """Return SEO issues for one page source."""
     issues: List[str] = []
+    content = strip_comments(content)  # a tag inside a comment is not markup
     is_layout = HEAD_ELEMENT.search(content) is not None
 
     if is_layout and not TITLE_ELEMENT.search(content):
@@ -146,7 +157,7 @@ def check_content(content: str) -> List[str]:
     if is_layout and not has_description:
         issues.append("Missing meta description")
 
-    if is_layout and "og:" not in content:
+    if is_layout and not OPEN_GRAPH.search(content):
         issues.append("Missing Open Graph tags")
 
     h1_matches = re.findall(r"<h1\b[^>]*>", content, re.IGNORECASE)
@@ -154,8 +165,8 @@ def check_content(content: str) -> List[str]:
         issues.append(f"Multiple H1 tags ({len(h1_matches)})")
 
     # An empty alt is how a decorative image is marked (WCAG H67), so it is not an issue; a missing alt is.
-    for img in re.findall(r"<img\b[^>]*>", content, re.IGNORECASE):
-        if "alt=" not in img.lower():
+    for attributes in _opening_tag_attributes(content, "img|IMG"):
+        if not IMG_ALT.search(attributes):
             issues.append("Image missing alt attribute")
             break
     # The one empty alt that is content: the only thing inside a link, which then has no name and no anchor text.

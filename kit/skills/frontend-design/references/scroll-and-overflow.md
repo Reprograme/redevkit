@@ -52,9 +52,9 @@ listener, what `ux_audit.py` checks): [scroll-effects](scroll-effects.md).
 Never animate `height` (Section 6.A).
 
 - **Discrete**: a sticky header at the top of the page is `stuck` once the page scrolls, so
-  `scroll-state(stuck: block-start)` can switch it to a compact style. Its parent is `body`
-  (no anchoring fix there): keep its layout size, change only `translate`, `scale`, colors and
-  shadow.
+  `scroll-state(stuck: block-start)` can switch its children to a compact style. Its parent is
+  `body` (no anchoring fix there): keep its layout size, change only `translate`, `scale`,
+  colors and shadow.
 - **Scroll-linked**: on `scroll(block root)` with a length range, `translate` the bar partly
   off-screen and `scale` the logo; links keep their size. The header is `sticky`, or `fixed`
   with content padded by its full height; `scroll-padding-block-start` matches that height.
@@ -96,8 +96,8 @@ Never animate `height` (Section 6.A).
 - A control that hides on scroll stays visible while it holds focus: Home on a focused
   back-to-top link never strands focus.
 - **Hide-on-scroll header**: a top bar may hide while the user scrolls down and return on scroll
-  up. A `scroll-state((scrolled: bottom) and (scrollable: top))` container query on the root
-  moves it with `translate` (Limited, Chromium only); without support the bar simply stays
+  up. A `scroll-state((scrolled: bottom) and (scrollable: top))` container query (Limited,
+  Chromium only) on the root moves it with `translate`; without support the bar simply stays
   visible, never a scroll listener. The same focus rule applies: `:focus-within` keeps it
   visible while it holds keyboard focus.
 
@@ -196,6 +196,10 @@ the scroller. Otherwise shadow when vertical, fade when horizontal.
   `scrollWidth > clientWidth` (re-run it when the text changes); repeat the reveal rule for
   `.label.truncated`, since style queries are Newly available.
 - Reduced motion keeps the reveal and drops only its transition: the end shows at once.
+- The reveal transitions `margin-inline-start` because `translate` percentages measure the text,
+  not the box: a recorded layout exception (Section 6.A in
+  [motion-performance](motion-performance.md)). The transition sits only on the revealed
+  state, so leaving hover or focus snaps the text back behind the ellipsis at once.
 
 ```css
 @property --truncated { syntax: "<integer>"; inherits: false; initial-value: 0; }

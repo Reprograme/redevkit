@@ -244,7 +244,7 @@ test("B05: the verify never reuses a test-defect FAIL and the answer is recorded
   // The answer persists in the spec, so the rerun follows it instead of asking again.
   const limits = section(TEST, "Limits: one extra run", "**Outside the spec.**");
   assert.match(limits, /never send it to the debug command again before the user answers/);
-  assert.match(limits, /Record each answer to a `test-defect` question .* in `spec\.md` › `## Clarifications` \/ `## Esclarecimentos`/);
+  assert.match(limits, /Record each (?:user )?answer to a `test-defect` question .* in `spec\.md` › `## Clarifications` \/ `## Esclarecimentos`/);
   assert.match(limits, /every later run follows it and never asks it again/);
   assert.match(limits, /code that contradicts it is a `product-defect` that goes to the debug command with the answer as evidence/);
   // Verify handoff: answer, then the verify again, also for a test outside the spec test set.
@@ -494,7 +494,7 @@ test("1.5.0 MANUAL/SKIPPED: the task format has one rule for a check only a pers
   const missing = section(TASK_FORMAT, "### Checks that need a missing tool", "## Phase headings");
   assert.match(missing, /A check the agent could run but whose tool is not installed \(the Lighthouse CLI, a browser such as Firefox\) is neither a failure nor manual\. As for a missing audit tool \(`\.redevkit\/audits\/README\.md`\), it is `SKIPPED`, never `PASS`/);
   assert.match(missing, /the task becomes `- \[X\]` with one indented note line per kind, `MANUAL` for a check that needs a person and `SKIPPED` for one that needs a missing tool/);
-  assert.match(missing, /- SKIPPED \d{4}-\d{2}-\d{2}: .* needs lighthouse, not installed \(`lighthouse --version`: command not found\); install: `npm install -g lighthouse`/);
+  assert.match(missing, /- SKIPPED \d{4}-\d{2}-\d{2}: .* needs lighthouse, not installed \(`lighthouse --version`: command not found\); install: `npm install -g lighthouse@<version>`/);
   assert.match(missing, /`SKIPPED` needs evidence of absence: the command tried and its output/);
   assert.match(missing, /A tool that is installed but errors, a check that ran and failed, and a browser that launched and failed are failures, as is a permission or sandbox refusal .*: they follow the retry budget and, once that is spent, Blocked tasks \(`\[!\]`\)/);
   assert.match(missing, /Never install a tool for a check\. The exception is a tool that the plan or `tech\.md` names as a project dependency: install it per `tech\.md`, then run the check, and skip it only if the tool is still missing/);
@@ -594,7 +594,7 @@ test("1.5.0 MANUAL: the rules survive rendering on both targets and languages", 
       assert.match(get("redevkit-verify/SKILL.md"), /the `MANUAL` and `SKIPPED` notes of `tasks\.md` \(a `SKIPPED` note keeps its install command\)/);
       assert.match(get("redevkit-test/SKILL.md"), /is `SKIPPED \(needs a person\)`/);
       assert.match(get("redevkit-test/SKILL.md"), /is `SKIPPED \(tool missing: <tool>\)`/);
-      assert.match(get("redevkit-tasks/references/task-format.md"), /- SKIPPED \d{4}-\d{2}-\d{2}: .* install: `npm install -g lighthouse`/);
+      assert.match(get("redevkit-tasks/references/task-format.md"), /- SKIPPED \d{4}-\d{2}-\d{2}: .* install: `npm install -g lighthouse@<version>`/);
       assert.match(get("redevkit-debug/SKILL.md"), /run the investigation in a subagent: /);
     }
     const codex = flat(perTarget.codex.get(".agents/skills/redevkit-orchestrate/SKILL.md"));
@@ -621,7 +621,7 @@ test("every references/*.md of a skill is linked from its own SKILL.md", () => {
 test("1.5.0 P5: LOW findings become tasks in the first convergence round only; later LOW is polish that never blocks", () => {
   const step6 = section(CONVERGE, "6. **Append or report converged.**", "## Report to the caller");
   // The round counter is observable: a Convergence section in the receiving tasks.md.
-  assert.match(step6, /It is the \*\*first\*\* convergence round when the receiving `tasks\.md` has no `## Phase N: Convergence` section yet \(this phase is the only writer of that section, so it is the round counter\), and a \*\*later\*\* round when it has one, whatever that section holds/);
+  assert.match(step6, /It is the \*\*first\*\* convergence round when the receiving `tasks\.md` has no `## Phase N: Convergence` section yet \(only the verification writes that section, through this phase or the audit fix policy of the verify, so it is the round counter\), and a \*\*later\*\* round when it has one, whatever that section holds/);
   assert.match(step6, /CRITICAL, HIGH and MEDIUM findings become tasks in every round\. LOW findings become tasks in the first round only/);
   assert.match(step6, /in a later round a new LOW finding is \*\*polish\*\*, not a gap\. It gets no task, it is listed in the report under Polish \(not blocking\), and it never changes the outcome/);
   assert.match(step6, /Write one task per finding except `unrequested` and, in a later round, LOW \(polish\)/);
@@ -704,7 +704,7 @@ test("1.5.0 browser driver: the plan declares it by stack, the installed browser
     const text = flat(fs.readFileSync(file, "utf8"));
     for (const m of text.matchAll(/playwright install/g)) {
       const around = text.slice(Math.max(0, m.index - 80), m.index + 40);
-      if (!/\bnever\b|in str\(exc\)|in message/i.test(around)) assert.fail(`${path.relative(KIT_ROOT, file)}: ...${around}...`);
+      if (!/\bnever\b|in str\(exc\)|in message|_MISSING = \(/i.test(around)) assert.fail(`${path.relative(KIT_ROOT, file)}: ...${around}...`);
     }
   }
   assert.match(flat(read("skills/webapp-testing/SKILL.md")), /the page opens in the installed Chrome or Edge, never a downloaded browser/);
@@ -743,4 +743,30 @@ test("1.5.0 MEMORY.md import: the Claude block warns that the import drops the f
     assert.doesNotMatch(codex, /The import below/, `codex ${lang}: no import, no warning`);
   }
   assert.match(read("memory/redevkit-memanager/SKILL.md"), /On Claude Code the `@` import puts `MEMORY\.md` in context without its frontmatter, so Read the file itself before changing it/);
+});
+
+test("audit P1 A1: a feature whose plan was never approved and has nothing built is never listed as Unverified", () => {
+  const loops = flat(read("commands/redevkit-test/references/loops.md"));
+  assert.match(loops, /A feature whose plan was never approved is not appended: `active\.md` says `- Plan approved: no` at the change and no task of its `tasks\.md` is `\[X\]`/);
+  assert.match(loops, /The verify must not turn its scope into tasks without G2\./);
+  assert.match(flat(read("phases/redevkit-specify/SKILL.md")), /or its plan was never approved and nothing was built for it/);
+});
+
+test("audit P1 AF1: the recorded test command runs the whole suite and is never narrowed to get a green run", () => {
+  const t = flat(read("commands/redevkit-test/SKILL.md"));
+  assert.match(t, /The test command recorded in `tech\.md` runs the whole suite: no test-name filters, skip or ignore lists, path subsets, `\|\| true`/);
+  assert.match(t, /Never narrow it to get a green run\./);
+  assert.match(read("templates/en/memory/tech.md"), /Test: `\[command\]` \(the whole suite, without filters or skip lists;/);
+  assert.match(read("templates/pt-BR/memory/tech.md"), /Teste: `\[comando\]` \(a suíte inteira, sem filtros nem listas de testes pulados;/);
+});
+
+test("audit P1 A2/F4: in --auto the agent never answers the wrong-test question itself, and only user answers go to Clarifications", () => {
+  const t = flat(read("commands/redevkit-test/SKILL.md"));
+  assert.match(t, /In `--auto` or a non-interactive run you never answer this question yourself \(adopting a recommendation is not an answer here\): the failure stays `test-defect`, nothing is written to Clarifications/);
+  assert.match(t, /Record each user answer to a `test-defect`/);
+});
+
+test("audit P1 F7: the light verification fixes stay inside the orchestrate retry budget", () => {
+  assert.match(flat(read("commands/redevkit-create/SKILL.md")), /is fixed now \(same task, same persona\), within the retry budget of `\{\{SKILL:redevkit-orchestrate\}\}`/);
+  assert.match(flat(read("commands/redevkit-enhance/SKILL.md")), /Fix failures caused by this change, within the retry budget of `\{\{SKILL:redevkit-orchestrate\}\}`/);
 });

@@ -131,7 +131,8 @@ class TestMobileAudit(unittest.TestCase):
         with TempProject() as project:
             project.write("a.tsx", rn)
             auditor.audit_file(str(project.root / "a.tsx"))
-            project.write("b.tsx", "import { View } from 'react-native';\nconst s = { width: 30 };\n")
+            # Review 5 (G-01): only touchable styles count, so the 30 must sit in a button style.
+            project.write("b.tsx", "import { View, StyleSheet } from 'react-native';\nconst styles = StyleSheet.create({ button: { width: 30 } });\n")
             auditor.audit_file(str(project.root / "b.tsx"))
         targets = [i for i in auditor.issues if "[Touch Target]" in i]
         self.assertEqual(targets, ["[Touch Target] b.tsx: Touch target size 30px < 44px minimum (iOS: 44pt, Android: 48dp)"])

@@ -44,8 +44,9 @@ product content it asks for; do not start the phase yourself, create feature fol
 
 ## Requirement gathering
 
-**Discovery (the why):** who it is for, which problem it solves, why it matters now. Ask
-exploratory questions to surface implicit requirements; find gaps and conflicts in what was
+**Discovery (the why):** who it is for, which problem it solves, why it matters now. Raise
+exploratory questions to surface implicit requirements (as a subagent, return them to the
+orchestrator); find gaps and conflicts in what was
 given.
 
 **Definition (the what):**

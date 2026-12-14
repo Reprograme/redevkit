@@ -95,12 +95,14 @@ What feeling should the game evoke?
 | **Squash & Stretch** | Jump arcs, impacts |
 | **Anticipation** | Wind-up before attack |
 | **Staging** | Clear silhouettes |
+| **Straight Ahead & Pose to Pose** | Key poses first, then in-betweens |
 | **Follow-through** | Hair, capes after movement |
 | **Slow in/out** | Easing on transitions |
 | **Arcs** | Natural movement paths |
 | **Secondary Action** | Breathing, blinking |
 | **Timing** | Frame count = weight/speed |
 | **Exaggeration** | Readable from distance |
+| **Solid Drawing** | Consistent volume and perspective |
 | **Appeal** | Memorable design |
 
 ### Frame Count Guidelines

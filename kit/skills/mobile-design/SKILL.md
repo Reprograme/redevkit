@@ -77,7 +77,7 @@ question protocol (as a subagent, return the question to the caller):
 | ❌ Never | Why it's wrong | ✅ Always |
 | --- | --- | --- |
 | Touch target < 44 pt / 48 dp | Hard to tap | 44 pt (iOS) / 48 dp (Android) minimum |
-| < 8 px between targets | Accidental taps | 8-12 px gap |
+| < 8 pt/dp between targets | Accidental taps | 8-12 pt/dp gap |
 | Gesture-only interactions | Excludes motor-impaired users | Visible button alternative |
 | No loading state | User thinks the app crashed | Always show loading feedback |
 | No error state | No recovery path | Error message with retry |
@@ -88,7 +88,7 @@ question protocol (as a subagent, return the question to the caller):
 
 | ❌ Never | Why it's wrong | ✅ Always |
 | --- | --- | --- |
-| Tokens in `AsyncStorage` | Readable on rooted devices | `SecureStore` / Keychain / `EncryptedSharedPreferences` |
+| Tokens in `AsyncStorage` | Readable on rooted devices | `SecureStore` / Keychain / Android Keystore-backed storage (`EncryptedSharedPreferences` is deprecated) |
 | Hard-coded API keys | Extracted from the APK/IPA | Server-side secrets, short-lived tokens |
 | No certificate pinning for sensitive APIs | MITM possible | Pin certificates in production |
 | Logging sensitive data | Logs can be extracted | Never log tokens, passwords, PII |

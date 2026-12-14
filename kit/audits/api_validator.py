@@ -93,10 +93,17 @@ def check_openapi_spec(file_path: Path) -> dict:
             
             return {'file': str(file_path), 'passed': passed, 'issues': issues, 'type': 'openapi'}
         
-        # JSON OpenAPI checks
+        # JSON OpenAPI checks (the same required parts as the YAML check above)
+        if not isinstance(spec, dict):
+            issues.append("[X] Not an OpenAPI document (the top level is not an object)")
+            return {'file': str(file_path), 'passed': passed, 'issues': issues, 'type': 'openapi'}
         if 'openapi' in spec or 'swagger' in spec:
             passed.append("[OK] OpenAPI version defined")
-        
+        else:
+            issues.append("[X] No OpenAPI version found")
+        if 'paths' not in spec:
+            issues.append("[X] No paths defined")
+
         if 'info' in spec:
             if 'title' in spec['info']:
                 passed.append("[OK] API title defined")
@@ -137,10 +144,12 @@ def check_api_code(file_path: Path) -> dict:
             r'except\s+', r'catch\s*\('
         ]
         has_error_handling = any(re.search(p, content) for p in error_patterns)
+        # A warning, like the status-code and validation checks: route registrars (routes/index.ts),
+        # framework-handled route handlers and API clients often have no try/catch of their own.
         if has_error_handling:
             passed.append("[OK] Error handling present")
         else:
-            issues.append("[X] No error handling found")
+            issues.append("[!] No error handling found")
         
         # Check for status codes
         status_patterns = [

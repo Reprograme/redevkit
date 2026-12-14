@@ -48,7 +48,7 @@ project-name/
 
 ## Turbo Tasks (turbo.json)
 
-> `tasks` is the v2 key. The `pipeline` key was renamed — migrate with `npx @turbo/codemod rename-pipeline`.
+> `tasks` is the v2 key. The `pipeline` key was renamed — migrate with `npx @turbo/codemod@<version> rename-pipeline`.
 
 | Task | Depends On |
 |------|------------|
@@ -77,8 +77,8 @@ project-name/
 |---------|-------------|
 | `pnpm dev` | Run all apps |
 | `pnpm build` | Build all |
-| `pnpm --filter @name/web dev` | Run specific app |
-| `pnpm --filter @name/web add axios` | Add dep to app |
+| `pnpm --filter @repo/web dev` | Run specific app |
+| `pnpm --filter @repo/web add axios` | Add dep to app |
 
 ---
 

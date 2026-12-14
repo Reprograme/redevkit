@@ -22,7 +22,7 @@
 | **ARKit** | iOS devices |
 | **ARCore** | Android devices |
 | **WebXR** | Browser AR |
-| **HoloLens** | Enterprise |
+| **HoloLens 2** | Enterprise (production ended in 2024; existing fleets only) |
 
 ---
 
@@ -33,7 +33,7 @@
 | Cause | Solution |
 |-------|----------|
 | **Locomotion** | Teleport, snap turn |
-| **Low FPS** | Maintain 90 FPS |
+| **Low FPS** | Hold the headset's refresh rate (72-120 FPS) |
 | **Camera shake** | Avoid or minimize |
 | **Rapid acceleration** | Gradual movement |
 
@@ -108,7 +108,7 @@
 | ❌ Don't | ✅ Do |
 |----------|-------|
 | Move camera without player | Player controls camera |
-| Drop below 90 FPS | Maintain frame rate |
+| Drop below the refresh rate | Maintain frame rate |
 | Use tiny UI text | Large, readable text |
 | Ignore arm length | Scale to player reach |
 

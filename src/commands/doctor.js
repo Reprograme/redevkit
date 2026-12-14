@@ -18,16 +18,24 @@ import { managedDrift } from "./status.js";
 
 const AGENTS_MAX = 32 * 1024;
 
-/** Locate an executable on PATH without a shell (Y1). */
+/**
+ * Locate an executable on PATH without a shell (Y1). On Windows a name that already ends in a PATHEXT
+ * extension ("node.exe") is found as it is; on POSIX only a file with an execute bit counts (M2).
+ */
 export const which = (cmd, env = process.env) => {
-  const exts = process.platform === "win32" ? (env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean) : [""];
+  const win = process.platform === "win32";
+  const exts = win ? (env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean) : [""];
+  const hasExt = win && exts.some((e) => cmd.toLowerCase().endsWith(e.toLowerCase()));
   for (const dir of (env.PATH ?? env.Path ?? "").split(path.delimiter).filter(Boolean)) {
-    for (const ext of process.platform === "win32" ? ["", ...exts] : [""]) {
+    for (const ext of win ? ["", ...exts] : [""]) {
+      if (win && ext === "" && !hasExt) continue; // "git" alone is not runnable on Windows
       const p = path.join(dir, cmd + ext.toLowerCase());
       const P = path.join(dir, cmd + ext);
       for (const cand of [P, p]) {
         try {
-          if (fs.statSync(cand).isFile() && (process.platform !== "win32" || ext)) return cand;
+          if (!fs.statSync(cand).isFile()) continue;
+          if (!win) fs.accessSync(cand, fs.constants.X_OK);
+          return cand;
         } catch {
           // keep looking
         }
@@ -149,7 +157,16 @@ const SECRET_PATTERNS = [
 
 const CORE = { "MEMORY.md": "index", "constitution.md": "constitution", "project.md": "project", "system.md": "system", "tech.md": "tech", "active.md": "active", "changelog.md": "changelog", "user.md": "user" };
 const TOPIC_TYPES = new Set(["user", "feedback", "project", "reference"]);
-const DATE = /^\d{4}-\d{2}-\d{2}/;
+/**
+ * A real calendar date YYYY-MM-DD, optionally followed by a time ("2026-12-13T10:00:00Z" stays
+ * valid); "2026-99-99" and "2026-12-13xyz" are not (B5, doctor-contract "valid YYYY-MM-DD dates").
+ */
+export const isIsoDate = (value) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ][0-9:.]+(?:Z|[+-]\d{2}:?\d{2})?)?$/.exec(String(value));
+  if (!m) return false;
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  return d.getUTCFullYear() === Number(m[1]) && d.getUTCMonth() === Number(m[2]) - 1 && d.getUTCDate() === Number(m[3]);
+};
 
 /**
  * Feature directory grammar shared by every specs/ check: a number of three or more digits (001-999,
@@ -194,8 +211,8 @@ export const checkMemory = (projectDir, lang) => {
     }
     for (const e of errors) add("error", rel, `frontmatter: ${e}`);
     for (const k of ["type", "created", "updated"]) if (data[k] === undefined || data[k] === null || data[k] === "") add("error", rel, `frontmatter missing "${k}"`);
-    for (const k of ["created", "updated"]) if (data[k] && !DATE.test(String(data[k]))) add("error", rel, `"${k}" is not an ISO date`);
-    if (data.created && data.updated && DATE.test(String(data.created)) && DATE.test(String(data.updated)) && String(data.updated) < String(data.created)) add("warn", rel, "updated is before created");
+    for (const k of ["created", "updated"]) if (data[k] && !isIsoDate(data[k])) add("error", rel, `"${k}" is not an ISO date`);
+    if (data.created && data.updated && isIsoDate(data.created) && isIsoDate(data.updated) && String(data.updated).slice(0, 10) < String(data.created).slice(0, 10)) add("warn", rel, "updated is before created");
     const expected = CORE[rel];
     if (expected && data.type !== expected) add("error", rel, `type must be "${expected}"`);
     if (rel.startsWith("topics/") && !TOPIC_TYPES.has(String(data.type))) add("error", rel, "topic type must be user, feedback, project or reference");
@@ -272,17 +289,30 @@ export const runDoctor = async (opts, { log = console.log, projectDir = process.
     for (const f of drift.modified) add("info", f, "managed file modified locally (kept by update)");
 
     // Installed files per target: frontmatter, placeholders, links, catalog budget.
+    // M1: only regular files are read (a directory or a broken link at a managed path is already
+    // reported by the drift check above), and the .redevkit/ files both targets share are reported once.
+    const seen = new Set();
     for (const target of manifest.targets) {
       const files = new Map();
       for (const rel of Object.keys(manifest.files)) {
         const inTarget = target === "claude" ? /^\.claude\//.test(rel) : /^(\.agents|\.codex)\//.test(rel);
         if (!inTarget && !rel.startsWith(".redevkit/")) continue;
-        const abs = resolveInside(projectDir, rel);
-        if (exists(abs) && /\.(md|toml|yaml|json)$/.test(rel)) files.set(rel, readText(abs));
-        else if (exists(abs)) files.set(rel, "");
+        let st = null;
+        try {
+          st = fs.lstatSync(resolveInside(projectDir, rel));
+        } catch {
+          // missing: reported by the drift check
+        }
+        if (!st?.isFile()) continue;
+        files.set(rel, /\.(md|toml|yaml|json)$/.test(rel) ? readText(resolveInside(projectDir, rel)) : "");
       }
       const r = validateRendered(files, target);
-      for (const i of r.issues) if (!/broken link/.test(i.message) || files.has(i.file)) issues.push(i);
+      for (const i of r.issues) {
+        const key = `${i.level}|${i.file}|${i.message}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        issues.push(i);
+      }
       budgets[target] = measureCatalog(files, target);
     }
 
@@ -315,8 +345,12 @@ export const runDoctor = async (opts, { log = console.log, projectDir = process.
       else {
         try {
           const allow = JSON.parse(readText(abs))?.permissions?.allow ?? [];
-          const missing = entries.claudeAllow.filter((e) => !allow.includes(e));
-          if (missing.length) add("info", CONFIG_FILES.claude, `${missing.length} managed allow entr(ies) absent (removed by you or never added)`);
+          // M3: a non-list would throw (reported as invalid JSON) or, as a string, match substrings.
+          if (!Array.isArray(allow)) add("error", CONFIG_FILES.claude, "permissions.allow is not an array");
+          else {
+            const missing = entries.claudeAllow.filter((e) => !allow.includes(e));
+            if (missing.length) add("info", CONFIG_FILES.claude, `${missing.length} managed allow entr(ies) absent (removed by you or never added)`);
+          }
         } catch (err) {
           add("error", CONFIG_FILES.claude, `invalid JSON: ${err.message}`);
         }
@@ -325,7 +359,9 @@ export const runDoctor = async (opts, { log = console.log, projectDir = process.
     if (manifest.targets.includes("codex")) {
       const abs = path.join(projectDir, ...CONFIG_FILES.codex.split("/"));
       const present = codexEntriesPresent(exists(abs) ? readText(abs) : null, entries.codexEntries);
-      for (const e of present) if (!e.present) add(e.invalid ? "error" : "warn", CONFIG_FILES.codex, `${e.table}.${e.key} ${e.invalid ? "file is invalid TOML" : "not set"}`);
+      // B5: an invalid file is one error, not one per managed key.
+      if (present.some((e) => e.invalid)) add("error", CONFIG_FILES.codex, "file is invalid TOML");
+      else for (const e of present) if (!e.present) add("warn", CONFIG_FILES.codex, `${e.table}.${e.key} not set`);
       const trust = codexTrust(projectDir);
       if (!trust.known) add("info", "codex", "could not read ~/.codex/config.toml to check project trust");
       else if (!trust.trusted) add("warn", "codex", "project is not trusted in Codex: .codex/agents and .codex/config.toml are ignored (personas run inline)");

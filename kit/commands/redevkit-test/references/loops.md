@@ -78,8 +78,10 @@ Tells the debug command where to hand back.
   counter: the code was not judged. An `environment` `FAIL` is never reused, so the next
   verify runs the suite again; neither is a `test-defect` `FAIL`, whose test correction or
   question for the user only the test procedure resolves.
-- **G5:** a verify reaches G5 when its verdict is `failed` while debug rounds is 3 or more, or
-  when rounds without convergence reaches 3.
+- **G5:** a verify reaches G5 when its verdict is `failed` while debug rounds is 3 or more
+  and that verdict would hand off to the debug command, or when rounds without convergence
+  reaches 3. A `failed` verdict by `environment` or `test-defect` names its fix or question
+  instead, as in the spec loop.
 
 Both cycles reset when the user chooses continue at G5 (only the cycle that reached it), and
 a new active feature starts new lines.
@@ -93,6 +95,11 @@ convergence and the audits.
   the previous active feature when the active feature changes, unless the latest run of its
   `verification.md` is `converged+verified` and its Tree fingerprint is the current one
   ([code-state](code-state.md) § Compare).
+- A feature whose plan was never approved is not appended: `active.md` says
+  `- Plan approved: no` at the change and no task of its `tasks.md` is `[X]` (G2 never passed
+  and nothing was built for it). The verify must not turn its scope into tasks without G2.
+  Tell the user in one line and record it in `changelog.md` as left unapproved; to build it
+  later, make it active again with `redevkit-plan` (G2 applies).
 - The verify command converges and audits the active feature and every listed feature, and
   writes `none` when it ends in `converged+verified`. A gap found in a listed feature becomes a
   Convergence task of the **active** feature's `tasks.md` (citing the listed feature's spec),

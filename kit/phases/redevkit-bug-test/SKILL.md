@@ -56,13 +56,16 @@ orchestrator instead of asking.
    lint or type-check when configured. Take commands from `.redevkit/memory/tech.md` or the
    project scripts.
 2. **Run each check.** Record command, exit code and a short excerpt (final summary lines
-   or the failing assertion).
+   or the failing assertion). A check that `fix.md` › Light verification ran in this same debug
+   run, with no file changed after it, is cited from there instead of run again; the original
+   reproduction always runs here.
 3. **Judge the result**:
    - `verified`: the original reproduction no longer fails, the regression test passes and
      the relevant suite is green;
    - `partial`: the symptom is gone but a check is inconclusive or skipped, or an unrelated
-     regression appeared;
-   - `failed`: the symptom still reproduces, or the fix breaks the suite.
+     regression appeared (a failure outside the code and behavior the fix changed);
+   - `failed`: the symptom still reproduces, or the fix breaks the suite (a new failure in the
+     code or behavior the fix changed).
 4. **Record the code state**: `git rev-parse HEAD` and `git status --porcelain`.
 5. **Write** `.redevkit/bugs/<slug>/test.md`. Template: use
    `.redevkit/templates/overrides/reports/bug-test.md` if it exists, otherwise

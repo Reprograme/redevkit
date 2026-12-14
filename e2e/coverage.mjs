@@ -8,10 +8,18 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { AUDIT_SCRIPTS } from "./run.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const KIT = path.join(HERE, "..", "kit");
-const names = (dir, strip = "") => fs.readdirSync(path.join(KIT, dir)).map((f) => f.replace(strip, "")).filter((f) => !f.endsWith(".md") || strip).sort();
+// Skill directories, or the .md files of a flat folder (personas); never a stray file such as
+// desktop.ini (B7).
+const names = (dir, strip = "") =>
+  fs
+    .readdirSync(path.join(KIT, dir), { withFileTypes: true })
+    .filter((e) => (strip ? e.isFile() && e.name.endsWith(".md") : e.isDirectory()))
+    .map((e) => e.name.replace(strip, ""))
+    .sort();
 
 export const INVENTORY = {
   commands: [...names("commands"), "redevkit-memanager"],
@@ -108,8 +116,10 @@ const main = () => {
       }
       // Harness-run audits (scenario G): every check of the installed verify_all.py report.
       for (const r of result?.results ?? []) {
-        if (/verify_all\.py ran all 17 checks/.test(r.name) && r.ok) for (const a of INVENTORY.audits) if (!["code_state.py", "checklist.py", "verify_all.py"].includes(a)) add(rt, "audits", a, `${scenario}(harness)`);
-        if (/checklist\.py and code_state\.py ran/.test(r.name) && r.ok) for (const a of ["checklist.py", "code_state.py", "verify_all.py"]) add(rt, "audits", a, `${scenario}(harness)`);
+        // A5: the 17 checks are AUDIT_SCRIPTS, run by verify_all.py (pqc_audit.py is not one of them);
+        // the checklist check proves checklist.py and code_state.py only.
+        if (/verify_all\.py ran all 17 checks/.test(r.name) && r.ok) for (const a of [...AUDIT_SCRIPTS, "verify_all.py"]) add(rt, "audits", a, `${scenario}(harness)`);
+        if (/checklist\.py and code_state\.py ran/.test(r.name) && r.ok) for (const a of ["checklist.py", "code_state.py"]) add(rt, "audits", a, `${scenario}(harness)`);
         for (const [gate, re] of Object.entries(GATE_CHECKS)) if (re.test(r.name) && r.ok) add(rt, "gates", gate, scenario);
       }
     }
@@ -136,4 +146,13 @@ const main = () => {
   console.log(md);
 };
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
+// Real paths on both sides: Node runs the main module from its real path, so a symlink or junction
+// in the invoked path would otherwise skip main() silently (M11).
+const invokedDirectly = () => {
+  try {
+    return Boolean(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+};
+if (invokedDirectly()) main();

@@ -63,13 +63,20 @@ find src -name "*.ts" -exec sed -i 's/oldPattern/newPattern/g' {} +
 ```
 
 ```powershell
-# Windows (PowerShell): explicit UTF-8 on read and write (PowerShell 7: utf8NoBOM)
+# Windows (PowerShell 5.1 and 7): rewrite only files that match; -cmatch/-creplace are
+# case-sensitive regex like grep/sed (plain -replace ignores case); UTF-8 without BOM
+$utf8NoBom = New-Object System.Text.UTF8Encoding $false
 Get-ChildItem -Path src -Recurse -Filter *.ts |
   ForEach-Object {
     $text = Get-Content $_.FullName -Raw -Encoding UTF8
-    Set-Content $_.FullName ($text -replace 'oldPattern','newPattern') -NoNewline -Encoding utf8
+    if ($text -cmatch 'oldPattern') {
+      [IO.File]::WriteAllText($_.FullName, ($text -creplace 'oldPattern', 'newPattern'), $utf8NoBom)
+    }
   }
 ```
+
+`Set-Content -Encoding utf8` would add a BOM on Windows PowerShell 5.1 to every file it
+writes, including files with no match.
 
 Prefer the file-editing tool when the file count allows it. Encoding rules for shell writes:
 `{{SKILL:powershell-windows}}` (section 2, "Encoding").
@@ -137,7 +144,8 @@ Subagents never ask the user: they return open questions to you, and you decide 
 
 1. **Preview first** — always show affected files before modifying
 2. **Git safety** — ensure a clean working tree (commit or stash first, with the user's consent)
-3. **Exclude tests** — tests often need different treatment than source
+3. **Review tests separately** — a rename must include the tests that use the name; assertions
+   that need a different change are edited one by one
 4. **Verify after** — run build + tests after every batch operation
 5. **Report changes** — list every file modified with a change summary
 

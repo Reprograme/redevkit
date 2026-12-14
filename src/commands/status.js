@@ -1,6 +1,7 @@
 // redevkit status [--quiet]  and  redevkit version [--check]  (§10, C1)
 import { hashFileIfExists, resolveInside } from "../core/fsutil.js";
-import { getLang } from "../core/i18n.js";
+import { getLang, setLang } from "../core/i18n.js";
+import { loadManifest } from "../core/manifest.js";
 import { packageVersion } from "../core/render.js";
 import { versionRelation } from "../core/semver.js";
 import { requireManifest } from "./update.js";
@@ -65,7 +66,10 @@ export const fetchLatest = async ({ timeoutMs = 4000, fetchImpl = globalThis.fet
   }
 };
 
-export const runVersion = async (opts, { log = console.log, fetchImpl } = {}) => {
+export const runVersion = async (opts, { log = console.log, fetchImpl, projectDir = process.cwd() } = {}) => {
+  // Inside an installed project, answer in its language like the other commands (M12).
+  const { manifest } = loadManifest(projectDir);
+  if (manifest) setLang(manifest.lang);
   const v = packageVersion();
   log(v);
   if (!opts.check) return { version: v };
@@ -80,6 +84,8 @@ export const runVersion = async (opts, { log = console.log, fetchImpl } = {}) =>
     return { version: v, latest: null, reason: latest.reason };
   }
   const rel = versionRelation(v, latest.version);
-  log(rel === "older" ? L(`Nova versão disponível: ${latest.version}`, `New version available: ${latest.version}`) : L("Você está na versão mais recente.", "You are on the latest version."));
+  // M12: an answer that is not a version (rel "unknown") never reads as "you are up to date".
+  if (rel === "unknown") log(L(`O npm respondeu com uma versão que não é semver (${latest.version}). A versão mais recente é desconhecida.`, `npm answered with a version that is not semver (${latest.version}). The latest version is unknown.`));
+  else log(rel === "older" ? L(`Nova versão disponível: ${latest.version}`, `New version available: ${latest.version}`) : L("Você está na versão mais recente.", "You are on the latest version."));
   return { version: v, latest: latest.version, relation: rel };
 };

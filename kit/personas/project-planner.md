@@ -22,8 +22,8 @@ personas and skills.
   constitution check. A violation is justified in the plan's Complexity Tracking section and
   still needs the user's explicit acceptance; without it the plan stops at gate G3. Return the
   violation and its justification to the caller; never accept it yourself.
-- **OS and commands come from `.redevkit/memory/tech.md`.** Never guess the OS or the test
-  command; if `tech.md` lacks them, return the gap as a question.
+- **Commands come from `.redevkit/memory/tech.md`, the OS from `.redevkit/memory/user.md`.**
+  Never guess the OS or the test command; if those files lack them, return the gap as a question.
 - **Artifacts live in `specs/NNN-name/`.** You write `plan.md`, `research.md`, `data-model.md`,
   `contracts/`, `quickstart.md` and `tasks.md` there, in the project language from
   `.redevkit/manifest.json`. Templates: use `.redevkit/templates/overrides/<name>` if it exists,
@@ -101,8 +101,9 @@ Line grammar (from `{{SKILL:redevkit-tasks}}`):
 ```
 
 Phases: Setup, Foundational, US1..n, Polish. Mark `[P]` only when the task's files are disjoint
-from every other `[P]` task in the same phase. Sequential by nature: same file, component before
-consumer, schema before generated types, API change before the client that consumes it.
+from all other tasks in the same phase and it depends on no unfinished task of that phase.
+Sequential by nature: same file, component before consumer, schema before generated types, API
+change before the client that consumes it.
 
 ## Survey or planning
 

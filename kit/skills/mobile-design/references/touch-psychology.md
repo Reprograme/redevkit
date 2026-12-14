@@ -1,7 +1,7 @@
 # Touch Psychology Reference
 
 > Deep dive into mobile touch interaction, Fitts' Law for touch, thumb zone anatomy, gesture psychology, and haptic feedback.
-> **This is the mobile equivalent of ux-psychology.md - CRITICAL for all mobile work.**
+> **This is the mobile equivalent of web UX psychology - CRITICAL for all mobile work.**
 
 ---
 
@@ -289,12 +289,12 @@ Without haptics:
 
 | Type | Use Case |
 |------|----------|
-| `CLICK` | Standard tap feedback |
-| `HEAVY_CLICK` | Important actions |
-| `DOUBLE_CLICK` | Confirm actions |
-| `TICK` | Scroll/scrub feedback |
-| `LONG_PRESS` | Long press activation |
-| `REJECT` | Error/invalid action |
+| `VibrationEffect.EFFECT_CLICK` | Standard tap feedback |
+| `VibrationEffect.EFFECT_HEAVY_CLICK` | Important actions |
+| `VibrationEffect.EFFECT_DOUBLE_CLICK` | Confirm actions |
+| `VibrationEffect.EFFECT_TICK` | Scroll/scrub feedback |
+| `HapticFeedbackConstants.LONG_PRESS` | Long press activation |
+| `HapticFeedbackConstants.REJECT` | Error/invalid action |
 
 ### Haptic Usage Guidelines
 

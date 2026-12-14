@@ -68,7 +68,7 @@ An application menu bar (File, Edit, View) is one widget: menus as in
 | Key | On a trigger | In an open menu |
 | --- | --- | --- |
 | Tab, Shift+Tab | Leave; entering lands on the last trigger used | Close all menus, leave the bar |
-| Left, Right | Previous or next trigger, wrapping (swapped in RTL) | Close, open the adjacent top menu, focus its first item (a submenu's own Left and Right as in the menus reference) |
+| Left, Right | Previous or next trigger, wrapping (swapped in RTL), closing any open menu | Close, open the adjacent top menu, focus its first item (a submenu's own Left and Right as in the menus reference) |
 | Down, Enter, Space | Open, focus the first item | As in the menus reference |
 | Up | Optional: open, focus the last item | Previous item |
 | Home, End | First or last trigger | First or last item |

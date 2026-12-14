@@ -3,6 +3,45 @@ type: design
 version: "[VERSAO_DO_DESIGN, ex.: 1.0.0]"
 created: "[DATA]"
 updated: "[DATA]"
+name: "[NOME_DO_PROJETO]"
+# Tokens de design (normativos; as tabelas abaixo espelham estes valores, veja design-spec).
+# Elevação e movimento não são tokens YAML: ficam nas suas tabelas.
+colors:
+  primary: "[#RRGGBB]"
+  on-primary: "[#RRGGBB]"
+  secondary: "[#RRGGBB]"
+  surface: "[#RRGGBB]"
+  on-surface: "[#RRGGBB]"
+  muted: "[#RRGGBB]"
+  border: "[#RRGGBB]"
+  success: "[#RRGGBB]"
+  warning: "[#RRGGBB]"
+  error: "[#RRGGBB]"
+typography:
+  display: { fontFamily: "[FONTE_DOS_TITULOS]", fontSize: "[48px]", fontWeight: "[700]", lineHeight: "[1.1]", letterSpacing: "[-0.02em]" }
+  headline-lg: { fontFamily: "[FONTE_DOS_TITULOS]", fontSize: "[32px]", fontWeight: "[600]", lineHeight: "[1.2]", letterSpacing: "[-0.01em]" }
+  headline-md: { fontFamily: "[FONTE_DOS_TITULOS]", fontSize: "[24px]", fontWeight: "[600]", lineHeight: "[1.3]", letterSpacing: "[0]" }
+  body-lg: { fontFamily: "[FONTE_DO_TEXTO]", fontSize: "[18px]", fontWeight: "[400]", lineHeight: "[1.6]", letterSpacing: "[0]" }
+  body-md: { fontFamily: "[FONTE_DO_TEXTO]", fontSize: "[16px]", fontWeight: "[400]", lineHeight: "[1.6]", letterSpacing: "[0]" }
+  body-sm: { fontFamily: "[FONTE_DO_TEXTO]", fontSize: "[14px]", fontWeight: "[400]", lineHeight: "[1.5]", letterSpacing: "[0]" }
+  label-md: { fontFamily: "[FONTE_DO_TEXTO]", fontSize: "[14px]", fontWeight: "[600]", lineHeight: "[1.2]", letterSpacing: "[0.01em]" }
+  label-sm: { fontFamily: "[FONTE_DO_TEXTO]", fontSize: "[12px]", fontWeight: "[600]", lineHeight: "[1.2]", letterSpacing: "[0.02em]" }
+rounded:
+  none: "[0]"
+  sm: "[4px]"
+  md: "[8px]"
+  lg: "[16px]"
+  full: "[9999px]"
+spacing:
+  xs: "[4px]"
+  sm: "[8px]"
+  md: "[16px]"
+  lg: "[24px]"
+  xl: "[48px]"
+components:
+  button-primary: { backgroundColor: "{colors.primary}", textColor: "{colors.on-primary}", typography: "{typography.label-md}", rounded: "{rounded.md}", padding: "{spacing.md}" }
+  input: { backgroundColor: "{colors.surface}", textColor: "{colors.on-surface}", rounded: "{rounded.sm}" }
+  card: { backgroundColor: "{colors.surface}", rounded: "{rounded.md}", padding: "{spacing.lg}" }
 ---
 
 # Design System de [NOME_DO_PROJETO]
@@ -10,8 +49,8 @@ updated: "[DATA]"
 <!--
   O DESIGN.md é a fonte única da verdade da linguagem visual do projeto e fica na raiz (um
   por projeto). Ele precisa existir antes de qualquer interface ser construída; o código de
-  interface usa os nomes de token abaixo, nunca valores avulsos. Os nomes de token são
-  normativos; o texto explica a intenção. O plano de cada feature registra os deltas deste
+  interface usa os nomes de token abaixo, nunca valores avulsos. O front matter YAML guarda os
+  tokens normativos; mantenha cada tabela igual a ele, e o texto explica a intenção. O plano de cada feature registra os deltas deste
   arquivo em "Design Source-of-Truth". As seções seguem a ordem do formato DESIGN.md
   (Visão geral, Cores, Tipografia, Layout, Elevação, Formas, Movimento, Componentes,
   Acessibilidade, Faça e Não faça); apague o que não se aplica.

@@ -58,7 +58,8 @@ attributes, SSR guards, polyfills).
   `::view-transition-old(x)` and `::view-transition-new(x)`, then `object-fit`.
 - Never name an element mid-animation: snapshots freeze it.
 - Focus does not move: when `finished` settles (or after the fallback update), focus the new
-  view's heading (`tabindex="-1"`).
+  view's heading (`tabindex="-1"`). Await `finished` so the helper resolves after the
+  transition and a failed `update` rejects to the caller, as in the fallback path.
 
 ```js
 async function swapView(update, getHeading, types = []) {
@@ -70,7 +71,7 @@ async function swapView(update, getHeading, types = []) {
   const typed = types.length > 0 && "types" in ViewTransition.prototype;
   const vt = document.startViewTransition(typed ? { update, types } : update);
   vt.ready.catch(() => {});
-  vt.finished.finally(() => getHeading()?.focus());
+  await vt.finished.finally(() => getHeading()?.focus());
 }
 ```
 

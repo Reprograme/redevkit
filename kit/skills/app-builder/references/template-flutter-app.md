@@ -11,7 +11,7 @@
 | State | Riverpod 3 (codegen) |
 | Navigation | Go Router |
 | HTTP | Dio |
-| Storage | Hive |
+| Storage | Hive CE (`hive_ce`, the maintained fork; `hive` is unmaintained) |
 
 ---
 
@@ -64,13 +64,14 @@ project_name/
 | go_router | Navigation |
 | dio | HTTP client |
 | freezed | Immutable models |
-| hive | Local storage |
+| hive_ce | Local storage |
+| build_runner, riverpod_generator (dev) | Code generation; `freezed` is a dev dependency too, with `freezed_annotation` in dependencies |
 
 ---
 
 ## Setup Steps
 
-1. `flutter create <project-name> --org com.<org>`
+1. `flutter create <project_name> --org com.<org>` (lowercase with underscores: a Dart package name)
 2. Update `pubspec.yaml`
 3. `flutter pub get`
 4. Run code generation: `dart run build_runner build`
@@ -82,7 +83,7 @@ project_name/
 
 - Feature-first folder structure (data / domain / presentation per feature)
 - Riverpod 3 with `riverpod_annotation` codegen (generated ref is just `Ref`; plain `Notifier`, no `AutoDisposeNotifier`)
-- Legacy `StateProvider`/`StateNotifierProvider` moved to `package:riverpod/legacy.dart`
+- Legacy `StateProvider`/`StateNotifierProvider` moved to `legacy.dart` (`package:flutter_riverpod/legacy.dart` in a Flutter app)
 - Freezed for immutable data classes
 - Go Router for declarative navigation
 - Material 3 theming

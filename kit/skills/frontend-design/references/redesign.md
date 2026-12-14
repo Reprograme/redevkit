@@ -12,7 +12,7 @@ This skill handles **greenfield builds AND redesigns**. Misclassifying the mode 
 - **Redesign - Preserve** - modernise without breaking the brand. Audit first, extract brand tokens, evolve gradually.
 - **Redesign - Overhaul** - new visual language on top of existing content. Treat as greenfield for visuals; preserve content and IA.
 
-If ambiguous, ask **once**: _"Should this redesign preserve the existing brand, or are we starting visually from scratch?"_
+If ambiguous, ask **once** (as a subagent, return the question to the caller; Section 0.C): _"Should this redesign preserve the existing brand, or are we starting visually from scratch?"_
 
 ### 11.B Audit Before Touching
 
@@ -133,7 +133,7 @@ Check for these problems and fix them:
 ### Content
 
 - **Generic names like "John Doe" or "Jane Smith".** Use diverse, realistic-sounding names.
-- **Fake round numbers like `99.99%`, `50%`, `$100.00`.** Use organic, messy data: `47.2%`, `$99.00`, `+1 (312) 847-1928`.
+- **Fake round numbers like `99.99%`, `50%`, `$100.00`.** Use real data, or organic, messy data labeled as mock: `47.2%`, `$99.00`, `+1 (312) 847-1928` (Section 4.9, fake-precise numbers).
 - **Placeholder company names like "Acme Corp", "Nexus", "SmartFlow".** Invent contextual, believable brand names.
 - **AI copywriting cliches.** Never use "Elevate", "Seamless", "Unleash", "Next-Gen", "Game-changer", "Delve", "Tapestry", or "In the world of...". Write plain, specific language.
 - **Exclamation marks in success messages.** Remove them. Be confident, not loud.
@@ -191,7 +191,7 @@ When upgrading a project, pull from these high-impact techniques to replace gene
 
 ### Typography Upgrades
 
-- **Variable font animation.** Interpolate weight or width on scroll or hover for text that feels alive.
+- **Variable font animation.** Interpolate weight or width on hover of a short display heading, in a box sized for its widest state; never tied to scroll (it re-lays out the text every frame: Section 6.A).
 - **Outlined-to-fill transitions.** Text starts as a stroke outline and fills with color on scroll entry or interaction.
 - **Text mask reveals.** Large typography acting as a window to video or animated imagery behind it.
 
@@ -218,12 +218,12 @@ When upgrading a project, pull from these high-impact techniques to replace gene
 
 ## Fix Priority
 
-Apply changes in this order for maximum visual impact with minimum risk:
+Apply changes in this order for maximum visual impact with minimum risk (the 11.D lever order, with the finishing steps after it):
 
 1. **Font swap** — biggest instant improvement, lowest risk
-2. **Color palette cleanup** — remove clashing or oversaturated colors
-3. **Hover and active states** — makes the interface feel alive
-4. **Layout and spacing** — proper grid, max-width, consistent padding
+2. **Layout and spacing** — proper grid, max-width, consistent padding
+3. **Color palette cleanup** — remove clashing or oversaturated colors
+4. **Hover and active states** — makes the interface feel alive
 5. **Replace generic components** — swap cliche patterns for modern alternatives
 6. **Add loading, empty, and error states** — makes it feel finished
 7. **Polish typography scale and spacing** — the premium final touch

@@ -23,7 +23,7 @@ DESKTOP:                        MOBILE:
 
 | Rule | Desktop | Mobile |
 |------|---------|--------|
-| **Minimum body size** | 14px | 16px (14pt/14sp) |
+| **Minimum body size** | 14px | 14pt/sp minimum, 16 recommended (iOS body: 17pt) |
 | **Maximum line length** | 75 characters | 40-60 characters |
 | **Line height** | 1.4-1.5 | 1.4-1.6 (more generous) |
 | **Font weight** | Varies | Regular dominant, bold sparingly |
@@ -104,10 +104,10 @@ If using custom fonts:
 
 | Style | Size | Weight | Line Height |
 |-------|------|--------|-------------|
-| Large Title | 34pt | Bold | 41pt |
-| Title 1 | 28pt | Bold | 34pt |
-| Title 2 | 22pt | Bold | 28pt |
-| Title 3 | 20pt | Semibold | 25pt |
+| Large Title | 34pt | Regular (emphasized: Bold) | 41pt |
+| Title 1 | 28pt | Regular (emphasized: Bold) | 34pt |
+| Title 2 | 22pt | Regular (emphasized: Bold) | 28pt |
+| Title 3 | 20pt | Regular (emphasized: Semibold) | 25pt |
 | Headline | 17pt | Semibold | 22pt |
 | Body | 17pt | Regular | 22pt |
 | Callout | 16pt | Regular | 21pt |
@@ -242,7 +242,9 @@ Logos/decorative: No requirement
 ### Line Height for Accessibility
 
 ```text
-WCAG Success Criterion 1.4.12:
+WCAG Success Criterion 1.4.12 (Text Spacing): no content or function
+is lost when the USER overrides spacing to these values (they are
+not required defaults):
 
 Line height (line spacing): ≥ 1.5×
 Paragraph spacing: ≥ 2× font size
@@ -317,7 +319,7 @@ Consider:
 AI tends to:
 ├── Use fixed px values instead of pt/sp
 ├── Skip Dynamic Type support
-├── Use too small text (12-14px body)
+├── Use too small text (body below 14pt/sp)
 ├── Ignore line height settings
 ├── Use low contrast "aesthetic" grays
 ├── Apply same scale to mobile as desktop
@@ -341,7 +343,7 @@ Font file sizes matter on mobile:
 
 Recommendations:
 ├── Subset to needed characters
-├── Use WOFF2 format
+├── Use WOFF2 on the web; TTF/OTF in native apps
 ├── Max 2-3 font files
 ├── Consider variable fonts
 ├── Cache fonts appropriately
@@ -369,7 +371,7 @@ Recommendations:
 
 ### Before Any Text Design
 
-- [ ] Body text ≥ 16px/pt/sp?
+- [ ] Body text ≥ 14pt/sp (16 recommended; iOS body 17pt)?
 - [ ] Line height ≥ 1.4?
 - [ ] Line length ≤ 60 chars?
 - [ ] Type scale defined (max 5-7 sizes)?
@@ -393,10 +395,10 @@ Recommendations:
 
 ```text
 // iOS
-.largeTitle  // 34pt, Bold
-.title       // 28pt, Bold
-.title2      // 22pt, Bold
-.title3      // 20pt, Semibold
+.largeTitle  // 34pt, Regular
+.title       // 28pt, Regular
+.title2      // 22pt, Regular
+.title3      // 20pt, Regular
 .headline    // 17pt, Semibold
 .body        // 17pt, Regular
 .subheadline // 15pt, Regular

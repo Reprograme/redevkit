@@ -9,7 +9,7 @@ description: Write and maintain DESIGN.md, the design-token source of truth. Use
 > Two layers: machine-readable **design tokens** (YAML front matter) + human-readable **rationale** (markdown body).
 > Tokens are normative; prose gives context. Prose may use descriptive names ("Midnight Forest Green") that map to systematic token names (`primary`).
 >
-> _Format adapted from the [DESIGN.md spec](https://github.com/google-labs-code/design.md) (Google Labs, Apache-2.0). A linter/exporter exists: `npx @google/design.md`._
+> _Format adapted from the [DESIGN.md spec](https://github.com/google-labs-code/design.md) (Google Labs, Apache-2.0). An optional linter/exporter exists: `npx @google/design.md@<version>`, with `<version>` resolved and recorded as `{{SKILL:app-builder}}` › Versions says._
 >
 > 📚 **Reference library:** [collection](references/collection.md) — 70+ real-world DESIGN.md files (Airbnb, Stripe, Linear, Vercel, Apple…) to study or adapt as a starting point.
 
@@ -83,7 +83,7 @@ components:
 | Color | `#` + hex (sRGB) | `"#1A1C1E"` |
 | Dimension | number + unit (`px`/`em`/`rem`) | `48px`, `-0.02em` |
 | Token Reference | `{path.to.token}` | `{colors.primary}` |
-| Typography | composite object | see §4 |
+| Typography | composite object | see the properties below |
 
 **Typography properties:** `fontFamily` (string), `fontSize` (Dimension), `fontWeight` (number — bare or quoted are equivalent in YAML), `lineHeight` (Dimension or unitless multiplier — unitless recommended), `letterSpacing` (Dimension), `fontFeature` (string), `fontVariation` (string).
 

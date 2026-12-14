@@ -25,17 +25,16 @@ These are tools, not defaults. Use them when the design read calls for them. **N
 import { useRef, useEffect } from "react";
 import { gsap } from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
-import { useReducedMotion } from "motion/react";
 
 gsap.registerPlugin(ScrollTrigger);
 
 export function StickyStack({ cards }: { cards: React.ReactNode[] }) {
   const ref = useRef<HTMLDivElement>(null);
-  const reduce = useReducedMotion();
 
   useEffect(() => {
-    if (reduce || !ref.current) return;
-    const ctx = gsap.context(() => {
+    if (!ref.current) return;
+    const mm = gsap.matchMedia(ref);                     // scopes ".stack-card" to this component
+    mm.add("(prefers-reduced-motion: no-preference)", () => {
       const cardEls = gsap.utils.toArray<HTMLElement>(".stack-card");
       cardEls.forEach((card, i) => {
         if (i === cardEls.length - 1) return;
@@ -47,7 +46,7 @@ export function StickyStack({ cards }: { cards: React.ReactNode[] }) {
           pin: true,
           pinSpacing: false,
         });
-        gsap.to(card, {
+        gsap.to(card.firstElementChild, {                // never animate the pinned element itself
           scale: 0.92,
           opacity: 0.55,
           ease: "none",
@@ -59,18 +58,15 @@ export function StickyStack({ cards }: { cards: React.ReactNode[] }) {
           },
         });
       });
-    }, ref);
-    return () => ctx.revert();
-  }, [reduce]);
+    });
+    return () => mm.revert();
+  }, []);
 
   return (
     <div ref={ref} className="relative">
       {cards.map((card, i) => (
-        <div
-          key={i}
-          className="stack-card sticky top-0 min-h-[100dvh] flex items-center justify-center"
-        >
-          {card}
+        <div key={i} className="stack-card min-h-[100dvh] flex items-center justify-center">
+          <div>{card}</div>
         </div>
       ))}
     </div>
@@ -78,7 +74,7 @@ export function StickyStack({ cards }: { cards: React.ReactNode[] }) {
 }
 ```
 
-Critical points: `start: "top top"`, `pin: true`, every card except the last is pinned, the scale/opacity transform is driven by the NEXT card's scroll trigger (so previous card shrinks as next one arrives).
+Critical points: `start: "top top"`, `pin: true`, every card except the last is pinned, the scale/opacity transform is driven by the NEXT card's scroll trigger (so previous card shrinks as next one arrives). GSAP pins (no CSS `sticky` on the same element) and the tween moves the card's inner wrapper, because animating the pinned element throws off ScrollTrigger's measurements. Reduced motion: `gsap.matchMedia()` creates nothing, so the cards stay a plain static list, and `revert()` cleans up when the preference changes or the component unmounts. No Motion import in a GSAP tree (Section 10, Animation Library Choice).
 
 ### 5.B Horizontal-Pan - Canonical Skeleton
 
@@ -87,37 +83,39 @@ Critical points: `start: "top top"`, `pin: true`, every card except the last is 
 import { useRef, useEffect } from "react";
 import { gsap } from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
-import { useReducedMotion } from "motion/react";
 
 gsap.registerPlugin(ScrollTrigger);
 
 export function HorizontalPan({ children }: { children: React.ReactNode }) {
   const wrap = useRef<HTMLDivElement>(null);
   const track = useRef<HTMLDivElement>(null);
-  const reduce = useReducedMotion();
 
   useEffect(() => {
-    if (reduce || !wrap.current || !track.current) return;
-    const ctx = gsap.context(() => {
-      const distance = track.current!.scrollWidth - window.innerWidth;
-      gsap.to(track.current, {
-        x: -distance,
+    const section = wrap.current;
+    const row = track.current;
+    if (!section || !row) return;
+    // Measured again on every refresh (resize): never a value captured once.
+    const distance = () => Math.max(0, row.scrollWidth - section.clientWidth);
+    const mm = gsap.matchMedia();
+    mm.add("(prefers-reduced-motion: no-preference)", () => {
+      gsap.to(row, {
+        x: () => -distance(),
         ease: "none",
         scrollTrigger: {
-          trigger: wrap.current,
+          trigger: section,
           start: "top top",                              // pin starts when section top hits viewport top
-          end: () => `+=${distance}`,                    // scroll distance = track width minus viewport
+          end: () => `+=${distance()}`,                  // scroll distance = track width minus visible width
           pin: true,
           scrub: 1,
-          invalidateOnRefresh: true,
+          invalidateOnRefresh: true,                     // re-runs the x function on refresh
         },
       });
-    }, wrap);
-    return () => ctx.revert();
-  }, [reduce]);
+    });
+    return () => mm.revert();
+  }, []);
 
   return (
-    <section ref={wrap} className="relative overflow-hidden">
+    <section ref={wrap} className="relative overflow-x-auto motion-safe:overflow-hidden">
       <div ref={track} className="flex h-[100dvh] items-center">
         {children}
       </div>
@@ -126,7 +124,7 @@ export function HorizontalPan({ children }: { children: React.ReactNode }) {
 }
 ```
 
-Critical points: `start: "top top"`, `pin: true`, `end: "+=${distance}"` (scroll length = horizontal travel needed), `scrub: 1`. The wrapper is pinned, the inner track slides horizontally as the user scrolls vertically.
+Critical points: `start: "top top"`, `pin: true`, `end: "+=${distance}"` (scroll length = horizontal travel needed), `scrub: 1`. The wrapper is pinned, the inner track slides horizontally as the user scrolls vertically. `x` and `end` are functions, so `invalidateOnRefresh` measures the track again after a resize; `Math.max(0, ...)` keeps a track narrower than the section still. Under reduced motion nothing is created and the section scrolls sideways natively (`overflow-x-auto`), so no item is cut off.
 
 ### 5.C Scroll-Reveal Stagger - Canonical Skeleton (lighter alternative)
 
@@ -183,7 +181,7 @@ Use this for: feature lists, testimonial grids, logo walls, anything that just n
 
 ### 6.A Hardware Acceleration
 
-- Animate `transform` (or the individual `translate`, `rotate`, `scale` properties) and `opacity`. Do not animate `top`, `left`, `width`, `height`. Recorded exceptions, short and only inside `prefers-reduced-motion: no-preference`: a collapse or expansion that must move surrounding content (accordion, removed row) may animate its block size, and an out-of-flow anchored indicator may transition `inset` ([platform-motion](platform-motion.md)).
+- Animate `transform` (or the individual `translate`, `rotate`, `scale` properties) and `opacity`. Do not animate `top`, `left`, `width`, `height`. Recorded exceptions, only inside `prefers-reduced-motion: no-preference` and short (the truncation reveal excepted: it scrolls at reading speed): a collapse or expansion that must move surrounding content (accordion, removed row) may animate its block size, an out-of-flow anchored indicator may transition `inset` ([platform-motion](platform-motion.md)), the truncated-label reveal may transition its span's `margin-inline-start` (the text scrolls inside its clipped box and nothing around it shifts: [scroll-and-overflow](scroll-and-overflow.md)), and a short display heading may change a variable-font weight or width axis on hover, in a box sized for its widest state (never tied to scroll).
 - Give the base state the identity (`translate: 0`, `scale: 1`) of any transform a state or animation changes: a transform creates a stacking context, and creating it only on hover shifts layering.
 - Use `will-change: transform` sparingly - only on elements that will actually animate.
 
@@ -229,7 +227,7 @@ Dual-mode by default. Never assume light-only unless the brief is print-emulatin
 
 ### 8.A Token Strategy (pick one, stick to it)
 
-- **Tailwind `dark:` variant** (default for utility-first projects): every color utility paired with its dark variant (`bg-white dark:bg-zinc-950`, `text-gray-900 dark:text-gray-100`).
+- **Tailwind `dark:` variant** (default for utility-first projects): every color utility paired with its dark variant (`bg-zinc-50 dark:bg-zinc-950`, `text-gray-900 dark:text-gray-100`).
 - **CSS variables** (for shadcn/ui, Radix Themes, or component libraries with theming): define semantic tokens (`--surface`, `--surface-elevated`, `--text`, `--accent`) and build them with `light-dark()`, so they follow `color-scheme` (system preference by default, which also works without JavaScript). A toggle writes the color-scheme meta, which CSS maps back ([color-theming](color-theming.md) › Theme Toggle).
 - **Both strategies, always:** `<meta name="color-scheme" content="light dark">` in `<head>` and `color-scheme: light dark` on `:root` (never only on `body`), so native controls, scrollbars and the page canvas follow the theme. Fallback, toggle and per-component overrides: [color-theming](color-theming.md).
 

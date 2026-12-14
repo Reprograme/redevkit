@@ -79,12 +79,41 @@ sys.dont_write_bytecode = True  # importing the shared helper must not leave __p
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 from audit_common import PathFilter, add_exclusion_arguments, path_filter_from_args  # noqa: E402
+from accessibility_checker import _opening_tag_end  # noqa: E402  (JSX-aware end of an opening tag)
 
 
 EXIT_PASS, EXIT_FAIL, EXIT_USAGE, EXIT_SKIPPED = 0, 1, 2, 3
 EXTENSIONS = {'.tsx', '.ts', '.jsx', '.js', '.dart'}
-# A size property and a two-digit value below 44, not the start of "100" or "30%".
-SMALL_TARGET = re.compile(r'(?<![\w-])(?:width|height|size):\s*([0-3]\d)(?![\d.%])')
+# A size property and a two-digit value below 44 (10-43), not the start of "100" or "30%".
+SMALL_TARGET = re.compile(r'(?<![\w-])(?:width|height|size):\s*([1-3]\d|4[0-3])(?![\d.%])')
+
+# The touch-target rule applies only to what can be touched (an icon, an avatar or a spacer may be small):
+# React Native touchables and the styles they use or that are named for a control, and Flutter tap widgets
+# with their own size, the SizedBox/Container that wraps them or the box that is their child.
+RN_TOUCHABLE_TAG = re.compile(r'<(?:Pressable|Touchable(?:Opacity|Highlight|WithoutFeedback|NativeFeedback)|IconButton)\b')
+RN_STYLE_REFERENCE = re.compile(r'\bstyles?\.(\w+)')
+RN_CONTROL_STYLE = re.compile(r'\b\w*(?:button|btn|touchable|pressable)\w*\s*:\s*\{([^{}]*)\}', re.IGNORECASE)
+_FLUTTER_TAP = (r'(?:IconButton|InkWell|InkResponse|GestureDetector|TextButton|ElevatedButton|OutlinedButton'
+                r'|FilledButton|MaterialButton|CupertinoButton|FloatingActionButton)')
+FLUTTER_TAP_ARGS = re.compile(r'\b' + _FLUTTER_TAP + r'(?:\.\w+)?\(([^()]*)')
+FLUTTER_TAP_WRAPPER = re.compile(r'\b(?:SizedBox|Container|ConstrainedBox)\(([^()]*?)\bchild:\s*(?:const\s+)?' + _FLUTTER_TAP + r'\b')
+FLUTTER_TAP_CHILD_BOX = re.compile(
+    r'\b(?:InkWell|InkResponse|GestureDetector)\([^()]*?\bchild:\s*(?:const\s+)?(?:SizedBox|Container)\(([^()]*)')
+
+
+def small_touch_targets(content: str) -> list[str]:
+    """Sizes (10-43) set on a touchable widget or on a style a touchable uses; never on any other box."""
+    bodies = {}  # (start, end) -> text, so a style reached twice is counted once
+    for match in RN_TOUCHABLE_TAG.finditer(content):
+        end = _opening_tag_end(content, match.end())
+        bodies[(match.end(), end)] = content[match.end():end]
+        for name in RN_STYLE_REFERENCE.findall(content[match.end():end]):
+            for style in re.finditer(rf'\b{re.escape(name)}\s*:\s*\{{([^{{}}]*)\}}', content):
+                bodies[style.span(1)] = style.group(1)
+    for pattern in (RN_CONTROL_STYLE, FLUTTER_TAP_ARGS, FLUTTER_TAP_WRAPPER, FLUTTER_TAP_CHILD_BOX):
+        for match in pattern.finditer(content):
+            bodies[match.span(1)] = match.group(1)
+    return [size for _, text in sorted(bodies.items()) for size in SMALL_TARGET.findall(text)]
 
 
 def _float(value: str) -> Optional[float]:
@@ -105,7 +134,8 @@ def utf8_stdio() -> None:
 SKIP_DIRS = {"ios", "android"}
 
 class MobileAuditor:
-    def __init__(self):
+    def __init__(self, root: Optional[str] = None):
+        self.root = root  # findings name the path relative to it (many files share a name)
         self.issues = []
         self.warnings = []
         self.passed_count = 0
@@ -116,11 +146,11 @@ class MobileAuditor:
         try:
             with open(filepath, 'r', encoding='utf-8', errors='replace') as f:
                 content = f.read()
-        except:
+        except OSError:
             return
 
         self.files_checked += 1
-        filename = os.path.basename(filepath)
+        filename = Path(os.path.relpath(filepath, self.root)).as_posix() if self.root else os.path.basename(filepath)
 
         # Detect framework
         is_react_native = bool(re.search(r'react-native|@react-navigation|React\.Native', content))
@@ -133,8 +163,8 @@ class MobileAuditor:
         # --- 1. TOUCH PSYCHOLOGY CHECKS ---
 
         # 1.1 Touch Target Size Check
-        # Look for small touch targets
-        small_sizes = SMALL_TARGET.findall(content)
+        # Look for small touch targets (only on touchable widgets and their styles)
+        small_sizes = small_touch_targets(content)
         for size in small_sizes:
             if int(size) < 44:
                 self.issues.append(f"[Touch Target] {filename}: Touch target size {size}px < 44px minimum (iOS: 44pt, Android: 48dp)")
@@ -178,8 +208,12 @@ class MobileAuditor:
         # --- 2. MOBILE PERFORMANCE CHECKS ---
 
         # 2.1 CRITICAL: ScrollView vs FlatList
+        # The .map() must be inside the <ScrollView> element, on the same line or not (the usual JSX layout).
         has_scrollview = bool(re.search(r'<ScrollView|ScrollView\.', content))
-        has_map_in_scrollview = bool(re.search(r'ScrollView.*\.map\(|ScrollView.*\{.*\.map', content))
+        has_map_in_scrollview = any(
+            re.search(r'\.map\(', element.group(0))
+            for element in re.finditer(r'<ScrollView\b.*?</ScrollView\s*>', content, re.DOTALL)
+        ) or bool(re.search(r'ScrollView.*\.map\(', content))
         if has_scrollview and has_map_in_scrollview:
             self.issues.append(f"[Performance CRITICAL] {filename}: ScrollView with .map() detected. Use FlatList for lists to prevent memory explosion.")
 
@@ -289,9 +323,10 @@ class MobileAuditor:
                 self.warnings.append(f"[Typography] {filename}: Fixed font sizes without scaling support. Consider allowFontScaling for accessibility.")
 
         # 4.3 Mobile Line Height Check
+        # Only a ratio (1.8 < value < 4) can be judged: React Native's lineHeight is in dp (lineHeight: 24 is normal).
         line_heights = re.findall(r'lineHeight:\s*([\d.]+)', content)
         for lh in line_heights:
-            if (_float(lh) or 0) > 1.8:
+            if 1.8 < (_float(lh) or 0) < 4:
                 self.warnings.append(f"[Typography] {filename}: lineHeight {lh} too high for mobile. Mobile text needs tighter spacing (1.3-1.5).")
 
         # 4.4 Font Size Limits
@@ -311,7 +346,7 @@ class MobileAuditor:
 
         # 5.2 Dark Mode Support
         has_color_schemes = bool(re.search(r'useColorScheme|colorScheme|appearance:\s*["\']?dark', content))
-        has_dark_mode_style = bool(re.search(r'\\\?.*dark|style:\s*.*dark|isDark', content))
+        has_dark_mode_style = bool(re.search(r'\?.*dark|style:\s*.*dark|isDark', content))
         if not has_color_schemes and not has_dark_mode_style:
             self.warnings.append(f"[Color] {filename}: No dark mode support detected. Consider useColorScheme for system dark mode.")
 
@@ -395,20 +430,8 @@ class MobileAuditor:
             if len(font_sizes) > 3 and matching_ios < len(font_sizes) / 2:
                 self.warnings.append(f"[iOS Typography] {filename}: Font sizes don't match iOS type scale. Consider iOS text styles for native feel.")
 
-        # 9.2 Android Material Type Scale Check
-        if is_react_native:
-            # Check for Material 3 text styles
-            has_display = bool(re.search(r'fontSize:\s*[456][0-9]|display', content))
-            has_headline_material = bool(re.search(r'fontSize:\s*[23][0-9]|headline', content))
-            has_title_material = bool(re.search(r'fontSize:\s*2[12][0-9].*medium|title', content))
-            has_body_material = bool(re.search(r'fontSize:\s*1[456].*regular|body', content))
-            has_label = bool(re.search(r'fontSize:\s*1[1234].*medium|label', content))
-
-            # Check if using sp (scale-independent pixels)
-            uses_sp = bool(re.search(r'\d+\s*sp\b', content))
-            if has_display or has_headline_material:
-                if not uses_sp:
-                    self.warnings.append(f"[Android Typography] {filename}: Material typography detected without sp units. Use sp for text to respect user font size preferences.")
+        # 9.2 Android Material Type Scale: no check. React Native has no ``sp`` unit; its unitless fontSize
+        # already follows the user's font scale (allowFontScaling, checked in 4.2).
 
         # 9.3 Modular Scale Check
         # Check if font sizes follow modular scale
@@ -445,7 +468,7 @@ class MobileAuditor:
                 val = weight_map.get(w.lower(), w)
                 try:
                     numeric_weights.append(int(val))
-                except:
+                except ValueError:
                     pass
 
             # Check if overusing bold (mobile should be regular-dominant)
@@ -482,7 +505,7 @@ class MobileAuditor:
                     saturation = (max_val - min_val) / max_val
                     if saturation > 0.8:  # Highly saturated
                         saturated_count += 1
-            except:
+            except ValueError:
                 pass
 
         if saturated_count > 10:
@@ -492,7 +515,7 @@ class MobileAuditor:
         # Low contrast combinations fail in outdoor sunlight
         light_colors = re.findall(r'#[0-9A-Fa-f]{6}|rgba?\([^)]+\)', content)
         # Check for potential low contrast (light gray on white, dark gray on black)
-        potential_low_contrast = bool(re.search(r'#[EeEeEeEe].*#ffffff|#999999.*#ffffff|#333333.*#000000|#666666.*#000000', content))
+        potential_low_contrast = bool(re.search(r'#[Ee]{6}\b.*#ffffff|#999999.*#ffffff|#333333.*#000000|#666666.*#000000', content, re.IGNORECASE))
         if potential_low_contrast:
             self.warnings.append(f"[Mobile Color] {filename}: Possible low contrast combination detected. Critical for outdoor visibility. Ensure WCAG AAA (7:1) for mobile.")
 
@@ -519,7 +542,7 @@ class MobileAuditor:
             has_secondaryLabel = bool(re.search(r'secondaryLabel|\.secondaryLabel', content))
             has_systemBackground = bool(re.search(r'systemBackground|\.systemBackground', content))
 
-            has_hardcoded_gray = bool(re.search(r'#[78]0{4}', content))
+            has_hardcoded_gray = bool(re.search(r'#([78]0)\1\1\b', content))  # #808080, #707070
             if has_hardcoded_gray and not (has_label or has_secondaryLabel):
                 self.warnings.append(f"[iOS] {filename}: Hardcoded gray colors detected. Consider iOS semantic colors (label, secondaryLabel) for automatic dark mode.")
 
@@ -595,7 +618,7 @@ class MobileAuditor:
         # 13.1 Testing Tool Detection
         has_rntl = bool(re.search(r'react-native-testing-library|@testing-library', content))
         has_detox = bool(re.search(r'detox|element\(|by\.text|by\.id', content))
-        has_maestro = bool(re.search(r'maestro|\.yaml$', content))
+        has_maestro = bool(re.search(r'maestro', content))
         has_jest = bool(re.search(r'jest|describe\(|test\(|it\(', content))
 
         testing_tools = []
@@ -608,7 +631,7 @@ class MobileAuditor:
             self.warnings.append(f"[Testing] {filename}: No testing framework detected. Consider Jest (unit) + Detox/Maestro (E2E) for mobile.")
 
         # 13.2 Test Pyramid Balance Check
-        test_files = len(re.findall(r'\.test\.(tsx|ts|js|jsx)|\.spec\.', content))
+        test_files = 1 if re.search(r'\.(?:test|spec)\.(?:tsx|ts|js|jsx|dart)$|_test\.dart$', filepath) else 0
         e2e_tests = len(re.findall(r'detox|maestro|e2e|spec\.e2e', content.lower()))
 
         if test_files > 0 and e2e_tests == 0:
@@ -676,15 +699,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(json.dumps({"error": f"Path not found: {path}"}))
         return EXIT_USAGE
 
-    auditor = MobileAuditor()
     if os.path.isfile(path):
+        auditor = MobileAuditor()
         auditor.audit_file(path)
     else:
+        auditor = MobileAuditor(root=str(Path(path).resolve()))
         auditor.audit_directory(path, path_filter_from_args(path, args, extra_dirs=SKIP_DIRS))
 
     report = auditor.get_report()
     if report["mobile_files"] == 0:
-        print("SKIPPED (no React Native or Flutter source files found)")
+        reason = "no React Native or Flutter source files found"
+        if is_json:  # same shape as the other audits: the JSON, then the SKIPPED line the orchestrators read
+            print(json.dumps({**report, "status": "skipped", "reason": reason}, indent=2))
+        print(f"SKIPPED ({reason})")
         return EXIT_SKIPPED
 
     if is_json:

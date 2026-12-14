@@ -59,7 +59,7 @@ description: Review checklist - correctness, security, performance, quality, tes
 
 ### Prompt Engineering Review
 
-```markdown
+```typescript
 // ❌ Vague prompt in code
 const response = await ai.generate(userInput);
 

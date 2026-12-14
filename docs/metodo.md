@@ -80,7 +80,9 @@ protótipo, é preciso uma emenda aprovada por você que troca a linha para
 ### Precedência
 
 Pedido do usuário > constituição > `AGENTS.md` > skill de comando > persona > skill de
-conhecimento.
+conhecimento. Um pedido que viola um princípio da constituição (código sem os testes do
+Test-First, por exemplo) nunca o dispensa: para no G3 até você emendar a constituição (G1) ou
+mudar o pedido.
 
 ## Spec
 
@@ -253,7 +255,8 @@ O `redevkit-create` (feature nova) e o `redevkit-enhance` (mudança no que exist
 mesmo motor:
 
 - As fases rodam em ordem: Setup → Fundação → US1..n → Polimento; uma fase começa quando
-  todas as tarefas da anterior estão `[X]` ou bloqueadas (`[!]`).
+  todas as tarefas da anterior estão `[X]`, bloqueadas (`[!]`) ou puladas por dependerem de
+  uma tarefa bloqueada (a pulada continua `[ ]`).
 - Cada tarefa é delegada à persona do campo `@persona`: no Claude Code pela ferramenta Agent
   com o subagente da persona; no Codex por `spawn_agent` ou, se o projeto não for confiável,
   aplicando a persona inline a partir do TOML.
@@ -280,10 +283,17 @@ O enhance registra a mudança como delta datado na spec (`## Enhancements` › `
 título`) e anexa as tarefas numa fase nova; se não houver feature correspondente, cria uma
 spec leve. Uma mudança grande (nova história de usuário, mudança de modelo de dados, de
 arquitetura ou de contrato público, ou cerca de 10 tarefas ou mais) é redirecionada para o
-plan.
+plan. Antes de implementar, o enhance apresenta o delta e as tarefas e pede a sua aprovação,
+que vale como o G2 (também no `--auto`); sem ela, grava o delta e as tarefas, mantém
+`- Plan approved: no` e não implementa nada.
 
 Create, enhance e debug terminam com uma **verificação leve** nos arquivos alterados: build ou
-checagem de tipos, os testes tocados e o lint. A verificação completa é o
+checagem de tipos, os testes tocados e o lint. No debug, quando nenhum arquivo mudou depois do
+bug test, as checagens que o `test.md` e o `fix.md` já registraram são citadas em vez de
+rodadas de novo (o bug test, por sua vez, cita as do `fix.md` do mesmo debug, mas sempre roda
+a reprodução original). No create e no enhance, uma falha causada pelo
+próprio trabalho é corrigida na hora, dentro do limite de tentativas do motor; o que continua
+falhando vai para `active.md` › Known issues e fica para o test. A verificação completa é o
 `redevkit-verify`.
 
 ## Verificação por execução
@@ -299,8 +309,13 @@ Nenhum comando declara sucesso sem evidência: o comando que rodou e o resultado
   feature. Roda pelo `test_runner.py --paths` quando há Python (com `--cmd` quando o `tech.md`
   registra o comando de teste, o que serve para qualquer suíte), ou pelo comando de teste do
   projeto, sempre de forma não interativa e com limite de tempo; quando o comando de teste não
-  aceita arquivos, roda a suíte inteira e registra o escopo `spec (full suite)`. O veredito é
-  `PASS` só quando todos os comandos saíram com 0, nenhum teste falhou e todo cenário
+  aceita arquivos, roda a suíte inteira e registra o escopo `spec (full suite)`. O comando de
+  teste registrado no `tech.md` roda a suíte inteira: sem filtros, listas de testes pulados,
+  subconjuntos de caminhos ou flags que transformem falha em sucesso, e nunca é reduzido para
+  conseguir um verde; uma mudança nele vai para o `changelog.md` com o motivo, e rodar menos
+  testes é decisão sua. O veredito é `PASS` só quando nenhum teste do escopo da execução
+  falhou (todos os comandos saíram com 0, ou as únicas falhas estão em **Fora da spec**, no
+  escopo `spec (full suite)`, ou são `baseline`, no escopo `global`) e todo cenário
   automatizável mapeia para um teste que passa; qualquer outra coisa é `FAIL`. Um cenário
   que não dá para automatizar no ambiente fica `SKIPPED (motivo)` em **Não verificado**: não
   reprova a execução e nunca conta como `PASS`. Toda falha recebe uma classe, e o handoff
@@ -325,8 +340,10 @@ Nenhum comando declara sucesso sem evidência: o comando que rodou e o resultado
   `test-report.md`. Com os testes verdes, a fase `redevkit-converge` compara o código com
   spec, plano e tarefas da feature ativa e de cada feature da lista
   [Unverified](#features-não-verificadas), e cada lacuna vira uma tarefa anexada na fase de
-  Convergência. Achados LOW viram tarefa só na primeira rodada de convergência da spec (o
-  `tasks.md` ainda não tem fase de Convergência); da segunda rodada em diante um achado LOW
+  Convergência (uma seção só, no `tasks.md` da feature ativa, para todas as features da
+  execução). O verify decide a rodada de convergência uma vez por execução, antes da primeira
+  feature, e a repassa a todas. Achados LOW viram tarefa só na primeira rodada de convergência
+  da spec (o `tasks.md` ainda não tem fase de Convergência); da segunda rodada em diante um achado LOW
   novo vai para a lista **Polimento (não bloqueia)** do `verification.md`, não é lacuna e não
   impede o `converged+verified`; achados CRITICAL, HIGH e MEDIUM viram tarefa em toda rodada.
   Depois vêm a execução real (build e, quando o Tipo de projeto tem runtime,
@@ -349,7 +366,7 @@ classe a cada falha e a registra no relatório (**Failure class**); o handoff se
 | --- | --- | --- |
 | `environment` | A suíte não rodou ou não terminou: dependência ou ferramenta ausente, quebra antes de qualquer teste, tempo esgotado (`[TIMEOUT]`), porta ocupada | Não é bug. Corrige-se o ambiente e roda-se o test de novo; nunca vai para o debug |
 | `baseline` | Só no escopo `global`, enquanto o projeto nunca teve uma execução da suíte inteira toda verde (`PASS` global sem nenhuma falha de baseline, ou `PASS` em `spec (full suite)` sem falha em Fora da spec, também quando o verify o reaproveitou): um teste num arquivo que as features no escopo não criaram nem alteraram, cuja falha não aponta para código que elas mudaram | Já falhava antes. Fica listado em **Falhas de baseline** e em Não verificado; não vira tarefa, não vai ao debug e não reprova a execução. Depois da primeira execução da suíte inteira toda verde, todo teste vermelho é regressão |
-| `test-defect` | O teste está errado: contradiz a spec ou falha por erro próprio; ou falta: um cenário automatizável continua `MISSING` depois da geração | O próprio test corrige o teste (nunca o código), citando o cenário da spec como evidência, e roda a suíte mais uma vez; um teste ausente ganha mais uma tentativa de geração. Quando a correção depende de você (decisão de spec, ou como testar o cenário), pergunta; a resposta vai para os Esclarecimentos da `spec.md` e as próximas execuções a seguem. Depois de responder, rode de novo o comando que roda aquele teste (o test, ou o verify quando a execução é `global`): o verify nunca reaproveita um `FAIL` por `test-defect` |
+| `test-defect` | O teste está errado: contradiz a spec ou falha por erro próprio; ou falta: um cenário automatizável continua `MISSING` depois da geração | O próprio test corrige o teste (nunca o código), citando o cenário da spec como evidência, e roda a suíte mais uma vez; um teste ausente ganha mais uma tentativa de geração. Quando a correção depende de você (decisão de spec, ou como testar o cenário), pergunta; a resposta vai para os Esclarecimentos da `spec.md` e as próximas execuções a seguem. No `--auto` ou numa execução não interativa, o agente nunca responde essa pergunta sozinho: a falha continua `test-defect`, nada vai para os Esclarecimentos e a execução para. Depois de responder, rode de novo o comando que roda aquele teste (o test, ou o verify quando a execução é `global`): o verify nunca reaproveita um `FAIL` por `test-defect` |
 | `not-implemented` | O comportamento pertence a uma tarefa aberta `[ ]` ou bloqueada `[!]` | `redevkit-create` |
 | `product-defect` | O teste bate com a spec e o código se comporta de outro jeito | `redevkit-debug`, que devolve ao laço de onde veio |
 
@@ -374,19 +391,23 @@ ativa (os rótulos ficam em inglês):
   debug, o verify grava `global` (também quando o G5 segura o handoff); o debug lê a linha para saber se devolve ao test ou
   ao verify. Sem linha (debug chamado por você fora de um laço), o debug pergunta.
 - `- Test cycle:` (laço `spec`): o debug soma 1 rodada sempre que devolve ao test (corrigiu
-  código ou testes, ou devolveu dizendo que o teste está errado); um test `PASS` zera. Se o
+  código ou testes, ou devolveu dizendo que o teste está errado) e quando manda ao create um
+  comportamento que nunca foi construído, para que test → debug → create → test também tenha
+  limite; um test `PASS` zera. Se o
   test discorda de um debug que disse "o teste está errado", vira uma pergunta de spec para
   você, e a falha não volta ao debug. Com 5 rodadas e o test ainda vermelho, em vez de ir para o debug
   de novo, dispara o G5.
-- `- Correction cycle:` (laço `global`): o debug soma 1 rodada quando devolve ao verify (zera
-  com `converged+verified` ou `gaps`); o verify soma 1 rodada sem convergir a cada `gaps` e a
+- `- Correction cycle:` (laço `global`): o debug soma 1 rodada quando devolve ao verify ou
+  manda ao create um comportamento que nunca foi construído (zera com `converged+verified` ou
+  `gaps`; um test `PASS` não zera); o verify soma 1 rodada sem convergir a cada `gaps` e a
   cada `failed` que vai para o create (só zera com `converged+verified`). Um `failed` que vai
   para o debug é contado pelas rodadas de debug, para que o limite de 3 debugs valha. Execuções de testes não
   mexem nesse contador, então o ciclo gaps → create → test → verify também chega ao limite. Um
   `failed` só por `environment`, ou que reaproveitou um `FAIL` sobre o mesmo código, não altera
   os contadores; um `FAIL` por `environment` nunca é reaproveitado, e um teste devolvido como
-  errado numa falha `global` volta ao verify e conta como rodada de debug. O G5 dispara num `failed` com 3 rodadas de debug, ou com 3 rodadas sem
-  convergir.
+  errado numa falha `global` volta ao verify e conta como rodada de debug. O G5 dispara num
+  `failed` que iria para o debug com 3 rodadas de debug, ou com 3 rodadas sem convergir; um
+  `failed` por `environment` ou `test-defect` aponta a correção ou a pergunta, nunca o G5.
 
 No G5 a cadeia para, mesmo no `--auto`, e pergunta:
 
@@ -403,7 +424,10 @@ gravação.
 
 Depois de um test `PASS` você pode seguir direto para um novo `redevkit-plan`. Quando a
 feature ativa muda, a anterior entra na linha `- Unverified:` do `active.md`, a menos que o
-último verify dela seja `converged+verified` sobre o código atual. O próximo verify converge
+último verify dela seja `converged+verified` sobre o código atual, ou que o plano dela nunca
+tenha sido aprovado (`- Plan approved: no` e nenhuma tarefa `[X]` no `tasks.md`): essa fica fora
+da lista, para que o verify não transforme o escopo dela em tarefas sem o G2, e você é avisado
+numa linha. O próximo verify converge
 e audita a feature ativa e todas as da lista, e a esvazia (`none`) quando termina em
 `converged+verified`. Uma lacuna de uma feature da lista vira tarefa de Convergência no
 `tasks.md` da feature ativa (citando a spec de origem), porque o create e o test trabalham só
@@ -445,6 +469,7 @@ registrado no relatório (`OVERRIDDEN`), e mesmo assim a confirmação do gate G
 | Verificação | `specs/NNN-nome/verification.md` | Somente acréscimo: estado do código, features no escopo, evidência de testes (execução da suíte inteira usada e se foi reaproveitada), convergência, evidência de execução, auditorias, lista do que não foi verificado e veredito |
 | Bug | `.redevkit/bugs/<slug>/assessment.md`, `fix.md`, `test.md` | Avaliação (reprodução, hipóteses, causa raiz), correção (teste de regressão escrito primeiro) e confirmação |
 | Avaliação de ideia | `.redevkit/assessments/<slug>/intake.md`, `research.md`, `definition.md`, `shape.md`, `decision.md` | Decisão `go`, `needs-clarification` ou `kill` |
+| Auditoria pós-quântica | `specs/NNN-nome/pqc-audit.md`, ou `.redevkit/post-quantum/AAAA-MM-DD-audit.md` quando estacionada | Inventário pelas seis ações do advisory da NSA, achados e a spec de correção que o `redevkit-post-quantum` abre |
 | Deploy | `.redevkit/deploys/AAAA-MM-DD-<ambiente>.md` | Pré-condições, plano de deploy, plano de rollback, confirmação de produção, execução, smoke test e desfecho `succeeded`, `failed`, `rolled-back` ou `aborted` |
 
 Os vereditos e status (`PASS`, `FAIL`, `SKIPPED`, `converged+verified`, `gaps`, `failed`,
@@ -458,7 +483,7 @@ Gate é um ponto onde a cadeia sempre para e espera você, inclusive com `--auto
 | Gate | Quando |
 | --- | --- |
 | G1 | Criação ou emenda da constituição |
-| G2 | Aprovação do plano (fim do `redevkit-plan`) |
+| G2 | Aprovação do plano (fim do `redevkit-plan`) ou do delta do `redevkit-enhance` |
 | G3 | Violação da constituição detectada em qualquer fase |
 | G4 | Ação destrutiva ou irreversível |
 | G5 | Limite de um laço de teste: 5 rodadas de debug no escopo da spec, 3 no global (ver [Laços de teste e G5](#laços-de-teste-e-g5)) |
@@ -483,16 +508,18 @@ new → plan → create | enhance → test
     product-defect  → debug → test (laço spec; G5 com 5 rodadas de debug)
     not-implemented → create → test
     environment     → para e diz o que corrigir no ambiente
+    test-defect     → para quando a correção depende da sua resposta
   verify (suíte inteira):
     converged+verified → para antes do deploy
     gaps   → create → test → verify
-    failed → debug → verify (laço global; G5 com 3 rodadas), ou create, ou para, conforme a classe
+    failed → debug → verify (laço global; G5 com 3 rodadas, só quando iria para o debug), ou create, ou para, conforme a classe
   G5 (limite de um laço) → para e pergunta
 ```
 
 No `--auto`, a descrição dada ao `redevkit-new` vira a primeira feature (MVP) do plan, e as
 perguntas fora dos gates são respondidas com a recomendação e registradas como suposições
-(na seção Suposições da spec ou no relatório). A cadeia para em todos os gates: o plano
+(na seção Suposições da spec ou no relatório), exceto a pergunta de um `test-defect`, que
+nunca é respondida pelo agente e para a cadeia. A cadeia para em todos os gates: o plano
 precisa da sua aprovação (G2) mesmo no `--auto`. O deploy nunca faz parte da cadeia.
 
 ## Handoff

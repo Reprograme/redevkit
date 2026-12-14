@@ -30,7 +30,7 @@ What type of game?
 | **Phaser 4** | 2D | Full game features |
 | **PixiJS 8** | 2D | Rendering, UI |
 | **Three.js** | 3D | Visualizations, lightweight |
-| **Babylon.js 7** | 3D | Full engine, XR |
+| **Babylon.js 9** | 3D | Full engine, XR |
 
 ---
 

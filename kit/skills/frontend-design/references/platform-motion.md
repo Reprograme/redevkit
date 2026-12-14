@@ -35,7 +35,7 @@ attributes, SSR guards, polyfills).
   Color, background and short opacity fades stay. A Pause/Play label switch takes no
   `aria-pressed`.
 - **Compositor first**: transforms and `opacity`. Exceptions: Collapse and Expand, Tab
-  Underline.
+  Underline, and the others recorded in Section 6.A.
 - `clip-path` and `mask-image` clip a focusable element's own focus ring: draw it on a parent.
 - `transitionend` and `animationend` never fire for an animation that does not run: go on when
   `el.getAnimations()` is empty.
@@ -48,8 +48,8 @@ attributes, SSR guards, polyfills).
   to the hidden state.
 - Exit to `display: none`: list `display` and write `transition-behavior: allow-discrete` as
   its own declaration after the shorthand (inside it, older browsers drop the `transition`).
-- Removing a node: set `hidden`, await every `finished` of `el.getAnimations()` (with a 2 s
-  timeout), then `remove()`.
+- Removing a node: set `hidden`, await every `finished` of `el.getAnimations()` with
+  `Promise.allSettled` (a cancelled animation rejects it) and a 2 s timeout, then `remove()`.
 - `@starting-style` and `transition-behavior` are Newly available; animating `display` is
   Limited (Firefox parses `allow-discrete` but hides at once, so `CSS.supports()` misleads).
   Default path: entry animates, exit is instant. To animate it everywhere, give
@@ -88,8 +88,8 @@ Behavior (open, close, dismiss, focus) lives in
   backdrop: list `display` and `overlay` only inside `@supports (overlay: auto)`. Elsewhere exit
   is instant, the default path. To animate it there, end open selectors in
   `:where(:not([data-closing]))`, set `data-closing`, await `getAnimations({ subtree: true })`
-  with a timeout, then remove it and close; route the dialog's `cancel` (Esc) through it.
-  Popover light dismiss stays instant.
+  with a timeout, then remove it and close, unless a reopen removed it; route the dialog's
+  `cancel` (Esc) through it. Popover light dismiss stays instant.
 
 ```css
 dialog, dialog::backdrop {

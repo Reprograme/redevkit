@@ -49,6 +49,8 @@ failed: the symptom still reproduces, or the fix breaks the suite.
 
 ## Recommendation
 
-[verified: continue to redevkit-verify, which closes the bug when it confirms the fix /
-partial: continue to redevkit-verify; name what remains unproven /
-failed: continue to redevkit-verify; the next debug opens a new bug linked to this one.]
+[Every result hands back to the loop that sent the failure: redevkit-test (spec scope) or
+redevkit-verify (global scope).
+verified: the bug closes when the verify confirms the fix /
+partial: name what remains unproven /
+failed: the next debug opens a new bug linked to this one.]

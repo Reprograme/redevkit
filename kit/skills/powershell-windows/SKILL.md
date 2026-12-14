@@ -33,12 +33,15 @@ unavoidable, pass `-Encoding` on every write:
 | ❌ Don't | ✅ Do |
 |----------|-------|
 | `Get-Content f` (5.1 reads BOM-less UTF-8 as ANSI) | `Get-Content f -Raw -Encoding UTF8` |
-| `Set-Content f $text` | `Set-Content f $text -NoNewline -Encoding utf8` (PowerShell 7: `utf8NoBOM`) |
+| `Set-Content f $text` | `Set-Content f $text -NoNewline -Encoding utf8` (no BOM on PowerShell 7; 5.1 adds one) |
 | `cmd > f`, `Out-File f` on Windows PowerShell 5.1 (UTF-16 LE) | `cmd \| Set-Content f -Encoding utf8` or `Out-File f -Encoding utf8` |
 | `Add-Content f $line` | `Add-Content f $line -Encoding utf8` |
 
 In Windows PowerShell 5.1, `-Encoding UTF8` writes a BOM; PowerShell 7 defaults to UTF-8
-without BOM and accepts `utf8NoBOM`. Check accents after a write.
+without BOM and accepts `utf8NoBOM`. When 5.1 must write a file without BOM (JSON, files that
+Unix tools read), use .NET: `[IO.File]::WriteAllText((Join-Path $PWD 'f'), $text)` writes
+UTF-8 without BOM (give a full path: .NET does not resolve relative paths against `$PWD`).
+Check accents after a write.
 
 ### CRITICAL: Prefer ASCII in Scripts
 
@@ -150,7 +153,7 @@ Single quotes never expand: `'Cost: $5'` stays literal.
 | Operation | Pattern |
 |-----------|---------|
 | Read | `Get-Content "file.json" -Raw \| ConvertFrom-Json` |
-| Write | `$data \| ConvertTo-Json -Depth 10 \| Set-Content "file.json" -Encoding UTF8` |
+| Write | `$data \| ConvertTo-Json -Depth 10 \| Set-Content "file.json" -Encoding UTF8` (5.1 adds a BOM some JSON parsers reject; see section 2) |
 
 ---
 

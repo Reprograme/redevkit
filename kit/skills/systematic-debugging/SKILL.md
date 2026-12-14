@@ -93,8 +93,10 @@ Find the root cause, not just the symptom.
    no narrower command). The tests run again next: the spec's tests in
    `{{CMD:redevkit-test}}`, or the whole suite in `{{CMD:redevkit-verify}}` step 1.
 4. Search for the same pattern elsewhere in the code.
-5. Record the verdict: `verified` (bug gone, relevant suite green), `partial` (bug gone, other
-   failures remain) or `failed`.
+5. Record the verdict as `{{SKILL:redevkit-bug-test}}` defines it: `verified` (bug gone,
+   regression test and relevant suite green), `partial` (symptom gone, but a check is
+   inconclusive or skipped, or an unrelated regression appeared) or `failed` (the symptom
+   still reproduces, or the fix breaks the suite).
 
 ```markdown
 ## Fix Verification
@@ -141,8 +143,9 @@ git bisect good <known-good-sha>
 grep -rn "errorPattern" --include="*.ts" .
 ```
 
-On Windows PowerShell, search with `Select-String -Path src\*.ts -Pattern "errorPattern"`, or
-use `rg` when it is installed.
+On Windows PowerShell, search with
+`Get-ChildItem -Recurse -Filter *.ts | Select-String -Pattern "errorPattern"`, or use `rg`
+when it is installed.
 
 ## Anti-Patterns
 

@@ -2,7 +2,8 @@
 
 This guide is the contract for everything under `kit/`. The CLI renders `kit/` once per
 target (Claude Code and Codex). Nobody edits rendered files by hand. `node bin/redevkit.js
-validate-kit` enforces most of the rules below.
+validate-kit` enforces most of the rules below. IDs in parentheses (D29, K12, T10) are the
+decisions and findings listed with their evidence in [aceite.md](aceite.md).
 
 ## 1. Language
 
@@ -109,10 +110,14 @@ Usage rules:
 - To point at a reference of another skill: `` `{{SKILLDIR:game-development}}/references/2d-games.md` ``.
 - To point at a reference of the same skill: a relative Markdown link
   `[name](references/name.md)`.
+- `kit/context/AGENTS.block.md` is one file for every installed target: only `{{CMD:x}}`,
+  `{{SKILL:x}}`, `{{SKILLDIR:x}}` and `{{PERSONA:x}}` (rendered for each target and joined
+  with "or"), `{{LANG}}`, `{{VERSION}}` and the target blocks resolve there. A `{{DELEGATE}}`,
+  `{{ASK}}` or `{{ARGS}}` stays as written and fails validation.
 
 ## 5. Forbidden content
 
-The validator fails on (case-insensitive): `antigravity`, `gemini`, `run_command`,
+The validator fails on: `antigravity` and `gemini` (case-insensitive), `run_command`,
 `ViewCodeItem`, `FindByName`, `.specify/`, any `/memory/` path not preceded by `.redevkit`
 (write `.redevkit/memory/...`), `CODEBASE.md`, leftover `{{...}}` after render, and broken
 relative links. Also avoid: `.agents/memory`, `/agents`, `/tasks` slash commands,
@@ -137,6 +142,7 @@ forbidden product name.
 | Bugs | `.redevkit/bugs/<slug>/{assessment,fix,test}.md` |
 | Assessments | `.redevkit/assessments/<slug>/{intake,research,definition,shape,decision}.md` |
 | Deploys | `.redevkit/deploys/YYYY-MM-DD-<environment>.md` |
+| Post-quantum audits | `specs/NNN-short-name/pqc-audit.md`; `.redevkit/post-quantum/YYYY-MM-DD-audit.md` when parked |
 | Design source of truth | `DESIGN.md` at the project root |
 | Preview log | `.redevkit/tmp/preview.log` |
 
@@ -193,14 +199,17 @@ Knowledge (39): `api-patterns`, `app-builder`, `architecture`, `bash-linux`,
   time; at most 3 options with the recommended one first, marked "(Recommended)"; at most 5
   questions per command; record every assumption. Subagents never ask: they return the
   question to the orchestrator. In `--auto` or non-interactive runs, adopt the
-  recommendation and record it as an assumption, except at gates G1-G7. Put `{{ASK}}`
-  where the skill first asks.
+  recommendation and record it as an assumption, except at gates G1-G7 and for the questions
+  a command keeps for the user (the test procedure's "is the test wrong?" `test-defect`
+  question and a change that narrows the recorded test command; `redevkit-test` and
+  `redevkit-verify` list them in their `## Questions`); those are never answered by a recommendation, and the skill says
+  what the run does instead. Put `{{ASK}}` where the skill first asks.
 - **Gates** (D29): G1 constitution creation or amendment; G2 plan approval; G3
   constitution violation; G4 destructive or irreversible action; G5 loop limit (5 debug rounds in
   the spec loop of `redevkit-test`, 3 debug rounds or 3 rounds without convergence in the
   global loop of `redevkit-verify`; defined only in `redevkit-test/references/loops.md`); G6 deploy (user-triggered only); G7 legacy memory choice. The chain
   always stops at a gate, even with `--auto`.
-- **Memory** (§9 of the plan): every command starts with memory phase 1 (recall) and every
+- **Memory** (D31–D33): every command starts with memory phase 1 (recall) and every
   modifying command ends with phase 3 (save) per `{{SKILL:redevkit-memanager}}`. Canonical
   lines: `📖 Memory loaded. Last entry: YYYY-MM-DD.` and `💾 Memory updated (files).`
   (rendered in the user's language by the agent).
@@ -221,5 +230,5 @@ Knowledge (39): `api-patterns`, `app-builder`, `architecture`, `bash-linux`,
 - Lines up to ~100 characters where practical (not enforced for tables).
 - Imperative voice, short sections, tables for routing. Keep `SKILL.md` lean and move long
   material to `references/` (progressive disclosure).
-- No counts written by hand ("39 skills") in prose that can drift, except in the plan's
-  closed lists above.
+- No counts written by hand ("39 skills") in prose that can drift, except in the closed
+  lists above (the directory layout of §2 and the skill names of §7).

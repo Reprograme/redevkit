@@ -95,18 +95,18 @@ class TestA20Snippets(unittest.TestCase):
                         # "Not installed" for the snippet means the command fails like a missing one
                         # (127). A shadow is needed: the PATH keeps /usr/bin for `timeout`, and a CI
                         # runner (Ubuntu) has a real python there.
-                        path.write_text("#!/bin/sh\nexit 127\n", encoding="utf-8", newline="\n")
+                        path.write_bytes(b"#!/bin/sh\nexit 127\n")
                     else:
                         stream = " >&2" if version.startswith("Python 2") else ""
-                        path.write_text(f'#!/bin/sh\necho "{version}"{stream}\n', encoding="utf-8", newline="\n")
+                        path.write_bytes(f'#!/bin/sh\necho "{version}"{stream}\n'.encode("utf-8"))
                     path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
                 script = project.root / "detect.sh"
-                script.write_text(
+                # write_bytes keeps LF on Windows (write_text(newline=) needs Python 3.10).
+                script.write_bytes((
                     'cd "$(dirname "$0")"\nPATH="$PWD/fake:/usr/bin:/bin"\n'
                     'command -v timeout >/dev/null || { echo "NO-TIMEOUT"; exit 0; }\n'
-                    + BASH_SNIPPET + 'echo "PY=[$PY]"\n',
-                    encoding="utf-8", newline="\n",
-                )
+                    + BASH_SNIPPET + 'echo "PY=[$PY]"\n'
+                ).encode("utf-8"))
                 done = subprocess.run([BASH, str(script)], cwd=str(project.root), capture_output=True,
                                       stdin=subprocess.DEVNULL, timeout=120)
                 out = done.stdout.decode("utf-8", "replace")

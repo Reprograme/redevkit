@@ -80,7 +80,8 @@ def validate_prisma_schema(file_path: Path) -> List[str]:
         if "createdAt" not in model_body and "created_at" not in model_body:
             issues.append(f"Model '{model_name}' missing createdAt field (recommended)")
         for fk in re.findall(r"^\s*(\w+Id)\s+\w+", model_body, re.MULTILINE):
-            if not re.search(r"@@index\(\[[^\]]*\b" + re.escape(fk) + r"\b", content):
+            # The index must be in THIS model: an @@index([userId]) of another model does not cover it.
+            if not re.search(r"@@index\(\[[^\]]*\b" + re.escape(fk) + r"\b", model_body):
                 issues.append(f"Consider adding @@index([{fk}]) for better query performance in {model_name}")
 
     for enum_name in re.findall(r"enum\s+(\w+)\s*{", content):

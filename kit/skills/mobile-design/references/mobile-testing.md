@@ -229,7 +229,7 @@ FOR EACH PLATFORM:
 APPROACH:
 ├── Unit tests: Mock NetInfo, test logic
 ├── Integration: Mock API responses, test UI
-├── E2E (Detox): Use device.setURLBlacklist()
+├── E2E (Detox): turn the device or emulator network off (setURLBlacklist only stops Detox waiting on URLs)
 ├── E2E (Maestro): Use network conditions
 └── Manual: Use Charles Proxy / Network Link Conditioner
 ```
@@ -284,7 +284,7 @@ WHERE TO TEST:
 
 ```text
 AUTOMATED:
-├── React Native: jest-axe
+├── React Native: RNTL role/label queries + eslint-plugin-react-native-a11y (jest-axe needs a DOM)
 ├── Flutter: Accessibility checker in tests
 └── Lint rules for missing labels
 

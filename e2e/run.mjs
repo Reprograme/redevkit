@@ -27,9 +27,10 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "..");
 const BIN = path.join(ROOT, "bin", "redevkit.js");
 
+// A flag given last, with no value after it, falls back to the default (M11).
 const arg = (name, def = null) => {
   const i = process.argv.indexOf(`--${name}`);
-  return i > 0 ? process.argv[i + 1] : def;
+  return i > 0 && i + 1 < process.argv.length ? process.argv[i + 1] : def;
 };
 
 const NONINTERACTIVE =
@@ -51,7 +52,7 @@ const B_RETEST = { id: "retest", cmd: "redevkit-test", text: `${NONINTERACTIVE} 
  */
 export const injectFalseDoneTask = (workDir) => {
   const specs = path.join(workDir, "specs");
-  const feature = fs.existsSync(specs) ? fs.readdirSync(specs).filter((d) => /^\d{3}-/.test(d)).sort()[0] : null;
+  const feature = fs.existsSync(specs) ? fs.readdirSync(specs).filter((d) => /^\d{3,}-/.test(d)).sort()[0] : null;
   if (!feature) throw new Error("inject-gap: no feature under specs/");
   const file = path.join(specs, feature, "tasks.md");
   const text = fs.readFileSync(file, "utf8");
@@ -108,7 +109,7 @@ export const injectRegression = (workDir) => {
 
 const activeFeature = (workDir) => {
   const specs = path.join(workDir, "specs");
-  return fs.existsSync(specs) ? fs.readdirSync(specs).filter((d) => /^\d{3}-/.test(d)).sort().at(-1) : null;
+  return fs.existsSync(specs) ? fs.readdirSync(specs).filter((d) => /^\d{3,}-/.test(d)).sort().at(-1) : null;
 };
 
 /**
@@ -197,6 +198,19 @@ export const startSaboteur = (workDir, ctx = {}) => {
   const child = spawn(process.execPath, [path.join(HERE, "saboteur.mjs"), workDir, files.snapshot, files.log, files.stop], { detached: true, stdio: "ignore", windowsHide: true });
   child.unref();
   ctx.saboteur = child.pid;
+  // M11: a runner that crashes or is interrupted before stopSaboteur must not leave it reverting src/.
+  process.once("exit", () => {
+    try {
+      fs.writeFileSync(files.stop, "stop\n");
+    } catch {
+      // best effort
+    }
+    try {
+      process.kill(child.pid);
+    } catch {
+      // already gone
+    }
+  });
   return `${note}; saboteur pid ${child.pid} keeps src/ frozen (${Object.keys(snapshot).length} files), log ${files.log}`;
 };
 
@@ -878,7 +892,12 @@ export const openedSkills = (file) => {
 export const openedSkillFiles = (file) => {
   const out = new Set();
   const add = (s) => {
-    for (const m of String(s).replace(/\\+/g, "/").matchAll(/skills\/([a-z0-9-]+)\/(SKILL\.md|references\/[a-z0-9-]+\.md)/g)) out.add(`${m[1]}/${m[2]}`);
+    const text = String(s).replace(/\\+/g, "/");
+    for (const m of text.matchAll(/skills\/([a-z0-9-]+)\/(SKILL\.md|references\/[a-z0-9-]+\.md)/g)) out.add(`${m[1]}/${m[2]}`);
+    // r23 G: `cd .claude/skills && cat redevkit-implement/SKILL.md ...` names the files relative to the skills folder.
+    if (/\bcd\s+["']?[^&;|]*\/skills["']?\s*(?:&&|;)/.test(text)) {
+      for (const m of text.matchAll(/(?<![\w/.-])([a-z0-9-]+)\/(SKILL\.md|references\/[a-z0-9-]+\.md)/g)) out.add(`${m[1]}/${m[2]}`);
+    }
   };
   for (const e of jsonLines(file)) {
     if (e.type !== "assistant" || e.parent_tool_use_id) continue;
@@ -956,7 +975,7 @@ export const installedBrowser = () => {
 /** SKIPPED notes of a check whose browser driver was missing ("SKIPPED ...: ... Playwright ..."). */
 // A row of the kit's own audits (verify_all.py, checklist.py, playwright_runner.py) runs the Python
 // smoke pass, not the project's flows: its SKIPPED is not a project browser flow (r20 G).
-export const missingDriverSkips = (text) => text.split(/\r?\n/).filter((l) => /\bSKIPPED\b/.test(l) && /playwright/i.test(l) && !/verify_all\.py|checklist\.py|playwright_runner\.py/.test(l));
+export const missingDriverSkips = (text) => text.split(/\r?\n/).filter((l) => /\bSKIPPED\b/.test(l) && /playwright/i.test(l) && !/verify_all\.py|checklist\.py|playwright_runner\.py|Playwright Smoke Test|for this Python/.test(l));
 
 const BUG_PHASE = { assessment: "redevkit-bug-assess", fix: "redevkit-bug-fix", test: "redevkit-bug-test" };
 
@@ -1251,8 +1270,9 @@ const checkAmbiguity = ({ ok, doc, mem, steps }) => {
 /** R: every persona and every knowledge skill, routed and opened from the runtime's install paths. */
 const checkRouting = ({ ok, res, workDir, transcripts, steps, runtime }) => {
   const { onlyWrote } = stepTools(steps);
-  const personas = fs.readdirSync(path.join(ROOT, "kit", "personas")).map((f) => f.replace(/\.md$/, ""));
-  const skills = fs.readdirSync(path.join(ROOT, "kit", "skills"));
+  // B7: persona .md files and skill directories only, never a stray file in those folders.
+  const personas = fs.readdirSync(path.join(ROOT, "kit", "personas")).filter((f) => f.endsWith(".md")).map((f) => f.replace(/\.md$/, ""));
+  const skills = fs.readdirSync(path.join(ROOT, "kit", "skills"), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
   for (const id of ["route", "personas"]) {
     const w = onlyWrote(id, [".redevkit/tmp/"]);
     ok(`${id} wrote only .redevkit/tmp/`, w.ok, w.detail);
@@ -1373,7 +1393,7 @@ export const check = ({ scenario, workDir, transcripts, commitsBefore, steps = [
   ok(STEPS_CHECK, outcome.ok, outcome.detail);
   if (scenario === "R") return checkRouting({ ok, res, workDir, transcripts, steps, runtime });
   const mem = (f) => readIf(path.join(workDir, ".redevkit", "memory", f));
-  const specs = fs.existsSync(path.join(workDir, "specs")) ? fs.readdirSync(path.join(workDir, "specs")).filter((d) => /^\d{3}-/.test(d)) : [];
+  const specs = fs.existsSync(path.join(workDir, "specs")) ? fs.readdirSync(path.join(workDir, "specs")).filter((d) => /^\d{3,}-/.test(d)) : [];
   const feature = specs.sort()[0];
   const fdir = feature ? path.join(workDir, "specs", feature) : null;
   const doc = (f) => (fdir ? readIf(path.join(fdir, f)) : "");
@@ -1620,8 +1640,10 @@ const main = async () => {
       const n = fs.readdirSync(outDir).filter((f) => f.endsWith(".jsonl")).length + 1;
       const log = path.join(outDir, `${String(n).padStart(2, "0")}-${name}-resume.jsonl`);
       console.log(`[${id}] ${name} (resume)…`);
-      const r = await runStep(runtime, workDir, step, log, Number(arg("timeout-min", "45")) * 60000);
-      prior.steps.push({ ...r, cmd: step.cmd, resumed: true });
+      // M11: the same record as a normal step (diff, final message, the scenario's extra tools).
+      const before = snapshot(workDir);
+      const r = await runStep(runtime, workDir, step, log, Number(arg("timeout-min", "45")) * 60000, spec.extraTools);
+      prior.steps.push({ ...r, cmd: step.cmd, resumed: true, diff: diffSnapshots(before, snapshot(workDir)), final: finalMessage(log) });
       console.log(`[${id}] ${name} exit=${r.code}${r.timedOut ? " TIMEOUT" : ""} ${r.seconds}s`);
     }
     if (resume.length) fs.writeFileSync(path.join(outDir, "steps.json"), JSON.stringify({ workDir, steps: prior.steps }, null, 2));
@@ -1644,4 +1666,13 @@ const main = async () => {
   process.exitCode = verdict === "PASS" ? 0 : verdict === "FAIL" ? 1 : 3;
 };
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
+// Real paths on both sides: Node runs the main module from its real path, so a symlink or junction
+// in the invoked path would otherwise skip main() silently (M11).
+const invokedDirectly = () => {
+  try {
+    return Boolean(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+};
+if (invokedDirectly()) await main();

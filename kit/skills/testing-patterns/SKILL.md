@@ -28,7 +28,8 @@ How to run:
    skipped), which acceptance scenarios are covered, the commit (`git rev-parse HEAD`) and
    whether the working tree was clean (`git status --porcelain`).
 
-Never report a suite as passing without a run you observed. A red run hands off to
+Never report a suite as passing without a run you observed. A red run is classified as
+`{{CMD:redevkit-test}}` step 4 says; only a `product-defect` hands off to
 `{{CMD:redevkit-debug}}`.
 
 ## 2. Testing Pyramid

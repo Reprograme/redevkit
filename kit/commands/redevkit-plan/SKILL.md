@@ -64,7 +64,8 @@ new feature (Recommended when the input names new behavior) or continue the acti
 
 Continuing an existing feature: skip this step, but `spec.md` must exist (T7); if it does not,
 run this step. When the plan or the tasks of a feature that was already approved are about to
-change (a revision, for example after G5), set `- Plan approved: no` in `active.md` first:
+change (a revision, for example after G5), set `- Plan approved: no` in `active.md` (and
+`status: draft` in the front matter of `spec.md` and `plan.md`) first:
 the create command must not run on a plan that is being revised, and only step 8 approves it
 again.
 
@@ -140,8 +141,9 @@ Domain checklists are informational: they never block implementation.
 Present: feature summary, stack and Project Type, Constitution Check result, design deltas,
 task count per phase, analysis result, assumptions taken. Ask for approval (approve, or
 request changes). On approval, set `active.md` › Active feature to phase `plan approved` and
-`- Plan approved: YYYY-MM-DD` (the label stays in English in every language); later phases
-change the phase line but never this one (only a revision in step 1 sets it back to `no`). Without
+`- Plan approved: YYYY-MM-DD` (the label stays in English in every language), and
+`status: approved` in the front matter of `spec.md` and `plan.md`; later phases change the phase line but
+never the `- Plan approved:` line (only a revision in step 1 sets it back to `no`). Without
 approval, apply the requested changes and repeat steps 5–8. The chain stops here even in
 `--auto`; in a non-interactive run, end the run and report that approval is pending.
 
@@ -180,4 +182,4 @@ Never mark a Constitution Check as passed without listing each principle checked
 - Changes requested → stay in `{{CMD:redevkit-plan}}`.
 - Spec still ambiguous → `{{CMD:redevkit-brainstorm}}` (clarify mode), then back here.
 - `--auto`: after the user approves at G2, continue with `{{CMD:redevkit-create}}` `--auto`
-  (chain: create → test).
+  (chain: create → test → verify).

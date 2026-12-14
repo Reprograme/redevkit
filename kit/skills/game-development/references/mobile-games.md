@@ -73,7 +73,7 @@
 |-------------|------|
 | Target API | Current year's SDK |
 | 64-bit | Required |
-| App bundles | Recommended |
+| App bundles (AAB) | Required for new apps |
 
 ---
 

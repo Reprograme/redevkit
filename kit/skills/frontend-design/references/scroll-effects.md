@@ -174,7 +174,7 @@ if (native) {
 - Fallback (default path), end of `<body>`: if `!CSS.supports("scroll-initial-target",
   "nearest")`, `target.scrollIntoView({ behavior: "instant", block: "center" })`. In a nested
   scroller, where that call also scrolls the page, use `scroller.scrollBy()` by the gap between
-  the target's and the scroller's `getBoundingClientRect()` instead.
+  the centers of the target's and the scroller's `getBoundingClientRect()` instead.
 
 ## Two-Dimensional Panning
 
