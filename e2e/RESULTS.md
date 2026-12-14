@@ -1,6 +1,6 @@
 # Resultados do E2E
 
-Gerado por `e2e/summarize.mjs` em 2026-12-14 05:04 UTC. Roteiro e checagens em [README.md](README.md).
+Gerado por `e2e/summarize.mjs` em 2026-12-14 13:48 UTC. Roteiro e checagens em [README.md](README.md).
 
 | Run | Checagens | Veredito | Duração dos passos |
 | --- | --- | --- | --- |

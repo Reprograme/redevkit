@@ -574,9 +574,9 @@ B, D, E e F do `r18`, G do `r22`, R do `r19`, e C, H, L, M e P do `r17`.
 
 ## 12. Itens abertos da auditoria de produção da 1.3.0 (1.5.1, 2026-12-13)
 
-A versão 1.5.1 está no código-fonte (`package.json`), mas ainda não foi publicada: sem tag, sem
-GitHub Release e sem pacote no npm (a publicada mais recente é a 1.5.0). Os quatro itens mudam
-só o texto do kit; o catálogo Claude continua em 7985 caracteres.
+A versão 1.5.1 saiu em 2026-12-14 (tag e GitHub Release `v1.5.1`), junto com as correções das
+duas revisões da 1.5.1 (ver `CHANGELOG.md`). Os quatro itens abaixo mudam só o texto do kit; o
+catálogo Claude continua em 7985 caracteres.
 
 | Item | Onde | Verificação |
 | --- | --- | --- |
@@ -585,4 +585,11 @@ só o texto do kit; o catálogo Claude continua em 7985 caracteres.
 | A2/F4 | No `--auto`, o test nunca responde sozinho a pergunta "o teste está errado?": a falha fica `test-defect` e a execução para (passo 4 do `redevkit-test`) | `test/kit-rules.test.js` "audit P1 A2/F4" |
 | F7 | As correções da verificação leve do create e do enhance ficam dentro do limite de tentativas do `redevkit-orchestrate`; o resto vai para Known issues | `test/kit-rules.test.js` "audit P1 F7" |
 
-Nenhum cenário E2E rodou nesta versão: a matriz de `e2e/RESULTS.md` continua sendo a da 1.5.0.
+Antes da tag, o E2E `r23` rodou no Claude Code os cenários A (14/14), G (46/46) e R (12/12),
+todos PASS. Os demais cenários de `e2e/RESULTS.md` continuam com os resultados de r17 e r18.
+
+## 13. Terceira verificação das revisões da 1.5.1 (1.5.2)
+
+Cada afirmação das duas revisões da 1.5.1 foi conferida no código publicado. Quase todas já
+estavam corrigidas na 1.5.1; as verdadeiras que restavam estão na seção 1.5.2 do
+`CHANGELOG.md`, com testes em `test/r6-review6.test.js` e `test-audits/test_r6_audits.py`.

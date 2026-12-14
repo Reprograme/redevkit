@@ -1,6 +1,6 @@
 {
   "name": "redevkit",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "description": "Markdown-first kit for Claude Code and OpenAI Codex: spec-driven process (Spec Kit) + specialists, quality and memory (AG Kit).",
   "type": "module",
   "license": "MIT",
@@ -41,7 +41,8 @@
     "test": "node test/run-all.mjs",
     "test:audits": "node test/run-audits.mjs",
     "validate": "node bin/redevkit.js validate-kit",
-    "lint:md": "markdownlint-cli2"
+    "lint:md": "markdownlint-cli2",
+    "pack-check": "node test/pack-check.mjs"
   },
   "dependencies": {
     "commander": "^14.0.0",

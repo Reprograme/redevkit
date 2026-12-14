@@ -124,7 +124,8 @@ const installProject = async (projectDir, opts, log, { previous, targets, lang }
   }
 
   const runId = createRunId();
-  const result = applySync(sync, { projectDir, previousManifest: previous, migrateClaude, backup: opts.backup !== false, runId });
+  // init has no --no-backup (only update offers it): a re-run over an installation always backs up.
+  const result = applySync(sync, { projectDir, previousManifest: previous, migrateClaude, backup: true, runId });
   printMessages(result.messages, { out: log });
   if (result.backupDir) log(t("backupAt", { v: path.relative(projectDir, result.backupDir) || result.backupDir }));
   printOutcome(sync, { key: result.noop ? "upToDate" : previous ? "updated" : "done", vars: { version: packageVersion(), targets: targets.join("+"), lang }, out: log });

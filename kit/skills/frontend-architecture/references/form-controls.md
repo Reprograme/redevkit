@@ -48,7 +48,8 @@ look, `appearance: none` on the input itself; a mark drawn with borders survives
 .check::before { content: ""; inline-size: 0.3em; block-size: 0.6em; border: solid currentColor;
   border-width: 0 0.15em 0.15em 0; rotate: 45deg; scale: 0; }
 .check:checked::before { scale: 1; }
-.check:indeterminate::before { scale: 1; rotate: 0deg; inline-size: 0.6em; block-size: 0; }
+.check:indeterminate::before { scale: 1; rotate: 0deg; inline-size: 0.6em; block-size: 0;
+  border-width: 0 0 0.15em; }
 ```
 
 A radio adds `border-radius: 50%` and a dot (`CanvasText` under `forced-colors: active`).

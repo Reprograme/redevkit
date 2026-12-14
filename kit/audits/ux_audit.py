@@ -839,9 +839,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     report = auditor.get_report()
     if report["files_checked"] == 0:
         reason = "no frontend source files found"
-        if is_json:  # same shape as the other audits: the JSON, then the SKIPPED line the orchestrators read
-            print(json.dumps({**report, "status": "skipped", "reason": reason}))
-        print(f"SKIPPED ({reason})")
+        if is_json:  # --json prints only JSON: the verdict is a value on its own line, which the orchestrators read
+            print(json.dumps({**report, "status": "skipped", "reason": reason, "verdict": f"SKIPPED ({reason})"}, indent=2))
+        else:
+            print(f"SKIPPED ({reason})")
         return EXIT_SKIPPED
 
     if is_json:

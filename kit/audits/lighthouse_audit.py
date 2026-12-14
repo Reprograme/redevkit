@@ -44,7 +44,7 @@ def valid_url(value: str) -> str:
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
         raise argparse.ArgumentTypeError("URL must start with http:// or https://")
     if any(char in value for char in '"\r\n\t '):
-        raise argparse.ArgumentTypeError("URL must not contain quotes or white space (percent-encode them)")
+        raise argparse.ArgumentTypeError("URL must not contain quotes or white space (percent-encode them; on Windows a URL with % or ! cannot reach the Lighthouse CLI, which is then SKIPPED)")
     return value
 
 
@@ -91,7 +91,12 @@ def run_lighthouse(url: str, timeout: int = 180) -> dict:
         ]
         # A .cmd/.bat shim (Windows) runs through cmd.exe: run_external quotes every argument (an
         # unquoted "&" in the URL would end the command there) and refuses one cmd.exe would expand.
-        proc = run_external(command, timeout=timeout)
+        try:
+            proc = run_external(command, timeout=timeout)
+        except UnsafeCommandLine:
+            raise
+        except OSError as exc:  # not found, not executable, blocked: the CLI cannot start (SKIPPED)
+            return {"url": url, "status": "skipped", "reason": f"Lighthouse could not start: {exc}"}
         if proc.timed_out:
             return {"url": url, "status": "error", "error": f"Lighthouse timed out after {timeout}s"}
         if proc.returncode != 0 and (not output_path.exists() or output_path.stat().st_size == 0):
@@ -116,8 +121,6 @@ def run_lighthouse(url: str, timeout: int = 180) -> dict:
             if value is not None:
                 metrics[label] = round(float(value), 3)
         return {"url": url, "status": "success", "scores": scores, "metrics": metrics}
-    except FileNotFoundError as exc:
-        return {"url": url, "status": "skipped", "reason": f"Lighthouse could not start: {exc}"}
     except UnsafeCommandLine as exc:
         return {"url": url, "status": "skipped", "reason": f"Lighthouse cannot receive this command line: {exc}"}
     except (OSError, json.JSONDecodeError, ValueError) as exc:

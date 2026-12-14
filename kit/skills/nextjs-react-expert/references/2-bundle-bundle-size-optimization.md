@@ -99,7 +99,7 @@ function AnimationPlayer({ enabled, setEnabled }: { enabled: boolean; setEnabled
 }
 ```
 
-The `typeof window !== 'undefined'` check prevents bundling this module for SSR, optimizing server bundle size and build speed.
+The `typeof window !== 'undefined'` check keeps the import from running during SSR; the bundler still emits the module as its own client chunk, loaded only when the code runs.
 
 ---
 
@@ -257,7 +257,7 @@ function FlagsProvider({ children, flags }: Props) {
 }
 ```
 
-The `typeof window !== 'undefined'` check prevents bundling preloaded modules for SSR, optimizing server bundle size and build speed.
+The `typeof window !== 'undefined'` check keeps the preload from running during SSR; the bundler still emits each module as its own client chunk.
 
 Intent preloading is for chunks inside a React app; in the App Router, `<Link>` already
 prefetches routes. Document-to-document navigation in a multi-page site uses Speculation Rules

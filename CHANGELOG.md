@@ -4,6 +4,48 @@ All notable changes to REDEVKIT are documented in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.2] - Unreleased
+
+A third verification checked every claim of both 1.5.1 reviews against the released code. Most
+were already fixed in 1.5.1; the true ones still open are fixed here. No command, phase, persona,
+skill or gate was added; the Claude catalog does not change.
+
+### Changed
+
+- `init --lang <other>` over an installation rewrites the `CLAUDE.md` pointer in the
+  new language when the file is still the REDEVKIT pointer (backed up, so `rollback` brings it
+  back). A user's own `CLAUDE.md` still goes through the migration.
+- `redevkit-route` names `lint-and-validate` and `skillify` in its domain table (all 39
+  knowledge skills), and its examples show the references line.
+- Audits with `--json` print only JSON when they are `SKIPPED` (`ux_audit`, `mobile_audit`,
+  `i18n_checker`, `playwright_runner`): the `SKIPPED (<reason>)` verdict is a value in the
+  object, which `verify_all.py` and `checklist.py` still read.
+
+### Fixed
+
+- CLI: the Codex config merge no longer takes a managed key of another table for this one
+  (the user's value went unreported); uninstall counts only the inline keys it could undo; an
+  inline frontmatter list types its items like a block list; pre-release versions follow
+  semver (no leading zero, no empty identifier); a persona subagent file always has one blank
+  line before its body; `doctor` checks `MEMORY.md` links written with `->` or with a note
+  after the target; `npm run pack-check`.
+- Audits: Lighthouse that cannot start for any OS reason is `SKIPPED`, as documented; the URL
+  hint says that on Windows a URL with `%` or `!` cannot reach the Lighthouse CLI;
+  `security_scan` reads `next.config.cjs`; `mobile_audit` finds a layout animation split over
+  lines and a Flutter import in double quotes, and loses its dead code.
+- Skill references: WebOTP is Chromium only (Safari fills the code through
+  `autocomplete="one-time-code"`); the passkey examples return on a `null` credential; the
+  form-validation fallback marks a field typed and erased before blur; `Origin.from()` and a
+  `Location`; the indeterminate checkbox dash; the IETF `RateLimit` draft fields; what the
+  `typeof window` guard does in the bundle examples.
+- Kit text: the pt-BR test report says `Pulados`; `redevkit-brainstorm` checks the same memory
+  file as plan and enhance; the security auditor names gate G3; `docs/comandos.md` lists the
+  questions `--auto` keeps for the user; line wraps left by interrupted edits.
+- E2E runner: scenario G no longer checks G1 twice (the common check covers it).
+
+E2E r24 R (routing, after the route table change) passes on Claude Code; the other scenarios
+keep their r17, r18 and r23 results.
+
 ## [1.5.1] - 2026-12-14
 
 Four open items of the 1.3.0 production audit, checked again against 1.5.0 and fixed in the

@@ -27,5 +27,6 @@ Include in headers:
 ├── X-RateLimit-Limit (max requests)
 ├── X-RateLimit-Remaining (requests left)
 ├── X-RateLimit-Reset (when limit resets)
+├── (or the IETF draft fields RateLimit-Policy and RateLimit, structured; still a draft)
 └── Return 429 when exceeded, with Retry-After (seconds to wait)
 ```

@@ -146,7 +146,7 @@ def valid_url(value: str) -> str:
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
         raise argparse.ArgumentTypeError("URL must start with http:// or https://")
     if any(char in value for char in '"\r\n\t '):
-        raise argparse.ArgumentTypeError("URL must not contain quotes or white space (percent-encode them)")
+        raise argparse.ArgumentTypeError("URL must not contain quotes or white space (percent-encode them; on Windows a URL with % or ! cannot reach the Lighthouse CLI, which is then SKIPPED)")
     return value
 
 

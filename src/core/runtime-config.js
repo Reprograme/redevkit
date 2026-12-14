@@ -84,6 +84,34 @@ const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const INLINE_TAG = `${MARK} inline=`;
 const inlineTagRe = /\s*# redevkit:managed inline=([A-Za-z0-9_.-]+)/g;
 
+/**
+ * True when the value of `table.key` is ours: a managed line whose key path, read under the current
+ * [header], is `table.key` (`key = ...` under [table], a dotted `table.key = ...` line, or a dotted
+ * line under a parent header), or a managed inline table tagged exactly "inline=table.key". A managed
+ * `key` of another table is not (review 6, B4).
+ */
+const managedLine = (lines, table, key) => {
+  const want = `${table}.${key}`;
+  const tag = new RegExp(`${esc(INLINE_TAG)}${esc(want)}(?![A-Za-z0-9_.-])`);
+  let current = "";
+  for (const l of lines) {
+    const header = /^\s*\[\s*([^\][]+?)\s*\]\s*(?:#.*)?$/.exec(l);
+    if (header) {
+      current = header[1];
+      continue;
+    }
+    if (anyHeaderRe.test(l)) {
+      current = null; // [[array of tables]]: never one of ours
+      continue;
+    }
+    if (!l.includes(MARK)) continue;
+    if (tag.test(l)) return true;
+    const lhs = /^\s*([A-Za-z0-9_.-]+)\s*=/.exec(l)?.[1];
+    if (lhs && current !== null && (current ? `${current}.${lhs}` : lhs) === want) return true;
+  }
+  return false;
+};
+
 /** Top-level `<table> = {` line (single-segment table name, bare or quoted). */
 const inlineDefRe = (table) => new RegExp(`^\\s*(?:${esc(table)}|"${esc(table)}"|'${esc(table)}')\\s*=\\s*\\{`);
 
@@ -243,12 +271,7 @@ export const mergeCodexConfig = (existing, entries) => {
   for (const { table, key, value } of entries) {
     const current = getPath(parsed, table, key);
     if (current !== undefined) {
-      // Ours under its [table] header, as the dotted `table.key = ...` line added for tables defined
-      // through dotted keys, or inside the user's inline table (tagged "inline=table.key").
-      const ours = lines.some(
-        (l) => l.includes(MARK) && (new RegExp(`^\\s*(?:${esc(table)}\\.)?${esc(key)}\\s*=`).test(l) || l.includes(`${INLINE_TAG}${table}.${key}`)),
-      );
-      if (!ours) kept.push({ table, key, userValue: current });
+      if (!managedLine(lines, table, key)) kept.push({ table, key, userValue: current });
       continue;
     }
     const candidate = insertEntry(lines, parsed, table, key, value);
@@ -279,6 +302,7 @@ export const unmergeCodexConfig = (existing) => {
   const lines = nl(stripBom(String(existing))).replace(/\n$/, "").split("\n");
   const out = [];
   let removed = 0;
+  let touched = false; // a line edited even when none of its inline keys could be undone
   for (let i = 0; i < lines.length; i += 1) {
     const l = lines[i];
     if (!l.includes(MARK)) {
@@ -288,10 +312,14 @@ export const unmergeCodexConfig = (existing) => {
     const tags = [...l.matchAll(inlineTagRe)].map((m) => m[1]);
     if (tags.length) {
       let edited = l.replace(inlineTagRe, "");
+      let undone = 0;
       for (const tag of tags) {
         const dot = tag.lastIndexOf(".");
         const next = removeInline(edited, tag.slice(0, dot), tag.slice(dot + 1));
-        if (next !== null) edited = next;
+        if (next !== null) {
+          edited = next;
+          undone += 1;
+        }
       }
       try {
         tomlParse(edited);
@@ -300,7 +328,8 @@ export const unmergeCodexConfig = (existing) => {
         continue;
       }
       out.push(edited);
-      removed += tags.length;
+      removed += undone;
+      if (edited !== l) touched = true;
       continue;
     }
     if (anyHeaderRe.test(l.replace(MARK, ""))) {
@@ -317,7 +346,7 @@ export const unmergeCodexConfig = (existing) => {
     }
     removed += 1;
   }
-  if (removed === 0) return { ok: true, text: undefined, removed: 0 };
+  if (removed === 0 && !touched) return { ok: true, text: undefined, removed: 0 };
   while (out.length && out[out.length - 1].trim() === "") out.pop();
   const text = out.length ? `${out.join("\n")}\n` : "";
   return { ok: true, text: text.trim() === "" ? null : text, removed };

@@ -51,7 +51,7 @@ Tree fingerprint é igual.
 
 ### Resultados
 
-- **Total**: [N] · **Aprovados**: [N] · **Falharam**: [N] · **Ignorados**: [N]
+- **Total**: [N] · **Aprovados**: [N] · **Falharam**: [N] · **Pulados**: [N]
 - **Falhas** (uma linha cada, com a classe):
   - `[ID DO TESTE]` — [product-defect | not-implemented | test-defect | environment | baseline] — [trecho da asserção ou do erro]
   - `[CENÁRIO]` — test-defect (teste ausente: continua MISSING depois da geração) — [por que não foi gerado]

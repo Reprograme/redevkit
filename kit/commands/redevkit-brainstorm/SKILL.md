@@ -26,7 +26,7 @@ No code is written in either mode.
 
 ## Preconditions
 
-- Memory initialized (`.redevkit/memory/MEMORY.md` exists). If not, suggest
+- Memory initialized (`.redevkit/memory/constitution.md` exists). If not, suggest
   `{{CMD:redevkit-new}}` and stop.
 - Clarify mode needs the active feature's `spec.md` (path from `active.md`). If the path does
   not exist, report it and fall back to assess mode.
