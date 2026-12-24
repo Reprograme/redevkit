@@ -23,7 +23,7 @@ const HEARTBEAT_MS = 30 * 1000;
 const POLL_MS = 100;
 const UNREADABLE_STALE_MS = 10 * 1000;
 
-const held = new Map(); // lock path -> { timer, dir, createdDir, token }
+const held = new Map(); // lock path -> { timer, dir, token }
 
 export const lockWaitMs = () => {
   const v = Number(process.env.REDEVKIT_LOCK_WAIT_MS);
@@ -99,13 +99,15 @@ export const acquireLock = async (projectDir, { command = "", waitMs = lockWaitM
   const dir = path.join(path.resolve(projectDir), ".redevkit"); // one key for "." and its absolute path (M14)
   const abs = path.join(dir, path.basename(LOCK_REL));
   if (held.has(abs)) return { path: abs, release: () => {} }; // re-entrant within one process
-  if (crossesLink(projectDir, abs)) throw new Error(`Refusing to write through a symbolic link: ${LOCK_REL}`);
+  if (crossesLink(projectDir, abs)) throw new Error(t("writeThroughLink", { file: LOCK_REL }));
   const createdDir = !exists(dir);
+  if (!createdDir && !fs.statSync(dir).isDirectory()) throw Object.assign(new Error(t("notADirectory", { v: ".redevkit" })), { exitCode: 1 });
   fs.mkdirSync(dir, { recursive: true });
   const token = `${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
   const deadline = Date.now() + waitMs;
   let waited = false;
   for (;;) {
+    let openError = null;
     try {
       const fd = fs.openSync(abs, "wx");
       try {
@@ -120,11 +122,14 @@ export const acquireLock = async (projectDir, { command = "", waitMs = lockWaitM
         if (createdDir) pruneDir(dir);
         throw err;
       }
+      openError = err;
     }
     const current = readLock(abs);
     if (current && isStaleLock(current) && removeStale(abs, current)) continue;
     if (Date.now() >= deadline) {
       if (createdDir) pruneDir(dir);
+      // No lock file, and it still cannot be created: a permission problem, not another operation.
+      if (!exists(abs) && openError.code !== "EEXIST") throw Object.assign(new Error(t("lockDenied", { file: LOCK_REL, err: openError.message })), { exitCode: 1 });
       throw new LockBusyError(current?.info);
     }
     if (!waited && current && onWait) onWait(current.info ?? {});
@@ -132,6 +137,8 @@ export const acquireLock = async (projectDir, { command = "", waitMs = lockWaitM
     await sleep(current ? POLL_MS : 10);
   }
   const timer = setInterval(() => {
+    // A lock taken over by another command (this one was suspended) is not ours to keep alive.
+    if (readLock(abs)?.info?.token !== token) return;
     try {
       const now = new Date();
       fs.utimesSync(abs, now, now);
@@ -140,8 +147,20 @@ export const acquireLock = async (projectDir, { command = "", waitMs = lockWaitM
     }
   }, HEARTBEAT_MS);
   timer.unref();
-  held.set(abs, { timer, dir, createdDir, token });
+  held.set(abs, { timer, dir, token });
   return { path: abs, release: () => releaseLock(abs) };
+};
+
+/**
+ * Stop when the lock this process took on `projectDir` is no longer its own (CLI-18). A machine
+ * suspended during a question sends no heartbeat, so another command may have taken the lock over and
+ * changed what the plan was computed from. Called right before the first write; does nothing when this
+ * process took no lock (library use).
+ */
+export const assertLockHeld = (projectDir) => {
+  const abs = path.join(path.resolve(projectDir), ...LOCK_REL.split("/"));
+  const h = held.get(abs);
+  if (h && readLock(abs)?.info?.token !== h.token) throw Object.assign(new Error(t("lockLost")), { exitCode: 1 });
 };
 
 const pruneDir = (dir) => {
@@ -179,11 +198,12 @@ process.on("exit", releaseAllLocks);
  * Run `fn` holding the write lock (B14). The manifest must be read inside `fn`, after the lock.
  * A busy lock becomes an error with exitCode 1 and a localized message; nothing was changed.
  */
-export const withWriteLock = async (projectDir, command, fn, { log = console.log } = {}) => {
+export const withWriteLock = async (projectDir, command, fn, { log = console.log, lang = null } = {}) => {
   // The waiting and busy messages come before the command reads the manifest: use the installation
-  // language now, as the command would (M14). The command sets it again from the manifest it reads.
+  // language now, as the command would (M14), or the one asked for (init --lang). The command sets it
+  // again from the manifest it reads.
   try {
-    const m = JSON.parse(readText(path.join(projectDir, ".redevkit", "manifest.json")));
+    const m = lang ? { lang } : JSON.parse(readText(path.join(projectDir, ".redevkit", "manifest.json")));
     if (m && typeof m.lang === "string") setLang(m.lang);
   } catch {
     // no manifest yet, or unreadable: keep the current language

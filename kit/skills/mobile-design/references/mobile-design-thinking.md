@@ -8,7 +8,7 @@
 
 ## 🧠 DEEP MOBILE THINKING PROTOCOL
 
-### This Process is Mandatory Before Every Mobile Project
+### This Process is Recommended Before Every Mobile Project
 
 ```text
 ┌─────────────────────────────────────────────────────────────────┐
@@ -54,8 +54,8 @@ Before using any of these, **QUESTION them and CONSIDER ALTERNATIVES!**
 ├─────────────────────────────────────────────────────────────────┤
 │                                                                 │
 │  NAVIGATION DEFAULTS:                                           │
-│  ├── Tab bar for every project (Would drawer be better?)        │
-│  ├── Fixed 5 tabs (Are 3 enough? For 6+, drawer?)               │
+│  ├── Tab bar for every project (Would a stack be enough?)       │
+│  ├── Fixed 5 tabs (Are 3 enough? For 6+, "More"?)               │
 │  ├── "Home" tab on left (What does user behavior say?)          │
 │  └── Hamburger menu (Is it outdated now?)                       │
 │                                                                 │
@@ -82,7 +82,7 @@ Before using any of these, **QUESTION them and CONSIDER ALTERNATIVES!**
 
 ---
 
-## 🔍 COMPONENT DECOMPOSITION (MANDATORY)
+## 🔍 COMPONENT DECOMPOSITION (RECOMMENDED)
 
 ### Decomposition Analysis for Every Screen
 
@@ -132,10 +132,10 @@ Ask these questions for every default pattern:
 
 | Assumption | Question | Alternative |
 |------------|----------|-------------|
-| "I'll use tab bar" | How many destinations? | 3 → minimal tabs, 6+ → drawer |
-| "5 tabs" | Are all equally important? | "More" tab? Drawer hybrid? |
+| "I'll use tab bar" | How many destinations? | 3 → minimal tabs, 6+ → main ones as tabs + "More", rail or sidebar on large screens |
+| "5 tabs" | Are all equally important? | Fewer tabs? "More" tab? |
 | "Bottom nav" | iPad/tablet support? | Navigation rail alternative |
-| "Stack navigation" | Did I consider deep links? | URL structure = navigation structure |
+| "Stack navigation" | Did I consider deep links? | One canonical URL per screen |
 
 ### State Pattern Questioning
 
@@ -151,7 +151,7 @@ Ask these questions for every default pattern:
 | Assumption | Question | Alternative |
 |------------|----------|-------------|
 | "FlatList" | Is performance critical? | FlashList (faster) |
-| "Standard renderItem" | Is it memoized? | useCallback + React.memo |
+| "Standard renderItem" | Is it memoized? | React Compiler, or useCallback + React.memo |
 | "Index key" | Does data order change? | Use item.id |
 | "ListView" | Are there separators? | ListView.separated |
 
@@ -223,7 +223,7 @@ DETERMINE PROJECT TYPE:
         │   └── Special: Real-time updates, media handling
         │
         ├── Productivity/SaaS App
-        │   ├── Navigation: Drawer or adaptive (mobile tab, tablet rail)
+        │   ├── Navigation: Adaptive (phone tabs, tablet rail or sidebar)
         │   ├── Lists: Data tables, forms
         │   ├── Performance: Data sync
         │   ├── Offline: Full offline editing
@@ -291,7 +291,7 @@ GESTURE: [Gesture Type]
 
 | ❌ Self-Deception | ✅ Honest Assessment |
 |-------------------|----------------------|
-| "Touch target is 44px" (but on edge, unreachable) | "Can user reach it one-handed?" |
+| "Touch target is 44pt / 48dp" (but on edge, unreachable) | "Can user reach it one-handed?" |
 | "I used FlatList" (but didn't memoize) | "Is scroll smooth?" |
 | "Platform-specific nav" (but only icons differ) | "Does iOS feel like iOS, Android like Android?" |
 | "Offline support exists" (but error message is generic) | "What can user actually do offline?" |
@@ -327,7 +327,7 @@ Platform: iOS / Android / Both
 5. Unique challenge of this project:
    └── _______________
 
-🧠 If I can't fill this commitment → I don't understand the project well enough.
+🧠 If I use the worksheet and can't fill it → I don't understand the project well enough.
    → Go back, understand context better, then ask (shared question protocol;
      as a subagent, return the question to the caller).
 ```
@@ -346,7 +346,6 @@ Platform: iOS / Android / Both
 │  □ Did I pass the Anti-Memorization Test?                       │
 │  □ Did I make context-based decisions?                          │
 │  □ Did I analyze Interaction Breakdown?                         │
-│  □ Did I fill the Mobile Design Commitment?                     │
 │                                                                 │
 │  Self-check: the required gate is the SKILL.md Checkpoint (§4). │
 │                                                                 │

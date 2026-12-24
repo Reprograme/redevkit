@@ -15,10 +15,10 @@
 | `T012` | Sequential ID, zero-padded to 3 digits, in execution order; never reused or renumbered |
 | `[P]` | Optional. Only when the task's files are disjoint from every other task in the same phase and it does not depend on an unfinished task of that phase |
 | `[US1]` | Required in user story phases, absent in Setup, Foundational and Polish; optional in appended phases (Convergence, Enhancement) when the task traces to a story |
-| description | Imperative, specific, one outcome; small (minutes, not hours); quote data-model constraints verbatim |
+| description | Imperative, specific, one outcome, never starting with `[`; small (minutes, not hours); quote data-model constraints verbatim |
 | path | Repo-relative file or directory the task touches; several paths separated by a comma and a space |
-| `@persona` | Persona chosen with `{{SKILL:redevkit-route}}` |
-| `VERIFY:` | Observable criterion: a command and its expected result, or a concrete check that the agent can run. A check only a person can make (timing a person, a real screen reader, a visual review, a reference device) is not a VERIFY: it stays a manual step of `quickstart.md` (see Manual checks) |
+| `@persona` | Persona chosen with `{{SKILL:redevkit-route}}`, never `@orchestrator` |
+| `VERIFY:` | Observable criterion: a command and its expected result, or a concrete check that the agent can run. A check only a person can make (timing a person, a real screen reader, a visual review, a reference device) is not a VERIFY: it stays a manual step of `quickstart.md` (see Manual checks). An audit in a VERIFY is one script of `.redevkit/audits/`, never `checklist.py` or `verify_all.py` (see Audits in a VERIFY) |
 
 Separators are ` — ` (space, em dash, space). The tokens `T001`, `[P]`, `[US1]`, `@persona`
 and `VERIFY:` are structural: they stay identical in every project language. Only the
@@ -27,19 +27,33 @@ description and the criterion are written in the project language.
 Valid line pattern (for self-checks):
 
 ```text
-^- \[( |X|x|!)\] T\d{3,} (\[P\] )?(\[US\d+\] )?.+ — .+ — @[a-z-]+ — VERIFY: .+$
+^- \[( |X|x|!)\] T\d{3,} (\[P\] )?(\[US\d+\] )?[^\[].* — .+ — @[a-z-]+ — VERIFY: .+$
 ```
+
+A description never starts with `[`, so that a repeated or misplaced `[P]` does not pass as text.
+The pattern cannot exclude `@orchestrator`: a line with it as the persona is invalid too.
 
 Examples:
 
 ```markdown
-- [ ] T001 Create project structure per plan — src/, tests/ — @backend-specialist — VERIFY: directories exist and `npm test` runs with 0 tests
-- [ ] T010 [P] [US1] Write failing contract test for POST /scores — tests/contract/scores.test.ts — @test-engineer — VERIFY: `npx vitest run tests/contract/scores.test.ts` fails (route missing)
-- [ ] T013 [US1] Implement score service — src/services/score.ts — @backend-specialist — VERIFY: `npx vitest run tests/contract/scores.test.ts` passes
+- [ ] T001 Create project structure per plan — src/, tests/ — @backend-specialist — VERIFY: directories exist
+- [ ] T010 [P] [US1] Write failing contract test for POST /scores — tests/contract/scores.test.ts — @test-engineer — VERIFY: `npx --no-install vitest run tests/contract/scores.test.ts` fails (route missing)
+- [ ] T013 [US1] Implement score service — src/services/score.ts — @backend-specialist — VERIFY: `npx --no-install vitest run tests/contract/scores.test.ts` passes
 ```
 
 Wrong: missing ID, missing path, missing `@persona`, missing `VERIFY:`, `[P]` on two tasks
-that edit the same file, `[US1]` in Setup.
+that edit the same file, `[US1]` in Setup, an audit orchestrator in a VERIFY.
+
+### Audits in a VERIFY
+
+A VERIFY may name a single audit script that judges the files of the task (for example
+`<PY> .redevkit/audits/seo_checker.py .`), never an orchestrator: `checklist.py` and `verify_all.py` run
+only inside `{{CMD:redevkit-verify}}` (the rule is `{{SKILL:lint-and-validate}}` › When Checks Run).
+`<PY>` is the interpreter found as `.redevkit/audits/README.md` describes. In the task, write that
+interpreter (`python`, `python3` or `py -3`), never the script path alone: the scripts are installed
+without the execute permission.
+When a task already written names an orchestrator, run in its place the single audits it includes
+that judge the task's files, and say so in a note under the task; do not block it for that.
 
 ## Blocked tasks
 
@@ -47,7 +61,7 @@ A task whose retry budget was spent (`redevkit-orchestrate` step 7) is marked `-
 gets one indented note line right below it:
 
 ```markdown
-- [!] T013 [US1] Implement score service — src/services/score.ts — @backend-specialist — VERIFY: `npx vitest run tests/contract/scores.test.ts` passes
+- [!] T013 [US1] Implement score service — src/services/score.ts — @backend-specialist — VERIFY: `npx --no-install vitest run tests/contract/scores.test.ts` passes
   - BLOCKED 2026-11-12: database container does not start; needs: Docker running, or a test database URL in `.env.test`
 ```
 
@@ -78,7 +92,22 @@ whose agent-runnable part fails follows the retry budget and Blocked tasks as us
 is a structural token and stays in English.
 
 `MANUAL` is only for checks that need a person: a person timing a flow, a real screen reader,
-a visual judgment, a reference device.
+a visual judgment, a reference device; and for the findings of the next section.
+
+### Advisory audit findings
+
+A Convergence task for an advisory audit finding (one that does not make its audit fail,
+`redevkit-verify` › `execution.md` § Fix policy) is never left `[!]` because the finding stays. When
+the project's code cannot resolve it (a header that only the host sets, a heuristic that does not
+apply to this product), or the retry budget is spent and only the finding remains, the task
+becomes `- [X]` with a `MANUAL` note that says who resolves or accepts it, and the evidence:
+
+```markdown
+- [X] T041 Set the security headers — public/ — @frontend-specialist — VERIFY: `python .redevkit/audits/security_scan.py .` no longer reports "No obvious security-header configuration found"
+  - MANUAL 2026-12-24: the static host sets the headers at the deploy (no server in the project: `public/` only); still reported by the scan
+```
+
+First resolve what the code can. A change that breaks the build or the tests is undone, not noted.
 
 ### Checks that need a missing tool
 

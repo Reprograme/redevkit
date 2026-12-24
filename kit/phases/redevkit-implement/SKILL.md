@@ -22,10 +22,10 @@ phases of that format (T4).
 
 ## Prerequisites
 
-`tasks.md` is required. `plan.md` is required too, except for a lightweight spec created by
-the enhance command (D55): when `spec.md` and `tasks.md` exist without `plan.md`, continue and
-take the technical context from `.redevkit/memory/tech.md` and `.redevkit/memory/system.md`.
-If `tasks.md` is missing (or both `plan.md` and `spec.md` are), stop and point the caller to
+`tasks.md` and `spec.md` are required. `plan.md` is required too, except for a lightweight spec
+created by the enhance command (D55; `mode: light`, rule in `{{SKILL:redevkit-specify}}` › Light
+mode): then continue and take the technical context from `.redevkit/memory/tech.md` and
+`.redevkit/memory/system.md`. If a required file is missing, stop and point the caller to
 `{{CMD:redevkit-plan}}`. Read as well: `spec.md`, `.redevkit/memory/constitution.md`,
 `.redevkit/memory/tech.md` (build, test and lint commands), `DESIGN.md` for UI tasks, and
 `data-model.md`, `contracts/`, `research.md`, `quickstart.md` when present.
@@ -37,8 +37,9 @@ If `tasks.md` is missing (or both `plan.md` and `spec.md` are), stop and point t
 Never change checklist markers.
 
 - **`checklists/requirements.md`** (spec quality): count `[ ]` and `[x]`. If any item is
-  unchecked, ask whether to proceed or stop and fix the spec (Recommended). In `--auto`,
-  proceed and record the open items as an assumption.
+  unchecked, ask: stop and fix the spec (Recommended), or proceed. In `--auto` or
+  non-interactive runs, proceed and record the open items as an assumption: this checklist is
+  not a gate, so it is the exception to adopting the recommendation.
 - **Domain checklists** (`checklists/<domain>.md`) are informational. If any has open
   items, show ONE warning at the start listing them per file (checklist, open count, item
   IDs), then continue: do not stop and do not ask. The verify command lists them under Not
@@ -57,7 +58,10 @@ state: open `[ ]`, done `[X]` or blocked `[!]` (with its `BLOCKED` note). Read w
 Before the first Setup task, make sure ignore files match the stack in the plan:
 `.gitignore` when `git rev-parse --git-dir` succeeds, `.dockerignore` when Docker is used,
 and the linter or formatter ignore settings that exist. Append missing essential patterns
-(dependencies, build output, logs, `.env*`); never remove user entries.
+(dependencies, build output, logs, `.env*` followed by `!.env.example`); never remove user
+entries. In `.gitignore` the last matching line wins: when you add `.env*`, repeat below it
+`!.env.example` and every other `!.env…` exception the file already had. The example file is
+versioned, the secrets are not: `git check-ignore --no-index .env .env.example` prints only `.env`.
 
 ### 4. Execute phase by phase
 
@@ -66,7 +70,8 @@ it depends on a blocked task (a skipped task stays `[ ]`, step 7). Within a phas
 
 - Delegate each task to its `@persona` through `{{SKILL:redevkit-orchestrate}}`. Pass the
   task line, the spec and plan excerpts it needs, the reference files the plan's Domain
-  Routing gives its part, the files it touches and its VERIFY criterion. Never delegate the
+  Routing gives its part (without a plan, or when it does not cover the part, the ones the route
+  phase returns: orchestrate step 5), the files it touches and its VERIFY criterion. Never delegate the
   understanding of the task: the coordinator reads the context first and writes a
   self-contained brief.
 - Run `[P]` tasks in parallel only when their paths are disjoint; tasks that touch the
@@ -90,7 +95,8 @@ When TDD is required:
 Change `- [ ]` to `- [X]` for a task only after its VERIFY criterion was observed. The one
 exception is a part of the VERIFY that only a person can make, or that needs a tool that is
 not installed: the task becomes `[X]` once the rest is observed, with a `MANUAL` or `SKIPPED`
-note (`{{SKILLDIR:redevkit-tasks}}/references/task-format.md` › Manual checks). Save
+note (`{{SKILLDIR:redevkit-tasks}}/references/task-format.md` › Manual checks; an advisory audit
+finding the code cannot resolve ends the same way, › Advisory audit findings). Save
 `tasks.md` after each task, and report progress after each task.
 
 ### 7. Failures
@@ -102,7 +108,8 @@ the tasks that depend on it are skipped, and independent work continues. Report 
 blocked task with the error, context and what it needs. A run that completes no task and
 leaves only blocked tasks and their dependents ends with that report: the caller never hands
 off to itself. A detected violation of a constitution MUST principle is gate G3: stop and
-report. Destructive or
+report, unless the user accepted it in the plan
+(`{{SKILLDIR:redevkit-plan}}/references/plan-stage.md` § Accepted violation). Destructive or
 irreversible actions (deleting data, rewriting history, dropping tables) are gate G4: ask
 the user first. Never commit.
 

@@ -11,7 +11,6 @@ Bugs:
 from __future__ import annotations
 
 import unittest
-from unittest import mock
 
 from audit_helpers import TempProject, load_audit, run_main
 
@@ -22,9 +21,9 @@ RED = "import unittest\nclass R(unittest.TestCase):\n    def test_red(self):\n  
 
 
 def run(project):
-    with mock.patch.object(test_runner, "python_module_available", return_value=False):  # force unittest
-        info = test_runner.detect_test_framework(project.root)
-        code, out = run_main(test_runner, [str(project.root)])
+    # No pytest here, declared or used: unittest runs the project, with or without pytest installed.
+    info = test_runner.detect_test_framework(project.root)
+    code, out = run_main(test_runner, [str(project.root)])
     return info, code, out
 
 

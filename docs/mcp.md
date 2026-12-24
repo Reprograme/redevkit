@@ -14,8 +14,10 @@ projeto instalado, ela fica em `.claude/skills/mcp-builder/references/configure-
 - Adicionar um servidor que roda código ou acessa a rede é uma decisão de segurança: confira
   a entrada exata antes de gravá-la.
 - Depois de adicionar, confirme que o servidor sobe e lista as ferramentas.
-- No `claude mcp add`, as opções vêm **antes** do nome do servidor; nos dois agentes, tudo
-  depois de `--` é a linha de comando do próprio servidor.
+- No `claude mcp add`, as opções vêm **antes** do nome do servidor, mas o `--env` não pode vir
+  logo antes dele: aceita vários pares e leria o nome como mais um. Ponha outra opção entre os
+  dois (`--env CHAVE=valor --transport stdio <nome>`) ou ponha o `--env` depois do nome e antes
+  do `--`. Nos dois agentes, tudo depois de `--` é a linha de comando do próprio servidor.
 
 ## Claude Code
 
@@ -33,9 +35,16 @@ claude mcp list
 claude mcp remove <nome>
 ```
 
-No `.mcp.json`, `${VAR}` expande uma variável de ambiente. O Claude Code pede aprovação antes
-de usar servidores de projeto; `claude mcp reset-project-choices` desfaz essas escolhas. Para
-conferir: `claude mcp list` ou `/mcp` dentro de uma sessão.
+No `.mcp.json`, `${VAR}` expande uma variável de ambiente. Em sessão interativa, o Claude Code
+pede aprovação antes de usar servidores de projeto; `claude mcp reset-project-choices` desfaz
+essas escolhas. **Sem interação não há essa pergunta:** em `claude -p`, no Agent SDK e em sessões
+na nuvem (fora dos threads de um projeto da nuvem), ele carrega os servidores do `.mcp.json` sem
+perguntar, e também numa sessão `bypassPermissions` com `skipDangerousModePermissionPrompt` nas
+configurações do usuário. Antes de rodar assim num repositório que você não conhece, leia o
+`.mcp.json`; para barrar um servidor, ponha o nome dele em `disabledMcpjsonServers` ou inicie a
+sessão com `--strict-mcp-config`, que só carrega os servidores passados em `--mcp-config`.
+
+Para conferir: `claude mcp list` ou `/mcp` dentro de uma sessão.
 
 ## Codex
 
@@ -46,6 +55,7 @@ autenticação, `bearer_token_env_var`. `startup_timeout_sec`, `tool_timeout_sec
 `enabled = false` ajustam o comportamento.
 
 ```bash
+# --env grava o valor literal no config.toml: nunca um segredo (esse vai em env_vars, só pelo nome)
 codex mcp add <nome> --env VAR1=VALOR1 -- <comando do servidor stdio>
 codex mcp list
 ```

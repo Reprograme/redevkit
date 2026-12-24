@@ -12,11 +12,13 @@ type: bug-test
 
 <!--
 Mantenha estes tokens em inglês: verified, partial, failed, PASS, FAIL, SKIPPED, clean, dirty.
-verified: a reprodução original foi exercitada e não falha mais, o teste de regressão passa
-e a suíte relevante está verde.
+verified: o `fix.md` tem o status applied, a reprodução original foi exercitada e não falha
+mais, o teste de regressão passa e a suíte relevante está verde.
 partial: o sintoma sumiu, mas uma verificação é inconclusiva ou foi pulada (inclusive uma
 reprodução que não pôde ser exercitada), ou surgiu uma regressão não relacionada.
 failed: o sintoma ainda se reproduz, ou a correção quebra a suíte.
+Um `fix.md` com status partial ou not-applied nunca termina verified: failed quando o sintoma se
+reproduz ou a correção quebra a suíte; senão, partial.
 -->
 
 ## Resumo
@@ -28,7 +30,7 @@ failed: o sintoma ainda se reproduz, ou a correção quebra a suíte.
 | Verificação | Comando ou ação | Resultado | Observações |
 | --- | --- | --- | --- |
 | Reprodução original (após a correção) | `[COMANDO OU PASSOS]` | PASS / FAIL / SKIPPED ([MOTIVO]) | [PASS = o sintoma não ocorre mais] |
-| Teste de regressão | `[COMANDO]` | PASS / FAIL | [OBSERVAÇÃO] |
+| Teste de regressão | `[COMANDO]` | PASS / FAIL / SKIPPED ([MOTIVO]) | [OBSERVAÇÃO] |
 | Suíte relevante | `[COMANDO]` | PASS / FAIL / SKIPPED ([MOTIVO]) | [N aprovados, N falharam, N pulados] |
 | Lint / checagem de tipos | `[COMANDO]` | PASS / FAIL / SKIPPED ([MOTIVO]) | [OBSERVAÇÃO] |
 

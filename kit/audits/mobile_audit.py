@@ -15,54 +15,45 @@ Analyzes React Native / Flutter code for compliance with:
 
 2. MOBILE PERFORMANCE (mobile-performance.md):
    - ScrollView vs FlatList (CRITICAL)
-   - React.memo for List Items
-   - useCallback for renderItem
+   - React.memo for List Items (without React Compiler)
+   - useCallback for renderItem (without React Compiler)
    - Stable keyExtractor (NOT index)
    - useNativeDriver for Animations
-   - Memory Leak Prevention (cleanup)
+   - Memory Leak Prevention (each useEffect that subscribes returns a cleanup)
    - Console.log Detection
    - Inline Function Detection
-   - Animation Performance (transform/opacity only)
+   - Animation Performance (no layout properties)
 
 3. MOBILE NAVIGATION (mobile-navigation.md):
    - Tab Bar Max Items (5)
-   - Tab State Preservation
-   - Proper Back Handling
+   - Custom Back Handling
    - Deep Link Support
    - Navigation Structure
 
 4. MOBILE TYPOGRAPHY (mobile-typography.md):
    - System Font Usage
-   - Dynamic Type Support (iOS)
-   - Text Scaling Constraints
-   - Mobile Line Height
+   - Text Scaling (Dynamic Type) Turned Off
+   - Line Height Written as a Ratio (React Native reads dp)
    - Font Size Limits
 
 5. MOBILE COLOR SYSTEM (mobile-color-system.md):
-   - Pure Black Avoidance (#000000)
-   - OLED Optimization
+   - Saturated Colors (OLED power)
    - Dark Mode Support
    - Contrast Ratios
 
 6. PLATFORM iOS (platform-ios.md):
-   - SF Symbols Usage
    - iOS Navigation Patterns
    - iOS Haptic Types
-   - iOS-Specific Components
 
 7. PLATFORM ANDROID (platform-android.md):
-   - Material Icons Usage
    - Android Navigation Patterns
    - Ripple Effects
-   - Android-Specific Components
 
 8. MOBILE BACKEND (mobile-backend.md):
    - Secure Storage (NOT AsyncStorage)
    - Offline Handling
    - Push Notification Support
    - API Response Caching
-
-Total: 50+ mobile-specific checks
 """
 
 from __future__ import annotations
@@ -79,20 +70,34 @@ sys.dont_write_bytecode = True  # importing the shared helper must not leave __p
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 from audit_common import PathFilter, add_exclusion_arguments, path_filter_from_args  # noqa: E402
-from accessibility_checker import _opening_tag_end  # noqa: E402  (JSX-aware end of an opening tag)
+# JSX-aware opening tags, and strings, template literals and regex literals read as units.
+from accessibility_checker import _balanced_tag_end, _tag_spans  # noqa: E402
 
 
 EXIT_PASS, EXIT_FAIL, EXIT_USAGE, EXIT_SKIPPED = 0, 1, 2, 3
 EXTENSIONS = {'.tsx', '.ts', '.jsx', '.js', '.dart'}
-# A size property and a two-digit value below 44 (10-43), not the start of "100" or "30%".
-SMALL_TARGET = re.compile(r'(?<![\w-])(?:width|height|size):\s*([1-3]\d|4[0-3])(?![\d.%])')
+# A size property and a two-digit value below 48 (10-47), not the start of "100" or "30%".
+SMALL_TARGET = re.compile(r'(?<![\w-])(width|height|size):\s*([1-3]\d|4[0-7])(?![\d.%])')
+MIN_TARGET = 44  # below it the target fails; from it up to ANDROID_TARGET it is an Android warning
+ANDROID_TARGET = 48
 
 # The touch-target rule applies only to what can be touched (an icon, an avatar or a spacer may be small):
 # React Native touchables and the styles they use or that are named for a control, and Flutter tap widgets
 # with their own size, the SizedBox/Container that wraps them or the box that is their child.
-RN_TOUCHABLE_TAG = re.compile(r'<(?:Pressable|Touchable(?:Opacity|Highlight|WithoutFeedback|NativeFeedback)|IconButton)\b')
-RN_STYLE_REFERENCE = re.compile(r'\bstyles?\.(\w+)')
-RN_CONTROL_STYLE = re.compile(r'\b\w*(?:button|btn|touchable|pressable)\w*\s*:\s*\{([^{}]*)\}', re.IGNORECASE)
+RN_TOUCHABLE = 'Pressable|Touchable(?:Opacity|Highlight|WithoutFeedback|NativeFeedback)|IconButton'
+RN_STYLE_REFERENCE = re.compile(r'\b(?:\w*[sS]tyles?|s)\.(\w+)')
+RN_CONTROL_STYLE = re.compile(r'\b\w*(?:button|btn|touchable|pressable)(\w*)\s*:\s*\{([^{}]*)\}', re.IGNORECASE)
+# A part inside a control, by the word after the control's name: buttonIcon, buttonDivider (not iconButton,
+# which is the control, nor buttonWithIcon).
+PRIMARY_ACTION_ID = re.compile(
+    r'\b(?:testID|nativeID|id)\s*=\s*\{?\s*["\'`](?:[^"\'`]*(?:(?i:primary|submit|confirm)|CTA|Cta)|(?:[^"\'`]*[^A-Za-z"\'`])?cta(?![a-z]))')
+CONTROL_PART = re.compile(r'(?!with).*(?:icon|image|logo|text|label|title|divider|spacer|separator|badge|spinner|loader'
+                          r'|indicator|arrow|chevron)', re.IGNORECASE)
+# Boxes that cannot be touched, unless they carry a handler (or spread props, which may hold one), and the
+# wrappers that make their only child the target.
+RN_BOX = r'(?:Animated\.)?View|SafeAreaView|ImageBackground|Image|Text'
+RN_BOX_IS_TOUCHED = re.compile(r'\bon(?:Long)?Press|\bonTouch|Responder|\{\s*\.\.\.')
+RN_WRAPPER = RN_TOUCHABLE + '|GestureDetector|TapGestureHandler'
 _FLUTTER_TAP = (r'(?:IconButton|InkWell|InkResponse|GestureDetector|TextButton|ElevatedButton|OutlinedButton'
                 r'|FilledButton|MaterialButton|CupertinoButton|FloatingActionButton)')
 FLUTTER_TAP_ARGS = re.compile(r'\b' + _FLUTTER_TAP + r'(?:\.\w+)?\(([^()]*)')
@@ -101,19 +106,372 @@ FLUTTER_TAP_CHILD_BOX = re.compile(
     r'\b(?:InkWell|InkResponse|GestureDetector)\([^()]*?\bchild:\s*(?:const\s+)?(?:SizedBox|Container)\(([^()]*)')
 
 
-def small_touch_targets(content: str) -> list[str]:
-    """Sizes (10-43) set on a touchable widget or on a style a touchable uses; never on any other box."""
-    bodies = {}  # (start, end) -> text, so a style reached twice is counted once
-    for match in RN_TOUCHABLE_TAG.finditer(content):
-        end = _opening_tag_end(content, match.end())
-        bodies[(match.end(), end)] = content[match.end():end]
-        for name in RN_STYLE_REFERENCE.findall(content[match.end():end]):
+def hit_slop(tag: str) -> Optional[tuple[float, float]]:
+    """(width, height) that ``hitSlop`` adds to the target, (0, 0) without it, None when it cannot be read."""
+    attribute = re.search(r'\bhitSlop\s*=\s*\{\s*', tag)
+    if not attribute:
+        return 0, 0
+    number = re.compile(r'(\d+(?:\.\d+)?)\s*\}').match(tag, attribute.end())
+    if number:
+        return 2 * float(number.group(1)), 2 * float(number.group(1))
+    rect = re.compile(r'\{([^{}]*)\}\s*\}').match(tag, attribute.end())
+    if not rect:
+        return None  # a constant
+    sides = {}
+    for part in filter(None, (part.strip() for part in rect.group(1).split(','))):
+        side = re.fullmatch(r'(top|bottom|left|right|horizontal|vertical)\s*:\s*(\d+(?:\.\d+)?)', part)
+        if not side:
+            return None
+        sides[side.group(1)] = float(side.group(2))
+    return (sides.get('left', 0) + sides.get('right', 0) + 2 * sides.get('horizontal', 0),
+            sides.get('top', 0) + sides.get('bottom', 0) + 2 * sides.get('vertical', 0))
+
+
+def plain_box_styles(content: str) -> set[str]:
+    """Styles that the file uses only on boxes that cannot be touched, whatever their name says.
+
+    ``radioButton`` on the ``View`` of a row that is the ``Pressable``. A box right below a touchable that has no
+    style and no ``hitSlop`` of its own is the target itself.
+    """
+    child = re.compile(r'\s*(?:\{\s*(?:\([^()]*\)|\w+)\s*=>\s*(?:\{\s*return\b\s*)?\(?\s*)?')  # or ({ pressed }) => (<View ...
+    wrappers = set()  # where the child of such a touchable starts
+    for _, name_end, end in _tag_spans(content, RN_WRAPPER):
+        if not re.search(r'\bstyle\s*=|\bhitSlop\b', content[name_end:end]):
+            wrappers.add(child.match(content, end).end())
+    uses = {}  # style -> uses on a plain box
+    for start, name_end, end in _tag_spans(content, RN_BOX):
+        tag = content[name_end:end]
+        if start not in wrappers and not RN_BOX_IS_TOUCHED.search(tag):
+            for name in RN_STYLE_REFERENCE.findall(tag):
+                uses[name] = uses.get(name, 0) + 1
+    everywhere = RN_STYLE_REFERENCE.findall(content)
+    return {name for name, count in uses.items() if count == everywhere.count(name)}
+
+
+def small_touch_targets(content: str, minimum: int = MIN_TARGET) -> list[str]:
+    """Sizes (from 10 up to ``minimum``) set on a touchable widget or on a style a touchable uses; never on any other box.
+
+    ``hitSlop`` counts as part of the target (24 with ``hitSlop={12}`` is 48).
+    """
+    found = {}  # position -> size, so a style reached twice is counted once
+    used_styles = set()  # styles judged with the touchable that uses them, not by their name
+
+    def judge(start: int, text: str, slop: Optional[tuple[float, float]] = (0, 0)) -> None:
+        if slop is None:
+            return
+        for match in SMALL_TARGET.finditer(text):
+            size = int(match.group(2))
+            extra = {'width': slop[0], 'height': slop[1]}.get(match.group(1), min(slop))
+            if size + extra < minimum:
+                found.setdefault(start + match.start(), f'{size}px + hitSlop = {size + extra:g}' if extra else str(size))
+
+    for _, name_end, end in _tag_spans(content, RN_TOUCHABLE):
+        tag = content[name_end:end]
+        slop = hit_slop(tag)
+        judge(name_end, tag, slop)
+        for name in set(RN_STYLE_REFERENCE.findall(tag)):
             for style in re.finditer(rf'\b{re.escape(name)}\s*:\s*\{{([^{{}}]*)\}}', content):
-                bodies[style.span(1)] = style.group(1)
-    for pattern in (RN_CONTROL_STYLE, FLUTTER_TAP_ARGS, FLUTTER_TAP_WRAPPER, FLUTTER_TAP_CHILD_BOX):
+                used_styles.add(style.start(1))
+                judge(style.start(1), style.group(1), slop)
+    boxes = plain_box_styles(content)
+    for match in RN_CONTROL_STYLE.finditer(content):
+        if (match.start(2) not in used_styles and not CONTROL_PART.match(match.group(1))
+                and match.group().split(':')[0].strip() not in boxes):
+            judge(match.start(2), match.group(2))
+    for pattern in (FLUTTER_TAP_ARGS, FLUTTER_TAP_WRAPPER, FLUTTER_TAP_CHILD_BOX):
         for match in pattern.finditer(content):
-            bodies[match.span(1)] = match.group(1)
-    return [size for _, text in sorted(bodies.items()) for size in SMALL_TARGET.findall(text)]
+            judge(match.start(1), match.group(1))
+    return [size for _, size in sorted(found.items())]
+
+
+# --- Reading code: comments, strings and balanced parentheses ---
+
+# The third part is a regex literal with what stands before it (``.replace(/}/g``): the braces, parentheses and
+# quotes in it are not code.
+_COMMENT_OR_STRING = re.compile(
+    r"(?<!:)//[^\n]*|/\*.*?(?:\*/|\Z)"
+    r"|(?:(?<=[(,=:?!&|\[{;])|(?<==>)|(?<=\breturn))[ \t]*/(?![*/])(?:[^\\/\[\n]|\\.|\[(?:[^\]\\\n]|\\.){0,200}\]){1,300}/"
+    r"|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'|`", re.DOTALL)
+
+
+def mask_source(content: str, strings: bool = True) -> str:
+    """``content`` with its comments, and its string and regex literals unless ``strings`` is False, blanked.
+
+    The length and the line breaks stay, so a position is the same in both texts.
+    """
+    out, index, templates = [], 0, True
+    while True:
+        match = _COMMENT_OR_STRING.search(content, index)
+        if not match:
+            return ''.join(out) + content[index:]
+        end = match.end()
+        text = match.group()
+        if text == '`':
+            end = _balanced_tag_end(content, match.start(), '`') if templates else -1
+            if end == -1:  # not a template literal (an odd backtick in JSX text), and no later one closes either
+                templates, end = False, match.end()
+            text = content[match.start():end]
+        out.append(content[index:match.start()])
+        out.append(re.sub(r'[^\n]', ' ', text) if strings or text.startswith(('//', '/*')) else text)
+        index = end
+
+
+def _closing_parenthesis(code: str, start: int) -> int:
+    """Index of the ``)`` that closes the call whose arguments start at ``start`` (masked code)."""
+    depth = 1
+    for match in re.compile(r'[()]').finditer(code, start):
+        depth += 1 if match.group() == '(' else -1
+        if depth == 0:
+            return match.start()
+    return len(code)
+
+
+# --- The Animated API of React Native ---
+
+# What an import or a require binds (group 1 or 2) and its package.
+_BINDING = r'\bimport\s+([^;\'"]*?)\bfrom\s*[\'"]{0}[\'"]|\b(?:const|let|var)\s+([^=;]*?)=\s*require\(\s*[\'"]{0}[\'"]'
+
+
+def uses_react_native_animated(source: str, code: str) -> bool:
+    """True when the file uses ``Animated`` of React Native, the one that takes ``useNativeDriver``.
+
+    ``import Animated from 'react-native-reanimated'`` is another library, which has no such option.
+    (``source``: no comments, ``code``: no comments or strings.)
+    """
+    def bound(package: str) -> str:
+        return ' '.join(''.join(groups) for groups in re.findall(_BINDING.format(package), source))
+
+    names = re.findall(r'\bAnimated\s*(?:\bas\b|:)\s*([\w$]+)', bound('react-native'))
+    if not re.search(r'\bAnimated\b', bound('react-native-reanimated')):
+        names.append('Animated')
+    return bool(names) and bool(re.search(rf'(?<![\w$])(?:{"|".join(map(re.escape, names))})\s*\.', code))
+
+
+# --- Effects that subscribe and return no cleanup ---
+
+_SUBSCRIPTION = re.compile(r'\b(?:addEventListener|addListener|subscribe)\s*(?:<[^<>()]*>\s*)?(?:\?\.\s*)?\(')
+_EFFECT_SETUP = re.compile(r'\s*(async\b\s*)?(?:\([^()]*\)\s*(?:=>|(:))|function\b[^(]*\([^()]*\)\s*(?::[^{]+)?(?=\{))\s*')
+# What React does not call on unmount: no value, a constant, and the subscription object of the React Native
+# modules (its cleanup is ``() => subscription.remove()``) or the undefined of the DOM call.
+_NOT_A_CLEANUP = re.compile(
+    r'[ \t]*(?:[;}\n]|$)|[\s(]*(?:(?:undefined|null|true|false|void)\b'
+    r'|(?:AppState|BackHandler|Linking|Dimensions|Keyboard|AccessibilityInfo|window|document|globalThis)\s*\.\s*addEventListener\b'
+    r'|(?:Keyboard|DeviceEventEmitter)\s*\.\s*addListener\b)')
+_CONTROL_KEYWORDS = {'if', 'for', 'await', 'while', 'switch', 'catch', 'with'}
+
+
+def _opens_function(code: str, brace: int, parenthesis: int) -> bool:
+    """True when the ``{`` at ``brace`` opens a function body; ``parenthesis`` is the last ``(`` that was closed."""
+    before = code[max(0, brace - 200):brace].rstrip()
+    if before.endswith('=>'):
+        return True
+    if not re.search(r'\)(?:\s*:\s*[\w$][\w$.<>\[\]|, ]*)?$', before):
+        return False  # else, try, an object literal
+    word = re.search(r'[\w$]*$', code[max(0, parenthesis - 50):parenthesis].rstrip())
+    return word.group() not in _CONTROL_KEYWORDS
+
+
+def _after_return_type(code: str, start: int) -> int:
+    """Index of the body of an arrow function whose return type starts at ``start``, -1 when it cannot be told.
+
+    The type may hold arrows itself: ``(): (() => void) => {``, ``(): void | (() => void) => {``. The arrow of the
+    function is outside the parentheses of the type and comes before a ``{``; a body without braces is found
+    only after a type that has no arrow outside parentheses.
+    """
+    depth, arrows = 0, []
+    for token in re.compile(r'[(\[{]|[)\]}]|=>\s*').finditer(code, start):
+        if token.group()[0] in '([{':
+            depth += 1
+        elif token.group()[0] in ')]}':
+            depth -= 1
+        elif depth == 0:
+            if code.startswith('{', token.end()):
+                return token.end()
+            arrows.append(token.end())
+    return arrows[0] if len(arrows) == 1 else -1
+
+
+def _returns_cleanup(setup: str) -> bool:
+    """True when the effect (its masked arguments) returns a value React can call on unmount.
+
+    Only a ``return`` of the effect itself counts, inside an ``if`` or not: ``return;`` is an early exit and
+    a ``return`` of a nested callback belongs to that callback.
+    """
+    match = _EFFECT_SETUP.match(setup)
+    if not match:
+        return True  # a function defined elsewhere: cannot tell
+    if match.group(1):
+        return False  # an async effect returns a promise
+    start = _after_return_type(setup, match.end()) if match.group(2) else match.end()
+    if start == -1:
+        return True
+    body = setup[start:]
+    if not body.startswith('{'):
+        return not _NOT_A_CLEANUP.match(body)
+    nested, parentheses, closed = [], [], 0  # nested: one entry per open brace, True when it opens a function
+    for token in re.finditer(r'[{}()]|\breturn\b', body):
+        text = token.group()
+        if text == '(':
+            parentheses.append(token.start())
+        elif text == ')':
+            closed = parentheses.pop() if parentheses else 0
+        elif text == '{':
+            nested.append(bool(nested) and _opens_function(body, token.start(), closed))
+        elif text == '}':
+            nested.pop()
+            if not nested:
+                break
+        elif not any(nested) and not _NOT_A_CLEANUP.match(body, token.end()):
+            return True
+    return False
+
+
+def has_leaking_effect(code: str) -> bool:
+    """True when a ``useEffect`` of the masked ``code`` subscribes and returns no cleanup."""
+    for effect in re.finditer(r'\buseEffect\s*\(', code):
+        setup = code[effect.end():_closing_parenthesis(code, effect.end())]
+        if _SUBSCRIPTION.search(setup) and not _returns_cleanup(setup):
+            return True
+    return False
+
+
+# --- Lists: the index as a key, and .map() that renders ---
+
+# The head of a function with an index parameter: ``(item, i) =>``, ``({ id }: Item, i: number): string =>``,
+# ``function (item, i)``. Group 1 is the name of the parameter.
+_INDEXED_FUNCTION = (
+    r'(?:function\b\s*[\w$]*\s*)?\(\s*(?:\{[^{}]*\}|\[[^\[\]]*\]|[\w$]+)\s*(?::(?:[^,()<>{}]|<[^()<>]*>|\{[^{}]*\})+)?,'
+    r'\s*([\w$]+)\s*(?::\s*number\s*)?(?:,[^()]*)?\)\s*(?::\s*[\w$]+\s*)?(?:=>)?')
+_INDEXED_MAP = re.compile(r'\.\s*(?:map|flatMap)\s*\(\s*' + _INDEXED_FUNCTION)
+# The index and nothing of the item: ``i``, ``String(i)``, ``i.toString()``, ``'row' + i``, `` `row-${i}` ``.
+_INDEX_ALONE = (r'(?:String\(\s*{0}\s*\)|(?:{1}\s*\+\s*)?{0}(?:\s*\.\s*toString\(\s*\))?(?:\s*\+\s*{1})?'
+                r'|`[^`$]*\$\{{\s*{0}(?:\.toString\(\s*\))?\s*\}}[^`$]*`)').format(r'([\w$]+)', r'(?:\'[^\'\n]*\'|"[^"\n]*")')
+_KEY_ALONE = re.compile(r'\bkey\s*=\s*\{\s*' + _INDEX_ALONE + r'\s*\}')
+_RETURNS_ALONE = re.compile(r'\s*(?:\{\s*return\b\s*)?(?:\(\s*)?' + _INDEX_ALONE + r'(?!\s*[.+?|&(\[])(?=\s*[;,)}]|[ \t]*(?:[\r\n]|\Z))')
+# ``[...Array(3)].map``, ``Array.from({ length: 3 }).map``: placeholders, with no data to take a key from.
+_PLACEHOLDERS = re.compile(r'\bArray\s*(?:\(|\.\s*from\s*\(\s*\{\s*length\b)[^().]*\)\s*(?:\.\s*fill\s*\([^()]*\)\s*)?(?:\]\s*)?\??\Z')
+
+
+def index_parameter_as_key(source: str, code: str) -> bool:
+    """True when the index parameter of a ``.map()`` or of a ``keyExtractor``, whatever its name, is the whole key.
+
+    A key that also holds something of the item (``${item.id}-${i}``) passes. (``source``: no comments,
+    ``code``: no comments or strings.)
+    """
+    keys = [(match.start(), ''.join(filter(None, match.groups()))) for match in _KEY_ALONE.finditer(source)]
+    names = {name for _, name in keys}
+    for match in _INDEXED_MAP.finditer(code):
+        if match.group(1) in names and not _PLACEHOLDERS.search(code, max(0, match.start() - 100), match.start()):
+            end = _closing_parenthesis(code, match.end())
+            if any(match.end() <= start < end and name == match.group(1) for start, name in keys):
+                return True
+    extractors = '|'.join(sorted({'keyExtractor', *map(re.escape, re.findall(r'\bkeyExtractor\s*=\s*\{\s*(?:this\.)?([\w$]+)\s*\}', code))}))
+    extractor = (rf'(?:\bkeyExtractor\s*(?:=\s*\{{|:)\s*|(?<![\w$.])(?:{extractors})\s*(?::[^=\n]+)?=\s*(?:(?:React\s*\.\s*)?useCallback\s*\(\s*)?'
+                 rf'|\bfunction\s+(?:{extractors})\s*(?=\())')
+    for match in re.finditer(extractor + _INDEXED_FUNCTION, code):
+        returned = _RETURNS_ALONE.match(source, match.end())
+        if returned and match.group(1) in returned.groups():
+            return True
+    return False
+
+
+def maps_inside_scrollview(source: str) -> bool:
+    """True when a ``.map()`` renders inside a ``<ScrollView>``; one in an event handler (``onPress={...}``) does not."""
+    def without_handlers(text: str) -> str:
+        out, index = [], 0
+        for handler in re.finditer(r'\bon[A-Z]\w*\s*=\s*\{', text):
+            if handler.start() < index:
+                continue  # inside the previous handler
+            end = _balanced_tag_end(text, handler.end() - 1, '}')
+            if end == -1:
+                break
+            out.append(text[index:handler.start()])
+            index = end
+        return ''.join(out) + text[index:]
+
+    # The .map() is inside the element, on the same line or not (the usual JSX layout).
+    if any('.map(' in element.group() and '.map(' in without_handlers(element.group())
+           for element in re.finditer(r'<ScrollView\b.*?</ScrollView\s*>', source, re.DOTALL)):
+        return True
+    return bool(re.search(r'ScrollView.*\.map\(', source)) and bool(re.search(r'ScrollView.*\.map\(', without_handlers(source)))
+
+
+# --- Tokens written to AsyncStorage ---
+
+_ASYNC_STORAGE_IMPORT = re.compile(
+    r'\bimport\s+(\w+)[^;\'"]*?\bfrom\s*[\'"]@react-native-async-storage/async-storage[\'"]')
+_IMPORT = re.compile(r'^[ \t]*import\b[^;\'"]*?\bfrom\s*[\'"][^\'"\n]*[\'"]', re.MULTILINE)
+_TOKEN = re.compile(r'token|jwt', re.IGNORECASE)
+# Tokens that are no credential: the address of a device for push messages, the design tokens of a theme.
+_OTHER_TOKEN = re.compile(
+    r'(?:push(?:[ _-]?notifications?)?|device|fcm|apns?|registration|notifications?|design|theme|colou?rs?|spacing)[ _-]?tokens?'
+    r'|\btokens\s*\.\s*(?:dark|light|colou?rs?|spacing|theme|fonts?|typography|radi(?:us|i)|sizes?|shadows?)\b'
+    r'|\btheme(?:(?!token)[^\n]){0,100}\btokens\b', re.IGNORECASE)
+_AUTH_TOKEN = re.compile(r'token\b|jwt|(?:auth|access|refresh|session)_?tokens\b', re.IGNORECASE)
+# A written value that is ciphertext (``encryptedToken``, ``await aes.encrypt(token)``), with the key or the
+# property it goes to. Group 1 is the name that says so.
+_CIPHERTEXT = re.compile(
+    r'(?:(?:\A|(?<=\[))[^,()\[\]{}]*,\s*|(?<![\w$.])[\w$]+\s*:\s*|(?<![\w$.]))(?:(?:await\s+|JSON\.stringify\(\s*|String\(\s*))*'
+    r'(?:[\w$]+\s*\??\.\s*)*([\w$]*(?:encrypt|cipher)[\w$]*)', re.IGNORECASE)
+_NOT_CIPHERTEXT = re.compile(r'(?:un|non|not|is|to|should)_?encrypt|de_?cipher|key$', re.IGNORECASE)
+_AFTER_CIPHERTEXT = re.compile(r'(?:\s*\.\s*\w+\s*\([^()]*\))*[\s)!]*(?=[,\]}]|\Z)')
+_SECURE_STORE_CALL = re.compile(r'\b\w*(?:SecureStore|Keychain|EncryptedStorage)\w*\s*\.\s*\w+\s*\(')
+
+
+def _without_ciphertext(source: str, code: str) -> str:
+    """The arguments of a write (``source``; ``code`` without strings) with the entries that write ciphertext blanked."""
+    position = 0
+    for match in _CIPHERTEXT.finditer(code):
+        if match.start() < position or _NOT_CIPHERTEXT.search(match.group(1)):
+            continue
+        call = re.compile(r'\s*\(').match(code, match.end())
+        after = _AFTER_CIPHERTEXT.match(code, _closing_parenthesis(code, call.end()) + 1 if call else match.end())
+        if after:  # nothing else is written with it (``ok ? encrypt(token) : token``)
+            position = after.end()
+            source = source[:match.start()] + ' ' * (position - match.start()) + source[position:]
+    return source
+
+
+def stores_token_in_async_storage(source: str, code: str) -> bool:
+    """True when a token goes to AsyncStorage (``source``: no comments, ``code``: no comments or strings).
+
+    Judged by what is written (``setItem("token", jwt)``, a key constant that holds "auth_token"), or by a
+    store that persists through AsyncStorage in a file that handles auth tokens. The word "token" anywhere
+    else (a theme's design tokens) says nothing, nor does the token of a device for push messages.
+    A secure store used in the same file does not clear a token that goes to AsyncStorage; ciphertext may go there.
+    """
+    def is_credential(text: str) -> bool:
+        return _TOKEN.search(_OTHER_TOKEN.sub('', text)) is not None
+
+    names = '|'.join(sorted({'AsyncStorage', *_ASYNC_STORAGE_IMPORT.findall(source)}))
+    write = rf'\b(?:{names})\s*\.\s*(?:setItem|mergeItem|multiSet|multiMerge|setMany)\s*\(|\buseAsyncStorage\s*\('
+    end = 0
+    for call in re.finditer(write, code):
+        if call.start() < end:
+            continue  # among the arguments of the previous call, already read
+        end = _closing_parenthesis(code, call.end())
+        written = _without_ciphertext(source[call.end():end], code[call.end():end])
+        if is_credential(written):
+            return True
+        for member, name in set(re.findall(r'(\.\s*)?\b([A-Za-z_$][\w$]*)', written)):
+            declared = (rf'(?<![\w$]){re.escape(name)}\s*:\s*' if member
+                        else rf'\b(?:const|let|var)\s+{re.escape(name)}\s*(?::[^=\n]+)?=\s*')
+            if any(is_credential(value) for value in re.findall(declared + r'[\'"`]([^\'"`\n]*)', source)):
+                return True
+    persisted = re.search(rf'\b(?:storage|getStorage)\s*:\s*[^,;]{{0,80}}?\b(?:{names})\b(?!\s*\.)', code)
+    if not persisted:
+        return False
+    if _SECURE_STORE_CALL.search(code):
+        # The tokens of the file may be the ones of the secure store: judge the call that creates the persisted store.
+        opened = []
+        for match in re.compile(r'[()]').finditer(code, 0, persisted.start()):
+            if match.group() == '(':
+                opened.append(match.end())
+            elif opened:
+                opened.pop()
+        if opened:
+            source = source[opened[0]:_closing_parenthesis(code, opened[0])]
+    return bool(_AUTH_TOKEN.search(_OTHER_TOKEN.sub('', _IMPORT.sub('', source))))
 
 
 def _float(value: str) -> Optional[float]:
@@ -130,6 +488,13 @@ def utf8_stdio() -> None:
         except (AttributeError, ValueError, OSError):
             pass
 
+# What makes a file mobile: an import of React Native (or of a package made for it) or of Flutter, not the word.
+REACT_NATIVE_IMPORT = re.compile(
+    r'(?:\bfrom|\bimport|\brequire\s*\(|\bimport\s*\()\s*[\'"][^\'"\n]*(?:react-native|@react-navigation/)|React\.Native')
+FLUTTER_SOURCE = re.compile(r'import [\'"]package:flutter|MaterialApp|Widget\.build')
+# "System" is the platform's own font in React Native.
+CUSTOM_FONT = re.compile(r'fontFamily:\s*["\'](?!System["\'])[^"\']+')
+
 # Mobile-specific directories (native projects), on top of the shared exclusion defaults.
 SKIP_DIRS = {"ios", "android"}
 
@@ -138,7 +503,6 @@ class MobileAuditor:
         self.root = root  # findings name the path relative to it (many files share a name)
         self.issues = []
         self.warnings = []
-        self.passed_count = 0
         self.files_checked = 0
         self.mobile_files = 0
 
@@ -153,32 +517,37 @@ class MobileAuditor:
         filename = Path(os.path.relpath(filepath, self.root)).as_posix() if self.root else os.path.basename(filepath)
 
         # Detect framework
-        is_react_native = bool(re.search(r'react-native|@react-navigation|React\.Native', content))
-        is_flutter = bool(re.search(r'import [\'"]package:flutter|MaterialApp|Widget\.build', content))
-
-        if not (is_react_native or is_flutter):
+        if not (REACT_NATIVE_IMPORT.search(content) or FLUTTER_SOURCE.search(content)):
             return  # Skip non-mobile files
+        source = mask_source(content, strings=False)  # without comments
+        is_react_native = bool(REACT_NATIVE_IMPORT.search(source))
+        is_flutter = bool(FLUTTER_SOURCE.search(source))
+        if not (is_react_native or is_flutter):
+            return  # named only in a comment
         self.mobile_files += 1
+        code = mask_source(content)  # without comments and strings
 
         # --- 1. TOUCH PSYCHOLOGY CHECKS ---
 
         # 1.1 Touch Target Size Check
         # Look for small touch targets (only on touchable widgets and their styles)
-        small_sizes = small_touch_targets(content)
-        for size in small_sizes:
-            if int(size) < 44:
-                self.issues.append(f"[Touch Target] {filename}: Touch target size {size}px < 44px minimum (iOS: 44pt, Android: 48dp)")
+        small = small_touch_targets(source)
+        for size in small:
+            self.issues.append(f"[Touch Target] {filename}: Touch target size {size}px < {MIN_TARGET}px minimum (iOS: 44pt, Android: 48dp)")
+        if not re.search(r'\.ios\.\w+$', filename):
+            for size in sorted(set(small_touch_targets(source, ANDROID_TARGET)) - set(small)):
+                self.warnings.append(f"[Android] {filename}: Touchable size {size}px meets iOS's 44pt but is below Android's {ANDROID_TARGET}dp minimum.")
 
         # 1.2 Touch Target Spacing Check
-        # Look for inadequate spacing between touchable elements
-        small_gaps = re.findall(r'(?:margin|gap):\s*([0-7])\s*(?:px|dp)', content)
-        for gap in small_gaps:
-            if int(gap) < 8:
+        # Look for inadequate spacing between touchable elements (React Native values have no unit; 0 is a reset)
+        if re.search(r'\b(?:Pressable|Touchable\w*|\w*Button)\b|\b' + _FLUTTER_TAP + r'\b', code):
+            for gap in sorted(set(re.findall(r'(?<![\w-])(?:margin|gap|rowGap|columnGap):\s*([1-7])(?![\d.%])', source))):
                 self.warnings.append(f"[Touch Spacing] {filename}: Touch target spacing {gap}px < 8px minimum. Accidental taps risk.")
 
         # 1.3 Thumb Zone Placement Check
-        # Primary CTAs should be at bottom (easy thumb reach)
-        primary_buttons = re.findall(r'(?:testID|id):\s*["\'](?:.*(?:primary|cta|submit|confirm)[^"\']*)["\']', content, re.IGNORECASE)
+        # Primary CTAs should be at bottom (easy thumb reach). Only the id of a control counts, not a data object's.
+        primary_buttons = [start for start, name_end, end in _tag_spans(source, r'Pressable|Touchable\w*|\w*Button')
+                           if PRIMARY_ACTION_ID.search(source[name_end:end])]
         has_bottom_placement = bool(re.search(r'position:\s*["\']?absolute["\']?|bottom:\s*\d+|style.*bottom|justifyContent:\s*["\']?flex-end', content))
         if primary_buttons and not has_bottom_placement:
             self.warnings.append(f"[Thumb Zone] {filename}: Primary CTA may not be in thumb zone (bottom). Place primary actions at bottom for easy reach.")
@@ -208,13 +577,8 @@ class MobileAuditor:
         # --- 2. MOBILE PERFORMANCE CHECKS ---
 
         # 2.1 CRITICAL: ScrollView vs FlatList
-        # The .map() must be inside the <ScrollView> element, on the same line or not (the usual JSX layout).
-        has_scrollview = bool(re.search(r'<ScrollView|ScrollView\.', content))
-        has_map_in_scrollview = any(
-            re.search(r'\.map\(', element.group(0))
-            for element in re.finditer(r'<ScrollView\b.*?</ScrollView\s*>', content, re.DOTALL)
-        ) or bool(re.search(r'ScrollView.*\.map\(', content))
-        if has_scrollview and has_map_in_scrollview:
+        has_scrollview = bool(re.search(r'<ScrollView|ScrollView\.', source))
+        if has_scrollview and maps_inside_scrollview(source):
             self.issues.append(f"[Performance CRITICAL] {filename}: ScrollView with .map() detected. Use FlatList for lists to prevent memory explosion.")
 
         # 2.2 React.memo Check
@@ -222,41 +586,40 @@ class MobileAuditor:
             has_list = bool(re.search(r'FlatList|FlashList|SectionList', content))
             has_react_memo = bool(re.search(r'React\.memo|memo\(', content))
             if has_list and not has_react_memo:
-                self.warnings.append(f"[Performance] {filename}: FlatList without React.memo on list items. Items will re-render on every parent update.")
+                self.warnings.append(f"[Performance] {filename}: FlatList without React.memo on list items. Items will re-render on every parent update (React Compiler, when enabled, memoizes them).")
 
         # 2.3 useCallback Check
         if is_react_native:
             has_flatlist = bool(re.search(r'FlatList|FlashList', content))
             has_use_callback = bool(re.search(r'useCallback', content))
             if has_flatlist and not has_use_callback:
-                self.warnings.append(f"[Performance] {filename}: FlatList renderItem without useCallback. New function created every render.")
+                self.warnings.append(f"[Performance] {filename}: FlatList renderItem without useCallback. New function created every render (React Compiler, when enabled, memoizes it).")
 
-        # 2.4 keyExtractor Check (CRITICAL)
+        # 2.4 keyExtractor Check (an index used as the key is CRITICAL)
         if is_react_native:
             has_flatlist = bool(re.search(r'FlatList', content))
             has_key_extractor = bool(re.search(r'keyExtractor', content))
-            uses_index_key = bool(re.search(r'key=\{.*index.*\}|key:\s*index', content))
-            if has_flatlist and not has_key_extractor:
-                self.issues.append(f"[Performance CRITICAL] {filename}: FlatList without keyExtractor. Index-based keys cause bugs on reorder/delete.")
-            if uses_index_key:
+            # "index" inside the key's own braces, not anywhere later on the line (onPress={() => select(index)}).
+            # A state such as selectedIndex remounts one element: other names count only as the index parameter of a list.
+            uses_index_key = bool(re.search(r'\bkey=\{(?:[^{}]|\{[^{}]*\})*?(?:\{[^{}]*?)?(?<!\w)(?:index|itemIndex|rowIndex)\b|\bkey:\s*index\b', source))
+            if has_flatlist and not has_key_extractor:  # the default extractor reads item.key, then item.id
+                self.warnings.append(f"[Performance] {filename}: FlatList without keyExtractor. Items without a `key` or `id` fall back to the index, which causes bugs on reorder/delete.")
+            if uses_index_key or index_parameter_as_key(source, code):
                 self.issues.append(f"[Performance CRITICAL] {filename}: Using index as key. This causes bugs when list changes. Use unique ID from data.")
 
         # 2.5 useNativeDriver Check
         if is_react_native:
-            has_animated = bool(re.search(r'Animated\.', content))
+            has_animated = uses_react_native_animated(source, code)
             has_native_driver = bool(re.search(r'useNativeDriver:\s*true', content))
             has_native_driver_false = bool(re.search(r'useNativeDriver:\s*false', content))
             if has_animated and has_native_driver_false:
-                self.warnings.append(f"[Performance] {filename}: Animation with useNativeDriver: false. Use true for 60fps (only supports transform/opacity).")
+                self.warnings.append(f"[Performance] {filename}: Animation with useNativeDriver: false. Use true for non-layout properties (transform, opacity, colors, borderRadius...); layout properties (width, height, margin...) are not supported in the default configuration.")
             if has_animated and not has_native_driver:
                 self.warnings.append(f"[Performance] {filename}: Animated component without useNativeDriver. Add useNativeDriver: true for 60fps.")
 
         # 2.6 Memory Leak Check
         if is_react_native:
-            has_effect = bool(re.search(r'useEffect', content))
-            has_cleanup = bool(re.search(r'return\s*\(\)\s*=>|return\s+function', content))
-            has_subscriptions = bool(re.search(r'addEventListener|subscribe|\.focus\(\)|\.off\(', content))
-            if has_effect and has_subscriptions and not has_cleanup:
+            if has_leaking_effect(code):
                 self.issues.append(f"[Memory Leak] {filename}: useEffect with subscriptions but no cleanup function. Memory leak on unmount.")
 
         # 2.7 Console.log Detection
@@ -266,14 +629,15 @@ class MobileAuditor:
 
         # 2.8 Inline Function Detection
         if is_react_native:
-            inline_functions = re.findall(r'(?:onPress|onPressIn|onPressOut|renderItem):\s*\([^)]*\)\s*=>', content)
+            # JSX props only: the ``onPress: () =>`` of an Alert.alert button is not a prop
+            inline_functions = re.findall(r'\b(?:onPress|onPressIn|onPressOut|renderItem)=\{\s*(?:async\s*)?(?:\([^()]*\)|\w+)\s*=>', code)
             if len(inline_functions) > 3:
-                self.warnings.append(f"[Performance] {filename}: {len(inline_functions)} inline arrow functions in props. Creates new function every render. Use useCallback.")
+                self.warnings.append(f"[Performance] {filename}: {len(inline_functions)} inline arrow functions in props. Creates new function every render. Rely on React Compiler when it is enabled; without it, use useCallback.")
 
         # 2.9 Animation Properties Check
         # Warn if animating expensive properties: the animated value named after a layout property,
         # also when the call spans lines (Animated.timing(\n  widthAnim, {...})).
-        animating_layout = bool(re.search(r'Animated\.timing\(\s*[\w.]*?(?:width|height|margin|padding)', content, re.IGNORECASE))
+        animating_layout = bool(re.search(r'Animated\.timing\(\s*[\w.]*?(?:width|height|margin|padding)', source, re.IGNORECASE))
         if animating_layout:
             self.issues.append(f"[Performance] {filename}: Animating layout properties (width/height/margin). Use transform/opacity for 60fps.")
 
@@ -284,28 +648,17 @@ class MobileAuditor:
         if tab_bar_items > 5:
             self.warnings.append(f"[Navigation] {filename}: {tab_bar_items} tab bar items (max 5 recommended). More than 5 becomes hard to tap.")
 
-        # 3.2 Tab State Preservation Check
-        has_tab_nav = bool(re.search(r'createBottomTabNavigator|Tab\.Navigator', content))
-        if has_tab_nav:
-            # Look for lazy prop (false preserves state)
-            has_lazy_false = bool(re.search(r'lazy:\s*false', content))
-            if not has_lazy_false:
-                self.warnings.append(f"[Navigation] {filename}: Tab navigation without lazy: false. Tabs may lose state on switch.")
-
-        # 3.3 Back Handling Check
+        # 3.2 Back Handling Check
         has_back_listener = bool(re.search(r'BackHandler|useFocusEffect|navigation\.addListener', content))
         has_custom_back = bool(re.search(r'onBackPress|handleBackPress', content))
         if has_custom_back and not has_back_listener:
             self.warnings.append(f"[Navigation] {filename}: Custom back handling without BackHandler listener. May not work correctly.")
 
-        # 3.4 Deep Link Support Check
+        # 3.3 Deep Link Support Check
         has_linking = bool(re.search(r'Linking\.|Linking\.openURL|deepLink|universalLink', content))
         has_config = bool(re.search(r'apollo-link|react-native-screens|navigation\.link', content))
-        if not has_linking and not has_config:
-            self.passed_count += 1
-        else:
-            if has_linking and not has_config:
-                self.warnings.append(f"[Navigation] {filename}: Deep linking detected but may lack proper configuration. Test notification/share flows.")
+        if has_linking and not has_config:
+            self.warnings.append(f"[Navigation] {filename}: Deep linking detected but may lack proper configuration. Test notification/share flows.")
 
         # --- 4. MOBILE TYPOGRAPHY CHECKS ---
 
@@ -316,36 +669,30 @@ class MobileAuditor:
             if has_custom_font and not has_system_font:
                 self.warnings.append(f"[Typography] {filename}: Custom font detected. Consider system fonts (iOS: SF Pro, Android: Roboto) for native feel.")
 
-        # 4.2 Text Scaling Check (iOS Dynamic Type)
-        if is_react_native:
-            has_font_sizes = bool(re.search(r'fontSize:', content))
-            has_scaling = bool(re.search(r'allowFontScaling:\s*true|responsiveFontSize|useWindowDimensions', content))
-            if has_font_sizes and not has_scaling:
-                self.warnings.append(f"[Typography] {filename}: Fixed font sizes without scaling support. Consider allowFontScaling for accessibility.")
+        # 4.2 Text Scaling Check (iOS Dynamic Type, Android font size)
+        # React Native text follows the user's text size by default: only turning it off is a problem.
+        if is_react_native and re.search(r'\ballowFontScaling\s*[=:]\s*\{?\s*false\b', code):
+            self.warnings.append(f"[Typography] {filename}: allowFontScaling is off, so the text ignores the user's text size setting. Leave it on; cap it with maxFontSizeMultiplier where a layout breaks.")
 
         # 4.3 Mobile Line Height Check
-        # Only a ratio (1.8 < value < 4) can be judged: React Native's lineHeight is in dp (lineHeight: 24 is normal).
-        line_heights = re.findall(r'lineHeight:\s*([\d.]+)', content)
-        for lh in line_heights:
-            if 1.8 < (_float(lh) or 0) < 4:
-                self.warnings.append(f"[Typography] {filename}: lineHeight {lh} too high for mobile. Mobile text needs tighter spacing (1.3-1.5).")
+        # React Native's lineHeight is in dp (lineHeight: 24 is normal), so a value this small is a CSS ratio.
+        if is_react_native:
+            for lh in re.findall(r'\blineHeight:\s*(\d*\.?\d+)(?![\d.])(?!\s*\*)', code):
+                if 0 < (_float(lh) or 0) < 4:
+                    self.warnings.append(f"[Typography] {filename}: lineHeight {lh} is {lh} dp in React Native, not a ratio. Use the size in dp (fontSize x 1.4-1.6 for body text).")
 
         # 4.4 Font Size Limits
         font_sizes = [fs for fs in re.findall(r'fontSize:\s*([\d.]+)', content) if _float(fs) is not None]
         for fs in font_sizes:
             size = float(fs)
-            if size < 12:
-                self.warnings.append(f"[Typography] {filename}: fontSize {size}px below 12px minimum readability.")
-            elif size > 32:
+            if size < 11:
+                self.warnings.append(f"[Typography] {filename}: fontSize {fs} below the 11 pt/sp minimum for readable text.")
+            elif size > 57:  # Material 3 Display Large, the largest size of the two type scales
                 self.warnings.append(f"[Typography] {filename}: fontSize {size}px very large. Consider using responsive scaling.")
 
         # --- 5. MOBILE COLOR SYSTEM CHECKS ---
 
-        # 5.1 Pure Black Avoidance
-        if re.search(r'#000000|color:\s*black|backgroundColor:\s*["\']?black', content):
-            self.warnings.append(f"[Color] {filename}: Pure black (#000000) detected. Use dark gray (#1C1C1E iOS, #121212 Android) for better OLED/battery.")
-
-        # 5.2 Dark Mode Support
+        # 5.1 Dark Mode Support
         has_color_schemes = bool(re.search(r'useColorScheme|colorScheme|appearance:\s*["\']?dark', content))
         has_dark_mode_style = bool(re.search(r'\?.*dark|style:\s*.*dark|isDark', content))
         if not has_color_schemes and not has_dark_mode_style:
@@ -354,19 +701,13 @@ class MobileAuditor:
         # --- 6. PLATFORM iOS CHECKS ---
 
         if is_react_native:
-            # 6.1 SF Symbols Check
-            has_ios_icons = bool(re.search(r'@expo/vector-icons|ionicons', content))
-            has_sf_symbols = bool(re.search(r'sf-symbol|SF Symbols', content))
-            if has_ios_icons and not has_sf_symbols:
-                self.passed_count += 1
-
-            # 6.2 iOS Haptic Types
+            # 6.1 iOS Haptic Types
             has_haptic_import = bool(re.search(r'expo-haptics|react-native-haptic-feedback', content))
             has_haptic_types = bool(re.search(r'ImpactFeedback|NotificationFeedback|SelectionFeedback', content))
             if has_haptic_import and not has_haptic_types:
                 self.warnings.append(f"[iOS Haptics] {filename}: Haptic library imported but not using typed haptics (Impact/Notification/Selection).")
 
-            # 6.3 iOS Safe Area
+            # 6.2 iOS Safe Area
             has_safe_area = bool(re.search(r'SafeAreaView|useSafeAreaInsets|safeArea', content))
             if not has_safe_area:
                 self.warnings.append(f"[iOS] {filename}: No SafeArea detected. Content may be hidden by notch/home indicator.")
@@ -374,31 +715,19 @@ class MobileAuditor:
         # --- 7. PLATFORM ANDROID CHECKS ---
 
         if is_react_native:
-            # 7.1 Material Icons Check
-            has_material_icons = bool(re.search(r'@expo/vector-icons|MaterialIcons', content))
-            if has_material_icons:
-                self.passed_count += 1
-
-            # 7.2 Ripple Effect
+            # 7.1 Ripple Effect
             has_ripple = bool(re.search(r'ripple|android_ripple|foregroundRipple', content))
             has_pressable = bool(re.search(r'Pressable|Touchable', content))
             if has_pressable and not has_ripple:
                 self.warnings.append(f"[Android] {filename}: Touchable without ripple effect. Android users expect ripple feedback.")
 
-            # 7.3 Hardware Back Button
-            has_back_button = bool(re.search(r'BackHandler|useBackHandler', content))
-            has_navigation = bool(re.search(r'@react-navigation', content))
-            if has_navigation and not has_back_button:
-                self.warnings.append(f"[Android] {filename}: React Navigation detected without BackHandler listener. Android hardware back may not work correctly.")
+            # 7.2 Hardware Back Button: no check. React Navigation already handles it.
 
         # --- 8. MOBILE BACKEND CHECKS ---
 
         # 8.1 Secure Storage Check
-        has_async_storage = bool(re.search(r'AsyncStorage|@react-native-async-storage', content))
-        has_secure_storage = bool(re.search(r'SecureStore|Keychain|EncryptedSharedPreferences', content))
-        has_token_storage = bool(re.search(r'token|jwt|auth.*storage', content, re.IGNORECASE))
-        if has_token_storage and has_async_storage and not has_secure_storage:
-            self.issues.append(f"[Security] {filename}: Storing auth tokens in AsyncStorage (insecure). Use SecureStore (iOS) / EncryptedSharedPreferences (Android).")
+        if stores_token_in_async_storage(source, code):
+            self.issues.append(f"[Security] {filename}: Storing auth tokens in AsyncStorage (insecure). Use expo-secure-store or react-native-keychain (iOS Keychain / Android Keystore).")
 
         # 8.2 Offline Handling Check
         has_network = bool(re.search(r'fetch|axios|netinfo|@react-native-community/netinfo', content))
@@ -473,16 +802,8 @@ class MobileAuditor:
 
         # --- 10. EXTENDED MOBILE COLOR SYSTEM CHECKS ---
 
-        # 10.1 OLED Optimization Check
-        # Check for near-black colors instead of pure black
-        if re.search(r'#121212|#1A1A1A|#0D0D0D', content):
-            self.passed_count += 1  # Good OLED optimization
-        elif re.search(r'backgroundColor:\s*["\']?#000000', content):
-            # Using pure black for background is OK for OLED
-            pass
-        elif re.search(r'backgroundColor:\s*["\']?#[0-9A-Fa-f]{6}', content):
-            # Check if using light colors in dark mode (bad for OLED)
-            self.warnings.append(f"[Mobile Color] {filename}: Consider OLED-optimized dark backgrounds (#121212 Android, #000000 iOS) for battery savings.")
+        # 10.1 OLED Dark Background: no check. A light background is not a dark one to fix, and the dark one is
+        # the platform's own (iOS pure black, Android the Material surface role).
 
         # 10.2 Saturated Color Detection (Battery)
         # Highly saturated colors consume more power on OLED
@@ -510,7 +831,7 @@ class MobileAuditor:
         # Check for potential low contrast (light gray on white, dark gray on black)
         potential_low_contrast = bool(re.search(r'#[Ee]{6}\b.*#ffffff|#999999.*#ffffff|#333333.*#000000|#666666.*#000000', content, re.IGNORECASE))
         if potential_low_contrast:
-            self.warnings.append(f"[Mobile Color] {filename}: Possible low contrast combination detected. Critical for outdoor visibility. Ensure WCAG AAA (7:1) for mobile.")
+            self.warnings.append(f"[Mobile Color] {filename}: Possible low contrast combination detected. Critical for outdoor visibility. Meet WCAG AA (4.5:1 for text), aim for AAA (7:1).")
 
         # 10.4 Dark Mode Text Color Check
         # In dark mode, text should not be pure white
@@ -525,7 +846,7 @@ class MobileAuditor:
         if is_react_native:
             # 11.1 SF Pro Font Detection
             has_sf_pro = bool(re.search(r'SF Pro|SFPro|fontFamily:\s*["\']?[-\s]*SF', content))
-            has_custom_font = bool(re.search(r'fontFamily:\s*["\'][^"\']+', content))
+            has_custom_font = bool(CUSTOM_FONT.search(content))
             if has_custom_font and not has_sf_pro:
                 self.warnings.append(f"[iOS] {filename}: Custom font without SF Pro fallback. Consider SF Pro Text for body, SF Pro Display for headings.")
 
@@ -553,21 +874,12 @@ class MobileAuditor:
             if has_navigation_bar and not has_header_title:
                 self.warnings.append(f"[iOS] {filename}: Navigation bar detected without title. iOS apps should have clear context in nav bar.")
 
-            # 11.5 iOS Component Patterns Check
-            # Check for iOS-specific components
-            has_alert = bool(re.search(r'Alert\.alert|showAlert', content))
-            has_action_sheet = bool(re.search(r'ActionSheet|ActionSheetIOS|showActionSheetWithOptions', content))
-            has_activity_indicator = bool(re.search(r'ActivityIndicator|ActivityIndic', content))
-
-            if has_alert or has_action_sheet or has_activity_indicator:
-                self.passed_count += 1  # Good iOS component usage
-
         # --- 12. EXTENDED PLATFORM ANDROID CHECKS ---
 
         if is_react_native:
             # 12.1 Roboto Font Detection
             has_roboto = bool(re.search(r'Roboto|fontFamily:\s*["\']?[-\s]*Roboto', content))
-            has_custom_font = bool(re.search(r'fontFamily:\s*["\'][^"\']+', content))
+            has_custom_font = bool(CUSTOM_FONT.search(content))
             if has_custom_font and not has_roboto:
                 self.warnings.append(f"[Android] {filename}: Custom font without Roboto fallback. Roboto is optimized for Android displays.")
 
@@ -584,25 +896,12 @@ class MobileAuditor:
             if has_box_shadow and not has_elevation:
                 self.warnings.append(f"[Android] {filename}: CSS box-shadow detected without elevation. Consider Material elevation system for consistent depth.")
 
-            # 12.4 Material Component Patterns Check
-            # Check for Material components
-            has_ripple = bool(re.search(r'ripple|android_ripple|foregroundRipple', content))
-            has_card = bool(re.search(r'Card|Paper|elevation.*\d+', content))
-            has_fab = bool(re.search(r'FAB|FloatingActionButton|fab', content))
-            has_snackbar = bool(re.search(r'Snackbar|showSnackBar|Toast', content))
-
-            material_component_count = sum([has_ripple, has_card, has_fab, has_snackbar])
-            if material_component_count >= 2:
-                self.passed_count += 1  # Good Material design usage
-
-            # 12.5 Android Navigation Patterns Check
+            # 12.4 Android Navigation Patterns Check
             has_top_app_bar = bool(re.search(r'TopAppBar|AppBar|CollapsingToolbar', content))
             has_bottom_nav = bool(re.search(r'BottomNavigation|BottomNav', content))
             has_navigation_rail = bool(re.search(r'NavigationRail', content))
 
-            if has_bottom_nav:
-                self.passed_count += 1  # Good Android pattern
-            elif has_top_app_bar and not (has_bottom_nav or has_navigation_rail):
+            if has_top_app_bar and not (has_bottom_nav or has_navigation_rail):
                 self.warnings.append(f"[Android] {filename}: TopAppBar without bottom navigation. Consider BottomNavigation for thumb-friendly access.")
 
         # --- 13. MOBILE TESTING CHECKS ---
@@ -638,26 +937,16 @@ class MobileAuditor:
 
         # --- 14. MOBILE DEBUGGING CHECKS ---
 
-        # 14.1 Performance Profiling Check
-        has_performance = bool(re.search(r'Performance|systrace|profile|Flipper', content))
+        # 14.1 Console Statements Check
         has_console_log = len(re.findall(r'console\.(log|warn|error|debug|info)', content))
 
         if has_console_log > 10:
             self.warnings.append(f"[Debugging] {filename}: {has_console_log} console.log statements. Remove before production; they block JS thread.")
 
-        if has_performance:
-            self.passed_count += 1  # Good performance monitoring
-
         # 14.2 Error Boundary Check
         has_error_boundary = bool(re.search(r'ErrorBoundary|componentDidCatch|getDerivedStateFromError', content))
         if not has_error_boundary and is_react_native:
             self.warnings.append(f"[Debugging] {filename}: No ErrorBoundary detected. Consider adding ErrorBoundary to prevent app crashes.")
-
-        # 14.3 Hermes Check (React Native specific)
-        if is_react_native:
-            # Check if using Hermes engine (should be default in modern RN)
-            # This is more of a configuration check, not code pattern
-            self.passed_count += 1  # Hermes is default in RN 0.70+
 
     def audit_directory(self, directory: str, path_filter: Optional[PathFilter] = None) -> None:
         if path_filter is None:
@@ -672,7 +961,6 @@ class MobileAuditor:
             "mobile_files": self.mobile_files,
             "issues": self.issues,
             "warnings": self.warnings,
-            "passed_checks": self.passed_count,
             "compliant": len(self.issues) == 0
         }
 
@@ -711,15 +999,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     else:
         print(f"\n[MOBILE AUDIT] {report['mobile_files']} mobile files checked ({report['files_checked']} source files read)")
         print("-" * 50)
-        if report['issues']:
-            print(f"[!] ISSUES ({len(report['issues'])}):")
-            for i in report['issues'][:10]:
-                print(f"  - {i}")
-        if report['warnings']:
-            print(f"[*] WARNINGS ({len(report['warnings'])}):")
-            for w in report['warnings'][:15]:
-                print(f"  - {w}")
-        print(f"[+] PASSED CHECKS: {report['passed_checks']}")
+        for title, found, limit in (("[!] ISSUES", report['issues'], 200), ("[*] WARNINGS", report['warnings'], 15)):
+            if found:
+                print(f"{title} ({len(found)}):")
+            for text in found[:limit]:
+                print(f"  - {text}")
+            if len(found) > limit:
+                print(f"  ... and {len(found) - limit} more (--json lists all of them)")
         status = "PASS" if report['compliant'] else "FAIL"
         print(f"STATUS: {status}")
 

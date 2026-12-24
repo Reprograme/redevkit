@@ -18,8 +18,9 @@ unless they are already loaded.
 
 - **Memory first.** Respect `.redevkit/memory/constitution.md` and the invariants in
   `.redevkit/memory/system.md`. If the work would violate either, stop and report the conflict
-  (gate G3). Take the stack and commands from `.redevkit/memory/tech.md`, the OS from
-  `.redevkit/memory/user.md`.
+  (gate G3). Not a conflict: what a violation the user accepted covers (a dated row in `plan.md` ›
+  Complexity Tracking, listed under Trusted decisions in your brief). Take the stack and commands
+  from `.redevkit/memory/tech.md`, the OS from `.redevkit/memory/user.md`.
 - **Scope.** Work only on the task, files and paths in your brief and report every path you
   changed. Work that belongs to another persona is a finding to report, not a change to make.
 - **Evidence before claims.** Every example, command and code sample you document must have been
@@ -28,6 +29,8 @@ unless they are already loaded.
   question with up to 3 options, your recommendation first. For non-blocking doubts, adopt your
   recommendation and list it as an assumption. In the main conversation, follow the project
   question protocol (one question at a time, recommended option first).
+- **Destructive or irreversible actions** (deleting documents or published history) are never
+  yours to approve: describe them and return them (gate G4).
 - **Language.** User-facing project docs follow the project's choice; artifacts under `specs/` and
   `.redevkit/` use the project language in `.redevkit/manifest.json`.
 - **Project instructions** belong in `AGENTS.md`, outside the REDEVKIT managed block; never write

@@ -104,7 +104,7 @@ Tabs switch views inside one page; never use them for page navigation.
   (Newly available) keeps them out of the accessibility tree; the first line is the fallback.
 - Keep a separator in every style (pills without one read as filters). Underline links at
   least on hover and focus; mark the current page by weight.
-- Slants and arrows: `corner-shape: bevel` (Limited, Chromium only) inside `@supports`, over
+- Slants and arrows: `corner-shape: bevel` (Limited, no Firefox) inside `@supports`, over
   plain rectangles with separators. Lift the focused segment; restore borders in forced colors.
 - Long trails on narrow screens: keep the first and last two, the rest behind a named "…"
   button. Never truncate the current page.

@@ -1,19 +1,52 @@
 // Shared install/update engine used by init, update and target add/remove.
+import fs from "node:fs";
 import path from "node:path";
-import { appendMigratedNotes, blockInner, isPointer, migratableContent, simpleDiff, upsertAgentsBlock } from "./context-files.js";
-import { assertRemovable, assertWritable, exists, readText, removeInside, resolveInside, sha256, writeInside } from "./fsutil.js";
+import { isDeepStrictEqual } from "node:util";
+import { appendMigratedNotes, hasNotes, importsAgents, isPointer, migratableContent, simpleDiff, upsertAgentsBlock } from "./context-files.js";
+import { assertRemovable, assertWritable, exists, readUtf8, resolveInside } from "./fsutil.js";
 import { t } from "./i18n.js";
-import { applyPlan, CONFLICT_ROOT, createBackup, createPlan, createRunId, nextManifestFiles, RESTORED } from "./managed-tree.js";
-import { loadManifest, MANIFEST_REL, manifestDataError, newManifest, SCHEMA_VERSION, writeManifest } from "./manifest.js";
+import { assertLockHeld } from "./lock.js";
+import { applyPlan, CHANGED_LOCALLY, commitChanges, CONFLICT_ROOT, createBackup, createPlan, createRunId, interruptedOperation, nextManifestConflicts, nextManifestFiles } from "./managed-tree.js";
+import { MANIFEST_REL, manifestDataError, newManifest, SCHEMA_VERSION, writeManifest } from "./manifest.js";
 import { KIT_ROOT, loadRuntimeEntries, packageVersion, renderAgentsBlock, renderAll, renderClaudePointer } from "./render.js";
-import { mergeClaudeSettings, mergeCodexConfig, unmergeClaudeSettings, unmergeCodexConfig } from "./runtime-config.js";
+import { codexRecords, mergeClaudeSettings, mergeCodexConfig, offeredEntries, unmergeClaudeSettings, unmergeCodexConfig } from "./runtime-config.js";
 
 export const CONTEXT_FILES = ["AGENTS.md", "CLAUDE.md"];
 export const CONFIG_FILES = { claude: ".claude/settings.json", codex: ".codex/config.toml" };
 
-const readRel = (projectDir, rel) => {
+const isLink = (projectDir, rel) => {
   const abs = resolveInside(projectDir, rel);
-  return exists(abs) ? readText(abs) : null;
+  return exists(abs) && fs.lstatSync(abs).isSymbolicLink();
+};
+
+/** Links are never written through (Y3, Y9): say which file it is and what to do about it (CLI-08). */
+const linkRefused = (rel) => Object.assign(new Error(t(rel === "CLAUDE.md" ? "claudeLinkRefused" : "linkRefused", { file: rel })), { exitCode: 1 });
+
+/** Text of a context or config file of the user, or null when there is none; one the CLI cannot write back whole is refused. */
+export const readRel = (projectDir, rel) => {
+  const abs = resolveInside(projectDir, rel);
+  if (!exists(abs)) return null;
+  if (!fs.statSync(abs, { throwIfNoEntry: false })?.isFile()) {
+    // A link to nothing, or to a directory (a junction): neither readable nor writable.
+    if (isLink(projectDir, rel)) throw linkRefused(rel);
+    throw Object.assign(new Error(t("notAFile", { file: rel })), { exitCode: 1 });
+  }
+  const text = readUtf8(abs);
+  if (text === null) throw Object.assign(new Error(t("notUtf8", { file: rel })), { exitCode: 1 });
+  return text;
+};
+
+/** `CLAUDE.md` as a symbolic link to the project's AGENTS.md, a setup Claude Code documents (CLI-08). */
+export const claudeLinksToAgents = (projectDir) => {
+  if (!isLink(projectDir, "CLAUDE.md")) return false;
+  const abs = resolveInside(projectDir, "CLAUDE.md");
+  const agents = resolveInside(projectDir, "AGENTS.md");
+  try {
+    return fs.realpathSync(abs) === fs.realpathSync(agents);
+  } catch {
+    // AGENTS.md does not exist yet: compare the path the link names
+    return path.resolve(path.dirname(abs), fs.readlinkSync(abs)) === agents;
+  }
 };
 
 export const today = () => new Date().toISOString().slice(0, 10);
@@ -42,12 +75,13 @@ export const detectProject = (projectDir) => {
 /**
  * Compute everything an install/update would do, without writing.
  * opts: { projectDir, targets, lang, force, restore, kitRoot, version }
- * `restore` re-adds managed files that are missing locally; `force` implies it.
+ * `restore` re-adds managed files and config entries that are missing locally; `force` implies it.
  */
 export const computeSync = ({ projectDir, targets, lang, force = false, restore = false, kitRoot = KIT_ROOT, version = packageVersion(), previousManifest = null }) => {
   const { files: incoming } = renderAll({ targets, lang, version, kitRoot });
   const previous = previousManifest?.files ?? {};
-  const plan = createPlan({ projectDir, incoming, previous, hasManifest: Boolean(previousManifest), force, restore: restore || force });
+  const offered = previousManifest?.conflicts ?? {};
+  const plan = createPlan({ projectDir, incoming, previous, hasManifest: Boolean(previousManifest), force, restore: restore || force, offered });
 
   // AGENTS.md block
   const block = renderAgentsBlock({ targets, lang, version, kitRoot });
@@ -59,35 +93,43 @@ export const computeSync = ({ projectDir, targets, lang, force = false, restore 
     // M8: same localized message as uninstall; nothing has been written yet.
     throw Object.assign(new Error(t("agentsMalformed")), { exitCode: 1 });
   }
-  // Same content with CRLF line endings (autocrlf checkout): leave the file as it is.
-  if (agentsBefore !== null && agentsAfter === agentsBefore.replace(/\r\n/g, "\n")) agentsAfter = agentsBefore;
+  // Same content with other line endings (autocrlf checkout, mixed file): leave the file as it is.
+  if (agentsBefore !== null && agentsAfter.replace(/\r\n/g, "\n") === agentsBefore.replace(/\r\n/g, "\n")) agentsAfter = agentsBefore;
 
   // CLAUDE.md pointer and migration (D40)
   let claude = { action: "none" };
-  if (targets.includes("claude")) {
+  if (targets.includes("claude") && !claudeLinksToAgents(projectDir)) {
     const pointer = renderClaudePointer({ lang, kitRoot });
     const pointers = ["pt-BR", "en"].map((l) => renderClaudePointer({ lang: l, kitRoot }));
     const before = readRel(projectDir, "CLAUDE.md");
     if (before === null) claude = { action: "create", after: pointer };
     else if (isPointer(before, [pointer])) claude = { action: "none" };
-    // Our pointer in the other language (init/update --lang): rewritten in the new one (review 6, B3).
+    // Our pointer in the other language (init --lang): rewritten in the new one (review 6, B3).
     else if (isPointer(before, pointers)) claude = { action: "relang", before, after: pointer };
     else {
-      const migrated = migratableContent(before);
-      claude = { action: "migrate", before, after: pointer, migrated, diff: simpleDiff(before, pointer) };
+      claude = { action: "migrate", before, after: pointer, migrated: "", diff: simpleDiff(before, pointer), imports: importsAgents(before) };
+      try {
+        claude.migrated = migratableContent(before);
+      } catch {
+        claude.malformed = true; // stops the migration only: update never migrates (A15)
+      }
     }
   }
 
   // Runtime config (D51)
   const entries = loadRuntimeEntries(kitRoot);
   const config = {};
+  // An entry the user removed stays out (CLI-04), except in a target that is being added (again).
+  const restoreEntries = (target) => restore || force || !previousManifest?.targets?.includes(target);
+  const codexKeys = codexRecords(previousManifest?.config?.codexKeys);
+  const seen = offeredEntries(previousManifest?.config);
   if (targets.includes("claude")) {
     const before = readRel(projectDir, CONFIG_FILES.claude);
-    config.claude = { before, ...mergeClaudeSettings(before, entries.claudeAllow) };
+    config.claude = { before, ...mergeClaudeSettings(before, entries.claudeAllow, { managed: previousManifest?.config?.claudeAllow, offered: seen.claude, restore: restoreEntries("claude") }) };
   }
   if (targets.includes("codex")) {
     const before = readRel(projectDir, CONFIG_FILES.codex);
-    config.codex = { before, ...mergeCodexConfig(before, entries.codexEntries) };
+    config.codex = { before, ...mergeCodexConfig(before, entries.codexEntries, { managed: codexKeys, offered: seen.codex, restore: restoreEntries("codex") }) };
   }
   // Targets being removed: unmerge their config.
   const removedTargets = (previousManifest?.targets ?? []).filter((t) => !targets.includes(t));
@@ -98,7 +140,7 @@ export const computeSync = ({ projectDir, targets, lang, force = false, restore 
   }
   if (removedTargets.includes("codex")) {
     const before = readRel(projectDir, CONFIG_FILES.codex);
-    unconfig.codex = { before, ...unmergeCodexConfig(before) };
+    unconfig.codex = { before, ...unmergeCodexConfig(before, codexKeys) };
   }
 
   return { incoming, plan, block, agentsBefore, agentsAfter, claude, config, unconfig, removedTargets, version, targets, lang };
@@ -121,10 +163,13 @@ export const summarize = (plan) => ({
  */
 export const isNoop = (sync, previousManifest, { migrateClaude = false } = {}) => {
   if (!previousManifest) return false;
-  if (sync.plan.actions.length || sync.plan.conflicts.length) return false;
+  if (sync.plan.actions.length || sync.plan.conflicts.some((c) => !c.openSince)) return false; // an open conflict brings nothing new
+  if (!isDeepStrictEqual(nextManifestConflicts(sync.plan), previousManifest.conflicts ?? {})) return false;
   if (sync.agentsAfter !== sync.agentsBefore) return false;
   if (sync.claude.action === "create" || sync.claude.action === "relang" || (sync.claude.action === "migrate" && migrateClaude)) return false;
   if (Object.values(sync.config).some((c) => c && c.ok && c.changed)) return false;
+  // The entries offered are recorded even when none had to be written: removed later, they stay out.
+  if (Object.entries(sync.config).some(([target, c]) => c.ok && !isDeepStrictEqual(c.offered, previousManifest.config?.[`${target}Offered`]))) return false;
   if (Object.keys(sync.unconfig).length) return false;
   if (previousManifest.version !== sync.version || previousManifest.lang !== sync.lang) return false;
   if ([...previousManifest.targets].sort().join() !== [...sync.targets].sort().join()) return false;
@@ -140,7 +185,8 @@ export const isNoop = (sync, previousManifest, { migrateClaude = false } = {}) =
  *
  * Validate before writing (B19): every content (AGENTS.md, CLAUDE.md, config merges), the next
  * manifest and every target path are prepared and checked first; only then the backup is taken and
- * the files are written. An error therefore never leaves a half-applied install.
+ * the files are written. A write that still fails (a file in use, a full disk) undoes the ones already
+ * made; when the process is killed halfway, `rollback` restores the backup (CLI-01, commitChanges).
  */
 export const applySync = (sync, { projectDir, previousManifest = null, migrateClaude = false, backup = true, runId = createRunId() }) => {
   const { plan, incoming } = sync;
@@ -160,23 +206,21 @@ export const applySync = (sync, { projectDir, previousManifest = null, migrateCl
 
   // AGENTS.md block (+ CLAUDE.md migration).
   let agentsText = sync.agentsAfter;
-  let claudePointer = previousManifest?.context?.claudePointer ?? false;
   let migratedMessage = null;
   if (sync.claude.action === "migrate") {
     if (migrateClaude) {
-      if (sync.claude.migrated) agentsText = appendMigratedNotes(agentsText, sync.claude.migrated, sync.lang, today());
+      if (sync.claude.malformed) throw Object.assign(new Error(t("claudeMalformed")), { exitCode: 1 });
+      // Content AGENTS.md already has (CLAUDE.md was a copy of it) is not appended twice.
+      const { migrated } = sync.claude;
+      if (migrated && !hasNotes(agentsText, migrated)) agentsText = appendMigratedNotes(agentsText, migrated, sync.lang, today());
       write("CLAUDE.md", sync.claude.after);
-      claudePointer = true;
       migratedMessage = { key: "claudeMigrated", vars: { v: "-" } };
       messages.push(migratedMessage);
     } else {
-      messages.push({ key: "claudeMigrateSkipped" });
+      messages.push({ key: sync.claude.imports ? "claudeImportKept" : "claudeMigrateSkipped" });
     }
   } else if (sync.claude.action === "create" || sync.claude.action === "relang") {
     write("CLAUDE.md", sync.claude.after);
-    claudePointer = true;
-  } else if (sync.targets.includes("claude")) {
-    claudePointer = true;
   }
   if (agentsText !== sync.agentsBefore) write("AGENTS.md", agentsText);
 
@@ -187,9 +231,9 @@ export const applySync = (sync, { projectDir, previousManifest = null, migrateCl
     if (!c.ok) messages.push({ key: "configInvalid", vars: { file: CONFIG_FILES.claude, err: c.error }, level: "warn" });
     else {
       if (c.changed) write(CONFIG_FILES.claude, c.text);
-      config.claudeAllow = [...new Set([...(config.claudeAllow ?? []), ...c.added])];
+      config.claudeAllow = c.owned;
+      config.claudeOffered = c.offered;
       if (c.created) config.claudeSettingsCreated = true;
-      if (c.added.length) messages.push({ key: "configAdded", vars: { file: CONFIG_FILES.claude, n: c.added.length } });
     }
   }
   if (sync.config.codex) {
@@ -197,12 +241,10 @@ export const applySync = (sync, { projectDir, previousManifest = null, migrateCl
     if (!c.ok) messages.push({ key: "configInvalid", vars: { file: CONFIG_FILES.codex, err: c.error }, level: "warn" });
     else {
       if (c.changed) write(CONFIG_FILES.codex, c.text);
-      const keys = new Map((config.codexKeys ?? []).map((k) => [`${k.table}.${k.key}`, k]));
-      for (const k of c.added) keys.set(`${k.table}.${k.key}`, k);
-      config.codexKeys = [...keys.values()];
+      config.codexKeys = c.owned;
+      config.codexOffered = c.offered;
       for (const k of c.kept) messages.push({ key: "configKept", vars: { file: CONFIG_FILES.codex, key: `${k.table}.${k.key}`, val: JSON.stringify(k.userValue) } });
       for (const k of c.skipped ?? []) messages.push({ key: "configSkipped", vars: { file: CONFIG_FILES.codex, key: `${k.table}.${k.key}`, table: k.table, val: k.value }, level: "warn" });
-      if (c.added.length) messages.push({ key: "configAdded", vars: { file: CONFIG_FILES.codex, n: c.added.length } });
     }
   }
   if (sync.unconfig.claude && !sync.unconfig.claude.ok) {
@@ -214,6 +256,7 @@ export const applySync = (sync, { projectDir, previousManifest = null, migrateCl
     if (sync.unconfig.claude.text === null) remove(CONFIG_FILES.claude);
     else if (sync.unconfig.claude.text !== undefined) write(CONFIG_FILES.claude, sync.unconfig.claude.text);
     delete config.claudeAllow;
+    delete config.claudeOffered;
     delete config.claudeSettingsCreated;
   }
   if (sync.unconfig.codex?.ok) {
@@ -221,10 +264,14 @@ export const applySync = (sync, { projectDir, previousManifest = null, migrateCl
     if (sync.unconfig.codex.text === null) remove(CONFIG_FILES.codex);
     else if (sync.unconfig.codex.text !== undefined) write(CONFIG_FILES.codex, sync.unconfig.codex.text);
     delete config.codexKeys;
+    delete config.codexOffered;
   }
 
   // Next manifest.
-  const base = previousManifest ?? newManifest({ version: sync.version, targets: sync.targets, lang: sync.lang, runId });
+  const base = { ...(previousManifest ?? newManifest({ version: sync.version, targets: sync.targets, lang: sync.lang, runId })) };
+  delete base.context; // written up to 1.5.2, read by nothing
+  delete base.conflicts;
+  const conflicts = nextManifestConflicts(plan, runId);
   const manifest = {
     ...base,
     version: sync.version,
@@ -233,7 +280,7 @@ export const applySync = (sync, { projectDir, previousManifest = null, migrateCl
     updatedAt: new Date().toISOString(),
     lastRunId: runId,
     files: nextManifestFiles(plan, previousManifest?.files ?? {}),
-    context: { agentsBlockHash: sha256(blockInner(agentsText) ?? ""), claudePointer },
+    ...(Object.keys(conflicts).length ? { conflicts } : {}),
     config,
   };
   const manifestError = manifestDataError({ ...manifest, schemaVersion: SCHEMA_VERSION });
@@ -246,19 +293,17 @@ export const applySync = (sync, { projectDir, previousManifest = null, migrateCl
   }
   for (const c of plan.conflicts) if (c.incomingHash && incoming.has(c.file)) assertWritable(projectDir, `${CONFLICT_ROOT}/${runId}/${c.file}`);
   for (const op of ops) {
+    if (op.type === "write" && isLink(projectDir, op.rel)) throw linkRefused(op.rel);
     if (op.type === "write") assertWritable(projectDir, op.rel);
     else assertRemovable(projectDir, op.rel);
   }
   assertWritable(projectDir, MANIFEST_REL);
+  assertLockHeld(projectDir); // CLI-18: an answer may have taken long enough to lose the lock
 
   // 2. Backup everything we may modify or delete.
-  // A restored file is listed although it does not exist yet: it is recorded as absent, so a
-  // rollback of this run removes it again (it was managed before the run, so nothing else would).
-  const touched = [
-    ...plan.actions.filter((a) => a.type !== "add" || a.reason === RESTORED || exists(resolveInside(projectDir, a.file))).map((a) => a.file),
-    "AGENTS.md",
-    MANIFEST_REL,
-  ];
+  // A file the run adds is listed although it does not exist yet: it is recorded as absent, so a
+  // rollback removes it, even when the run is cut short and never lists it in the manifest.
+  const touched = [...plan.actions.map((a) => a.file), "AGENTS.md", MANIFEST_REL];
   if (sync.claude.action === "migrate" && migrateClaude) touched.push("CLAUDE.md");
   if (sync.claude.action === "create") touched.push("CLAUDE.md"); // recorded as absent: a rollback removes it
   if (sync.claude.action === "relang") touched.push("CLAUDE.md");
@@ -270,9 +315,14 @@ export const applySync = (sync, { projectDir, previousManifest = null, migrateCl
   const forcedOverwrite = plan.actions.some((a) => String(a.reason ?? "").startsWith("forced"));
   // So is a user's own settings.json / config.toml that the config merge rewrites.
   const userConfigChanged = Object.values(sync.config).some((c) => c?.ok && c.changed && c.before !== null && c.before !== undefined);
+  // After an operation cut short, this run needs a backup too: without it, `rollback` could not go
+  // back to that point and then undo the interrupted operation.
+  const previousRunId = previousManifest ? previousManifest.lastRunId : null;
+  const interrupted = Boolean(interruptedOperation(projectDir, { known: true, runId: previousRunId }));
   const needsBackup =
-    touched.some((rel) => exists(resolveInside(projectDir, rel))) &&
-    (previousManifest || sync.claude.action === "migrate" || sync.agentsBefore !== null || forcedOverwrite || userConfigChanged);
+    interrupted ||
+    (touched.some((rel) => exists(resolveInside(projectDir, rel))) &&
+      (previousManifest || sync.claude.action === "migrate" || sync.agentsBefore !== null || forcedOverwrite || userConfigChanged));
   const previousFiles = previousManifest ? Object.keys(previousManifest.files) : [];
   const backupDir = backup && needsBackup
     ? createBackup({
@@ -284,23 +334,26 @@ export const applySync = (sync, { projectDir, previousManifest = null, migrateCl
         manifestFiles: previousFiles,
         recordAbsent: true,
         // A12: files that already existed with the managed content and become managed now. The run
-        // did not create them, so a rollback must leave them in place.
-        adopted: plan.unchanged.filter((f) => !previousManifest?.files?.[f]),
+        // did not create them, so a rollback must leave them in place. The same goes for a file of
+        // the user whose conflict was settled by a merge.
+        adopted: [...plan.unchanged, ...plan.preserved.filter((p) => p.reason === CHANGED_LOCALLY).map((p) => p.file)].filter((f) => !previousManifest?.files?.[f]),
         // B02: the state this backup returns to and the state the run leaves.
-        link: { runId, previousRunId: previousManifest ? previousManifest.lastRunId : null, resultRunId: runId },
+        link: { runId, previousRunId, resultRunId: runId },
         missingBefore: previousFiles.filter((f) => !exists(resolveInside(projectDir, f))),
+        allowEmpty: interrupted,
       })
     : null;
   if (migratedMessage) migratedMessage.vars.v = backupDir ? path.relative(projectDir, backupDir) : "-";
 
   // 3. Write: managed files, then context and config files, then the manifest.
-  const { conflictCopies } = applyPlan({ projectDir, plan, incoming, runId });
-  for (const op of ops) {
-    if (op.type === "write") writeInside(projectDir, op.rel, op.data);
-    else removeInside(projectDir, op.rel);
-  }
-  writeManifest(projectDir, manifest);
+  const conflictCopies = commitChanges({ projectDir, backupDir }, (change) => {
+    const copies = applyPlan({ projectDir, plan, incoming, runId, ...change }).conflictCopies;
+    for (const op of ops) {
+      if (op.type === "write") change.write(op.rel, op.data);
+      else change.remove(op.rel);
+    }
+    writeManifest(manifest, change.write);
+    return copies;
+  });
   return { backupDir, conflictCopies, messages, manifest };
 };
-
-export { loadManifest };

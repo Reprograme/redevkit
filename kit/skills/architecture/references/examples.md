@@ -17,19 +17,19 @@ Architecture Decisions:
   App Structure: Monolith (simpler for solo)
   Framework: Next.js (full-stack, fast)
   Data Layer: Prisma direct (no over-abstraction)
-  Authentication: JWT (simpler than OAuth)
+  Authentication: Auth library (Better Auth or Clerk), email + password first
   Payment: Stripe (hosted solution)
   Database: PostgreSQL (ACID for orders)
 
 Trade-offs Accepted:
   - Monolith → Can't scale independently (team doesn't justify it)
   - No Repository → Less testable (simple CRUD doesn't need it)
-  - JWT → No social login initially (can add later)
+  - Email + password only → No social login initially (can add later)
 
 Future Migration Path:
   - Users > 10K → Extract payment service
   - Team > 3 → Add Repository pattern
-  - Social login requested → Add OAuth
+  - Social login requested → Enable the OAuth provider in the auth library
 ```
 
 ---

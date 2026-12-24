@@ -56,15 +56,20 @@ function process(data) {
   }
 }
 
-// ✅ After: Early returns + filter
+// ✅ After: early return + guard clause (same calls, same order, any iterable)
 function process(data) {
   if (!data?.items) return
 
-  data.items
-    .filter(item => item.active)
-    .forEach(item => doSomething(item)) // not .forEach(doSomething): it also passes index, array
+  for (const item of data.items) {
+    if (!item.active) continue
+    doSomething(item)
+  }
 }
 ```
+
+`data.items.filter(...).forEach(...)` is shorter but not the same code: a `Set` or `NodeList` has no
+`filter`, every `active` is read before the first call, and `.forEach(doSomething)` also passes the
+index and the array.
 
 ### 4. Over-Parameterized Functions
 
@@ -92,12 +97,13 @@ function createUser(opts: CreateUserOpts) { }
 ### Step 1: Identify Complexity
 
 ```text
-- Count nesting levels (target: ≤3)
-- Count function parameters (target: ≤4)
-- Count lines per function (target: ≤30)
+- Count nesting levels, function parameters and lines per function
 - Count abstractions per feature (target: ≤2)
 - Check for dead code (target: 0)
 ```
+
+The limits for nesting, parameters and lines are in `{{SKILL:clean-code}}` (Function Rules, Code
+Structure). They are targets: a function slightly over one is not worth a change on its own.
 
 ### Step 2: Verify Understanding
 

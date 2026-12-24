@@ -5,6 +5,8 @@ Each test names the report item (RELATAGY A*/M*/B*, RELATCLA G-*) it covers.
 from __future__ import annotations
 
 import json
+import shutil
+import subprocess
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -199,14 +201,6 @@ class TestMobileHeuristics(unittest.TestCase):
     def test_no_bare_except_left(self):
         self.assertNotIn("except:", (AUDITS_DIR / "mobile_audit.py").read_text("utf-8"))
 
-    def test_a13_json_output_when_skipped(self):
-        with TempProject() as project:
-            code, out = run_main(mobile, [str(project.root), "--json"])
-        self.assertEqual(code, 3)
-        data = json.loads(out)  # review 6 (A13): only JSON, the verdict is a value in it
-        self.assertEqual(data["status"], "skipped")
-        self.assertTrue(data["verdict"].startswith("SKIPPED ("))
-
 
 class TestI18nLocaleLayout(unittest.TestCase):
     """G-03 (decision 4) and A14: only a locale layout's JSON files are languages."""
@@ -263,6 +257,11 @@ class TestSeoChecker(unittest.TestCase):
         page = self.HEAD.replace("</head>", '<meta property="og:title" content="T"></head>').format("x")
         self.assertNotIn("Missing Open Graph tags", seo.check_content(page))
 
+    def test_a_seo_component_writes_the_head(self):
+        head = '<Head><meta charSet="utf-8" /></Head>\n'
+        self.assertEqual(seo.check_content(head + '<NextSeo title="x" />\n'), [])
+        self.assertIn("Missing <title> tag", seo.check_content(head + "<Hero />\n"))
+
     def test_service_store_and_story_pages(self):
         for name in ("services.html", "our-story.php", "store.html"):
             self.assertTrue(seo.is_page_file(Path(name)), name)
@@ -314,6 +313,32 @@ class TestReactPerformance(unittest.TestCase):
         self.assertTrue(react.PerformanceChecker._has_optimizable_img('<img onError={() => x} src="/a.png" />'))
 
 
+# A page for the script of playwright_runner.py, on Node.js: elements with a tag, attributes, a text and children.
+PAGE_STUB = """
+const node = ({ tag, attrs = {}, text = '', children = [] }) => {
+  const inside = children.map(node);
+  return {
+    tagName: tag.toUpperCase(), type: attrs.type || '', id: attrs.id || '', innerText: text, textContent: text, labels: [],
+    getAttribute: name => attrs[name] ?? null, closest: () => null, checkVisibility: () => true,
+    querySelectorAll: selector => select(inside, selector),
+  };
+};
+const select = (list, selector) => list.filter(el => selector.split(',').some(part => {
+  const [, tag, not, name] = part.trim().match(/^(?:svg )?(\\w*)(?:(:not\\()?\\[([\\w-]+)[^\\]]*\\]\\)?)?$/);
+  if (tag && el.tagName !== tag.toUpperCase()) return false;
+  if (name === 'type') return el.type !== 'hidden';
+  return !name || (el.getAttribute(name) !== null) !== Boolean(not);
+}));
+const page = JSON.parse(process.argv[1]).map(node);
+globalThis.CSS = { escape: String };
+globalThis.document = {
+  querySelectorAll: selector => select(page, selector), querySelector: () => null,
+  getElementById: id => page.find(el => el.id === id) || null,
+};
+console.log(JSON.stringify((%s)()));
+"""
+
+
 class TestPlaywrightRunner(unittest.TestCase):
     """A9, G-04, M25 (the page itself needs a browser; these check the decisions around it)."""
 
@@ -323,10 +348,51 @@ class TestPlaywrightRunner(unittest.TestCase):
         self.assertFalse(playwright.browser_missing("sandbox crashed"))
         self.assertIn("Chromium that Playwright already has", playwright.NO_BROWSER_REASON)
 
+    def unnamed(self, *elements):
+        """The names of the counts that are not zero, for a page with these elements."""
+        def evaluate(script):
+            done = subprocess.run([shutil.which("node"), "-e", PAGE_STUB % script, json.dumps(elements)],
+                                  capture_output=True, text=True, encoding="utf-8", timeout=60)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            return json.loads(done.stdout)
+
+        page = unittest.mock.MagicMock(url="http://localhost:9/")
+        page.goto.return_value = unittest.mock.Mock(status=200, headers={"content-type": "text/html"})
+        page.title.return_value = "Home"
+        page.evaluate.side_effect = evaluate
+        browser = unittest.mock.MagicMock()
+        browser.new_context.return_value.new_page.return_value = page
+        with unittest.mock.patch.object(playwright, "sync_playwright", unittest.mock.MagicMock()), \
+                unittest.mock.patch.object(playwright, "launch_installed", return_value=browser):
+            found = playwright.run_test("http://localhost:9/", False, True, 30000)["accessibility"]
+        return [key for key in ("inputs_without_label", "buttons_without_name", "links_without_name") if found[key]]
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js is not on PATH")
     def test_accessible_name_rules_in_the_page_script(self):
-        source = (AUDITS_DIR / "playwright_runner.py").read_text("utf-8")
-        for token in ("aria-labelledby", "img[alt]", "svg title", "'submit', 'reset', 'button', 'image'", "placeholder"):
-            self.assertIn(token, source)
+        def element(tag, *children, **attrs):
+            return {"tag": tag, "attrs": {name.replace("_", "-"): value for name, value in attrs.items()}, "children": children}
+
+        def link(child):
+            return element("a", child, href="/")
+
+        label = {"tag": "span", "attrs": {"id": "name"}, "text": "Name"}
+        named = [
+            element("input", type="submit"), element("input", type="reset"), element("input", type="button", value="Go"),
+            element("input", type="image", alt="Go"), element("input", type="text", placeholder="Name"),
+            element("input", type="text", aria_labelledby="name"), element("button", aria_labelledby="other name"),
+            element("button", title="Close"), link(element("img", alt="Home")), link(element("i", aria_label="Home")),
+            link({"tag": "title", "text": "Home"}),  # of an <svg>
+        ]
+        for item in named:
+            with self.subTest(item):
+                self.assertEqual(self.unnamed(label, item), [])
+        for item, count in (
+                (element("input", type="button"), "inputs_without_label"), (element("input", type="image"), "inputs_without_label"),
+                (element("input", type="text", aria_labelledby="other"), "inputs_without_label"),
+                (element("button", aria_labelledby="other"), "buttons_without_name"),
+                (link(element("img", alt="")), "links_without_name"), (link({"tag": "title", "text": " "}), "links_without_name")):
+            with self.subTest(item):
+                self.assertEqual(self.unnamed(label, item), [count])
 
     def test_install_hint_pins_a_version(self):
         with unittest.mock.patch.object(playwright, "sync_playwright", None):

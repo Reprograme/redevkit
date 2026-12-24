@@ -18,12 +18,34 @@ export const tmpProject = (label = "projeto ação") => {
 
 export const rm = (dir) => fs.rmSync(path.dirname(dir), { recursive: true, force: true });
 
+/**
+ * An environment that cannot reach the agents of this machine: an empty PATH (not even the folder of
+ * node, where npm may have installed `claude` or `codex`) and a Codex home that does not exist. Tests
+ * start node by its absolute path, so they need no PATH. `extra` may add a PATH of fakes.
+ */
+export const agentFreeEnv = (extra = {}) => ({
+  ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toUpperCase() !== "PATH")),
+  PATH: "",
+  CODEX_HOME: path.join(os.tmpdir(), "redevkit-test-no-codex-home"),
+  ...extra,
+});
+
+/** Runs the CLI. `doctor` probes the tools on the PATH, agents included, so it gets agentFreeEnv. */
 export const cli = (args, cwd, env = {}) =>
   spawnSync(process.execPath, [BIN, ...args], {
     cwd,
     encoding: "utf8",
-    env: { ...process.env, REDEVKIT_NO_TTY: "1", ...env },
+    env: { ...(args[0] === "doctor" ? agentFreeEnv() : process.env), REDEVKIT_NO_TTY: "1", ...env },
     input: "",
+  });
+
+/** Runs the CLI as in a terminal, with `input` as what the user types: it takes both ends for a TTY and asks. */
+export const inTerminal = (args, cwd, input) =>
+  spawnSync(process.execPath, [BIN, ...args], {
+    cwd,
+    encoding: "utf8",
+    env: { ...process.env, NODE_OPTIONS: "--import=data:text/javascript,process.stdin.isTTY=true;process.stdout.isTTY=true", REDEVKIT_NO_TTY: "" },
+    input,
   });
 
 export const read = (dir, rel) => fs.readFileSync(path.join(dir, ...rel.split("/")), "utf8");
@@ -31,6 +53,12 @@ export const write = (dir, rel, text) => {
   const p = path.join(dir, ...rel.split("/"));
   fs.mkdirSync(path.dirname(p), { recursive: true });
   fs.writeFileSync(p, text);
+};
+/** Copies a file or a folder. Not fs.cpSync: on Windows, Node.js 22 writes a non-ASCII path wrong. */
+export const copy = (src, dst) => {
+  if (!fs.statSync(src).isDirectory()) return fs.copyFileSync(src, dst);
+  fs.mkdirSync(dst, { recursive: true });
+  for (const name of fs.readdirSync(src)) copy(path.join(src, name), path.join(dst, name));
 };
 export const has = (dir, rel) => fs.existsSync(path.join(dir, ...rel.split("/")));
 

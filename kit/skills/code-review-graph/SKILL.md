@@ -100,7 +100,7 @@ with each release: check the tool's documentation for the installed version.
 
 | Skill / phase | How the graph complements it |
 | --- | --- |
-| `{{SKILL:context-compression}}` | The graph reduces input context; compression reduces carried-over history |
+| `{{SKILL:context-compression}}` | The graph reduces input context; checkpoints carry finished work into a compacted or new session |
 | `{{SKILL:redevkit-orchestrate}}` | Workers can be dispatched with precise file lists |
 | `{{CMD:redevkit-verify}}` | After a graph-informed review, verify the changes by running them |
 | `{{SKILL:batch-operations}}` | The blast radius tells which files a batch must touch |
@@ -110,7 +110,7 @@ Recommended session shape:
 ```text
 1. Start a fresh session for each distinct task
 2. Graph pre-filters context → the agent reads only the blast radius
-3. Context compression summarizes completed phases
+3. A checkpoint of each completed phase carries the work into the next session
 4. Memory (.redevkit/memory/) keeps key decisions for the next session
 5. Result: fewer tokens, sharper reviews
 ```

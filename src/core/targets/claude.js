@@ -22,7 +22,8 @@ export const placeholders = {
       "the recommended option first and labeled \"(Recommended)\", at most 5 questions in this command.",
       "Ask only what changes scope or architecture and record every assumption. In `--auto` or",
       "non-interactive runs (`claude -p`), do not ask: adopt the recommendation and record it as an",
-      "assumption. Gates G1-G7 always stop for the user.",
+      "assumption, unless this file keeps the question for the user or says to stop. Gates G1-G7",
+      "always stop for the user.",
     ].join("\n"),
 };
 
@@ -61,6 +62,20 @@ export const personaFile = (data, body) => {
 
 /** Thin skill that points at the subagent (D17). */
 export const personaSkill = (data) => {
+  // The kit's coordinator is a role of the main session, never a subagent (redevkit-route).
+  if (data.name === "orchestrator") {
+    const role = stringifyFrontmatter([
+      ["name", data.name],
+      ["description", "Role of the main session; never a subagent."],
+    ]);
+    return `${role}
+
+# ${data.name} (role)
+
+Do not start \`${data.name}\` as a subagent. In this session, read \`${paths.persona(data.name)}\`
+and follow \`${paths.skillFile("redevkit-orchestrate")}\`.
+`;
+  }
   // Short on purpose (RC1 catalog budget): the subagent's own description is already listed by
   // the Agent tool, so the pointer skill only needs to be findable by name.
   const fm = stringifyFrontmatter([

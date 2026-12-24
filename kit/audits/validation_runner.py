@@ -59,6 +59,7 @@ AUDITS_DIR = Path(__file__).resolve().parent
 # "SKIPPED (...)"). A test runner's "tests/a.py::test_b SKIPPED (no db)" in the output tail of
 # test_runner.py is a skipped TEST, not a skipped check, and is not copied into the notes.
 SKIP_LINE = re.compile(r"(?:^[ \t]*|(?<=: )|(?<=- )|(?<=\"))SKIPPED \((?P<reason>[^\n]*)\)", re.MULTILINE)
+TRAILING_JSON = re.compile(r"^\{\n(?:[ ][^\n]*\n)*\}\s*\Z", re.MULTILINE)  # json.dumps(..., indent=2) at the end
 TIMEOUT_LINE = re.compile(r"^[ \t]*\[TIMEOUT\][ \t]+(?P<reason>[^\n]+)$", re.MULTILINE)
 
 # Limits of the checks whose audit has its own time limits (see the module docstring).
@@ -163,10 +164,10 @@ def build_parser(description: str) -> argparse.ArgumentParser:
     parser.add_argument(
         "--no-tests",
         action="store_true",
-        help="Do not run the project's test suite (Test Runner is reported as SKIPPED); "
+        help="Do not run the project's test suite (its check is reported as SKIPPED); "
              "use it when the suite already ran for this code",
     )
-    parser.add_argument("--stop-on-fail", action="store_true", help="Stop after the first failed check")
+    parser.add_argument("--stop-on-fail", action="store_true", help="Stop after the first failed check (the rest is reported as SKIPPED)")
     parser.add_argument("--report", type=Path, help="Write a machine-readable JSON report")
     parser.add_argument(
         "--exclude", action="append", default=[], metavar="PATTERN",
@@ -181,6 +182,7 @@ def build_parser(description: str) -> argparse.ArgumentParser:
 
 
 NO_TESTS_REASON = "test suite not run (--no-tests); its evidence comes from a separate run"
+NOT_RUN_REASON = "not run: --stop-on-fail stopped the suite at an earlier failure"
 
 
 def select_specs(specs: Iterable[CheckSpec], no_runtime: bool) -> List[CheckSpec]:
@@ -286,7 +288,10 @@ def run_check(spec: CheckSpec, audits_dir: Path, project: Path, url: Optional[st
 
 
 def _print_failure_output(result: CheckResult, limit: int = 1600) -> None:
-    combined = "\n".join(part.strip() for part in (result.stdout, result.stderr) if part.strip())
+    # The JSON object some audits print after their text repeats it (lint_runner.py: the linter's output,
+    # escaped) and would take the place of the evidence. --report keeps the whole output.
+    shown = TRAILING_JSON.sub("", result.stdout)
+    combined = "\n".join(part.strip() for part in (shown if shown.strip() else result.stdout, result.stderr) if part.strip())
     if combined:
         print(combined[-limit:])
 
@@ -303,13 +308,15 @@ def execute_suite(
 ) -> List[CheckResult]:
     results: List[CheckResult] = []
     current_category = ""
-    for spec in specs:
+    for position, spec in enumerate(specs, start=1):
         if spec.category != current_category:
             current_category = spec.category
             CONSOLE.header(current_category)
         result = run_check(spec, audits_dir, project, url, exclude, no_gitignore, no_tests)
         results.append(result)
         if stop_on_fail and result.status in {"failed", "error"}:
+            results.extend(CheckResult(rest.name, rest.category, "skipped", rest.required, reason=NOT_RUN_REASON)
+                           for rest in specs[position:])
             break
     return results
 
@@ -382,6 +389,16 @@ def write_report(path: Path, project: Path, audits_dir: Path, results: List[Chec
     path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
+def report_path_problem(path: Path) -> Optional[str]:
+    """Why ``--report`` cannot be a file, known before the suite runs, or None."""
+    if os.path.isdir(path):
+        return f"--report must be a file, not a directory: {path}"
+    parent = next((folder for folder in path.parents if os.path.exists(folder)), None)
+    if parent is not None and not os.path.isdir(parent):
+        return f"--report is inside a file, not a directory: {parent}"
+    return None
+
+
 def run_suite(title: str, summary_title: str, description: str, suite: Sequence[CheckSpec],
               argv: Optional[Sequence[str]] = None) -> int:
     """Entry point shared by checklist.py and verify_all.py."""
@@ -392,6 +409,10 @@ def run_suite(title: str, summary_title: str, description: str, suite: Sequence[
     project = Path(args.project).resolve()
     if not project.is_dir():
         parser.error(f"Project directory does not exist: {project}")
+    report = args.report.resolve() if args.report else None
+    problem = report_path_problem(report) if report else None
+    if problem:
+        parser.error(problem)
 
     specs = select_specs(suite, args.no_runtime)
     started = datetime.now(timezone.utc)
@@ -410,7 +431,10 @@ def run_suite(title: str, summary_title: str, description: str, suite: Sequence[
         exclude=args.exclude, no_gitignore=args.no_gitignore, no_tests=args.no_tests,
     )
     code = print_summary(summary_title, results, started)
-    if args.report:
-        write_report(args.report.resolve(), project, AUDITS_DIR, results, started)
-        print(f"Report: {args.report.resolve()}")
+    if report:
+        try:
+            write_report(report, project, AUDITS_DIR, results, started)
+            print(f"Report: {report}")
+        except OSError as exc:  # the exit code is the verdict of the suite, not of the report file
+            print(f"[WARN] Report not written: {exc}")
     return code

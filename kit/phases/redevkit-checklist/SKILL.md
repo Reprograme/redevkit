@@ -18,8 +18,7 @@ Write the checklist in the project language ({{LANG}}).
 - Feature directory (default: the active feature in `.redevkit/memory/active.md`).
 - Domain: `ux`, `security`, `api`, `performance`, `data`, `accessibility` or another short
   name.
-- Optional: depth (`standard` or `release-gate`), audience (author or reviewer), must-have
-  items.
+- Optional: audience (author or reviewer), must-have items.
 - `--auto` flag, if the command runs in auto mode.
 
 ## Prerequisites (T2)
@@ -48,10 +47,9 @@ Use `.redevkit/templates/overrides/checklist.md` if it exists, otherwise
 
 ### 2. Clarify intent only if needed
 
-If the domain, depth or scope is unclear, ask at most 3 questions, one at a time, each with
+If the domain or scope is unclear, ask at most 3 questions, one at a time, each with
 a recommendation; they count toward the command's limit of 5. Never ask what the caller
-already said. Defaults: depth `standard`, audience reviewer, focus on the two most relevant
-risk areas.
+already said. Defaults: audience reviewer, focus on the two most relevant risk areas.
 
 {{ASK}}
 
@@ -75,8 +73,8 @@ quality, Scenario coverage (primary, alternate, error, recovery, non-functional)
 Non-functional requirements, Dependencies and assumptions, Ambiguities and conflicts.
 
 - Each item is a question about what is written (or missing) in the spec, with its
-  dimension in brackets and a reference: `[Spec §FR-004]`, or `[Gap]`, `[Ambiguity]`,
-  `[Conflict]`, `[Assumption]`. At least 80% of items carry a reference.
+  dimension in brackets and, in at least 80% of the items, a reference: `[Spec §FR-004]`, or
+  `[Gap]`, `[Ambiguity]`, `[Conflict]`, `[Assumption]`.
 - Soft cap of 40 items: merge near-duplicates, prioritize by risk.
 
 ### 6. Self-check
@@ -90,8 +88,8 @@ frameworks or APIs.
 | Wrong (tests the implementation) | Right (tests the requirement) |
 | --- | --- |
 | Verify the page shows 3 cards | Are the number and layout of featured cards specified? [Completeness, Spec §FR-001] |
-| Test hover states on desktop | Are hover state requirements consistent for all interactive elements? [Consistency] |
-| Confirm the API returns 401 | Are error responses specified for every authentication failure? [Gap] |
+| Test hover states on desktop | Are hover state requirements consistent for all interactive elements? [Consistency, Spec §FR-007] |
+| Confirm the API returns 401 | Are error responses specified for every authentication failure? [Completeness, Gap] |
 | Check the page loads fast | Is "fast" quantified with a timing threshold? [Clarity, Spec §SC-002] |
 
 Domain starters:
@@ -107,5 +105,5 @@ Domain starters:
 
 ## Report to the caller
 
-Path of the checklist, created or appended, item count, focus areas, depth, audience, and
-the must-have items included.
+Path of the checklist, created or appended, item count, focus areas, audience, and the
+must-have items included.

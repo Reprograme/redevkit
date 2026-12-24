@@ -42,7 +42,7 @@ Where:
 | **iOS (HIG)** | 44pt × 44pt | 48pt+ | All tappable elements |
 | **Android (Material)** | 48dp × 48dp | 56dp+ | All tappable elements |
 | **WCAG 2.2 SC 2.5.8 (AA)** | 24px × 24px | 44px × 44px (SC 2.5.5, AAA) | Web accessibility floor |
-| **Critical Actions** | - | 56-64px | Primary CTAs, destructive actions |
+| **Critical Actions** | - | 56-64pt/dp | Primary CTAs, destructive actions |
 
 ### Visual Size vs Hit Area
 
@@ -51,26 +51,28 @@ Where:
 │                                     │
 │    ┌─────────────────────────┐      │
 │    │                         │      │
-│    │    [  BUTTON  ]         │ ← Visual: 36px
+│    │    [  BUTTON  ]         │ ← Visual: 36pt/dp
 │    │                         │      │
 │    └─────────────────────────┘      │
-│                                     │ ← Hit area: 48px (padding extends)
+│                                     │ ← Hit area: 48pt/dp (padding extends)
 └─────────────────────────────────────┘
 
-✅ CORRECT: Visual can be smaller if hit area is minimum 44-48px
+✅ CORRECT: Visual can be smaller if hit area is at least 44pt (iOS) / 48dp (Android)
 ❌ WRONG: Making hit area same as small visual element
 ```
 
 ### Application Rules
 
-| Element | Visual Size | Hit Area |
-|---------|-------------|----------|
-| Icon buttons | 24-32px | 44-48px (padding) |
-| Text links | Any | 44px height minimum |
-| List items | Full width | 48-56px height |
-| Checkboxes/Radio | 20-24px | 44-48px tap area |
-| Close/X buttons | 24px | 44px minimum |
-| Tab bar items | Icon 24-28px | Full tab width, 49px height (iOS) |
+Minimum hit area for all of them: 44pt (iOS) / 48dp (Android).
+
+| Element | Visual Size (pt/dp) | Hit Area |
+|---------|---------------------|----------|
+| Icon buttons | 24-32 | Minimum, reached with padding |
+| Text links | Any | Minimum height |
+| List items | Full width | 48-56pt/dp height |
+| Checkboxes/Radio | 20-24 | Minimum, reached with padding |
+| Close/X buttons | 24 | Minimum, reached with padding |
+| Tab bar items | Icon 24-28 | Full tab width, system bar height |
 
 ---
 
@@ -130,8 +132,8 @@ Left hand is mirrored.
 | **Tab bar** | Bottom | Natural thumb position |
 | **FAB** | Bottom right | Easy for right hand |
 | **Navigation** | Top (stretch) | Less frequent use |
-| **Destructive actions** | Top left | Hard to reach = harder to accidentally tap |
-| **Dismiss/Cancel** | Top left | Convention + safety |
+| **Destructive actions** | Overflow menu, end of the screen or an action sheet | Always confirmed; never in the back/cancel slot, which people tap by habit |
+| **Dismiss/Cancel** | Top left | Convention |
 | **Confirm/Done** | Top right or bottom | Convention |
 
 ### Large Phone Considerations (>6")
@@ -224,7 +226,6 @@ Solution: Always provide visible alternative
 | **Swipe horizontal** | Navigation, delete, actions | List actions |
 | **Swipe down** | Refresh, dismiss | Pull to refresh |
 | **Pinch** | Zoom in/out | Maps, images |
-| **Two-finger scroll** | Scroll within scroll | Nested scrolls |
 
 ### Gesture Affordance Design
 
@@ -248,7 +249,7 @@ Swipe actions need visual hints:
 | Gesture | iOS | Android |
 |---------|-----|---------|
 | **Back** | Edge swipe from left | System back button/gesture |
-| **Share** | Action sheet | Share sheet |
+| **Share** | Share sheet (activity view) | Share sheet |
 | **Context menu** | Long press / Force touch | Long press |
 | **Dismiss modal** | Swipe down | Back button or swipe |
 | **Delete in list** | Swipe left, tap delete | Swipe left, immediate or undo |
@@ -485,7 +486,7 @@ Trust signals in touch interactions:
 
 ### Before Every Screen
 
-- [ ] **All touch targets ≥ 44-48px?**
+- [ ] **All touch targets ≥ 44pt (iOS) / 48dp (Android)?**
 - [ ] **Primary CTA in thumb zone?**
 - [ ] **Destructive actions require confirmation?**
 - [ ] **Gesture alternatives exist (visible buttons)?**

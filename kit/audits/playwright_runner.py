@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 import tempfile
 from datetime import datetime, timezone
@@ -18,11 +19,13 @@ from typing import Optional, Sequence
 from urllib.parse import urlparse
 
 try:  # optional dependency
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import TimeoutError as PlaywrightTimeout, sync_playwright
 except ImportError:
     sync_playwright = None
+    PlaywrightTimeout = TimeoutError  # type: ignore[assignment,misc]
 
 EXIT_PASS, EXIT_FAIL, EXIT_USAGE, EXIT_SKIPPED = 0, 1, 2, 3
+SETTLE_MS = 5000  # longest wait for the network to go quiet after the load event
 
 
 def utf8_stdio() -> None:
@@ -53,13 +56,14 @@ def positive_ms(value: str) -> int:
 
 BROWSER_CHANNELS = ("chrome", "msedge", None)  # None: a Chromium Playwright already has
 # Playwright's messages for a browser that is not on this machine (or not made for this platform).
-BROWSER_MISSING = ("Executable doesn't exist", "is not found", "is not supported on", "playwright install")
+# A browser that is here and cannot start, because libraries of the system are missing, prints another "-deps" hint.
+BROWSER_MISSING = (r"playwright install(?!-deps)", r"Executable doesn't exist", r"is not found", r"is not supported on")
 NO_BROWSER_REASON = "no installed Chrome or Edge, and no Chromium that Playwright already has"
 HTML_TYPES = ("text/html", "application/xhtml+xml")
 
 
 def browser_missing(message: str) -> bool:
-    return any(marker in message for marker in BROWSER_MISSING)
+    return any(re.search(marker, message) for marker in BROWSER_MISSING)
 
 
 def launch_installed(runtime):
@@ -94,13 +98,19 @@ def run_test(url: str, screenshot: bool, accessibility_only: bool, timeout_ms: i
             page.on("console", lambda message: console_errors.append(message.text) if message.type == "error" else None)
             page.on("pageerror", lambda error: page_errors.append(str(error)))
 
-            response = page.goto(url, wait_until="networkidle", timeout=timeout_ms)
+            response = page.goto(url, wait_until="load", timeout=timeout_ms)
             status_code = response.status if response else None
             content_type = (response.headers.get("content-type", "") if response else "").lower()
+            if not content_type or content_type.startswith(HTML_TYPES):
+                try:  # let a client-rendered page finish; one that polls is never idle, and that is no failure
+                    page.wait_for_load_state("networkidle", timeout=min(SETTLE_MS, timeout_ms))
+                except PlaywrightTimeout:
+                    pass
             title = page.title()
 
             # Accessible names as browsers compute them, in short: text, aria-label, aria-labelledby, title,
-            # an <img alt> or <svg><title> inside (a logo link), the value of a button-like input, a placeholder.
+            # an <img alt> or <svg><title> inside (a logo link), a <label>, the value of a button-like input, a
+            # placeholder. What is not shown (a file input that a visible button opens) needs no name.
             accessibility = page.evaluate(
                 """() => {
                     const text = (el) => (el.innerText || el.textContent || '').trim();
@@ -109,18 +119,23 @@ def run_test(url: str, screenshot: bool, accessibility_only: bool, timeout_ms: i
                         .map(id => document.getElementById(id)).filter(Boolean).map(text).join(' ').trim();
                     const named = (el) => text(el) || attr(el, 'aria-label') || labelledBy(el) || attr(el, 'title')
                         || [...el.querySelectorAll('img[alt], [aria-label]')].some(child => attr(child, 'alt') || attr(child, 'aria-label'))
-                        || [...el.querySelectorAll('svg title')].some(child => child.textContent.trim());
-                    const selfNamed = (el) => el.tagName === 'INPUT' && ['submit', 'reset', 'button', 'image'].includes((el.type || '').toLowerCase())
-                        && (el.type.toLowerCase() !== 'image' || attr(el, 'alt') || attr(el, 'value'));
+                        || [...el.querySelectorAll('svg title')].some(child => child.textContent.trim())
+                        || [...(el.labels || [])].some(text);
+                    const shown = (el) => !el.closest('[aria-hidden="true"]')
+                        && (!el.checkVisibility || el.checkVisibility({visibilityProperty: true, checkVisibilityCSS: true}));
+                    // Browsers give only submit and reset a label of their own.
+                    const selfNamed = (el) => el.tagName === 'INPUT' && (['submit', 'reset'].includes(el.type)
+                        || (el.type === 'button' && attr(el, 'value'))
+                        || (el.type === 'image' && (attr(el, 'alt') || attr(el, 'value'))));
                     const interactive = [...document.querySelectorAll('button, a[href], input, select, textarea')];
                     return {
                         images_total: document.querySelectorAll('img').length,
-                        images_without_alt: document.querySelectorAll('img:not([alt])').length,
-                        buttons_without_name: [...document.querySelectorAll('button')].filter(el => !named(el)).length,
-                        links_without_name: [...document.querySelectorAll('a[href]')].filter(el => !named(el)).length,
+                        images_without_alt: [...document.querySelectorAll('img:not([alt])')].filter(shown).length,
+                        buttons_without_name: [...document.querySelectorAll('button')].filter(el => shown(el) && !named(el)).length,
+                        links_without_name: [...document.querySelectorAll('a[href]')].filter(el => shown(el) && !named(el)).length,
                         inputs_without_label: [...document.querySelectorAll('input:not([type=hidden]), select, textarea')].filter(el => {
                             const id = el.id;
-                            return !selfNamed(el) && !attr(el, 'aria-label') && !labelledBy(el) && !attr(el, 'title') && !attr(el, 'placeholder')
+                            return shown(el) && !selfNamed(el) && !attr(el, 'aria-label') && !labelledBy(el) && !attr(el, 'title') && !attr(el, 'placeholder')
                                 && !(id && document.querySelector(`label[for="${CSS.escape(id)}"]`)) && !el.closest('label');
                         }).length,
                         h1_count: document.querySelectorAll('h1').length,
@@ -195,7 +210,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         help="Time limit of the page navigation in milliseconds (default 30000)")
     args = parser.parse_args(argv)
     result = run_test(args.url, args.screenshot, args.a11y, args.timeout_ms)
-    if result.get("status") == "skipped":  # --json prints only JSON: the verdict is a value on its own line, which the orchestrators read
+    if result.get("status") == "skipped":  # the output is one JSON object: the orchestrators read the verdict from this value
         result["verdict"] = f"SKIPPED ({result['reason']})"
     print(json.dumps(result, indent=2, ensure_ascii=False))
     if result.get("status") == "skipped":

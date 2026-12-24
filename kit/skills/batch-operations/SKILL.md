@@ -32,21 +32,35 @@ description: Apply one change across many files safely - preview, execute, verif
 What:     [exact text/pattern to find]
 Replace:  [exact replacement text]
 Scope:    [file glob pattern, e.g., "src/**/*.tsx"]
-Exclude:  [files to skip, e.g., "**/*.test.tsx"]
+Exclude:  [files to skip, e.g., "**/*.generated.*"]
 ```
 
 ### Step 2: Preview Before Executing
 
 ```bash
-# Find all affected files FIRST
-grep -rl "oldPattern" src/ --include="*.ts"
+# Find all affected files FIRST (-w: whole words, so getUser does not match getUserName)
+grep -rlw "oldPattern" src/ --include="*.ts" --include="*.tsx"
 
-# Count matches
-grep -rc "oldPattern" src/ --include="*.ts" | grep -v ":0$"
+# Count matching lines
+grep -rcw "oldPattern" src/ --include="*.ts" --include="*.tsx" | grep -v ":0$"
 
 # Show context for each match
-grep -rn "oldPattern" src/ --include="*.ts"
+grep -rnw "oldPattern" src/ --include="*.ts" --include="*.tsx"
 ```
+
+```powershell
+# PowerShell, where grep may not exist: the same preview (5.1 and 7)
+Get-ChildItem -LiteralPath src -Recurse -File |
+  Where-Object { $_.Extension -in '.ts', '.tsx' } |
+  Select-String -CaseSensitive -Pattern '\boldPattern\b'
+```
+
+Add the `Exclude` files of Step 1 to **every** command below and above, or the batch changes them:
+`--exclude="*.generated.*"` on `grep`; `! -name "*.generated.*"` before the first `-exec` of
+`find`; `-and $_.Name -notlike '*.generated.*'` inside the PowerShell `Where-Object`.
+
+Use the same globs and the same word boundaries in every step. Drop the boundaries (`-w`, `\b`)
+only for a pattern that starts or ends with a symbol, or that must match inside words.
 
 > **NEVER batch-modify without previewing first.** Show the preview to the user, or as a
 > subagent return it to the caller (shared question protocol). A batch
@@ -58,25 +72,42 @@ grep -rn "oldPattern" src/ --include="*.ts"
 For text replacements:
 
 ```bash
-# Linux/macOS (GNU sed; on macOS use: sed -i '' ...)
-find src -name "*.ts" -exec sed -i 's/oldPattern/newPattern/g' {} +
+# Linux, Git Bash (GNU sed). The grep keeps sed off files without the pattern; -b keeps CRLF,
+# which sed in Git Bash otherwise turns into LF in every file it opens
+find src \( -name "*.ts" -o -name "*.tsx" \) -exec grep -qw "oldPattern" {} \; -exec sed -i -b 's/\boldPattern\b/newPattern/g' {} +
+
+# macOS (BSD sed: other -i syntax and other word boundaries)
+find src \( -name "*.ts" -o -name "*.tsx" \) -exec grep -qw "oldPattern" {} \; -exec sed -i '' 's/[[:<:]]oldPattern[[:>:]]/newPattern/g' {} +
 ```
 
 ```powershell
 # Windows (PowerShell 5.1 and 7): rewrite only files that match; -cmatch/-creplace are
-# case-sensitive regex like grep/sed (plain -replace ignores case); UTF-8 without BOM
-$utf8NoBom = New-Object System.Text.UTF8Encoding $false
-Get-ChildItem -Path src -Recurse -Filter *.ts |
-  ForEach-Object {
-    $text = Get-Content $_.FullName -Raw -Encoding UTF8
-    if ($text -cmatch 'oldPattern') {
-      [IO.File]::WriteAllText($_.FullName, ($text -creplace 'oldPattern', 'newPattern'), $utf8NoBom)
-    }
+# case-sensitive regex like grep/sed (plain -replace ignores case). Reads everything before the
+# first write, and stops (exit 1) with no file changed when one is not valid UTF-8
+$ErrorActionPreference = 'Stop'
+$utf8 = New-Object System.Text.UTF8Encoding $false, $true
+$files = Get-ChildItem -LiteralPath src -Recurse -File |
+  Where-Object { $_.Extension -in '.ts', '.tsx' }
+$changes = foreach ($file in $files) {
+  try { $text = $utf8.GetString([IO.File]::ReadAllBytes($file.FullName)) }
+  catch { throw "Not UTF-8, no file was changed: $($file.FullName)" }
+  if ($text -cmatch '\boldPattern\b') {
+    @{ Path = $file.FullName; Text = $text -creplace '\boldPattern\b', 'newPattern' }
   }
+}
+foreach ($change in $changes) { [IO.File]::WriteAllText($change.Path, $change.Text, $utf8) }
 ```
 
-`Set-Content -Encoding utf8` would add a BOM on Windows PowerShell 5.1 to every file it
-writes, including files with no match.
+Do not shorten the PowerShell script:
+
+- `Get-Content $file.FullName` and `Get-ChildItem -Path` read `[id]` or `[locale]` (route folders)
+  as a wildcard: they miss the file or return **another** one, whose content then overwrites the
+  route file. Use `-LiteralPath` or .NET calls.
+- `Set-Content -Encoding utf8` would add a BOM on Windows PowerShell 5.1 to every file it
+  writes, including files with no match. The script keeps the BOM of a file that has one.
+
+All three keep CRLF, so in a CRLF file a pattern anchored at the end of the line must allow for the
+CR: `foo\(\r\?\)$` → `bar\1` in GNU sed, `(?m)foo(?=\r?$)` in PowerShell.
 
 Prefer the file-editing tool when the file count allows it. Encoding rules for shell writes:
 `{{SKILL:powershell-windows}}` (section 2, "Encoding").
@@ -90,15 +121,17 @@ For structural changes (adding imports, wrapping code):
 
 ```bash
 # Confirm no missed instances (should return nothing)
-grep -rl "oldPattern" src/ --include="*.ts"
+grep -rlw "oldPattern" src/ --include="*.ts" --include="*.tsx"
 
 # Confirm replacements are correct
-grep -rn "newPattern" src/ --include="*.ts" | head -5
+grep -rnw "newPattern" src/ --include="*.ts" --include="*.tsx" | head -5
 
 # Run tests and build to catch breakage
 npm run test
 npm run build
 ```
+
+In PowerShell, run the Step 2 preview again, once with each name.
 
 Report the commands you ran and their observed results. Never claim the batch is done without
 that evidence.
@@ -138,7 +171,7 @@ Subagents never ask the user: they return open questions to you, and you decide 
 | **Add export** | Append `export { X }` to all index files |
 | **Remove deprecated** | Find `deprecatedFn()` → replace with `newFn()` |
 | **Add header** | Prepend license header to all source files |
-| **Type migration** | Find `interface X` → replace with `type X =` |
+| **Type migration** | Find `interface X {` → replace with `type X = {`, only for interfaces without `extends`, generics or repeated (merged) declarations; edit the others file by file |
 
 ## Safety Rules
 

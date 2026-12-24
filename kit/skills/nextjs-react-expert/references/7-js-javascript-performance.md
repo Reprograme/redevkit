@@ -335,7 +335,8 @@ If storage can change externally (another tab, server-set cookies), invalidate c
 
 ```typescript
 window.addEventListener('storage', (e) => {
-  if (e.key) storageCache.delete(e.key)
+  if (e.key === null) storageCache.clear() // another tab called localStorage.clear()
+  else storageCache.delete(e.key)
 })
 
 document.addEventListener('visibilitychange', () => {
@@ -508,7 +509,8 @@ function Highlighter({ text, query }: Props) {
 **Correct (memoize or hoist):**
 
 ```tsx
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+// The literal is hoisted: created once, at module load
+const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 function Highlighter({ text, query }: Props) {
   const regex = useMemo(

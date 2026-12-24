@@ -12,10 +12,12 @@ const SNAP_DIR = path.join(ROOT, "test", "__snapshots__");
 const snapshot = (name, value) => {
   const file = path.join(SNAP_DIR, `${name}.snap`);
   const text = typeof value === "string" ? value : JSON.stringify(value, null, 2);
-  if (process.env.UPDATE_SNAPSHOTS === "1" || !fs.existsSync(file)) {
+  if (process.env.UPDATE_SNAPSHOTS === "1") {
     fs.mkdirSync(SNAP_DIR, { recursive: true });
     fs.writeFileSync(file, text);
   }
+  // A missing snapshot is a failure: writing it here would accept whatever the render gives (TST-07).
+  assert.ok(fs.existsSync(file), `snapshot ${name} does not exist: create it with UPDATE_SNAPSHOTS=1 and review it`);
   assert.equal(text, fs.readFileSync(file, "utf8"), `snapshot ${name} changed (UPDATE_SNAPSHOTS=1 to accept)`);
 };
 
@@ -24,6 +26,8 @@ const ctx = { lang: "en", version: "1.2.3" };
 const dump = (map) => [...map.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => `=== ${k}\n${String(v)}`).join("\n");
 
 test("render snapshots are stable per target", () => {
+  // An editor may save the fixture with LF; then the rendering of a CRLF source is no longer tested (H5, REL-12).
+  assert.ok(fs.readFileSync(path.join(FIXTURE_KIT, "commands", "redevkit-demo", "SKILL.md"), "utf8").includes("\r\n"), "redevkit-demo/SKILL.md keeps CRLF");
   const kit = fixture();
   snapshot("fixture-claude", dump(renderTarget(kit, "claude", ctx)));
   snapshot("fixture-codex", dump(renderTarget(kit, "codex", ctx)));

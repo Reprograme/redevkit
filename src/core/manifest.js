@@ -1,6 +1,6 @@
-// .redevkit/manifest.json: CLI state (not memory). Written atomically (Y18).
+// .redevkit/manifest.json: CLI state (not memory).
 import path from "node:path";
-import { atomicWrite, exists, isSafeRelative, readText } from "./fsutil.js";
+import { exists, isSafeRelative, readText, USER_FILES } from "./fsutil.js";
 import { LANGS } from "./render.js";
 
 export const SCHEMA_VERSION = 1;
@@ -9,18 +9,29 @@ export const KNOWN_TARGETS = ["claude", "codex"];
 
 export const manifestPath = (projectDir) => path.join(projectDir, ".redevkit", "manifest.json");
 
+/** A file of the kit, one that `update` may replace or delete (every version installs them only here). */
+export const isKitPath = (rel) => isSafeRelative(rel) && /^(?:\.claude\/(?:skills|agents)|\.agents\/skills|\.codex\/agents|\.redevkit\/(?:audits|templates))\/|^\.redevkit\/\.gitignore$/.test(rel);
+
+/** Any file the CLI writes: a kit file, the manifest, or a context or config file it edits in place. */
+export const isCliPath = (rel) => isKitPath(rel) || rel === MANIFEST_REL || USER_FILES.has(rel);
+
 const isPlainObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 const isStringList = (v) => Array.isArray(v) && v.every((x) => typeof x === "string");
 const isOptional = (v, check) => v === undefined || check(v);
-const isCodexKey = (k) => isPlainObject(k) && typeof k.table === "string" && k.table !== "" && typeof k.key === "string" && k.key !== "";
+// `value` (the TOML text the CLI wrote) is absent in manifests written up to 1.5.2.
+const isCodexKey = (k) => isPlainObject(k) && typeof k.table === "string" && k.table !== "" && typeof k.key === "string" && k.key !== "" && isOptional(k.value, (v) => typeof v === "string");
+const isHash = (v) => typeof v === "string" && /^[0-9a-f]{64}$/.test(v);
+const isConflictEntry = ([file, c]) =>
+  isSafeRelative(file) && isPlainObject(c) && isHash(c.offered) && (c.local === null || isHash(c.local)) && isSafeRelative(c.runId) && !/[\\/]/.test(c.runId);
 
 /**
  * Name of the first field the commands read that has the wrong shape, or null.
  * - `version` (a non-empty string) and `lang` (one of LANGS) are required.
  * - `targets` must be a non-empty list of known targets without duplicates (B01): an empty or
  *   unknown list would make update plan the removal of every agent file.
- * - The nested fields of `context` and `config` are checked too (B19): a hand-edited
+ * - The nested fields of `config` and `conflicts` are checked too (B19): a hand-edited
  *   `config.codexKeys: 123` must stop every command before it writes, not halfway through an install.
+ * - `context`, written up to 1.5.2 and read by nothing, is ignored.
  */
 export const manifestFieldError = (data) => {
   // A2: every manifest the CLI writes has both. Without `version` the downgrade guard is off; a
@@ -30,16 +41,13 @@ export const manifestFieldError = (data) => {
   if (!isOptional(data.lastRunId, (v) => typeof v === "string")) return "lastRunId";
   const tg = data.targets;
   if (!Array.isArray(tg) || tg.length === 0 || !tg.every((x) => KNOWN_TARGETS.includes(x)) || new Set(tg).size !== tg.length) return "targets";
-  if (data.context !== undefined && data.context !== null) {
-    const c = data.context;
-    if (!isPlainObject(c)) return "context";
-    if (!isOptional(c.agentsBlockHash, (v) => typeof v === "string")) return "context.agentsBlockHash";
-    if (!isOptional(c.claudePointer, (v) => typeof v === "boolean")) return "context.claudePointer";
-  }
+  if (!isOptional(data.conflicts, (v) => isPlainObject(v) && Object.entries(v).every(isConflictEntry))) return "conflicts";
   if (data.config !== undefined && data.config !== null) {
     const c = data.config;
     if (!isPlainObject(c)) return "config";
     if (!isOptional(c.claudeAllow, isStringList)) return "config.claudeAllow";
+    // The entries the user has already seen (runtime-config.js offeredEntries); absent up to 1.5.2.
+    for (const k of ["claudeOffered", "codexOffered"]) if (!isOptional(c[k], isStringList)) return `config.${k}`;
     if (!isOptional(c.claudeSettingsCreated, (v) => typeof v === "boolean")) return "config.claudeSettingsCreated";
     if (!isOptional(c.codexKeys, (v) => Array.isArray(v) && v.every(isCodexKey))) return "config.codexKeys";
   }
@@ -50,6 +58,8 @@ const FIELD_HINT = {
   targets: " (expected a non-empty list of claude and/or codex, without duplicates)",
   "config.codexKeys": " (expected a list of { table, key })",
   "config.claudeAllow": " (expected a list of strings)",
+  "config.claudeOffered": " (expected a list of strings)",
+  "config.codexOffered": " (expected a list of strings)",
   version: " (expected the version string the CLI wrote)",
   lang: ` (expected ${LANGS.join(" or ")})`,
 };
@@ -62,7 +72,8 @@ export const manifestDataError = (data) => {
   const badField = manifestFieldError(data);
   if (badField) return `manifest has an invalid "${badField}" field${FIELD_HINT[badField] ?? ""}`;
   for (const [file, hash] of Object.entries(data.files)) {
-    if (!isSafeRelative(file) || typeof hash !== "string" || !/^[0-9a-f]{64}$/.test(hash)) return `manifest has an unsafe entry: ${file}`;
+    // The manifest comes with the repository: a path outside the kit would make update delete a file of the project.
+    if (!isKitPath(file) || !isHash(hash)) return `manifest has an unsafe entry: ${file}`;
   }
   return null;
 };
@@ -79,7 +90,6 @@ export const loadManifest = (projectDir) => {
   }
   const error = manifestDataError(data);
   if (error) return { manifest: null, error };
-  data.context = data.context ?? {};
   data.config = data.config ?? {};
   return { manifest: data };
 };
@@ -101,10 +111,11 @@ export const readStateId = (projectDir) => {
   return { known: false };
 };
 
-export const writeManifest = (projectDir, manifest) => {
+/** `write(rel, text)` is the writer of the operation (commitChanges): the manifest is one of its changes, all or none. */
+export const writeManifest = (manifest, write) => {
   const sortedFiles = Object.fromEntries(Object.entries(manifest.files).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
   const out = { ...manifest, schemaVersion: SCHEMA_VERSION, files: sortedFiles };
-  atomicWrite(manifestPath(projectDir), `${JSON.stringify(out, null, 2)}\n`);
+  write(MANIFEST_REL, `${JSON.stringify(out, null, 2)}\n`);
   return out;
 };
 
@@ -120,7 +131,6 @@ export const newManifest = ({ version, targets, lang, runId }) => {
     updatedAt: now,
     lastRunId: runId,
     files: {},
-    context: {},
     config: {},
   };
 };

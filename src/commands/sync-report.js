@@ -2,27 +2,32 @@
 import path from "node:path";
 import { summarize } from "../core/install.js";
 import { CONFLICT_ROOT, missingAfterPlan } from "../core/managed-tree.js";
-import { t } from "../core/i18n.js";
+import { reasonText, t } from "../core/i18n.js";
 
-export const printPlan = (sync, { verbose = false, out = console.log } = {}) => {
+/** `runId` is the id the run will use: the conflict copies go to its directory (with `dryRun`, would go). */
+export const printPlan = (sync, { verbose = false, out = console.log, runId, dryRun = false } = {}) => {
   out(t("planSummary", summarize(sync.plan)));
   if (verbose) for (const a of sync.plan.actions) out(`  ${a.type.padEnd(6)} ${a.file}`);
-  if (sync.plan.conflicts.length) {
-    out(t("conflictsHeader", { dir: `${CONFLICT_ROOT}/<run>/` }));
-    for (const c of sync.plan.conflicts) out(`  ! ${c.file} (${c.reason})`);
-  }
-  const notable = sync.plan.preserved.filter((p) => p.reason !== "user-owned file");
-  if (notable.length) {
+  const { conflicts } = sync.plan;
+  const list = (header, items) => {
+    if (!items.length) return;
+    out(header);
+    for (const c of items) out(`  ! ${c.file} (${reasonText(c.reason)})`);
+  };
+  const open = conflicts.filter((c) => c.openSince);
+  const dirs = [...new Set(open.map((c) => `${CONFLICT_ROOT}/${c.openSince}/`))].join(", ");
+  list(t(dryRun ? "conflictsDryRun" : "conflictsHeader", { dir: `${CONFLICT_ROOT}/${dryRun ? "<id>" : runId}/` }), conflicts.filter((c) => c.incomingHash && !c.openSince));
+  list(t("conflictsOpen", { dir: dirs }), open);
+  list(t("conflictsUnmanaged"), conflicts.filter((c) => !c.incomingHash)); // no new version to compare with
+  const { preserved } = sync.plan;
+  if (preserved.length) {
     out(t("preservedHeader"));
-    for (const p of notable) out(`  = ${p.file} (${p.reason})`);
+    for (const p of preserved) out(`  = ${p.file} (${reasonText(p.reason)})`);
   }
 };
 
-/**
- * Messages printConfigPreview already showed before the run: printed once, not again after it.
- * configAdded is the "config <file>: +N" preview line (H13: it was printed twice).
- */
-export const PREVIEWED = new Set(["configAdded", "configInvalid", "configKept", "configSkipped"]);
+/** Messages printConfigPreview already showed before the run: printed once, not again after it (H13). */
+export const PREVIEWED = new Set(["configInvalid", "configKept", "configSkipped"]);
 
 export const printMessages = (messages, { out = console.log } = {}) => {
   for (const m of messages.filter((x) => !PREVIEWED.has(x.key))) out(`${m.level === "warn" ? "! " : ""}${t(m.key, m.vars)}`);
@@ -54,7 +59,11 @@ export const printConfigPreview = (sync, { out = console.log } = {}) => {
     if (!c) continue;
     const file = target === "claude" ? ".claude/settings.json" : ".codex/config.toml";
     if (!c.ok) out(`! ${t("configInvalid", { file, err: c.error })}`);
-    else if (c.changed) out(`  config ${file}: +${c.added.length}`);
+    else {
+      const [add, change, del] = [c.added.length, c.updated?.length ?? 0, c.retired?.length ?? 0];
+      const counts = [add || (c.created && !del) ? `+${add}` : "", change ? `~${change}` : "", del ? `-${del}` : ""].filter(Boolean);
+      if (counts.length) out(`  config ${file}: ${counts.join(" ")}`);
+    }
     for (const k of c.kept ?? []) out(`  ${t("configKept", { file, key: `${k.table}.${k.key}`, val: JSON.stringify(k.userValue) })}`);
     for (const k of c.skipped ?? []) out(`! ${t("configSkipped", { file, key: `${k.table}.${k.key}`, table: k.table, val: k.value })}`);
   }
@@ -64,8 +73,9 @@ export const printConfigPreview = (sync, { out = console.log } = {}) => {
     const file = target === "claude" ? ".claude/settings.json" : ".codex/config.toml";
     const n = Array.isArray(c.removed) ? c.removed.length : c.removed ?? 0;
     if (!c.ok) out(`! ${t("configInvalid", { file, err: c.error })}`);
-    else if (c.text === null) out(`  config ${file}: -${n} (file removed)`);
+    else if (c.text === null) out(`  config ${file}: -${n} (${t("configFileRemoved")})`);
     else if (c.text !== undefined) out(`  config ${file}: -${n}`);
+    for (const k of c.kept ?? []) out(`  ${t("configKept", { file, key: `${k.table}.${k.key}`, val: JSON.stringify(k.userValue) })}`);
   }
 };
 

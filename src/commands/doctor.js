@@ -5,14 +5,14 @@ import os from "node:os";
 import path from "node:path";
 import { parse as tomlParse } from "smol-toml";
 import { measureCatalog } from "../core/catalog-budget.js";
-import { blockInner, findBlock } from "../core/context-files.js";
-import { exists, listFiles, readText, resolveInside } from "../core/fsutil.js";
+import { blockInner, findBlock, hasContentBesidesPointer, importsAgents } from "../core/context-files.js";
+import { exists, isSafeRelative, listFiles, readText, readUtf8, resolveInside } from "../core/fsutil.js";
 import { parseFrontmatter } from "../core/frontmatter.js";
 import { getLang, setLang } from "../core/i18n.js";
-import { CONFIG_FILES, isPipelineCore } from "../core/install.js";
+import { claudeLinksToAgents, CONFIG_FILES, isPipelineCore } from "../core/install.js";
 import { loadManifest } from "../core/manifest.js";
-import { loadRuntimeEntries } from "../core/render.js";
-import { codexEntriesPresent } from "../core/runtime-config.js";
+import { LANGS, loadRuntimeEntries, renderClaudePointer } from "../core/render.js";
+import { codexEntriesPresent, offeredEntries, removedByUser } from "../core/runtime-config.js";
 import { validateAgentsBlock, validateRendered } from "../core/validate.js";
 import { managedDrift } from "./status.js";
 
@@ -122,7 +122,39 @@ export const detectPython = ({ probeFn = probe } = {}) => {
 
 const codexHome = () => process.env.CODEX_HOME || path.join(os.homedir(), ".codex");
 
-/** Is the project (or an ancestor) trusted in ~/.codex/config.toml? */
+/**
+ * The folders whose [projects] entry decides the trust of `projectDir`, in the order Codex looks them up
+ * (codex-rs/config/src/loader/mod.rs): the folder itself, the git checkout it is in and, for a linked
+ * worktree, the main checkout. No other parent folder counts.
+ */
+const trustDirs = (projectDir) => {
+  const dirs = [path.resolve(projectDir)];
+  for (let d = dirs[0]; ; d = path.dirname(d)) {
+    const git = path.join(d, ".git");
+    if (exists(git)) {
+      dirs.push(d);
+      try {
+        // A linked worktree has a .git file: "gitdir: <main checkout>/.git/worktrees/<name>".
+        const main = /^gitdir:\s*(.+?)[\\/]\.git[\\/]worktrees[\\/]/.exec(readText(git))?.[1];
+        if (main) dirs.push(path.resolve(d, main));
+      } catch {
+        // .git is a folder: a regular checkout
+      }
+      break;
+    }
+    if (path.dirname(d) === d) break;
+  }
+  const real = (d) => {
+    try {
+      return fs.realpathSync(d);
+    } catch {
+      return d;
+    }
+  };
+  return [...new Set(dirs.flatMap((d) => [real(d), d]))];
+};
+
+/** Is the project trusted in ~/.codex/config.toml? The first folder with a trust level decides. */
 export const codexTrust = (projectDir) => {
   const file = path.join(codexHome(), "config.toml");
   if (!exists(file)) return { known: false };
@@ -133,18 +165,26 @@ export const codexTrust = (projectDir) => {
     return { known: false };
   }
   const projects = cfg.projects ?? {};
-  const norm = (p) => path.resolve(p).replace(/[\\/]+$/, "").toLowerCase().replace(/\\/g, "/");
-  let dir = path.resolve(projectDir);
-  for (;;) {
+  const fold = (p) => (process.platform === "win32" ? p.toLowerCase().replace(/\\/g, "/") : p); // as Codex: only Windows ignores case
+  const norm = (p) => fold(path.resolve(p).replace(/[\\/]+$/, ""));
+  for (const dir of trustDirs(projectDir)) {
     for (const [key, val] of Object.entries(projects)) {
-      if (norm(key.replace(/^\\\\\?\\/, "")) === norm(dir)) return { known: true, trusted: val?.trust_level === "trusted", path: key };
+      if (val?.trust_level && norm(key.replace(/^\\\\\?\\/, "")) === norm(dir)) return { known: true, trusted: val.trust_level === "trusted", path: key };
     }
-    const parent = path.dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
   }
   return { known: true, trusted: false };
 };
+
+/**
+ * The name of a secret and the sign before its value. The name may end a longer one (DB_PASSWORD,
+ * client_secret, dbPassword, AWS_SECRET_ACCESS_KEY) and be quoted ("password": "...").
+ */
+const SECRET_KEY = "(?:password|passwd|secret|(?:api|access|account|private|secret)[_-]?key|token)[\"']?\\s*[:=]\\s*[\"']?";
+/** The name of an algorithm as the whole value ("Password: argon2id"): a design note, not a secret. */
+const ALGORITHM =
+  "(?:rsa-?\\d{4}|ecdsa-p-?\\d{3}|secp\\d{3}[kr]1|prime256v1|ml-(?:kem|dsa)-\\d{2,4}|hmac-sha-?(?:1|224|256|384|512)|argon2(?:id|i|d)?|bcrypt(?:\\d{2})?|pbkdf2(?:-(?:hmac|sha-?(?:1|224|256|384|512)))*|sha-?(?:1|224|256|384|512)(?:-[a-z]+)*|aes-?(?:128|192|256)(?:-[a-z]+)*|base64(?:url)?|oauth2(?:-[a-z]+|client)?|uuidv[1-8])(?![A-Za-z0-9_\\-+/=])";
+/** Where the secret is ("private_key: /etc/ssl/..."). Known roots only: a base64 value may start with a slash too. */
+const SECRET_PATH = "/(?:etc|run|var|home|root|usr|opt|srv|mnt|app|Users)/";
 
 const SECRET_PATTERNS = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
@@ -152,8 +192,11 @@ const SECRET_PATTERNS = [
   /\b(ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,}|xox[bp]-[A-Za-z0-9-]{10,})/,
   /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/,
   /:\/\/[^\s/:@]+:[^\s/@]+@/,
-  /\b(password|passwd|secret|api[_-]?key|token)\s*[:=]\s*["']?[A-Za-z0-9_\-+/=]{8,}/i,
+  // With a digit in the value; without one it is often prose ("password: required field", CLI-20).
+  new RegExp(`${SECRET_KEY}(?!${ALGORITHM}|${SECRET_PATH})(?=[A-Za-z0-9_\\-+/=]*\\d)[A-Za-z0-9_\\-+/=]{8,}`, "i"),
 ];
+/** The same assignment with any value: worth a look, not an error. */
+const MAYBE_SECRET = new RegExp(`${SECRET_KEY}[A-Za-z0-9_\\-+/=]{8,}`, "i");
 
 const CORE = { "MEMORY.md": "index", "constitution.md": "constitution", "project.md": "project", "system.md": "system", "tech.md": "tech", "active.md": "active", "changelog.md": "changelog", "user.md": "user" };
 const TOPIC_TYPES = new Set(["user", "feedback", "project", "reference"]);
@@ -182,6 +225,15 @@ export const MEMORY_LIMITS = { index: 256, file: 256, changelog: 512 };
 /** Lines of a text file; a final newline does not count as an extra line. */
 export const lineCount = (text) => (text === "" ? 0 : text.replace(/\r?\n$/, "").split(/\r?\n/).length);
 
+/** True when `p` is absent or what the reader expects; otherwise reports it: reading it would throw. */
+const rightKind = (add, label, p, kind = "file") => {
+  if (!exists(p)) return true;
+  const st = fs.statSync(p, { throwIfNoEntry: false });
+  if (kind === "file" ? st?.isFile() : st?.isDirectory()) return true;
+  add("error", label, st ? `is not a ${kind === "file" ? "regular file" : "directory"}` : "symbolic link to a file that does not exist");
+  return false;
+};
+
 /** Memory checks (§9.9). Returns issues. */
 export const checkMemory = (projectDir, lang) => {
   const issues = [];
@@ -191,11 +243,18 @@ export const checkMemory = (projectDir, lang) => {
     issues.push({ level: "info", file: ".redevkit/memory", message: "not initialized yet (run redevkit-new)" });
     return issues;
   }
-  for (const f of Object.keys(CORE)) if (!exists(path.join(memDir, f))) add("error", f, "missing core memory file");
+  if (!rightKind(add, "", memDir, "directory")) return issues;
+  for (const f of Object.keys(CORE)) {
+    if (!exists(path.join(memDir, f))) add("error", f, "missing core memory file");
+    else rightKind(add, f, path.join(memDir, f));
+  }
+  const readable = (p) => fs.statSync(p, { throwIfNoEntry: false })?.isFile();
   for (const rel of listFiles(memDir)) {
     if (!rel.endsWith(".md")) continue;
     const text = readText(path.join(memDir, ...rel.split("/")));
-    for (const re of SECRET_PATTERNS) if (re.test(text)) add("error", rel, `possible secret (${re.source.slice(0, 24)}…)`);
+    const secrets = SECRET_PATTERNS.filter((re) => re.test(text));
+    for (const re of secrets) add("error", rel, `possible secret (${re.source.slice(0, 24)}…)`);
+    if (!secrets.length && MAYBE_SECRET.test(text)) add("warn", rel, "possible secret (a password, token or key followed by a value): check that it is only text");
     if (rel.startsWith("archive/")) continue;
     // Size: archive/ grows by design; MEMORY.md has its own (error) limit below.
     const n = lineCount(text);
@@ -218,7 +277,7 @@ export const checkMemory = (projectDir, lang) => {
     if (rel.startsWith("topics/") && !TOPIC_TYPES.has(String(data.type))) add("error", rel, "topic type must be user, feedback, project or reference");
   }
   const indexPath = path.join(memDir, "MEMORY.md");
-  if (exists(indexPath)) {
+  if (readable(indexPath)) {
     const raw = readText(indexPath);
     const indexLines = lineCount(raw);
     if (indexLines > MEMORY_LIMITS.index) add("error", "MEMORY.md", `index has ${indexLines} lines (max ${MEMORY_LIMITS.index})`);
@@ -234,12 +293,12 @@ export const checkMemory = (projectDir, lang) => {
     }
   }
   const systemPath = path.join(memDir, "system.md");
-  if (exists(systemPath)) {
-    const heading = lang === "en" ? /^##\s+Invariants\s*$/m : /^##\s+Invariantes\s*$/m;
-    if (!heading.test(readText(systemPath))) add("error", "system.md", `missing "## ${lang === "en" ? "Invariants" : "Invariantes"}" section`);
+  if (readable(systemPath)) {
+    // In either language: init --lang changes the installation, never the memory.
+    if (!/^##\s+(?:Invariants|Invariantes)\s*$/m.test(readText(systemPath))) add("error", "system.md", `missing "## ${lang === "en" ? "Invariants" : "Invariantes"}" section`);
   }
   const activePath = path.join(memDir, "active.md");
-  if (exists(activePath)) {
+  if (readable(activePath)) {
     const m = ACTIVE_FEATURE_RE.exec(readText(activePath));
     if (m && !exists(path.join(projectDir, ...m[1].replace(/\/$/, "").split("/")))) add("error", "active.md", `active feature path does not exist: ${m[1]}`);
   }
@@ -249,7 +308,7 @@ export const checkMemory = (projectDir, lang) => {
 /** Duplicate NNN in specs/ (D53, risk 6). */
 export const duplicateFeatureNumbers = (projectDir) => {
   const dir = path.join(projectDir, "specs");
-  if (!exists(dir)) return [];
+  if (!fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) return [];
   const seen = new Map();
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     const m = FEATURE_DIR_RE.exec(e.name);
@@ -307,7 +366,8 @@ export const runDoctor = async (opts, { log = console.log, projectDir = process.
         if (!st?.isFile()) continue;
         files.set(rel, /\.(md|toml|yaml|json)$/.test(rel) ? readText(resolveInside(projectDir, rel)) : "");
       }
-      const r = validateRendered(files, target);
+      // CLI-06: these files are the project's now; the maintainers' rules for the kit text do not apply.
+      const r = validateRendered(files, target, { kitRules: false, onDisk: (rel) => isSafeRelative(rel) && fs.existsSync(resolveInside(projectDir, rel)) });
       for (const i of r.issues) {
         const key = `${i.level}|${i.file}|${i.message}`;
         if (seen.has(key)) continue;
@@ -317,40 +377,63 @@ export const runDoctor = async (opts, { log = console.log, projectDir = process.
       budgets[target] = measureCatalog(files, target);
     }
 
+    // The user's files the CLI edits: what init, update and uninstall refuse to write back is an error here.
+    const userFile = (rel) => {
+      const abs = path.join(projectDir, ...rel.split("/"));
+      if (!rightKind(add, rel, abs)) return false;
+      if (exists(abs) && readUtf8(abs) === null) {
+        add("error", rel, "is not UTF-8 text (Windows-1252 or UTF-16?): convert it; init, update and uninstall do not change it as it is");
+        return false;
+      }
+      return true;
+    };
+
     // AGENTS.md
     const agentsAbs = path.join(projectDir, "AGENTS.md");
     if (!exists(agentsAbs)) add("error", "AGENTS.md", "missing");
-    else {
+    else if (userFile("AGENTS.md")) {
       const text = readText(agentsAbs);
       const size = Buffer.byteLength(text, "utf8");
       if (size > AGENTS_MAX) add("error", "AGENTS.md", `${size} bytes: above the 32 KiB Codex default, it will be truncated`);
       try {
         if (!findBlock(text)) add("error", "AGENTS.md", "REDEVKIT block missing (run redevkit update)");
-        else for (const i of validateAgentsBlock(blockInner(text)).issues) issues.push(i);
+        else for (const i of validateAgentsBlock(blockInner(text), { kitRules: false }).issues) issues.push(i);
       } catch (err) {
         add("error", "AGENTS.md", err.message);
       }
     }
     if (manifest.targets.includes("claude")) {
       const claudeAbs = path.join(projectDir, "CLAUDE.md");
-      if (!exists(claudeAbs)) add("error", "CLAUDE.md", "missing pointer to AGENTS.md");
-      else if (!/^@AGENTS\.md\s*$/m.test(readText(claudeAbs))) add("error", "CLAUDE.md", "does not import @AGENTS.md");
-      else if (readText(claudeAbs).split(/\r?\n/).filter((l) => l.trim()).length > 2) add("warn", "CLAUDE.md", "has content besides the pointer; move it to AGENTS.md");
+      // Without a CLAUDE.md, recent Claude Code versions read AGENTS.md directly; the pointer serves the
+      // others (code.claude.com/docs/en/memory). A link to AGENTS.md is a pointer too (CLI-08).
+      if (!exists(claudeAbs)) add("warn", "CLAUDE.md", "missing pointer to AGENTS.md (older Claude Code versions and some sessions do not read AGENTS.md without it; run redevkit update)");
+      else if (claudeLinksToAgents(projectDir)) {
+        // nothing to check: CLAUDE.md is AGENTS.md
+      } else if (!userFile("CLAUDE.md")) {
+        // reported by userFile
+      } else if (!importsAgents(readText(claudeAbs))) add("error", "CLAUDE.md", "does not import @AGENTS.md");
+      else if (hasContentBesidesPointer(readText(claudeAbs), LANGS.map((lang) => renderClaudePointer({ lang })))) add("warn", "CLAUDE.md", "has content besides the pointer; move it to AGENTS.md");
     }
 
     // Managed config entries (D51).
     const entries = loadRuntimeEntries();
+    // CLI-04: offered by an earlier run and gone = removed by the user, which update respects.
+    const offered = offeredEntries(manifest.config);
     if (manifest.targets.includes("claude")) {
       const abs = path.join(projectDir, ...CONFIG_FILES.claude.split("/"));
-      if (!exists(abs)) add("warn", CONFIG_FILES.claude, "missing (managed permissions.allow entries absent)");
-      else {
+      if (!exists(abs)) {
+        if (offered.claude.length) add("info", CONFIG_FILES.claude, "missing: removed by you, with the managed allow entries (kept out by update; redevkit update --restore adds them back)");
+        else add("warn", CONFIG_FILES.claude, "missing: managed allow entries never added (run redevkit update)");
+      } else if (userFile(CONFIG_FILES.claude)) {
         try {
           const allow = JSON.parse(readText(abs))?.permissions?.allow ?? [];
           // M3: a non-list would throw (reported as invalid JSON) or, as a string, match substrings.
           if (!Array.isArray(allow)) add("error", CONFIG_FILES.claude, "permissions.allow is not an array");
           else {
             const missing = entries.claudeAllow.filter((e) => !allow.includes(e));
-            if (missing.length) add("info", CONFIG_FILES.claude, `${missing.length} managed allow entr(ies) absent (removed by you or never added)`);
+            const removed = missing.filter((e) => removedByUser(e, allow, offered.claude)).length;
+            if (removed) add("info", CONFIG_FILES.claude, `${removed} managed allow entr(ies) absent: removed by you (kept out by update; redevkit update --restore adds them back)`);
+            if (missing.length > removed) add("warn", CONFIG_FILES.claude, `${missing.length - removed} managed allow entr(ies) never added (run redevkit update)`);
           }
         } catch (err) {
           add("error", CONFIG_FILES.claude, `invalid JSON: ${err.message}`);
@@ -359,10 +442,13 @@ export const runDoctor = async (opts, { log = console.log, projectDir = process.
     }
     if (manifest.targets.includes("codex")) {
       const abs = path.join(projectDir, ...CONFIG_FILES.codex.split("/"));
-      const present = codexEntriesPresent(exists(abs) ? readText(abs) : null, entries.codexEntries);
+      const present = userFile(CONFIG_FILES.codex) ? codexEntriesPresent(exists(abs) ? readText(abs) : null, entries.codexEntries) : [];
       // B5: an invalid file is one error, not one per managed key.
       if (present.some((e) => e.invalid)) add("error", CONFIG_FILES.codex, "file is invalid TOML");
-      else for (const e of present) if (!e.present) add("warn", CONFIG_FILES.codex, `${e.table}.${e.key} not set`);
+      else for (const e of present.filter((x) => !x.present)) {
+        if (offered.codex.includes(`${e.table}.${e.key}`)) add("info", CONFIG_FILES.codex, `${e.table}.${e.key} not set: removed by you (kept out by update; redevkit update --restore adds it back)`);
+        else add("warn", CONFIG_FILES.codex, `${e.table}.${e.key} not set (run redevkit update)`);
+      }
       const trust = codexTrust(projectDir);
       if (!trust.known) add("info", "codex", "could not read ~/.codex/config.toml to check project trust");
       else if (!trust.trusted) add("warn", "codex", "project is not trusted in Codex: .codex/agents and .codex/config.toml are ignored (personas run inline)");
@@ -370,6 +456,7 @@ export const runDoctor = async (opts, { log = console.log, projectDir = process.
 
     for (const i of checkMemory(projectDir, manifest.lang)) issues.push(i);
   }
+  rightKind(add, "specs", path.join(projectDir, "specs"), "directory");
   for (const d of duplicateFeatureNumbers(projectDir)) add("error", "specs/", `duplicate feature number ${d.number}: ${d.dirs.join(", ")} (renumber one)`);
 
   const errors = issues.filter((i) => i.level === "error");

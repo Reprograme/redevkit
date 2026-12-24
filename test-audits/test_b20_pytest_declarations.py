@@ -1,4 +1,4 @@
-"""B20: only an effective declaration of pytest makes it the project's Python runner.
+"""B20: a mention of pytest is no declaration of it, and does not make it the project's Python runner.
 
 Bug: ``_pytest_configured`` looked for the word ``pytest`` anywhere in pyproject.toml,
 requirements*.txt, setup.cfg and tox.ini. A comment (``# we do not use pytest``) or another
@@ -12,6 +12,9 @@ Decision: pytest is declared by ``pytest.ini``/``conftest.py``, by a pytest sect
 requirements files, pyproject.toml dependency lists, setup.cfg options, tox.ini ``deps``.
 pyproject.toml is parsed with ``tomllib`` when it exists (3.11+), else by a line scan
 (3.9, 3.10); both are tested here.
+
+Without a declaration, pytest also runs a project whose test modules need it: see
+``test_r7_test_runner.py``. The test modules here are ``unittest.TestCase`` classes.
 """
 from __future__ import annotations
 
@@ -88,7 +91,7 @@ class TestB20PytestDeclarations(unittest.TestCase):
         for name, text in (("pyproject.toml", NOT_DECLARED["pyproject.toml"]),
                            ("requirements.txt", NOT_DECLARED["requirements.txt"])):
             with self.subTest(file=name), TempProject() as project, \
-                    mock.patch.object(test_runner, "python_module_available", return_value=False):
+                    mock.patch.object(test_runner, "python_module_available", return_value=True):  # also with pytest installed
                 project.write(name, text)
                 project.write("test_red.py", RED)
                 code, out = run_main(test_runner, [str(project.root)])

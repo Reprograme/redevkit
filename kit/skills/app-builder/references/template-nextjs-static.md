@@ -7,7 +7,7 @@
 | Component | Technology | Notes |
 |-----------|------------|-------|
 | Framework | Next.js 16+ | App Router, Turbopack, Static Exports |
-| Core | React 19 | Server Components, New Hooks, Compiler |
+| Core | React 19 | Server Components, New Hooks, React Compiler (opt-in, enabled by `--react-compiler`) |
 | Language | TypeScript | Strict Mode |
 | Styling | Tailwind CSS v4 | CSS-first configuration (No js config), Oxide Engine |
 | Animations | Motion (`motion`, import from `motion/react`) or native CSS | Layout animations & gestures |
@@ -30,8 +30,8 @@ project-name/
 │   │   ├── not-found.tsx # Custom 404 page
 │   │   ├── sitemap.ts    # Generated sitemap (Metadata convention)
 │   │   ├── robots.ts     # Generated robots.txt (Metadata convention)
-│   │   ├── opengraph-image.tsx # Dynamic OG image
-│   │   └── (routes)/     # Route groups (about, contact...)
+│   │   ├── opengraph-image.tsx # OG image generated at build time
+│   │   └── (routes)/     # Route group: about/page.tsx, contact/page.tsx...
 │   ├── components/
 │   │   ├── layout/       # Header, Footer
 │   │   ├── sections/     # Hero, Features, Pricing, CTA
@@ -49,13 +49,16 @@ project-name/
 
 ## Static Export Config
 
-Using `next.config.ts` instead of `.js` for better type safety.
+Using `next.config.ts` instead of `.js` for better type safety. Add these keys to the file the
+scaffold wrote and keep the rest: its `turbopack.rules` entry is what loads Tailwind. Do not enable
+`cacheComponents` or `partialPrefetching`: a static export does not support them.
 
 ```typescript
 // next.config.ts
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // ...keys written by create-next-app (`reactCompiler: true`, `turbopack`)
   output: 'export',        // Required for Static Hosting (S3, GitHub Pages)
   images: {
     unoptimized: true      // Required if not using Node.js server image optimization
@@ -78,6 +81,7 @@ Deprecated next-seo. Configure directly in layout.tsx or page.tsx.
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
+  metadataBase: new URL('https://mysite.com'), // Without it, og:image can point to http://localhost:3000
   title: {
     template: '%s | Product Name',
     default: 'Home - Product Name',
@@ -90,6 +94,13 @@ export const metadata: Metadata = {
     siteName: 'My Brand',
   },
 };
+```
+
+With `output: 'export'`, the metadata routes run at build time and each one must say so, or the build
+fails: put this line in `sitemap.ts`, `robots.ts` and `opengraph-image.tsx`.
+
+```typescript
+export const dynamic = 'force-static';
 ```
 
 ---
@@ -131,11 +142,11 @@ Every pattern honors reduced motion: with `useReducedMotion()` true, render the 
 1. Initialize Project:
 
    ```bash
-   npx create-next-app@<version> my-site --typescript --tailwind --eslint
-   # Select 'Yes' for App Router
-   # Select 'Yes' for src directory (this template uses src/)
-   # Select 'No' for 'Would you like to customize the default import alias?'
+   npx create-next-app@<version> <project-name> --typescript --tailwind --eslint --app --src-dir --import-alias "@/*" --react-compiler --no-cache-components --skip-install --disable-git
+   # Any flag skips the prompts and takes the defaults for the rest, so every choice is a flag
    ```
+
+   Then move it to the project root and install there (`SKILL.md`, Application Root).
 
 2. Install Auxiliary Libraries:
 

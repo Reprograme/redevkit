@@ -87,6 +87,21 @@ class TestC1CodeStateGit(unittest.TestCase):
             after = fingerprint(project)
         self.assertEqual(before, after)
 
+    def test_committed_reports_memory_and_agent_folders_are_not_code(self):
+        # TAA-06: committed, they are not cut by the default exclusions, which are for untracked files.
+        for rel in ("specs/001-x/test-report.md", ".redevkit/memory/active.md", ".claude/settings.json",
+                    ".agents/skills/x/SKILL.md", ".codex/config.toml"):
+            with self.subTest(rel), TempProject() as project:
+                git(project, "init", "-q", ".")
+                project.write("src/a.js", "a\n")
+                git(project, "add", "-A")
+                git(project, "commit", "-q", "-m", "base")
+                before = fingerprint(project)
+                project.write(rel, "x\n")
+                git(project, "add", "-f", "--", rel)
+                git(project, "commit", "-q", "-m", "kit")
+                self.assertEqual(before, fingerprint(project))
+
     def test_tracked_file_in_a_build_named_folder_is_code(self):
         with TempProject() as project:
             git(project, "init", "-q", ".")

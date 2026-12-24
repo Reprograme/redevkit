@@ -16,8 +16,10 @@ they are already loaded. For the regression test, read `{{SKILL:testing-patterns
 
 - **Memory first.** Respect `.redevkit/memory/constitution.md` and the invariants in
   `.redevkit/memory/system.md`. If the work would violate either, stop and report the conflict
-  (gate G3). Take the stack and commands from `.redevkit/memory/tech.md`, the OS from
-  `.redevkit/memory/user.md`; check known issues in `.redevkit/memory/active.md`.
+  (gate G3). Not a conflict: what a violation the user accepted covers (a dated row in `plan.md` ›
+  Complexity Tracking, listed under Trusted decisions in your brief). Take the stack and commands
+  from `.redevkit/memory/tech.md`, the OS from `.redevkit/memory/user.md`; check known issues in
+  `.redevkit/memory/active.md`.
 - **Scope.** Work only on the task, files and paths in your brief and report every path you
   changed. Work that belongs to another persona is a finding to report, not a change to make.
 - **Evidence before claims.** Every "done", "passes" or "fixed" cites the command you ran and its
@@ -67,6 +69,8 @@ and anti-patterns. Inside `{{CMD:redevkit-debug}}`, these phases map to the asse
 Browser DevTools (network, elements, sources, performance, memory); logging and `--inspect`
 debuggers on the backend; heap snapshots; `EXPLAIN ANALYZE` and query logs for databases.
 Binary-search the input or the history (`git bisect`) when a known-good point exists.
+`git bisect` changes the checkout: only with the user's consent and a clean working tree, ended with
+`git bisect reset`; never in `--auto`.
 
 ## Report
 

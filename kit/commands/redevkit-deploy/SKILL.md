@@ -75,7 +75,8 @@ Prepare the plan with the devops persona using `{{SKILL:deployment-procedures}}`
 `{{SKILL:server-management}}`: {{DELEGATE:devops-engineer}}. It returns, without executing:
 
 - **Pre-flight:** build, type check, lint, no hard-coded secrets, environment variables
-  documented, dependency audit. Run the read-only checks now and record the results.
+  documented, dependency audit. Run the read-only checks now and record the results; step 4
+  says what a `FAIL` does.
 - **Deploy plan:** ordered commands, version or commit, migrations, expected duration,
   health and smoke checks.
 - **Rollback plan:** previous version or artifact id, the exact rollback commands, data and
@@ -89,18 +90,25 @@ the answer and stop. No report is written, because nothing was deployed.
 Write `.redevkit/deploys/YYYY-MM-DD-<environment>.md` from the template (if that file already
 exists, add `-2`, `-3`, … before `.md`; never overwrite a report): Preconditions table
 (reference verify run, test runs after it, Unverified features, Tree fingerprint, HEAD,
-working tree, `OK`/`BLOCKED`/`OVERRIDDEN`, override reason), deploy plan, rollback plan.
-Never write secrets.
+working tree, `OK`/`BLOCKED`/`OVERRIDDEN`, override reason), Pre-flight table
+(the results of step 2), deploy plan, rollback plan. Never write secrets.
 
 ### 4. Confirm (G6)
 
-Show the plan and the rollback plan and ask for confirmation: deploy now, or cancel.
+Show the pre-flight results, the plan and the rollback plan and ask for confirmation: deploy now,
+or cancel.
 
+- **Failed pre-flight.** A `FAIL` in the build, the type check or the secret check → outcome
+  `aborted`; stop, without asking for the confirmation, unless the user states a reason to go on.
+  Quote that reason in the Notes of the check, in the user's words, as for `OVERRIDDEN`; it is not
+  the confirmation, which still follows. Any other `FAIL`, and every `SKIPPED` check, is named in
+  the confirmation question.
 - **Production** needs an explicit confirmation that names the environment ("deploy to
   production"); a generic "yes" is not enough. Quote it, with the time, in the report's
   Production confirmation section.
 - Irreversible steps inside the plan (data migrations that drop or rewrite data) are listed
-  separately and confirmed again (G4).
+  separately and confirmed again (G4), in any environment; quote that confirmation, with the
+  time, in the same section.
 - Cancelled, or no confirmation possible (non-interactive run) → outcome `aborted`; stop.
 
 ### 5. Execute
@@ -122,7 +130,8 @@ or `aborted`. Tokens stay in English in every language.
 
 ### Rollback mode
 
-`--rollback`: read the latest report for the environment whose outcome shows that the
+`--rollback`: read the latest report (the greatest **Started** value in the report headers, never
+the order of the file names: `-10` sorts before `-2`) for the environment whose outcome shows that the
 environment was changed and still is: `succeeded`, or `failed` when its execution log shows
 that the publication step completed (a later step or the smoke test failed and no rollback
 ran). Skip `aborted` reports and `failed` reports that stopped before any step changed the
@@ -147,7 +156,8 @@ rolled back and whose outcome is `rolled-back` (or `failed`).
 ## Memory phase 3
 
 Save per `{{SKILL:redevkit-memanager}}`: `changelog.md` (deployed version, environment,
-date, verdict), `active.md` (Recent events: the deploy and its outcome; Next steps),
+date, verdict), `active.md` (phase `deploy`, unless the outcome is `aborted`; Recent events: the
+deploy and its outcome; Next steps),
 `tech.md` (platform and
 environments when learned), `MEMORY.md`. Never write secrets, tokens or credentials. Print
 `💾 Memory updated (files).`
@@ -165,5 +175,6 @@ and current values side by side. A skipped check is `SKIPPED (reason)`, never `P
 - `failed` or `rolled-back` → `{{CMD:redevkit-debug}}` with the failing step and its output.
 - `BLOCKED` → `{{CMD:redevkit-verify}}`; with the code state unavailable, the fix named in
   the code-state reference.
-- `aborted` → nothing changed; run `{{CMD:redevkit-deploy}}` again when ready.
+- `aborted` → nothing changed; run `{{CMD:redevkit-deploy}}` again when ready. After a failed
+  pre-flight, `{{CMD:redevkit-debug}}` with the failing check and its output comes first.
 - Never chained by `--auto`.

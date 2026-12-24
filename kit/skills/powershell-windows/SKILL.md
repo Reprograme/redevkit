@@ -43,6 +43,12 @@ Unix tools read), use .NET: `[IO.File]::WriteAllText((Join-Path $PWD 'f'), $text
 UTF-8 without BOM (give a full path: .NET does not resolve relative paths against `$PWD`).
 Check accents after a write.
 
+In a pipeline, PowerShell decodes the output of a program with `[Console]::OutputEncoding`, by
+default the OEM code page, so the accents that `node`, `npm` or `git` write in UTF-8 are already
+broken when `Set-Content` or `Out-File` gets them. Before capturing the output of a program that
+writes UTF-8, run `[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false`. On
+PowerShell 7.4+, `cmd > f` keeps the bytes of the program as they are.
+
 ### CRITICAL: Prefer ASCII in Scripts
 
 Windows PowerShell 5.1 reads a UTF-8 script **without BOM** as the ANSI code page, so emoji
@@ -67,8 +73,12 @@ scripts ASCII, or save them as UTF-8 with BOM when 5.1 must run them.
 
 | ❌ Wrong | ✅ Correct |
 |----------|-----------|
-| `$array.Count -gt 0` | `$array -and $array.Count -gt 0` |
+| `$array.Count -gt 0` | `$null -ne $array -and @($array).Count -gt 0` |
 | `$text.Length` | `if ($text) { $text.Length }` |
+
+Under `Set-StrictMode`, `.Count` throws on `$null` and on the single object a cmdlet may return:
+`@()` covers the second. Do not test the array itself (`$array -and ...`): an array with one
+falsy element (`@(0)`, `@('')`) is `$false`.
 
 ---
 
@@ -107,6 +117,10 @@ Single quotes never expand: `'Cost: $5'` stays literal.
 - Use `finally` for cleanup
 - Prefer returning after the `try/catch` block
 - A failing native command (`git`, `npm`) does not throw; check `$LASTEXITCODE`
+- Windows PowerShell 5.1 with `Stop`: redirecting the stderr of a native command (`2>$null`,
+  `2>&1`) turns its first stderr line, even a warning or progress, into a terminating error. Relax
+  the preference for that call only, then judge it by `$LASTEXITCODE`:
+  `& { $ErrorActionPreference = "Continue"; git fetch 2>$null }`
 
 ---
 
@@ -120,8 +134,13 @@ Single quotes never expand: `'Cost: $5'` stays literal.
 | Variable path | `Join-Path $env:USERPROFILE "file.txt"` |
 | Relative to script | `Join-Path $PSScriptRoot "data"` |
 | Path with spaces | Always quote: `"C:\Program Files\App"` |
+| Path that may hold `[` or `]` (`app/[id]/page.tsx`) | `-LiteralPath $path` |
 
 **Rule:** Use `Join-Path` instead of string concatenation.
+
+**Rule:** Pass a path that comes from a variable or a listing with `-LiteralPath`. The default
+`-Path` of `Get-Content`, `Get-ChildItem`, `Set-Content`, `Copy-Item` or `Remove-Item` reads `[id]`
+as a wildcard: it misses the file, or acts on another one (`app/d/`, `app/i/`).
 
 ---
 
@@ -146,13 +165,13 @@ Single quotes never expand: `'Cost: $5'` stays literal.
 |----------|-----------|
 | `ConvertTo-Json` | `ConvertTo-Json -Depth 10` |
 
-**Rule:** Always specify `-Depth` for nested objects (the default is 2 and silently truncates).
+**Rule:** Always specify `-Depth` for nested objects (the default is 2: 5.1 truncates silently, 7 only warns).
 
 ### File Operations
 
 | Operation | Pattern |
 |-----------|---------|
-| Read | `Get-Content "file.json" -Raw \| ConvertFrom-Json` |
+| Read | `Get-Content "file.json" -Raw -Encoding UTF8 \| ConvertFrom-Json` |
 | Write | `$data \| ConvertTo-Json -Depth 10 \| Set-Content "file.json" -Encoding UTF8` (5.1 adds a BOM some JSON parsers reject; see section 2) |
 
 ---
@@ -162,7 +181,7 @@ Single quotes never expand: `'Cost: $5'` stays literal.
 | Need | Windows PowerShell 5.1 | PowerShell 7+ |
 |------|------------------------|---------------|
 | Run B only if A succeeds | `A; if ($?) { B }` | `A && B` |
-| Discard errors | `2>$null` | `2>$null` |
+| Discard errors | `2>$null` (native command under `Stop`: see section 5) | `2>$null` |
 | Set an environment variable | `$env:NAME = "x"` | same |
 | Run an exe whose path has spaces | `& "C:\Program Files\App\app.exe" arg` | same |
 
@@ -194,7 +213,10 @@ $ScriptDir = $PSScriptRoot
 
 # Main
 try {
-    # Logic here
+    # Logic here. A native command does not throw: check it right after the call
+    npm run build
+    if ($LASTEXITCODE -ne 0) { throw "npm run build failed with exit code $LASTEXITCODE" }
+
     Write-Output "[OK] Done"
     exit 0
 }

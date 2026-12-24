@@ -9,8 +9,10 @@ Usage:
 Files are found with one directory walk under the shared exclusion policy
 (``audit_common.PathFilter``), by path segment, never by substring, so
 ``app-builder/`` or ``capital.ts`` are not confused with ``build`` or ``api``.
-Only files NAMED as OpenAPI/Swagger specs are validated as specs. With no API
-files the audit is SKIPPED.
+Only files NAMED as OpenAPI/Swagger specs are validated as specs, and all of them
+are; route code is sampled (the first ``MAX_FILES`` files, and the output says so).
+A YAML spec is only checked for its sections: there is no YAML parser in the
+standard library. With no API files the audit is SKIPPED.
 """
 from __future__ import annotations
 
@@ -30,9 +32,9 @@ EXIT_PASS, EXIT_FAIL, EXIT_USAGE, EXIT_SKIPPED = 0, 1, 2, 3
 CODE_SUFFIXES = {".ts", ".js", ".py"}
 API_DIRS = {"routes", "controllers", "endpoints", "api"}
 SPEC_NAMES = {"swagger.json", "swagger.yaml", "swagger.yml", "openapi.json", "openapi.yaml", "openapi.yml"}
-# "api" as a whole word of the file name: api.ts, user-api.ts, api_client.py, userApi.ts
-API_NAME = re.compile(r"(?:^|[._-])api(?:[._-]|$)|[a-z]Api(?:[A-Z]|$)|^Api[A-Z]")
-MAX_FILES = 15
+# "api" as a whole word of the file name: api.ts, user-api.ts, api_client.py, apiClient.ts, userApi.service.ts
+API_NAME = re.compile(r"(?:^|[._-])api(?=[A-Z._-]|$)|[a-z]Api(?=[A-Z._-]|$)|^Api(?=[A-Z])")
+MAX_FILES = 15  # code files; every spec is validated
 
 
 def utf8_stdio() -> None:
@@ -66,34 +68,52 @@ def find_api_files(project_path: Path, path_filter: Optional[PathFilter] = None)
     return [path for path in path_filter.walk(project_path) if is_api_file(path, project_path)]
 
 
+def is_openapi_31(version: object) -> bool:
+    """OpenAPI 3.1 or newer: a document needs ``paths``, ``components`` or ``webhooks`` (any one of
+    them), and ``responses`` is optional. In 3.0 and Swagger 2.0 ``paths`` and ``responses`` are required."""
+    match = re.match(r"\s*(\d+)\.(\d+)", str(version))
+    return bool(match) and (int(match.group(1)), int(match.group(2))) >= (3, 1)
+
+
+def yaml_section(content: str, name: str) -> Optional[str]:
+    """Text after a top-level ``name:`` key on its line, or None without the key (a comment is not one)."""
+    match = re.search(rf"^[\"']?{name}[\"']?[ \t]*:[ \t]*[\"']?([^\"'\n#]*)", content, re.MULTILINE)
+    return match.group(1).strip() if match else None
+
+
 def check_openapi_spec(file_path: Path) -> dict:
     """Check OpenAPI/Swagger specification."""
     issues = []
     passed = []
-    
+
     try:
         content = read_text(file_path)
 
-        if file_path.suffix.lower() == '.json':
+        if file_path.suffix.lower() == '.json' or content.lstrip().startswith('{'):  # YAML may hold JSON
             spec = json.loads(content)
         else:
-            # Basic YAML check
-            if 'openapi:' in content or 'swagger:' in content:
+            # Basic YAML check: the standard library has no YAML parser
+            version = yaml_section(content, 'openapi')
+            if version is not None or yaml_section(content, 'swagger') is not None:
                 passed.append("[OK] OpenAPI/Swagger version defined")
             else:
                 issues.append("[X] No OpenAPI version found")
-            
-            if 'paths:' in content:
+
+            if yaml_section(content, 'paths') is not None:
                 passed.append("[OK] Paths section exists")
+            elif is_openapi_31(version):
+                if yaml_section(content, 'components') is None and yaml_section(content, 'webhooks') is None:
+                    issues.append("[X] No paths, components or webhooks defined")
             else:
                 issues.append("[X] No paths defined")
-            
-            if 'components:' in content or 'definitions:' in content:
+
+            if yaml_section(content, 'components') is not None or yaml_section(content, 'definitions') is not None:
                 passed.append("[OK] Schema components defined")
-            
-            return {'file': str(file_path), 'passed': passed, 'issues': issues, 'type': 'openapi'}
-        
-        # JSON OpenAPI checks (the same required parts as the YAML check above)
+
+            return {'file': str(file_path), 'passed': passed, 'issues': issues, 'type': 'openapi',
+                    'notes': ["Not validated: YAML operations (only the presence of the sections is checked)"]}
+
+        # JSON OpenAPI checks (the same required parts as the YAML check above, plus the operations)
         if not isinstance(spec, dict):
             issues.append("[X] Not an OpenAPI document (the top level is not an object)")
             return {'file': str(file_path), 'passed': passed, 'issues': issues, 'type': 'openapi'}
@@ -101,30 +121,45 @@ def check_openapi_spec(file_path: Path) -> dict:
             passed.append("[OK] OpenAPI version defined")
         else:
             issues.append("[X] No OpenAPI version found")
-        if 'paths' not in spec:
+        openapi_31 = is_openapi_31(spec.get('openapi'))
+        if openapi_31:
+            if not any(section in spec for section in ('paths', 'components', 'webhooks')):
+                issues.append("[X] No paths, components or webhooks defined")
+        elif 'paths' not in spec:
             issues.append("[X] No paths defined")
 
-        if 'info' in spec:
+        if 'info' in spec and not isinstance(spec['info'], dict):
+            issues.append("[X] 'info' is not an object")
+        elif 'info' in spec:
             if 'title' in spec['info']:
                 passed.append("[OK] API title defined")
             if 'version' in spec['info']:
                 passed.append("[OK] API version defined")
             if 'description' not in spec['info']:
                 issues.append("[!] API description missing")
-        
-        if 'paths' in spec:
-            path_count = len(spec['paths'])
-            passed.append(f"[OK] {path_count} endpoints defined")
-            
+
+        if 'paths' in spec and not isinstance(spec['paths'], dict):
+            issues.append("[X] 'paths' is not an object")
+        elif 'paths' in spec:
+            # An "x-" key of the paths object is a specification extension, not a path.
+            paths = {path: item for path, item in spec['paths'].items() if not path.startswith('x-')}
+            passed.append(f"[OK] {len(paths)} endpoints defined")
+
             # Check each path
-            for path, methods in spec['paths'].items():
+            for path, methods in paths.items():
+                if not isinstance(methods, dict):
+                    issues.append(f"[X] {path}: not an object")
+                    continue
                 for method, details in methods.items():
                     if method in ['get', 'post', 'put', 'patch', 'delete']:
-                        if 'responses' not in details:
+                        if not isinstance(details, dict):
+                            issues.append(f"[X] {method.upper()} {path}: not an object")
+                            continue
+                        if 'responses' not in details and not openapi_31:
                             issues.append(f"[X] {method.upper()} {path}: No responses defined")
                         if 'summary' not in details and 'description' not in details:
                             issues.append(f"[!] {method.upper()} {path}: No description")
-        
+
     except Exception as e:
         issues.append(f"[X] Parse error: {e}")
     
@@ -140,8 +175,8 @@ def check_api_code(file_path: Path) -> dict:
 
         # Check for error handling
         error_patterns = [
-            r'try\s*{', r'try:', r'\.catch\(',
-            r'except\s+', r'catch\s*\('
+            r'\btry\s*{', r'\btry\s*:', r'\.catch\(',  # not "country:" or "retry {"
+            r'\bexcept\s+', r'\bcatch\s*\('
         ]
         has_error_handling = any(re.search(p, content) for p in error_patterns)
         # A warning, like the status-code and validation checks: route registrars (routes/index.ts),
@@ -165,7 +200,7 @@ def check_api_code(file_path: Path) -> dict:
         
         # Check for validation
         validation_patterns = [
-            r'validate', r'schema', r'zod', r'joi', r'yup',
+            r'validate', r'schema', r'zod', r'\bjoi\b', r'\byup\b',  # not "join"
             r'pydantic', r'@Body\(', r'@Query\('
         ]
         has_validation = any(re.search(p, content, re.I) for p in validation_patterns)
@@ -176,7 +211,7 @@ def check_api_code(file_path: Path) -> dict:
         
         # Check for auth middleware
         auth_patterns = [
-            r'auth', r'jwt', r'bearer', r'token',
+            r'auth(?!or(?!i[sz]))', r'jwt', r'bearer', r'token',  # authorize, requireAuth; not author
             r'middleware', r'guard', r'@Authenticated'
         ]
         has_auth = any(re.search(p, content, re.I) for p in auth_patterns)
@@ -190,7 +225,7 @@ def check_api_code(file_path: Path) -> dict:
             passed.append("[OK] Rate limiting present")
         
         # Check for logging
-        log_patterns = [r'console\.log', r'logger\.', r'logging\.', r'log\.']
+        log_patterns = [r'console\.log', r'(?<!b)logger\.', r'(?<!b)logging\.', r'\blog\.']  # not blog., dialog.
         has_logging = any(re.search(p, content) for p in log_patterns)
         if has_logging:
             passed.append("[OK] Logging present")
@@ -224,8 +259,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print("SKIPPED (no API files found)")
         return EXIT_SKIPPED
 
+    # Every spec is validated (only a spec can fail the audit); the limit applies to the advisory code checks.
+    specs = [path for path in api_files if is_spec_file(path)]
+    code_files = [path for path in api_files if not is_spec_file(path)]
+    selected = specs + code_files[:MAX_FILES]
+    if len(selected) < len(api_files):
+        print(f"Found {len(api_files)} API files; analyzing {len(specs)} OpenAPI/Swagger spec(s) and the first "
+              f"{MAX_FILES} of {len(code_files)} code files")
+
     results = []
-    for file_path in api_files[:MAX_FILES]:
+    for file_path in selected:
         if is_spec_file(file_path):  # not "openapi" as a substring: openapi-client.ts is code
             result = check_openapi_spec(file_path)
         else:
@@ -237,6 +280,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     total_passed = 0
     for result in results:
         print(f"\n[FILE] {result['file']} [{result['type']}]")
+        for note in result.get("notes", []):
+            print(f"   {note}")
         for item in result["passed"]:
             print(f"   {item}")
             total_passed += 1

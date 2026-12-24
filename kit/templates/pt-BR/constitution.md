@@ -8,7 +8,8 @@ updated: "[DATA_DA_ULTIMA_EMENDA]"
 
 <!--
   As leis do projeto. Todo plano faz uma Verificação da Constituição contra este arquivo; a
-  análise e o converge tratam a violação de um DEVE (MUST) como CRITICAL. Mudanças só pelo
+  análise e o converge tratam como CRITICAL a violação de um DEVE (MUST) que o usuário não
+  aceitou. Mudanças só pelo
   procedimento de emenda em Governança (gate G1). Substitua todo [CAMPO]; apague estes
   comentários depois de preencher.
 -->
@@ -69,8 +70,8 @@ skills de domínio, ex.: "Engine: Phaser 3; alvo: navegadores de desktop e celul
 
 - O `DESIGN.md` na raiz do projeto é a fonte única da verdade visual; trabalho de interface
   DEVE lê-lo primeiro e usar os tokens dele.
-- Purple Ban: roxo e violeta não são usados por padrão. A marca ou o `DESIGN.md` podem
-  suspender a proibição de forma explícita.
+- Purple Ban: por padrão, roxo e violeta não são a cor primária nem o destaque padrão. A marca
+  ou o `DESIGN.md` podem suspender a proibição de forma explícita.
 - [META_DE_ACESSIBILIDADE, ex.: "contraste WCAG 2.2 AA e acesso completo por teclado"]
 
 ## Fluxo de Desenvolvimento
@@ -88,7 +89,8 @@ exigem confirmação explícita. -->
   até o usuário emendar esta constituição (gate G1) ou mudar o pedido.
 - **Conformidade**: todo plano tem uma Verificação da Constituição que cita este arquivo; a
   análise e o converge checam os princípios DEVE; uma violação para o trabalho (gate G3) até
-  ser corrigida ou justificada no Controle de Complexidade do plano e aceita pelo usuário.
+  ser corrigida ou justificada no Controle de Complexidade do plano e aceita pelo usuário, com
+  a data. O Test-First nunca admite essa exceção: só uma emenda (gate G1) o dispensa.
 - **Emendas**: propostas de forma explícita, mostradas ao usuário e aplicadas só depois da
   confirmação (gate G1). Cada emenda atualiza a linha de versão abaixo e registra um Sync
   Impact Report no `.redevkit/memory/changelog.md` (formato definido pela fase

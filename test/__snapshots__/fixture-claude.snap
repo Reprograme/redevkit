@@ -62,7 +62,8 @@ Follow `.claude/skills/redevkit-step/SKILL.md`, then delegate to the `helper` su
 the recommended option first and labeled "(Recommended)", at most 5 questions in this command.
 Ask only what changes scope or architecture and record every assumption. In `--auto` or
 non-interactive runs (`claude -p`), do not ask: adopt the recommendation and record it as an
-assumption. Gates G1-G7 always stop for the user.
+assumption, unless this file keeps the question for the user or says to stop. Gates G1-G7
+always stop for the user.
 
 Claude only.
 Next: `/redevkit-deploy` in en v1.2.3.

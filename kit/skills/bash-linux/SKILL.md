@@ -46,9 +46,9 @@ description: Bash and Linux/macOS shell patterns - operators, files, processes, 
 |------|---------|
 | List processes | `ps aux` |
 | Find by name | `ps aux \| grep node` |
-| Kill by PID | `kill -9 <PID>` |
-| Find port user | `lsof -i :3000` |
-| Kill port | `kill -9 $(lsof -t -i :3000)` |
+| Kill by PID | `kill <PID>` (`kill -9` only if it does not exit) |
+| Find port listener | `lsof -nP -iTCP:3000 -sTCP:LISTEN` |
+| Kill port listener | `kill $(lsof -t -iTCP:3000 -sTCP:LISTEN)` (without `-sTCP:LISTEN` it also kills connected clients, such as the browser) |
 | Background | `npm run dev &` |
 | Jobs | `jobs -l` |
 | Bring to front | `fg %1` |
@@ -62,7 +62,7 @@ description: Bash and Linux/macOS shell patterns - operators, files, processes, 
 | Tool | Purpose | Example |
 |------|---------|---------|
 | `grep` | Search | `grep -rn "TODO" src/` |
-| `sed` | Replace | `sed -i 's/old/new/g' file.txt` |
+| `sed` | Replace | `sed -i 's/old/new/g' file.txt` (macOS: `sed -i '' 's/old/new/g' file.txt`; Git Bash: `sed -i -b ...`, or a CRLF file becomes LF) |
 | `awk` | Extract columns | `awk '{print $1}' file.txt` |
 | `cut` | Cut fields | `cut -d',' -f1 data.csv` |
 | `sort` | Sort lines | `sort -u file.txt` |
@@ -77,8 +77,8 @@ description: Bash and Linux/macOS shell patterns - operators, files, processes, 
 |------|---------|
 | View all | `env` or `printenv` |
 | View one | `echo $PATH` |
-| Set temporary | `export VAR="value"` |
-| Set in script | `VAR="value" command` |
+| Set for this shell and its children | `export VAR="value"` |
+| Set for one command | `VAR="value" command` |
 | Add to PATH | `export PATH="$PATH:/new/path"` |
 
 ---
@@ -144,8 +144,9 @@ NAME=${1:-"default_value"}
 ### Read file line by line
 
 ```bash
-while IFS= read -r line; do
-    echo "$line"
+# || [ -n "$line" ]: read fails on a last line without a newline, and the loop would drop it
+while IFS= read -r line || [ -n "$line" ]; do
+    printf '%s\n' "$line"
 done < file.txt
 ```
 
@@ -153,6 +154,7 @@ done < file.txt
 
 ```bash
 for file in *.js; do
+    [ -e "$file" ] || continue  # no match: the pattern stays literal
     echo "Processing $file"
 done
 ```
@@ -188,9 +190,10 @@ set -x          # Debug: print commands
 ### Trap for cleanup
 
 ```bash
+tmp=$(mktemp)  # unique name: a fixed /tmp path is predictable and collides
 cleanup() {
     echo "Cleaning up..."
-    rm -f /tmp/tempfile
+    rm -f "$tmp"
 }
 trap cleanup EXIT
 ```

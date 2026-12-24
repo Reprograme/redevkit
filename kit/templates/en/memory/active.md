@@ -9,9 +9,8 @@ updated: "YYYY-MM-DD"
 ## Active feature
 
 - Feature: [specs/NNN-name or none]
-- Phase: [specify | plan approved | implementation | test | debug | verify | deploy]
+- Phase: [none | specify | plan approved | implementation | test | debug | verify | deploy]
 - Plan approved: [YYYY-MM-DD | no]
-- Branch: [branch name or none]
 
 ## Where we are
 
@@ -38,10 +37,12 @@ updated: "YYYY-MM-DD"
 
 ## Known issues
 
-- Bug [slug]: [open | closed (verify YYYY-MM-DD)] — [.redevkit/bugs/slug/]
+- Bug [slug]: [open | closed (verify YYYY-MM-DD) | closed (user YYYY-MM-DD) | closed (assessment: <outcome>)] — [.redevkit/bugs/slug/]
 - [Limitation or technical debt not yet resolved.]
 
 ## Last results
+
+<!-- Before the first run, the Test, Verify and Debug lines hold only `none`. -->
 
 - Test: [PASS | FAIL (failure classes)] — [YYYY-MM-DD HH:MM] — [scope spec | spec (full suite) | global] — [run by redevkit-test | redevkit-verify (step 1)] — [command] — [report path]
 - Verify: [converged+verified | gaps | failed] — [YYYY-MM-DD HH:MM] — [report path] [· invalidated by test FAIL YYYY-MM-DD HH:MM]

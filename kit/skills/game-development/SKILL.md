@@ -30,7 +30,7 @@ dimension reference, then add specialty references as needed.
 |------------------------|---------------|
 | Web browsers (HTML5, WebGL) | [web-games](references/web-games.md) |
 | Mobile (iOS, Android) | [mobile-games](references/mobile-games.md) |
-| PC (Steam, Desktop) | [pc-games](references/pc-games.md) |
+| PC and console (Steam, desktop, PlayStation, Xbox, Nintendo) | [pc-games](references/pc-games.md) |
 | VR/AR headsets | [vr-ar](references/vr-ar.md) |
 
 ### Dimension Selection
@@ -66,7 +66,8 @@ RENDER → Draw the frame (interpolated)
 **Fixed Timestep Rule:**
 
 - Physics/logic: Fixed rate (e.g., 50Hz)
-- Rendering: As fast as possible
+- Rendering: once per display refresh (`requestAnimationFrame`, vsync, the headset's rate);
+  cap it lower when battery or heat requires
 - Interpolate between states for smooth visuals
 
 ---
@@ -160,7 +161,7 @@ Abstract input into ACTIONS, not raw keys:
 
 → Start with [web-games](references/web-games.md) for framework selection
 → Then [2d-games](references/2d-games.md) for sprite/tilemap patterns
-→ Reference [game-design](references/game-design.md) for level design
+→ Reference [game-design](references/game-design.md) for difficulty and pacing
 
 ### Example 2: "Mobile puzzle game for iOS and Android"
 

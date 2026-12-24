@@ -15,8 +15,9 @@ your call as a subagent: return it as a question. Support labels are as of 2026-
 
 ## When Temporal is allowed
 
-`Temporal` is Limited (no Safari). Use it only when the recorded policy targets engines that
-ship it, or when `plan.md` or `tasks.md` lists a polyfill package (installed with the project's
+`Temporal` is Newly available. Use it without a polyfill only when the recorded policy targets
+engines that ship it (for example `Baseline 2026`). Under any other policy, the default included,
+use it only when `plan.md` or `tasks.md` lists a polyfill package (installed with the project's
 package manager at a pinned version, never from a CDN). Server code follows the Node version in
 `engines` (native from Node 26), detected the same way.
 
@@ -30,14 +31,17 @@ if (typeof globalThis.Temporal === "undefined") {
 ```
 
 Format a Temporal object with its `toLocaleString()` or `TemporalIntl.DateTimeFormat`, never the
-global `Intl.DateTimeFormat` (it throws `TypeError` on polyfilled objects). `temporal-polyfill`
+global `Intl.DateTimeFormat` (it throws `TypeError` on polyfilled objects). Exception: every
+`DateTimeFormat` rejects a `ZonedDateTime`. Use its `toLocaleString()`, or, for a shared
+formatter, set `timeZone: zdt.timeZoneId` and pass `zdt.toInstant()`. `temporal-polyfill`
 covers only the ISO and Gregorian calendars: other calendars need `temporal-polyfill/full`.
 
 Never patch `Date.prototype`. Without native support or a listed polyfill, keep `Date` +
 `Intl`, return the polyfill as a recommendation and state the limits: milliseconds only, math
 only in UTC or the system zone, Gregorian only, date-only strings parsed as UTC midnight (the
-day before, west of UTC). Keep calendar dates as `YYYY-MM-DD` strings and instants as ISO
-with `Z`; format with `Intl.DateTimeFormat` and an explicit `timeZone`.
+day before, west of UTC). Keep calendar dates as `YYYY-MM-DD` strings and format them with
+`timeZone: "UTC"`, never the user's zone. Keep instants as ISO with `Z` and format them with the
+user's or the event's `timeZone`. Both use `Intl.DateTimeFormat`.
 
 ## Pick the type
 

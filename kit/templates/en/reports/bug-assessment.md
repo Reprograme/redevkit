@@ -11,12 +11,15 @@ type: bug-assessment
 - **Test report**: `specs/[NNN-short-name]/test-report.md`, run [YYYY-MM-DD HH:MM], or none
 - **Related bug**: `.redevkit/bugs/[PREVIOUS-SLUG]/`, or none
 - **Verdict**: [valid | likely-valid | invalid]
+- **Outcome**: [code-defect | undetermined | test-defect | not-implemented | environment | invalid]
 - **Severity**: [critical | high | medium | low] — [rationale: impact and reach]
 
 <!--
 Never write secrets in this file; redact them, also inside quotes.
-Keep these tokens in English: valid, likely-valid, invalid, critical, high, medium, low,
-always, often, sometimes, rare, not reproduced, allowlisted, confirmed-by-user, auto-refused.
+Keep these tokens in English: valid, likely-valid, invalid, code-defect, undetermined,
+test-defect, not-implemented, environment, critical, high, medium, low,
+always, often, sometimes, rare, not reproduced, allowlisted, confirmed-by-user, auto-refused,
+search-snippet.
 -->
 
 ## Report
@@ -28,7 +31,7 @@ steps given by the user.]
 
 | URL (sanitized) | Host | Policy branch |
 | --- | --- | --- |
-| [URL] | [HOST] | allowlisted / confirmed-by-user / auto-refused: [REASON] |
+| [URL] | [HOST] | allowlisted / confirmed-by-user / auto-refused: [REASON] / search-snippet |
 
 ### Unverified
 

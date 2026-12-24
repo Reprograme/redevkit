@@ -9,8 +9,10 @@ Index these:
 ├── Columns in WHERE clauses
 ├── Columns in JOIN conditions
 ├── Columns in ORDER BY
-├── Foreign key columns
-└── Unique constraints
+└── Foreign key columns
+
+Already indexed (do not add a second index):
+└── Primary key and unique constraints
 
 Don't over-index:
 ├── Write-heavy tables (slower inserts)
@@ -32,8 +34,7 @@ Don't over-index:
 
 ```text
 Order matters for composite indexes:
-├── Equality columns first
+├── Equality columns first (among them, most selective first)
 ├── Range columns last
-├── Most selective first
 └── Match query pattern
 ```

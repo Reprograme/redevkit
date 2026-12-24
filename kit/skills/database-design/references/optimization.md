@@ -31,6 +31,6 @@ Before optimizing:
 
 1. **Add missing indexes** (most common issue)
 2. **Select only needed columns** (not SELECT *)
-3. **Use proper JOINs** (avoid subqueries when possible)
+3. **Use proper JOINs** (avoid correlated subqueries that run once per row; decide with EXPLAIN)
 4. **Limit early** (pagination at database level)
 5. **Cache** (when appropriate)

@@ -59,8 +59,9 @@ Convergência, Evidência de execução e Auditorias ficam SKIPPED (test run FAI
 <!--
 Achados LOW viram tarefas só na primeira rodada de convergência. Da segunda rodada em diante,
 um achado LOW novo é listado aqui e não ganha tarefa: não é lacuna e nunca muda o veredito.
-Achados CRITICAL, HIGH e MEDIUM viram tarefas em toda rodada. Um achado de auditoria no escopo
-com severidade `low` segue a mesma regra de rodada de um achado LOW.
+Achados CRITICAL, HIGH e MEDIUM viram tarefas em toda rodada. Um achado de auditoria que é LOW, ou
+consultivo com qualquer severidade (veja Auditorias), segue a mesma regra de rodada de um achado LOW
+e é listado aqui numa rodada posterior.
 -->
 
 ### Evidência de execução
@@ -88,17 +89,19 @@ com severidade `low` segue a mesma regra de rodada de um achado LOW.
 
 | Auditoria | Comando | Resultado | Observações |
 | --- | --- | --- | --- |
-| [NOME DA AUDITORIA] | `[COMANDO]` | PASS / FAIL / SKIPPED ([MOTIVO]) | [no escopo: N achados; linha de base (preexistentes): N achados em N arquivos; fora do escopo (terceiros/gerado): caminhos] |
+| [NOME DA AUDITORIA] | `[COMANDO]` | PASS / FAIL / SKIPPED ([MOTIVO]) | [no escopo: N achados; consultivos: N achados; linha de base (preexistentes): N achados em N arquivos; fora do escopo (terceiros/gerado): caminhos] |
 
 <!--
-Só os achados no escopo (arquivos que as features no escopo criaram ou alteraram) viram tarefas
-ou failed.
-Achados de linha de base e fora do escopo ficam em Observações e nunca mudam o veredito.
+Só os achados no escopo (arquivos que as features no escopo criaram ou alteraram) viram tarefas ou
+failed. O que faz a auditoria dar FAIL conta em toda rodada. Achados consultivos (avisos, e achados
+abaixo da severidade que reprova a auditoria) viram tarefas só na primeira rodada de convergência;
+depois são Polimento. Achados de linha de base e fora do escopo ficam em Observações e nunca mudam o
+veredito.
 -->
 
 ### Não verificado
 
-- [O que não pôde ser exercitado e por quê, ou nada]
+- [O que não pôde ser exercitado e por quê; o que está à espera de aprovação, como SKIPPED (waiting for approval) com o comando que aprova; achados consultivos do Security Scan; ou nada]
 
 ### Suposições
 
@@ -111,14 +114,14 @@ Achados de linha de base e fora do escopo ficam em Observações e nunca mudam o
 <!--
 converged+verified: execução da suíte inteira PASS (falhas de baseline à parte); nenhuma
 lacuna de convergência em nenhuma feature no escopo (a lista de Polimento não é lacuna); build e fluxos
-críticos passam; nenhuma auditoria com FAIL por achados no escopo (achados de linha de base,
-em arquivos que as features no escopo não tocaram, e achados em código de terceiros ou gerado vão para
-Observações e nunca viram tarefas; um achado `low` de auditoria numa rodada posterior é
-Polimento e também não conta).
-gaps: execução de testes PASS e a execução passa, mas a convergência ou auditorias não
-críticas anexaram tarefas, ou tarefas abertas já cobrem uma lacuna (`tasks_open`).
+críticos passam; nenhum achado de auditoria no escopo anexou ou citou uma tarefa nesta
+execução (os de linha de base e fora do escopo nunca o fazem, nem os consultivos e LOW que uma rodada
+posterior lista como Polimento).
+gaps: execução de testes PASS e a execução passa, mas a convergência ou achados de auditoria no
+escopo que não bloqueiam anexaram tarefas, ou tarefas abertas já cobrem uma lacuna (`tasks_open`).
 failed: a execução de testes é FAIL, ou o build, um fluxo crítico ou uma auditoria
-bloqueante falha.
+bloqueante falha (um achado high ou critical do Security Scan no escopo, ou o Lint Check FAIL em
+arquivos no escopo). A aplicação que não sobe também dá failed.
 -->
 
 - **Correction cycle** (depois desta execução): debug rounds [N]/3 · rounds without convergence [N]/3

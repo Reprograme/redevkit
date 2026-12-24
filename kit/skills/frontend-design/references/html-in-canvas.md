@@ -1,7 +1,8 @@
 # Frontend Design: HTML in Canvas
 
 > Part of the `frontend-design` skill. Read it when real HTML must be drawn into a `<canvas>`
-> (shader effects, image or video export, 3D scenes).
+> (shader effects, image or video export, 3D scenes). "Section N" refers to the section map in
+> the skill's `SKILL.md`.
 >
 > _Adapted from [Modern Web Guidance](https://github.com/GoogleChrome/modern-web-guidance)
 > 1.0.3 by GoogleChrome, licensed under
@@ -60,7 +61,7 @@ if ("content" in HTMLCanvasElement.prototype) {
 | Grid size | Give the canvas a CSS size (else it grows on every callback when `devicePixelRatio` > 1). One `ResizeObserver` on `box: "device-pixel-content-box"` sets `canvas.width`/`height` from `devicePixelContentBoxSize[0]` (box unsupported: `contentRect` × `devicePixelRatio`, rounded), then `requestPaint()`. Never create it in the paint handler (leak) |
 | Paint | Draw only in the `paint` event, once the canvas has painted the element (`canvas.requestPaint()` asks for one). In a `requestAnimationFrame` loop, request one per frame; re-upload textures only when `event.changedElements` is non-empty |
 | 2D | `ctx.reset()`, then `ctx.drawElementImage(el, x, y)`: last snapshot from the border box, before CSS transforms; hit testing and focus rings follow. Manual placement (for example, the same element drawn more than once): pass `{ preserveElementGeometry: true }` to `drawElementImage()`, then `updateElementGeometry()` |
-| Texture size | `canvas.captureElementImage(el)`: `width`, `height` in canvas grid pixels, `Math.ceil()`, then `close()`. Throws while the element has no paint record: `requestPaint()`, retry on the next `paint` |
+| Texture size | `canvas.getElementImageDefaultSize(el)`: `{ width, height }` in canvas grid pixels, fractional: `Math.ceil()`. Throws `InvalidStateError` while the element has no paint record: `requestPaint()`, retry on the next `paint`. An `ElementImage` from `captureElementImage()` (a snapshot to transfer to a worker) has no size of its own, only `close()` |
 | WebGL 2 | `texImage2D(..., null)` (`RGBA8`) only on first upload or size change (reallocating clears it), never immutable `texStorage2D()`; `TEXTURE_MIN_FILTER` `LINEAR`. Upload: `gl.texElementSubImage2D(gl.TEXTURE_2D, 0, 0, 0, el, { width, height })` in `try`/`catch` |
 | WebGPU | `device.queue.drawElementImageToTexture({ source: el }, { texture, size })` in `try`/`catch`. Texture `rgba8unorm`, usage `COPY_DST`, `RENDER_ATTACHMENT`, plus `TEXTURE_BINDING` to sample (wrong usage: validation error, no exception). Without `size` a larger element is clipped. Size change: new texture and bind groups |
 
@@ -114,8 +115,8 @@ function computeCanvasTransform(canvas, el, mvp) {
 
 - 2D `drawElementImage()`, then `canvas.toBlob()` (or `toDataURL()`) for an image and
   `canvas.captureStream()` for video: the output includes the drawn HTML.
-- Fallback: `html2canvas`, `dom-to-image`, `snapdom` (image) or `rrweb` (DOM mutations, frame
-  by frame) only when `plan.md` or `tasks.md` lists one, pinned and loaded with `import()`.
+- Fallback: `html2canvas`, `dom-to-image`, `@zumer/snapdom` (image) or `rrweb` (DOM mutations,
+  frame by frame) only when `plan.md` or `tasks.md` lists one, pinned and loaded with `import()`.
   Otherwise show the export control only after detection passes, or say in text that this
   browser cannot export, and recommend a library.
 

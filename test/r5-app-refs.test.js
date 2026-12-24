@@ -26,7 +26,7 @@ test("r5 A27: getCookie splits at the first '=' and the cache is invalidated", (
   const t = raw(NEXT + "7-js-javascript-performance.md");
   assert.doesNotMatch(t, /c\.split\('='\)/);
   assert.match(t, /pair\.indexOf\('='\)/);
-  assert.match(t, /cookieCache = null/);
+  assert.match(t, /addEventListener\('visibilitychange'[^`]*cookieCache = null/);
 });
 
 test("r5 M33: the updateTag example is a real Server Action", () => {
@@ -39,7 +39,7 @@ test("r5 M40/J36: no floating tags or unpinned code tools in these references", 
   for (const rel of [APP + "template-nextjs-saas.md", APP + "template-nextjs-fullstack.md",
     APP + "template-react-native-app.md", NEXT + "6-rendering-rendering-performance.md"]) {
     const t = raw(rel);
-    assert.doesNotMatch(t, /npm install[^\n]*(next-auth@beta|nativewind@next)|npx svgo /, rel);
+    assert.doesNotMatch(t, /(?:npm (?:i|install|add)|pnpm (?:i|add)|yarn add|bun add) [^\n`]*\b(?:next-auth|nativewind)@(?!<version>|\d)|npx (?:-y |--yes )?svgo(?!@)/, rel);
   }
 });
 

@@ -98,7 +98,7 @@ Measure JavaScript time per frame before and after: gains depend on scene, brows
 | Type | Format |
 |------|--------|
 | Textures | KTX2 + Basis Universal |
-| Audio | WebM/Opus (fallback: MP3) |
+| Audio | WebM/Opus (fallback: MP3; for loops, WAV: see [game-audio](game-audio.md)) |
 | 3D Models | glTF + Draco/Meshopt |
 
 ### Loading Strategy

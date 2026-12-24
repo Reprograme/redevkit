@@ -45,9 +45,15 @@ a feature with the same intent, update that spec instead of creating a new one.
 3. **Collision check.** Re-list `specs/` right before creating the directory. If any
    `specs/NNN-*` already exists, take the next free number. If duplicates already exist
    (for example two `specs/004-*` after merging branches), report them and offer to
-   renumber the most recently created one to the next free number: rename the directory,
-   update its references (`spec.md` header, `plan.md`, `tasks.md`, `active.md`) and leave
-   the branch name unchanged. Renaming needs the user's confirmation.
+   renumber the most recently created one to the next free number: rename the directory and
+   search `specs/` and `.redevkit/` (a hidden folder: include it) for the old
+   `NNN-short-name`. Update the live references: the front matter, headers and paths of its
+   artifacts and checklists, the header of its reports, open tasks of other features that carry
+   one of its tasks, the Feature and Test report lines of the bug assessments, `active.md` and
+   the index lines of `MEMORY.md`. Leave history as written: past runs of a report,
+   `changelog.md`, deploy records (`.redevkit/deploys/`) and `.redevkit/memory/archive/`. The
+   branch keeps its name, and so does the `**Branch**` line. Renaming needs the user's
+   confirmation.
 4. **Create** `specs/NNN-short-name/`.
 5. **Resolve the template.** Use `.redevkit/templates/overrides/spec.md` if it exists,
    otherwise `.redevkit/templates/spec.md`. Use it as the structure of
@@ -72,7 +78,10 @@ a feature with the same intent, update that spec instead of creating a new one.
    6. Fill the Input line with the user's description, quoted. Leave the Clarifications
       and Enhancements sections empty (keep them; enhance appends to the latter).
    7. Remove optional sections that do not apply (do not leave "N/A"); keep section order
-      and headings; replace every fill-in field (`[FIELD]`, `<FIELD>`).
+      and headings; replace every fill-in field (`[FIELD]`, `<FIELD>`). Remove the `**Branch**`
+      line: only the branch offer (step 11) writes it. The mode and the approval
+      live only in the front matter (`mode`, `status`; tokens in English): write no status line
+      in the body.
 8. **Quality loop.** Create `specs/NNN-short-name/checklists/requirements.md` and run the loop
    in [requirements-checklist](references/requirements-checklist.md): up to 3 iterations,
    fixing the spec after each one (`light` mode: one iteration, see below).
@@ -85,8 +94,8 @@ a feature with the same intent, update that spec instead of creating a new one.
     `- Plan approved: no`, following `{{SKILL:redevkit-memanager}}`. A new active feature also
     starts new Failing scope, Test cycle and Correction cycle lines, and appends the previous
     active feature to `- Unverified:` unless its latest verify is `converged+verified` on the
-    current code, or its plan was never approved and nothing was built for it (rules in
-    `{{SKILLDIR:redevkit-test}}/references/loops.md`). Tell the user in one line when a
+    current code with no approved task left open, or its plan was never approved and nothing was
+    built for it (rules in `{{SKILLDIR:redevkit-test}}/references/loops.md`). Tell the user in one line when a
     feature was added to the list, or left out as unapproved (also recorded in `changelog.md`,
     as loops.md says).
 11. **Offer the branch** as described below.
@@ -103,14 +112,17 @@ Its value is one of three English tokens, written the same in every project lang
 {{ASK}}
 
 Save the chosen token. Create the branch with `git switch -c NNN-short-name`; if it already
-exists, report it and do not switch. Never commit.
+exists, report it and do not switch. After creating it, add the `**Branch**:` line to `spec.md`,
+below the Feature directory line, with the branch name; without a new branch the spec has no such
+line. `active.md` does not record the branch: git knows the current one. Never commit.
 
 ## Light mode
 
 `light` (D55, used by `{{CMD:redevkit-enhance}}`) changes these steps:
 
-- Step 7: fill only the stories, requirements, success criteria and assumptions the change
-  touches; drop the other optional sections.
+- Step 7: set `mode: light` in the front matter of `spec.md` (the template says `full`); fill
+  only the stories, requirements, success criteria and assumptions the change touches; drop the
+  other optional sections, but keep Clarifications and Enhancements (step 7.6).
 - Step 8: exactly one quality iteration of `checklists/requirements.md` (check every item,
   fix the spec once, record what stays open); no loop.
 - Step 9: resolve markers as usual, but do not re-run the quality iteration afterwards.
@@ -118,6 +130,37 @@ exists, report it and do not switch. Never commit.
 
 The other steps run as in `full`. No `plan.md` is written; later phases take the technical
 context from `.redevkit/memory/tech.md` and `system.md`.
+
+**Which spec is lightweight** (the single rule; the other commands and phases refer here): the
+one whose front matter says `mode: light`. With `mode: full`, a missing `plan.md` is a missing
+artifact: `{{CMD:redevkit-plan}}` writes it. A spec without the field (written by an older kit)
+is lightweight when `spec.md` and `tasks.md` exist and `plan.md` does not. When the plan command
+writes a `plan.md` for a lightweight spec, it sets `mode: full`.
+
+## Approval (G2)
+
+The single rule about what an approval covers; the other commands and phases refer here.
+
+- **It belongs to one feature and to the text the user saw.** It is recorded as
+  `status: approved` in the front matter of that feature's `spec.md` (and of its `plan.md`, when it
+  exists) and as the date on `- Plan approved:` in `active.md`, a line that speaks only for the
+  feature on `- Feature:`. Make the feature active before recording its approval.
+- **A change the user has not approved withdraws it:** `status: draft`, `- Plan approved: no`, and
+  one more front matter field in `spec.md`, which names the command that approves it:
+  - `pending: enhance` — an enhancement or a lightweight spec, written with its tasks:
+    `{{CMD:redevkit-enhance}}` step 4, or the plan when the user chooses it;
+  - `pending: plan` — anything else, a plan revision or a clarification that changes the plan or
+    tasks outside such an enhancement: only `{{CMD:redevkit-plan}}` step 8. It replaces
+    `pending: enhance` when both apply.
+
+  The field stays with the feature when another one becomes active, and only the approval removes
+  it, after that command showed the user everything that waits.
+- **What waits is not approved intent.** While the feature is not the active one, its change never
+  becomes a task of another feature (`{{SKILL:redevkit-converge}}` step 3).
+- **Without the field**, a feature with no `[X]` task and no approval was never approved: the plan
+  approves it. For the active one, `- Plan approved:` decides: with a date, nothing waits; with
+  `no`, an Enhancement phase with no `[X]` task that is the newest of its `tasks.md`, or a
+  lightweight spec with no `[X]` task, reads as `pending: enhance`. `status: draft` alone proves nothing: kits up to 1.5.0 never wrote `approved`.
 
 ## Writing rules
 

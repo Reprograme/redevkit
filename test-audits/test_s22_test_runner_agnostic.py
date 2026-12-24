@@ -123,6 +123,15 @@ class TestS22DeclaredCommand(unittest.TestCase):
         self.assertEqual(argv[-3:], ["--filter", "a b", "{paths}"])
 
     def test_declared_python_runner_keeps_exit_5_rule(self):
+        # A script that only exits 5, not `-m unittest discover`: unittest exits 5 without tests
+        # only from Python 3.12 on, and the audits run from 3.9 on.
+        for name, expected in (("pytest.py", 3), ("unittest.py", 3), ("runner.py", 1)):
+            with self.subTest(name), TempProject() as project:
+                project.write(name, "raise SystemExit(5)\n")
+                code, out = run_main(test_runner, [str(project.root), "--cmd", f"{quoted_python()} {name}"])
+                self.assertEqual(code, expected, out)
+
+    def test_framework_named_in_a_declared_command(self):
         self.assertEqual(test_runner._framework_of(["py", "-m", "pytest", "-q"]), "pytest")
         self.assertEqual(test_runner._framework_of(["php", "vendor/bin/phpunit"]), "phpunit")
         self.assertIsNone(test_runner._framework_of(["make", "test"]))
@@ -199,7 +208,7 @@ class TestS22OtherStacks(unittest.TestCase):
 
     def test_each_stack_gets_its_command(self):
         cases = [
-            ({"go.mod": "module x\n"}, ("go",), "go", ["/bin/go", "test", "./..."]),
+            ({"go.mod": "module x\n"}, ("go",), "go", ["/bin/go", "test", "-v", "./..."]),
             ({"Cargo.toml": "[package]\n"}, ("cargo",), "rust", ["/bin/cargo", "test"]),
             ({"App.sln": ""}, ("dotnet",), "dotnet", ["/bin/dotnet", "test", "App.sln"]),
             ({"App.csproj": "<Project/>"}, ("dotnet",), "dotnet", ["/bin/dotnet", "test"]),

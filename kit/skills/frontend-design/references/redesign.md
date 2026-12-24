@@ -1,6 +1,6 @@
 # Redesign Existing Projects
 
-> Variant of the `frontend-design` skill. Audit-first upgrade of an existing UI without breaking functionality.
+> Variant of the `frontend-design` skill. Audit-first upgrade of an existing UI without breaking functionality. "Section N" refers to the section map in the skill's `SKILL.md`; "11.X" is a part of this file.
 
 ## Redesign Protocol (Section 11)
 
@@ -8,9 +8,9 @@ This skill handles **greenfield builds AND redesigns**. Misclassifying the mode 
 
 ### 11.A Detect the Mode (first action)
 
-- **Greenfield** - no existing site, or full overhaul approved. Dial baseline from Section 1.
+- **Greenfield** - no existing site, or the brand itself is changing (11.E). Dial baseline from Section 1.
 - **Redesign - Preserve** - modernise without breaking the brand. Audit first, extract brand tokens, evolve gradually.
-- **Redesign - Overhaul** - new visual language on top of existing content. Treat as greenfield for visuals; preserve content and IA.
+- **Redesign - Overhaul** - new visual language on top of existing content. Design the visuals freely, but set the dials from the existing site (11.B) with the overhaul offsets of Section 1; preserve content and IA.
 
 If ambiguous, ask **once** (as a subagent, return the question to the caller; Section 0.C): _"Should this redesign preserve the existing brand, or are we starting visually from scratch?"_
 
@@ -102,7 +102,7 @@ Check for these problems and fix them:
 
 - **Everything centered and symmetrical.** Break symmetry with offset margins, mixed aspect ratios, or left-aligned headers over centered content.
 - **Three equal card columns as feature row.** This is the most generic AI layout. Replace with a 2-column zig-zag, asymmetric grid, horizontal scroll, or masonry layout.
-- **Using `height: 100vh` for full-screen sections.** Replace with `min-height: 100dvh` to prevent layout jumping on mobile browsers (iOS Safari viewport bug).
+- **Using `height: 100vh` for full-screen sections.** Replace with `min-height: 100svh`: `100vh` runs under the mobile browser bars, and `100dvh` resizes the section while they move (Section 3.E).
 - **Complex flexbox percentage math.** Replace with CSS Grid for reliable multi-column structures.
 - **No max-width container.** Add a container constraint (around 1200-1440px) with auto margins so content doesn't stretch edge-to-edge on wide screens.
 - **Cards of equal height forced by flexbox.** Allow variable heights or use masonry when content varies in length.
@@ -139,7 +139,7 @@ Check for these problems and fix them:
 - **Exclamation marks in success messages.** Remove them. Be confident, not loud.
 - **"Oops!" error messages.** Be direct: "Connection failed. Please try again."
 - **Passive voice.** Use active voice: "We couldn't save your changes" instead of "Mistakes were made."
-- **All blog post dates identical.** Randomize dates to appear real.
+- **All blog post dates identical.** Use the real publication dates (CMS, git history); never invent one. In sample content, vary them and label them as mock.
 - **Same avatar image for multiple users.** Use unique assets for every distinct person.
 - **Lorem Ipsum.** Never use placeholder latin text. Write real draft copy.
 - **Title Case On Every Header.** Use sentence case instead.

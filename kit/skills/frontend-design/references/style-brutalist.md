@@ -1,6 +1,8 @@
 # Style: Industrial Brutalist
 
-> Variant of the `frontend-design` skill. Use when the brief calls for raw, terminal/industrial, data-heavy aesthetics.
+> Variant of the `frontend-design` skill. Use when the brief calls for raw, terminal/industrial, data-heavy aesthetics. "Section N" refers to the section map in the skill's `SKILL.md`; the numbered parts below are "part N of this file".
+>
+> **Precedence:** Choosing this variant is the explicit brief for the visual devices this file names: for those it overrides the matching Section 9 bans and pre-flight boxes. It never overrides the contrast minimums (Section 8.B), reduced motion and pause controls (Section 6.B), the em-dash ban (Section 9.G) or the rule that labels and figures carry real data (Sections 4.9 and 9.F).
 
 ## 1. Skill Meta
 
@@ -59,7 +61,7 @@ The color architecture is uncompromising. Gradients, soft drop shadows, and mode
 
 **CRITICAL: Choose ONE substrate palette per project and use it consistently. Never mix light and dark substrates within the same interface.**
 
-**Color mode (Section 6.C):** single mode is part of this variant. The brief or `DESIGN.md` choosing it is the explicit instruction Section 6.C asks for; record the mode in `DESIGN.md`. When the user wants the system scheme followed as well, the other substrate's colors become the second mode under `prefers-color-scheme` (same typography, grid and rules), switched for the whole page, never as sections side by side (Section 4.11).
+**Color mode (Section 6.C):** single mode is part of this variant. The brief or `DESIGN.md` choosing it is the explicit instruction Section 6.C asks for; record the mode in `DESIGN.md` and declare only its scheme, `color-scheme: light` or `dark` (Section 8.A). When the user wants the system scheme followed as well, the other substrate's colors become the second mode under `prefers-color-scheme` (same typography, grid and rules), switched for the whole page, never as sections side by side (Section 4.11).
 
 **Red on text (Section 8.B):** small red text needs 4.5:1. `#E61919` reaches 4.2:1 on `#F4F4F0` and 3.8:1 on `#EAE8E3`, `#FF2A2A` 3.4:1 and 3.1:1, and on the dark substrates `#E61919` reaches only 4.0 to 4.3:1. Use either red for lines, strike-throughs and large text (3:1 is enough there); for small red text use `#C41010` on the light substrates (5.0:1 or more) and `#FF2A2A` on the dark ones (5.0:1 or more).
 

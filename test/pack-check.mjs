@@ -17,12 +17,13 @@ export const packFiles = () => {
   return pkg.files.map((f) => f.path.replace(/\\/g, "/"));
 };
 
+/** What the package may hold. Written here on purpose: read from package.json, it would accept any mistake made there. */
+const ALLOW = ["bin", "src", "kit", "LICENSE", "NOTICE", "README.md", "README.pt-BR.md", "CHANGELOG.md", "package.json"];
+
 export const checkPack = (files) => {
-  const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
-  const allow = [...pkg.files, "package.json"].map((f) => f.replace(/\/$/, ""));
   const problems = [];
   for (const f of files) {
-    if (!allow.some((a) => f === a || f.startsWith(`${a}/`))) problems.push(`not in allowlist: ${f}`);
+    if (!ALLOW.some((a) => f === a || f.startsWith(`${a}/`))) problems.push(`not in allowlist: ${f}`);
     if (/__pycache__|\.pyc$/.test(f)) problems.push(`python bytecode: ${f}`);
     if (/(^|\/)(desktop\.ini|thumbs\.db|\.ds_store)$/i.test(f)) problems.push(`junk file: ${f}`);
   }
@@ -32,7 +33,16 @@ export const checkPack = (files) => {
   return problems;
 };
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+/** Real paths: through a link or a junction, argv[1] keeps the path of the link and import.meta.url does not. */
+const isMain = () => {
+  try {
+    return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false; // no argv[1], or not a file (node -e)
+  }
+};
+
+if (isMain()) {
   const files = packFiles();
   const problems = checkPack(files);
   console.log(`${files.length} files in package`);

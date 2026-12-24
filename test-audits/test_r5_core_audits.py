@@ -135,9 +135,10 @@ class TestSecurityScan(unittest.TestCase):
 
 class TestGeoChecker(unittest.TestCase):
     def test_c2_unclosed_backtick_is_linear(self):
+        # 26 repetitions: the old regex took over 10 s, so this fails; with 40 it never came back (TAA-04).
         with TempProject() as p:
             page = p.write("app/blog/page.tsx", "export default () => <main><h1>T</h1><h2>a</h2><h2>b</h2>"
-                                                "{'`'}" + "a." * 40 + "</main>\n")
+                                                "{'`'}" + "a." * 26 + "</main>\n")
             started = time.monotonic()
             result = geo.check_page(page, p.root)
         self.assertLess(time.monotonic() - started, 2.0)
@@ -166,7 +167,7 @@ class TestGeoChecker(unittest.TestCase):
 
 class TestLighthouseAndCommandLines(unittest.TestCase):
     def test_a15_the_command_goes_through_the_batch_file_check(self):
-        with mock.patch.object(lighthouse.shutil, "which", return_value="C:/npm/lighthouse.cmd"), \
+        with mock.patch.object(lighthouse, "which", return_value="C:/npm/lighthouse.cmd"), \
                 mock.patch.object(lighthouse, "run_external",
                                   side_effect=lighthouse.UnsafeCommandLine("holds %")) as run:
             code, out = run_main(lighthouse, ["http://localhost:3000/caf%C3%A9"])
@@ -177,7 +178,7 @@ class TestLighthouseAndCommandLines(unittest.TestCase):
         self.assertFalse(hasattr(lighthouse, "windows_command_line"))
 
     def test_missing_cli_prints_one_json_object_with_a_pinned_fix(self):
-        with mock.patch.object(lighthouse.shutil, "which", return_value=None):
+        with mock.patch.object(lighthouse, "which", return_value=None):
             code, out = run_main(lighthouse, ["http://localhost:9"])
         report = json.loads(out)
         self.assertEqual(code, 3)
@@ -333,11 +334,14 @@ class TestSchemaTypesLint(unittest.TestCase):
         with TempProject() as p:
             p.write("src/a.ts", "const v: any = 1;\n")
             p.write("b.py", "def f(x: int) -> int:\n    return x\n")
-            with mock.patch.object(Path, "read_text", side_effect=PermissionError("denied")):
+            denied = PermissionError("denied")  # TAA-01: the TypeScript part reads text, the Python part bytes
+            with mock.patch.object(Path, "read_text", side_effect=denied), \
+                    mock.patch.object(Path, "read_bytes", side_effect=denied):
                 ts = types.check_typescript_coverage(p.root)
                 py = types.check_python_coverage(p.root)
         self.assertEqual(ts["stats"]["any_count"], 0)
         self.assertEqual(py["stats"]["parse_errors"], 0)
+        self.assertEqual((py["files"], py["stats"]["typed_functions"]), (1, 0))  # seen, not counted
 
     def test_m23_hoisted_node_bin_and_project_venv(self):
         with TempProject() as p:

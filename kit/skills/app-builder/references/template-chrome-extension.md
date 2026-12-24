@@ -10,7 +10,7 @@
 | UI | React 19 |
 | Language | TypeScript |
 | Styling | Tailwind CSS v4 |
-| Bundler | Vite + CRXJS (@crxjs/vite-plugin v2) |
+| Bundler | Vite + CRXJS (`@crxjs/vite-plugin`, major 3 as of 2026-12, ESM only) |
 | Storage | Chrome Storage API |
 
 ---
@@ -56,18 +56,26 @@ project-name/
 | storage | Save user data |
 | activeTab | Current tab access |
 | scripting | Inject scripts |
-| host_permissions | Site access |
+
+Site access is not a permission of this list: it goes in `host_permissions`, a separate manifest key
+whose values are URL match patterns (`"https://*.example.com/*"`). Ask for the fewest hosts;
+`activeTab` avoids it when the user starts the action.
 
 ---
 
 ## Setup Steps
 
-1. `npm create vite@<version> <project-name> -- --template react-ts`
+1. `npm create vite@<version> <project-name> -- --template react-ts`, then move it to the project
+   root (`SKILL.md`, Application Root)
 2. Install CRXJS: `npm install -D @crxjs/vite-plugin@<version>`
-3. Add Chrome types: `npm install -D @types/chrome`
-4. Create `manifest.config.ts` with `defineManifest`, wire `crx({ manifest })` in `vite.config.ts`
-5. `npm run dev` (HMR for popup/options/content)
-6. Load in Chrome: `chrome://extensions` → Load unpacked → select `dist/`
+3. Add Chrome types: `npm install -D @types/chrome`, then add `"chrome"` to `compilerOptions.types`
+   in `tsconfig.app.json` (`["vite/client", "chrome"]`): with an explicit `types` list, the package
+   alone leaves `chrome` undefined and `npm run build` fails
+4. Add Tailwind v4: `npm install tailwindcss @tailwindcss/vite`, add `tailwindcss()` to `plugins` in
+   `vite.config.ts`, and start the CSS of each page with `@import "tailwindcss";`
+5. Create `manifest.config.ts` with `defineManifest`, wire `crx({ manifest })` in `vite.config.ts`
+6. `npm run dev` (HMR for popup/options/content)
+7. Load in Chrome: `chrome://extensions` → Load unpacked → select `dist/`
 
 ---
 

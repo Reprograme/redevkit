@@ -1,17 +1,35 @@
 ---
 name: context-compression
-description: Compress long-session context: summarize finished phases, keep decisions and file refs.
+description: "Long-session checkpoints: summarize finished phases, keep decisions, evidence, files."
 ---
 
 # Context Compression — Long Session Management
 
-> Keep sessions productive by compressing completed work while preserving key decisions.
+> Keep bulky output out of the context window, and write summaries that carry finished work into a
+> compacted session, a new session or another agent.
 
 ## Overview
 
-Long sessions (30+ turns) cause context degradation — the AI loses track of earlier work, repeats itself, or forgets decisions. Context compression proactively summarizes completed phases so the context window stays focused on active work.
+Long sessions degrade the context: the agent loses track of earlier work, repeats itself or forgets
+decisions. A summary does not fix that by itself. What the agent writes is one more message in the
+window: nothing it writes removes what is already there.
 
-**Token impact:** replacing verbose tool output with short semantic summaries can recover thousands of tokens in a long session (measure, do not assume).
+| Goal | What does it |
+|---|---|
+| Keep output out of the window | Filter it at the source, or delegate the reading to a subagent that returns a summary (Level 1) |
+| Carry finished work over | A phase summary or checkpoint (Levels 2 and 3), saved in `.redevkit/memory/` or passed on in a brief |
+| Free the window | Only the tool's own compaction, or a new session. Compaction runs by itself near the limit; before that, only the user can start it |
+
+To free the window, save the checkpoint first, then suggest `/compact` to the user (or a new
+session). As a subagent, say it in your return.
+
+{{#claude}}
+`/compact` accepts a focus: propose the whole line, for example
+`/compact keep the decisions and the open middleware failure`. For unrelated work, `/clear`.
+{{/claude}}
+{{#codex}}
+`/compact` summarizes the conversation so far. For unrelated work, `/new`.
+{{/codex}}
 
 ---
 
@@ -19,11 +37,10 @@ Long sessions (30+ turns) cause context degradation — the AI loses track of ea
 
 | Signal | Action |
 |---|---|
-| Session has 20+ turns | Consider proactive compression |
-| Agent repeats earlier suggestions | Context is saturated — compress now |
-| User says "we already discussed this" | Compress immediately |
-| Switching to a new phase of work | Compress the completed phase |
-| Large tool output (500+ lines) | Micro-compact the output |
+| Switching to a new phase of work, or 20+ turns | Write the checkpoint of the completed phase |
+| You repeat an earlier suggestion, or the user says "we already discussed this" | Re-read the spec, `tasks.md` and the last checkpoint; save a new one; suggest `/compact` or a new session |
+| A command may print 500+ lines | Filter it before it runs (`grep -l`, `--quiet`, `tail`, a report file) or delegate it |
+| Returning to the caller, or briefing another agent | Send a summary, never the transcript |
 
 ---
 
@@ -31,7 +48,7 @@ Long sessions (30+ turns) cause context degradation — the AI loses track of ea
 
 ### Level 1: Micro-Compact (Tool Output)
 
-Compress individual tool outputs while retaining semantic content:
+What a subagent returns, or what you pass on, instead of the raw output:
 
 ```text
 ❌ Before (raw grep output — 200 lines, ~4,000 tokens):
@@ -50,7 +67,7 @@ Error handling at jwt.ts:42-55. Secret loaded from env at jwt.ts:8.
 
 ### Level 2: Phase Summary
 
-Replace a completed work phase with a summary:
+What a checkpoint or a brief says about a completed phase:
 
 ```text
 ❌ Before (full research transcript — ~3,000 tokens):
@@ -147,10 +164,11 @@ Include enough detail to resume work without re-reading.
 ## Best Practices
 
 1. **Compress phases, not facts** — Individual decisions should stay, full transcripts should go
-2. **Preserve "why" over "what"** — Why a decision was made matters more than the exact commands run
-3. **Never auto-compress** — Always tell the user "I'm summarizing the completed research phase to keep context focused"
+2. **Preserve the "why"** — Keep the reason behind each decision, not the steps that led to it; verification commands and their results always stay (Step 2)
+3. **Never claim that a summary freed context** — Tell the user where the checkpoint was saved, and
+   that `/compact` or a new session is what frees the window
 4. **Keep file references** — Always preserve file paths and line numbers in summaries
-5. **Checkpoint on phase transitions** — Natural compression point when switching from research to implementation
+5. **Checkpoint on phase transitions** — Natural point when switching from research to implementation
 6. **Persist what must survive the session** — Decisions and progress that matter beyond this
    session go to `.redevkit/memory/` through `{{SKILL:redevkit-memanager}}` (save), not only into a
    chat summary. Feature progress lives in `specs/NNN-short-name/tasks.md`.

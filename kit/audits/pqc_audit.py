@@ -10,11 +10,14 @@ Post-Quantum", December 2026) and a target profile:
   and Go 1.24+. This profile is REDEVKIT's choice for systems outside U.S.
   National Security Systems, not an NSA requirement.
 * ``cnsa2``: the strict CNSA 2.0 profile of the advisory (ML-KEM-1024,
-  ML-DSA-87, LMS/XMSS, AES-256, SHA-384/512).
+  ML-DSA-87, LMS/XMSS, AES-256, SHA-384/512). AES-128 and AES-192, SHA-256,
+  ML-KEM-512, ML-KEM-768, ML-DSA-44, ML-DSA-65 and SLH-DSA are leads only here.
 
 Every finding is a LEAD to confirm in context (what the call does, its
 parameters, the data it protects, its exposure), never a verdict. Comments are
-removed before matching; Markdown and plain-text documents are not read;
+removed before matching, and so is what a configuration switches off (``!RC4``
+in a cipher list, ``SSLProtocol all -TLSv1``, ``OP_NO_TLSv1``,
+``jdk.tls.disabledAlgorithms``); Markdown and plain-text documents are not read;
 lockfiles are listed, not matched (their hashes are noise). Test files are
 scanned and marked ``context: test``: they are inventory, never a reason to
 fail ``--fail-on``.
@@ -35,18 +38,20 @@ a finding exists outside test files, 2 usage error, 3 nothing to scan.
 from __future__ import annotations
 
 import argparse
+import ast
+import configparser
 import json
 import os
 import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Sequence, Tuple
+from typing import Any, Dict, FrozenSet, Iterable, List, NamedTuple, Optional, Sequence, Tuple
 
 sys.dont_write_bytecode = True  # importing the shared helpers must not leave __pycache__ behind
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-from audit_common import add_exclusion_arguments, path_filter_from_args, read_text  # noqa: E402
+from audit_common import add_exclusion_arguments, is_requirements_file, path_filter_from_args, read_text  # noqa: E402
 from security_scan import code_views  # noqa: E402  (comment stripping shared with the security scan)
 
 
@@ -87,8 +92,10 @@ CODE_SUFFIXES = C_FAMILY_SUFFIXES | {".py", ".php", ".rb"}
 CONFIG_SUFFIXES = frozenset({
     ".json", ".yaml", ".yml", ".toml", ".ini", ".conf", ".cnf", ".cfg", ".properties", ".xml",
     ".tf", ".hcl", ".sh", ".bash", ".zsh", ".ps1", ".psm1", ".bat", ".cmd", ".gradle",
+    ".csproj", ".fsproj", ".vbproj",
 })
 CONFIG_NAMES = frozenset({
+    "Directory.Packages.props", "packages.config",
     "Dockerfile", "Containerfile", "Caddyfile", "Jenkinsfile", "sshd_config", "ssh_config",
     "Makefile", "Procfile",
 })
@@ -102,7 +109,9 @@ TRUST_SUFFIXES = frozenset({
     ".p12", ".pfx", ".jks", ".keystore", ".bks",
 })
 KEYSTORE_SUFFIXES = frozenset({".p12", ".pfx", ".jks", ".keystore", ".bks"})
-SSH_KEY_NAME = re.compile(r"^id_(?:rsa|dsa|ecdsa|ed25519)(?:\.pub)?$")
+SSH_KEY_NAME = re.compile(r"^id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?(?:\.pub)?$")  # the names ssh-keygen gives
+# A copy of one (id_rsa_old, id_rsa.bak, id_ed25519-work): a private key when its header says so. Not id_rsa.py.
+SSH_KEY_COPY = re.compile(r"^id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?(?:[_-][\w-]+|\.(?:old|bak|orig|backup))(?:\.pub)?$")
 PEM_LABEL = re.compile(rb"-----BEGIN ([A-Z0-9 ]{3,40})-----")
 PEM_READ_BYTES = 64 * 1024  # enough for a certificate chain followed by its key; only the labels are kept
 TEST_DIRS = frozenset({"test", "tests", "__tests__", "spec", "testdata", "fixtures", "e2e", "test-audits"})
@@ -115,7 +124,7 @@ def file_kind(path: Path) -> Optional[str]:
     suffix = path.suffix.lower()
     if name in LOCKFILES:
         return "lockfile"
-    if suffix in TRUST_SUFFIXES or SSH_KEY_NAME.match(name):
+    if suffix in TRUST_SUFFIXES or SSH_KEY_NAME.match(name) or SSH_KEY_COPY.match(name):
         return "trust"
     if suffix in DOC_SUFFIXES:
         return "doc"
@@ -133,19 +142,125 @@ def is_test_path(rel: str) -> bool:
     return any(part.lower() in TEST_DIRS for part in parts[:-1]) or bool(TEST_NAME.search(parts[-1]))
 
 
-def strip_config_comments(text: str) -> str:
-    """Blank whole-line comments (``#``, ``;``, ``//``) of configuration and scripts, keeping line numbers."""
+def _blank(match: "re.Match[str]") -> str:
+    """The matched text as spaces: line numbers and columns stay."""
+    return re.sub(r"[^\r\n]", " ", match.group(0))
+
+
+XML_SUFFIXES = frozenset({".xml", ".csproj", ".fsproj", ".vbproj", ".props"})
+XML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+POWERSHELL_COMMENT = re.compile(r"<#.*?#>", re.DOTALL)
+# What starts a comment after white space on a line that holds a value; "#" for a suffix not listed.
+END_OF_LINE_COMMENTS: Dict[str, Tuple[str, ...]] = {
+    ".tf": ("#", "//"), ".hcl": ("#", "//"), ".json": ("//",), ".ini": ("#", ";"),
+    ".properties": (), ".bat": (), ".cmd": (), **{suffix: () for suffix in XML_SUFFIXES},
+}
+
+
+def _without_end_comment(line: str, markers: Sequence[str]) -> str:
+    """``line`` up to the first marker that follows white space and is outside quotes."""
+    if not any(marker in line for marker in markers):
+        return line
+    index = 0
+    while index < len(line):
+        char = line[index]
+        if char == "\\":
+            index += 2
+            continue
+        if char in "\"'":
+            end = line.find(char, index + 1)
+            index = end + 1 if end != -1 else index + 1  # a lone quote is an apostrophe
+            continue
+        if index and line[index - 1].isspace() and line.startswith(tuple(markers), index):
+            return line[:index]
+        index += 1
+    return line
+
+
+def strip_config_comments(text: str, path: Path) -> str:
+    """Blank the comments of configuration and scripts, keeping line numbers.
+
+    Whole-line comments (``#``, ``;``, ``//``, ``REM``) in every file, ``<!-- -->`` in XML,
+    ``<# #>`` in PowerShell, and the end-of-line comments of ``END_OF_LINE_COMMENTS``.
+    """
+    suffix = path.suffix.lower()
+    if suffix in XML_SUFFIXES:
+        text = XML_COMMENT.sub(_blank, text)
+    elif suffix in {".ps1", ".psm1"}:
+        text = POWERSHELL_COMMENT.sub(_blank, text)
+    markers = END_OF_LINE_COMMENTS.get(suffix, ("#",))
     out = []
-    for line in text.splitlines():
+    for line in text.split("\n"):  # "\n" only, the break every line number counts: not a form feed or U+2028
         stripped = line.lstrip()
-        out.append("" if stripped.startswith(("#", ";", "//", "REM ", "rem ")) else line)
+        out.append("" if stripped.startswith(("#", ";", "//", "REM ", "rem ")) else _without_end_comment(line, markers))
     return "\n".join(out)
 
 
 def without_comments(text: str, path: Path, kind: str) -> str:
-    if kind == "code":
+    if kind == "code" or path.suffix.lower() == ".gradle":  # Groovy, commented like Java
         return code_views(text, path.suffix)[0]
-    return strip_config_comments(text)
+    return strip_config_comments(text, path)
+
+
+# --------------------------------------------------------------------------
+# What a configuration switches off is not in use
+# --------------------------------------------------------------------------
+
+_APACHE_PROTOCOLS = re.compile(r"\bSSL(?:Proxy)?Protocol(?:(?:[ \t]|\\\r?\n)+[+-]?[\w.]+)+", re.IGNORECASE)
+# The value of a deny list (JDK ``jdk.tls.disabledAlgorithms`` and friends, Postfix ``*_exclude_ciphers``):
+# a -D option, a quoted string (``setProperty(name, "...")``, JSON, XML) or a plain list. A call that edits
+# the list (``.replace("TLSv1, ", "")``, ``sed``) may switch a protocol on, so it does not match.
+_DENY_LIST = re.compile(
+    r"(?<=[\"'])-D[\w.]*disabledAlgorithms=(?:(?![ \t]-)[^\"'\r\n])*|-D[\w.]*disabledAlgorithms=[^\s\"']*|"
+    r"(?:disabledAlgorithms|exclude_ciphers)(?:"
+    r"[\"']?\s*(?:[=:,]|value\s*=)\s*(?:\w+\.getProperty\([^()\r\n]*\)\s*\+\s*)?"
+    r"(?:\"[^\"\r\n]*\"(?:\s*\+\s*\"[^\"\r\n]*\")*|'[^'\r\n]*')|"
+    r"[ \t]*[=:](?:[ \t]|\\\r?\n)*[A-Za-z0-9](?:(?![ \t]-)[\w.,*+&/ \t-]|[<>=!]=?(?=[ \t]*\d)|\\\r?\n)*)")
+# OpenSSH: a list that starts with "-" is removed, as a whole, from the default set.
+_SSH_REMOVED = re.compile(
+    r"\b(?:Ciphers|MACs|KexAlgorithms|\w*KeyAlgorithms|\w*AcceptedAlgorithms|\w*KeyTypes|CASignatureAlgorithms)"
+    r"(?:[ \t]+|[ \t]*=[ \t]*)[\"']?-[\w@.,*?-]+", re.IGNORECASE)
+_END = r"(?=[\s:;,\"'\\]|$)"
+# One element of a cipher or protocol list that starts with "!" or "-" (OpenSSL cipher strings, Apache,
+# Postfix). The sign must open the element: "-" also joins the parts of a name (ECDHE-RSA-RC4-SHA) and
+# opens a command option (openssl dgst -sha1). ``${VAR:-RC4}`` is a shell default, so RC4 is in use.
+_OFF_ELEMENT = re.compile(
+    r"(?P<default>\$\{\w+:-)|"
+    r"(?:(?<=[\s:,=\"'])|^)![\w+.@*-]+" + _END + r"|"
+    r"(?<=:)-[\w+.@*][\w+.@*-]*" + _END + r"|"
+    r"(?:(?<=[\s,=\"'])|^)-(?:TLSv1(?:[._][0-3])?|SSLv[23])" + _END, re.MULTILINE)
+_CIPHER_DIRECTIVE = re.compile(r"\b(?:ssl_ciphers|SSL(?:Proxy)?CipherSuite|CipherString|\w*cipherlist)\b|\bciphers[\"']?\s*[:=]", re.IGNORECASE)
+_REMOVED_CIPHER = re.compile(r"(?<=[\s,=\"'])-[\w+.@*][\w+.@*-]*" + _END)
+_NO_PROTOCOL = re.compile(r"\b\w*NO_(?:TLSv1(?:_[0-3])?|SSLv[23])\b")  # OP_NO_TLSv1, SSL_OP_NO_TLSv1_1
+# protocols &= ~SecurityProtocolType.Ssl3, ~(SslProtocols.Tls | SslProtocols.Tls11)
+_DOTNET_CLEARED = re.compile(r"~\s*(?:\([^()\n]{0,200}\)|(?:\w+\.)*(?:SecurityProtocolType|SslProtocols)\.\w+)")
+_FLAG_CLEARED = re.compile(r"~|clear_options", re.IGNORECASE)  # options &= ~OP_NO_TLSv1 switches TLS 1.0 on
+
+
+def _apache_protocols(match: "re.Match[str]") -> str:
+    """The directive without what it removes; ``all`` stays while it still turns TLS 1.0 or 1.1 on."""
+    old = set()
+    for token in re.findall(r"[+-]?[\w.]+", match.group(0))[1:]:
+        names = {"tlsv1", "tlsv1.1"} if token.lstrip("+-").lower() == "all" else {token.lstrip("+-").lower()}
+        old = old - names if token.startswith("-") else old | (names & {"tlsv1", "tlsv1.1"})
+    return re.sub(r"(?<=\s)(?:-[\w.]+" + ("" if old else r"|\+?all\b") + ")", _blank, match.group(0), flags=re.IGNORECASE)
+
+
+def without_disabled(text: str) -> str:
+    """``text`` with the algorithms and protocols it switches off blanked, keeping line numbers."""
+    text = _APACHE_PROTOCOLS.sub(_apache_protocols, text)
+    text = _DENY_LIST.sub(_blank, text)
+    text = _DOTNET_CLEARED.sub(lambda match: _blank(match) if "Protocol" in match.group(0) else match.group(0), text)
+    text = _SSH_REMOVED.sub(_blank, text)
+    text = _OFF_ELEMENT.sub(lambda match: match.group(0) if match.group("default") else _blank(match), text)
+    lines = text.split("\n")
+    for index, line in enumerate(lines):
+        if _CIPHER_DIRECTIVE.search(line) and "openssl " not in line:
+            line = _REMOVED_CIPHER.sub(_blank, line)
+        if "NO_" in line and not _FLAG_CLEARED.search(line):
+            line = _NO_PROTOCOL.sub(_blank, line)
+        lines[index] = line
+    return "\n".join(lines)
 
 
 # --------------------------------------------------------------------------
@@ -177,16 +292,33 @@ GROUP_OK = {
     "commercial": _re(r"MLKEM|ML-KEM|ML_KEM|\bauto\b", I),
     "cnsa2": _re(r"MLKEM1024|ML-KEM-1024|ML_KEM_1024", I),
 }
+# The classical curve next to a hybrid group on the same line is its recorded fallback.
+HYBRID_BESIDE = {"commercial": _re(r"ML[-_]?KEM", I), "cnsa2": GROUP_OK["cnsa2"]}
+# HMAC is no finding (post-quantum.md, section 2); LMS and XMSS are approved with SHA-256.
+SHA256_OK = _re(r"hmac|\bLMS|\bHSS\b|\bXMSS", I)
 
+# A gap between two words is at most 200 characters: farther apart (a minified bundle) they are not one
+# call, and an open gap makes the search quadratic on a long line.
 RULES: Tuple[Rule, ...] = (
     # --- Action 1: algorithm inventory ---
     Rule("PQ101", 1, "vulnerability", "RSA key of 512 or 1024 bits (broken without a quantum computer)",
-         _re(r"\bRSA\b.*\b(?:512|1024)\b|rsa:(?:512|1024)\b|key_size\s*=\s*(?:512|1024)\b|"
-             r"modulusLength\s*:\s*(?:512|1024)\b|GenerateKey\([^)]*\b(?:512|1024)\s*\)", I),
+         # The number must be the size of the key: 512 is also a hash and the bytes of an RSA-4096 signature,
+         # and 1024 the size of a buffer.
+         _re(r"\bRSA[-_ ]?(?:512|1024)\b|\bRSA[\"']?\s*,\s*(?:512|1024)\b|\bRSA\b[^;\n]{0,40}?\b1024[- ]?bits?\b|"
+             r"\bRSA(?:::|\.)(?:new|generate|create(?:Key)?)\s*[( ]\s*(?:512|1024)\b|"
+             r"\brsa\.(?:generate_private_key|newkeys)\([^()]{0,200}\b(?:512|1024)\b|\bRSA_generate_key(?:_ex)?\([^()]{0,200}\b(?:512|1024)\b|"
+             r"\bRSA\b.{0,200}\.initialize\(\s*(?:512|1024)\b|rsa_keygen_bits\b[\"']?\s*[:=,(]?\s*(?:\w+\s*,\s*)?(?:512|1024)\b|"
+             r"\bRSA\b.{0,200}\b(?:key[_ -]?(?:size|length|bits)|modulus(?:_?length|_?bits)?)\b[\"']?\s*[:=,(]?\s*(?:512|1024)\b(?!\s*/)|"
+             r"\bRSA\b[^;\n]{0,40}?\b(?:size|bits)\b[\"']?\s*[:=]\s*(?:512|1024)\b|"
+             r"\bssh-keygen\b(?=.{0,200}\brsa\b).{0,200}-b\s*(?:512|1024)\b|"
+             r"rsa:(?:512|1024)\b|key_size\s*=\s*(?:512|1024)\b|rsa_bits\s*=\s*(?:512|1024)\b|"
+             r"modulusLength\s*:\s*(?:512|1024)\b|GenerateKey\([^)]{0,200}\b(?:512|1024)\s*\)|"
+             r"\bgenrsa\b.{0,200}\b(?:512|1024)\b|RSACryptoServiceProvider\(\s*(?:512|1024)\b", I),
          {"commercial": "critical", "cnsa2": "critical"}),
     Rule("PQ102", 1, "vulnerability", "RSA-2048 (quantum-vulnerable; below the CNSA 1.0 minimum of 3072)",
-         _re(r"\bRSA\b.*\b2048\b|rsa:2048\b|key_size\s*=\s*2048\b|modulusLength\s*:\s*2048\b|"
-             r"GenerateKey\([^)]*\b2048\s*\)", I),
+         _re(r"\bRSA[-_ ]?2048\b|\bRSA\b.{0,200}\b2048\b|rsa:2048\b|key_size\s*=\s*2048\b|rsa_bits\s*=\s*2048\b|"
+             r"modulusLength\s*:\s*2048\b|GenerateKey\([^)]{0,200}\b2048\s*\)|\bgenrsa\b.{0,200}\b2048\b|"
+             r"RSACryptoServiceProvider\(\s*2048\b", I),
          {"commercial": "medium", "cnsa2": "high"}),
     Rule("PQ103", 1, "lead", "RSA key generation or RSA primitive (quantum-vulnerable)",
          _re(r"generateKeyPair(?:Sync)?\(\s*['\"]rsa|rsa\.generate_private_key|RSA\.generate\(|"
@@ -194,46 +326,83 @@ RULES: Tuple[Rule, ...] = (
          {"commercial": "medium", "cnsa2": "high"}),
     # (?<![\w-]) keeps ML-DSA and SLH-DSA (post-quantum) and ECDSA out.
     Rule("PQ104", 1, "vulnerability", "DSA signatures",
-         _re(r"(?<![\w-])DSA\b|\bssh-dss\b|DSAPrivateKey"),
+         _re(r"(?<![\w-])DSA\b|\bssh-dss\b|DSAPrivateKey|\bdsa\.(?:generate_private_key|GenerateKey|GenerateParameters)\b|"
+             r"[\"']crypto/dsa[\"']|generateKeyPair(?:Sync)?\(\s*['\"]dsa['\"]|\bdsaparam\b|\bgendsa\b|"
+             r"\bssh-keygen\b.{0,200}-t\s*dsa\b"),
          {"commercial": "high", "cnsa2": "high"}),
     Rule("PQ105", 1, "vulnerability", "EdDSA (Ed25519/Ed448): quantum-vulnerable signature, not in CNSA",
          _re(r"\bEdDSA\b|\b[Ee]d(?:25519|448)\b"),
          {"commercial": "medium", "cnsa2": "high"}),
     # (?!MLKEM) keeps the hybrid groups SecP256r1MLKEM768 and friends out.
     Rule("PQ106", 1, "vulnerability", "Elliptic curve other than P-384/P-521 (quantum-vulnerable)",
-         _re(r"\bP-?(?:224|256)\b|secp(?:224|256)[rk]1(?!MLKEM)|prime256v1|brainpool", I),
+         _re(r"\b(?:nist)?P-?(?:224|256)\b|secp(?:224|256)[rk]1(?!MLKEM)|prime256v1|brainpool", I),
          {"commercial": "medium", "cnsa2": "high"}),
     Rule("PQ107", 1, "lead", "Classical-only X25519/X448 key exchange (fine as a fallback next to a hybrid group)",
          _re(r"(?<![A-Za-z0-9])[Xx](?:25519|448)(?!MLKEM)\b"),
          {"commercial": "info", "cnsa2": "medium"}),
     Rule("PQ108", 1, "vulnerability", "Weak Diffie-Hellman group (below 2048 bits)",
          _re(r"\bmodp(?:768|1024|1536)\b|dh_group(?:1|2|5)\b|diffie-hellman-group1-sha1|"
-             r"DiffieHellman\w*\([^)]*\b(?:512|768|1024)\b|dhparam\b.*\b(?:512|1024)\b", I),
+             r"(?:getDiffieHellman|createDiffieHellmanGroup)\(\s*['\"]modp(?:1|2|5)['\"]|"  # Node: 768, 1024 and 1536 bits
+             r"DiffieHellman\w{0,40}\([^)]{0,200}\b(?:512|768|1024)\b|dhparam\b.{0,200}\b(?:512|1024)\b", I),
          {"commercial": "critical", "cnsa2": "critical"}),
     Rule("PQ109", 1, "vulnerability", "Diffie-Hellman of 2048 bits (below the CNSA 1.0 minimum)",
-         _re(r"\bffdhe2048\b|\bmodp2048\b|dh_group14\b|diffie-hellman-group14", I),
+         _re(r"\bffdhe2048\b|\bmodp(?:2048|14)\b|dh_group14\b|diffie-hellman-group14", I),
          {"commercial": "low", "cnsa2": "high"}),
     Rule("PQ110", 1, "vulnerability", "Pairing-based cryptography (not in CNSA)",
          _re(r"\bBLS12[-_]?381\b|\bBN254\b|\balt_bn128\b|\bbn256\b", I),
          {"commercial": "medium", "cnsa2": "high"}),
     Rule("PQ111", 1, "lead", "MD5 or SHA-1 (critical when it signs or certifies; harmless as a cache key)",
-         _re(r"\bMD5\b|\bmd5\(|\bSHA-?1\b|\bsha1\b|\bssh-rsa\b|\b(?:SHA1|MD5)with\w*", I),
+         _re(r"\bMD5\b|\bmd5\(|\bSHA-?1\b|\bsha1\b|\bssh-rsa\b|\b(?:SHA1|MD5)with\w*|"
+             r"\bEVP_(?:md5|sha1)\b|\b(?:MD5|SHA1)_Init\b", I),
          {"commercial": "medium", "cnsa2": "medium"}),
     # Single DES only in its API spellings (case-sensitive), so the word "des" in prose never matches.
     Rule("PQ112", 1, "vulnerability", "Obsolete symmetric cipher (DES, 3DES, RC4, Blowfish)",
-         _re(r"\b(?:3DES|DESede|DES-EDE3?|des-ede3?(?:-cbc)?|RC4|ARCFOUR|Blowfish)\b|"
-             r"(?-i:\bDES(?:/|\.new\(|_(?:CBC|ECB)\b|-(?:CBC|ECB)\b)|\bdes-(?:cbc|ecb)\b)", I),
+         # DES-CBC3-SHA is the OpenSSL name of 3DES; TLS_RSA_WITH_3DES_EDE_CBC_SHA the IANA name of the suite.
+         _re(r"\b(?:3DES|DESede|DES-EDE3?|des-ede3?(?:-cbc)?|DES-CBC3|RC4|ARCFOUR|Blowfish)\b|"
+             r"(?<=_WITH_)(?:3DES_EDE|DES(?:40)?|RC4)_|"
+             r"(?-i:\bDES(?:/|\.new\(|_(?:CBC|ECB)\b|-(?:CBC|ECB)\b)|\bdes-(?:cbc|ecb)\b)|"
+             # The same ciphers by the name of a function or a class: PyCryptodome, Go, CryptoJS, Node, .NET, JCA, OpenSSL.
+             r"\bDES3\.new\(|\bARC4\.new\(|\bTripleDES\b|['\"](?:des3|bf-cbc)['\"]|\bdes\.New(?:TripleDES)?Cipher\b|"
+             r"\bCryptoJS\.(?:DES|TripleDES|RC4)\b|\bEVP_(?:des_\w+|rc4\w*|rc2_\w+|bf_\w+)\b|"
+             r"\b(?:DES|RC4|RC2|BF)_(?:set_key|ecb_encrypt|cbc_encrypt|encrypt)\w*\(|"
+             r"\b(?:DES|RC2|TripleDES)CryptoServiceProvider\b", I),
          {"commercial": "critical", "cnsa2": "critical"}),
-    Rule("PQ113", 1, "vulnerability", "AES-128 (CNSA 2.0 requires AES-256)",
-         _re(r"\baes-?128|\bAES_128\b|\baes128\b", I),
+    Rule("PQ113", 1, "vulnerability", "AES-128 or AES-192 (CNSA 2.0 requires AES-256)",
+         _re(r"(?<![A-Za-z0-9])aes[-_ ]?(?:128|192)(?!\d)", I),
          {"cnsa2": "low"}),
     Rule("PQ114", 1, "lead", "Pre-standard name (Kyber/Dilithium): move to ML-KEM/ML-DSA (FIPS 203/204)",
          _re(r"\bKyber\d*|X25519Kyber768Draft00|\bDilithium\d*", I),
          {"commercial": "medium", "cnsa2": "medium"}),
+    # The advisory accepts P-384, P-521 and RSA of 3072 bits or more as an interim step, so this is
+    # inventory, not a problem. Reported only on a line no rule of CLASSICAL_RULES already covers.
+    Rule("PQ116", 1, "lead", "Other classical public-key cryptography, such as P-384, P-521 or RSA of 3072 bits or more "
+         "(quantum-vulnerable: inventory; confirm the use and the size)",
+         _re(r"\b(?:nist)?P-?(?:384|521)\b|secp(?:384|521)r1(?!MLKEM)|\bECDSA\b|\bECDH\b|withECDSA|"
+             r"\bECDsa(?:Cng|OpenSsl)\b|\bECDiffieHellman|createECDH\(|generateKeyPair(?:Sync)?\(\s*['\"]ec['\"]|"
+             r"getInstance\(\s*\"(?:EC|RSA)\b|\bRSA(?:CryptoServiceProvider|Cng|OpenSsl)\b|\bRSA\.Create\(|"
+             r"\bRSA-(?:OAEP|PSS)\b|\bRSASSA-PKCS1|\brsa-sha2-(?:256|512)\b|\bRSA[-_: ]?(?:3072|4096|7680|8192)\b|"
+             r"\brsa_bits\b|\bgenrsa\b|\bgenpkey\b.{0,200}\b(?:RSA|EC)\b|\becparam\b|"
+             r"\bssh-keygen\b.{0,200}\brsa\b", I),
+         {"commercial": "info", "cnsa2": "low"},
+         skip_if=HYBRID_BESIDE),
+    Rule("PQ117", 1, "vulnerability", "Post-quantum algorithm outside CNSA 2.0 (ML-KEM-512, ML-DSA-44, ML-DSA-65, SLH-DSA): "
+         "use ML-KEM-1024 or ML-DSA-87",
+         _re(r"ML[-_]?KEM[-_]?512(?!\d)|ML[-_]?DSA[-_]?(?:44|65)(?!\d)|(?<![A-Za-z0-9])SLH[-_]?DSA", I),
+         {"cnsa2": "medium"}),
+    # An image digest or an integrity value (sha256:<hex>, sha256-<base64>) is an identifier.
+    Rule("PQ118", 1, "lead", "SHA-224 or SHA-256 (CNSA 2.0 requires SHA-384 or SHA-512; HMAC-SHA256 needs no task)",
+         _re(r"(?:\b|\bEVP_)SHA(?:2-|[-_])?(?:224|256)(?:with\w+)?\b(?!/192)(?![:-][A-Za-z0-9+/=]{32})", I),
+         {"cnsa2": "low"},
+         skip_if={"cnsa2": SHA256_OK}),
     # --- Action 2: TLS ---
+    # What the line switches off (-TLSv1, OP_NO_TLSv1, disabledAlgorithms) was blanked by without_disabled.
     Rule("PQ201", 2, "vulnerability", "TLS 1.0/1.1 or SSL (obsolete, RFC 8996)",
          _re(r"TLSv1(?![.\d_])|TLSv1\.[01]\b|TLSv1_[01]\b|TLS1_[01]_VERSION|\bSSLv[23]\b|"
-             r"PROTOCOL_TLSv1(?:_1)?\b|VersionTLS1[01]\b"),
+             # Node secureProtocol, OpenSSL and Python names. SSLv23 is the flexible one: it negotiates TLS 1.3 too.
+             r"\b(?:TLSv1(?:_1)?|SSLv[23])_(?:(?:client|server)_)?method\b|PROTOCOL_SSLv[23]\b|"
+             r"PROTOCOL_TLSv1(?:_1)?\b|VersionTLS1[01]\b|(?i:\bSSL(?:Proxy)?Protocol\s+\+?all\b)|"
+             r"\bSecurityProtocolType\.(?:Ssl3|Tls|Tls11)\b|\bSslProtocols\.(?:Ssl[23]|Tls|Tls11)\b|"
+             r"--tlsv1(?:\.[01])?(?![.\w])"),  # curl: this version or later
          {"commercial": "critical", "cnsa2": "critical"}),
     Rule("PQ202", 2, "lead", "TLS 1.2 enabled (no post-quantum key exchange in TLS 1.2)",
          _re(r"TLSv1\.2|TLSv1_2|VersionTLS12|TLS1_2_VERSION"),
@@ -244,7 +413,7 @@ RULES: Tuple[Rule, ...] = (
          {"commercial": "medium", "cnsa2": "high"},
          skip_if=GROUP_OK, skip_window=5),
     Rule("PQ204", 2, "lead", "Hybrid group outside CNSA 2.0 (ML-KEM-768 or an X25519 hybrid): use SecP384r1MLKEM1024",
-         _re(r"X25519MLKEM768|SecP256r1MLKEM768|MLKEM768X25519|ML-?KEM-?768", I),
+         _re(r"X25519MLKEM768|SecP256r1MLKEM768|MLKEM768X25519|ML[-_]?KEM[-_]?768", I),
          {"cnsa2": "medium"}),
     # --- Action 3: CAs and roots of trust ---
     Rule("PQ301", 3, "lead", "Certificate authority, issuer or trust bundle",
@@ -257,12 +426,14 @@ RULES: Tuple[Rule, ...] = (
          {"commercial": "medium", "cnsa2": "high"}),
     Rule("PQ402", 4, "lead", "Code or artifact signing step",
          _re(r"\bcosign\b|sigstore|gpg\s+(?:--\S+\s+)*--(?:detach-)?sign|\bsigntool\b|\bjarsigner\b|"
-             r"\bcodesign\b|\bminisign\b|notation\s+sign|npm\s+publish\s+[^\n]*--provenance", I),
+             r"\bcodesign\b|\bminisign\b|notation\s+sign|npm\s+publish\s+[^\n]{0,200}--provenance", I),
          {"commercial": "info", "cnsa2": "info"}),
 )
 
+CLASSICAL_RULES = frozenset({"PQ101", "PQ102", "PQ103", "PQ106", "PQ401"})  # more precise than PQ116
+
 PQC_PRESENT = _re(
-    r"\b(?:ML-?KEM(?:-?(?:512|768|1024))?|ML-?DSA(?:-?(?:44|65|87))?|SLH-?DSA|X25519MLKEM768|"
+    r"\b(?:ML[-_]?KEM(?:[-_]?(?:512|768|1024))?|ML[-_]?DSA(?:[-_]?(?:44|65|87))?|SLH[-_]?DSA|X25519MLKEM768|"
     r"SecP256r1MLKEM768|SecP384r1MLKEM1024|X448MLKEM1024|MLKEM768X25519|MLKEM(?:512|768|1024)|"
     r"XMSS|HSS[-_]?LMS|LMS_SHA256)\b", I)
 
@@ -270,60 +441,63 @@ PQC_PRESENT = _re(
 # Dependencies and runtimes (action 5)
 # --------------------------------------------------------------------------
 
-# library name -> (note, provides post-quantum algorithms)
-CRYPTO_LIBRARIES: Dict[str, Tuple[str, bool]] = {
+ECOSYSTEMS = ("npm", "pypi", "go", "cargo", "jvm", "gem", "composer", "nuget")
+# library name -> (note, provides post-quantum algorithms, ecosystems where the name is this library)
+CRYPTO_LIBRARIES: Dict[str, Tuple[str, bool, FrozenSet[str]]] = {
     # JavaScript / TypeScript
-    "node-forge": ("RSA/ECC toolkit, classical algorithms only", False),
-    "elliptic": ("ECC only", False),
-    "jsrsasign": ("RSA/ECDSA and JWS, classical only", False),
-    "node-rsa": ("RSA only", False),
-    "tweetnacl": ("X25519/Ed25519, classical only", False),
-    "crypto-js": ("symmetric ciphers and hashes, includes DES/RC4", False),
-    "jsonwebtoken": ("JWT: check the algorithms it signs with", False),
-    "jose": ("JOSE: check the algorithms it signs with", False),
-    "openpgp": ("OpenPGP: check the key algorithms", False),
-    "@noble/curves": ("ECC only", False),
-    "@noble/post-quantum": ("ML-KEM/ML-DSA/SLH-DSA", True),
+    "node-forge": ("RSA/ECC toolkit, classical algorithms only", False, frozenset({"npm"})),
+    "elliptic": ("ECC only", False, frozenset({"npm"})),
+    "jsrsasign": ("RSA/ECDSA and JWS, classical only", False, frozenset({"npm"})),
+    "node-rsa": ("RSA only", False, frozenset({"npm"})),
+    "tweetnacl": ("X25519/Ed25519, classical only", False, frozenset({"npm"})),
+    "crypto-js": ("symmetric ciphers and hashes, includes DES/RC4", False, frozenset({"npm"})),
+    "jsonwebtoken": ("JWT: check the algorithms it signs with", False, frozenset({"npm", "cargo"})),
+    "jose": ("JOSE: check the algorithms it signs with", False, frozenset({"npm", "pypi", "cargo"})),
+    "openpgp": ("OpenPGP: check the key algorithms", False, frozenset({"npm"})),
+    "@noble/curves": ("ECC only", False, frozenset({"npm"})),
+    "@noble/post-quantum": ("ML-KEM/ML-DSA/SLH-DSA", True, frozenset({"npm"})),
     # Python
-    "cryptography": ("pyca/cryptography: ML-KEM/ML-DSA depend on the OpenSSL it links", False),
-    "pycryptodome": ("classical algorithms", False),
-    "pycryptodomex": ("classical algorithms", False),
-    "pycrypto": ("UNMAINTAINED since 2013: replace", False),
-    "pyopenssl": ("OpenSSL bindings: PQC depends on the OpenSSL version", False),
-    "rsa": ("pure-Python RSA", False),
-    "ecdsa": ("pure-Python ECDSA", False),
-    "pyjwt": ("JWT: check the algorithms it signs with", False),
-    "python-jose": ("JOSE: check the algorithms it signs with", False),
-    "paramiko": ("SSH: check the host key and kex algorithms", False),
-    "pynacl": ("X25519/Ed25519, classical only", False),
-    "liboqs-python": ("Open Quantum Safe bindings", True),
-    "oqs": ("Open Quantum Safe bindings", True),
+    "cryptography": ("pyca/cryptography: ML-KEM/ML-DSA depend on the OpenSSL it links", False, frozenset({"pypi"})),
+    "pycryptodome": ("classical algorithms", False, frozenset({"pypi"})),
+    "pycryptodomex": ("classical algorithms", False, frozenset({"pypi"})),
+    "pycrypto": ("UNMAINTAINED since 2013: replace", False, frozenset({"pypi"})),
+    "pyopenssl": ("OpenSSL bindings: PQC depends on the OpenSSL version", False, frozenset({"pypi"})),
+    "rsa": ("RSA only", False, frozenset({"pypi", "npm", "cargo"})),
+    "ecdsa": ("ECDSA only", False, frozenset({"pypi", "npm", "cargo"})),
+    "pyjwt": ("JWT: check the algorithms it signs with", False, frozenset({"pypi"})),
+    "python-jose": ("JOSE: check the algorithms it signs with", False, frozenset({"pypi"})),
+    "paramiko": ("SSH: check the host key and kex algorithms", False, frozenset({"pypi"})),
+    "pynacl": ("X25519/Ed25519, classical only", False, frozenset({"pypi"})),
+    "liboqs-python": ("Open Quantum Safe bindings", True, frozenset({"pypi"})),
+    "oqs": ("Open Quantum Safe bindings", True, frozenset({"pypi", "cargo"})),
     # Go
-    "golang.org/x/crypto": ("Go extended crypto: check the algorithms used", False),
-    "github.com/cloudflare/circl": ("includes ML-KEM/ML-DSA", True),
-    "github.com/golang-jwt/jwt": ("JWT: check the algorithms it signs with", False),
+    "golang.org/x/crypto": ("Go extended crypto: check the algorithms used", False, frozenset({"go"})),
+    "github.com/cloudflare/circl": ("includes ML-KEM/ML-DSA", True, frozenset({"go"})),
+    "github.com/golang-jwt/jwt": ("JWT: check the algorithms it signs with", False, frozenset({"go"})),
     # Rust
-    "ring": ("classical algorithms", False),
-    "rustls": ("TLS: hybrid ML-KEM depends on the version and crypto provider", False),
-    "ed25519-dalek": ("Ed25519, classical only", False),
-    "x25519-dalek": ("X25519, classical only", False),
-    "p256": ("P-256, classical only", False),
-    "ml-kem": ("ML-KEM", True),
-    "ml-dsa": ("ML-DSA", True),
-    "pqcrypto": ("post-quantum algorithms", True),
+    "ring": ("classical algorithms", False, frozenset({"cargo"})),
+    "rustls": ("TLS: hybrid ML-KEM depends on the version and crypto provider", False, frozenset({"cargo"})),
+    "ed25519-dalek": ("Ed25519, classical only", False, frozenset({"cargo"})),
+    "x25519-dalek": ("X25519, classical only", False, frozenset({"cargo"})),
+    "p256": ("P-256, classical only", False, frozenset({"cargo"})),
+    "ml-kem": ("ML-KEM", True, frozenset({"cargo"})),
+    "ml-dsa": ("ML-DSA", True, frozenset({"cargo"})),
+    "pqcrypto": ("post-quantum algorithms", True, frozenset({"pypi", "cargo"})),
     # JVM
-    "bcprov": ("Bouncy Castle: recent versions include ML-KEM/ML-DSA", False),
-    "bcpkix": ("Bouncy Castle PKIX", False),
-    "jjwt": ("JWT: check the algorithms it signs with", False),
-    "nimbus-jose-jwt": ("JOSE: check the algorithms it signs with", False),
+    "bcprov": ("Bouncy Castle: recent versions include ML-KEM/ML-DSA", False, frozenset({"jvm"})),
+    "bcpkix": ("Bouncy Castle PKIX", False, frozenset({"jvm"})),
+    "jjwt": ("JWT: check the algorithms it signs with", False, frozenset({"jvm"})),
+    "nimbus-jose-jwt": ("JOSE: check the algorithms it signs with", False, frozenset({"jvm"})),
     # Ruby, PHP, .NET
-    "rbnacl": ("X25519/Ed25519, classical only", False),
-    "phpseclib": ("classical algorithms", False),
-    "firebase/php-jwt": ("JWT: check the algorithms it signs with", False),
-    "BouncyCastle.Cryptography": ("Bouncy Castle .NET: recent versions include ML-KEM/ML-DSA", False),
-    "System.IdentityModel.Tokens.Jwt": ("JWT: check the algorithms it signs with", False),
+    "rbnacl": ("X25519/Ed25519, classical only", False, frozenset({"gem"})),
+    "phpseclib/phpseclib": ("classical algorithms", False, frozenset({"composer"})),
+    "firebase/php-jwt": ("JWT: check the algorithms it signs with", False, frozenset({"composer"})),
+    "BouncyCastle.Cryptography": ("Bouncy Castle .NET: recent versions include ML-KEM/ML-DSA", False, frozenset({"nuget"})),
+    "System.IdentityModel.Tokens.Jwt": ("JWT: check the algorithms it signs with", False, frozenset({"nuget"})),
 }
 UNMAINTAINED = {"pycrypto"}
+# Artifact families: bcprov-jdk18on, bcprov-lts8on, bcpkix-jdk18on, jjwt-api, jjwt-impl.
+JVM_FAMILIES = frozenset({"bcprov", "bcpkix", "jjwt"})
 TEXT_MANIFESTS = frozenset({
     "requirements.txt", "requirements.in", "requirements-dev.txt", "pyproject.toml", "Pipfile",
     "setup.cfg", "setup.py", "go.mod", "Cargo.toml", "pom.xml", "build.gradle", "build.gradle.kts",
@@ -333,16 +507,109 @@ JSON_MANIFESTS = {
     "package.json": ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies"),
     "composer.json": ("require", "require-dev"),
 }
+DOTNET_PROJECTS = frozenset({".csproj", ".fsproj", ".vbproj"})
+DOTNET_MANIFESTS = frozenset({"Directory.Packages.props", "packages.config"})
+DOTNET_PACKAGE = re.compile(
+    r"<(?:(?:Global)?PackageReference|PackageVersion)\b[^>]*?\s(?:Include|Update)\s*=\s*[\"']([^\"']+)|"
+    r"<package\b[^>]*?\sid\s*=\s*[\"']([^\"']+)")
+MAVEN_ARTIFACT = re.compile(r"<artifactId>\s*([^<\s]+)\s*</artifactId>")
+TOML_TABLE = re.compile(r"^\[+([^\]]+)\]+\s*$")
+TOML_KEY = re.compile(r"^((?:[\w.-]|\"[^\"]*\"|'[^']*')+)\s*=")
+TOML_STRING = re.compile(r"\"[^\"]*\"|'[^']*'")
+SETUP_REQUIRE_KEYS = ("install_requires", "setup_requires", "tests_require")
 GO_VERSION = re.compile(r"^go\s+(\d+)\.(\d+)", re.MULTILINE)
 FROM_IMAGE = re.compile(r"^\s*FROM\s+(?:--\S+\s+)*(\S+)", re.MULTILINE | re.IGNORECASE)
 RUNTIME_IMAGES = ("node", "python", "golang", "openjdk", "eclipse-temurin", "amazoncorretto", "nginx", "httpd", "caddy", "haproxy", "envoy")
 
 
 def _library_pattern(name: str) -> "re.Pattern[str]":
-    return re.compile(r"(?<![\w./@-])" + re.escape(name) + r"(?![\w-])", re.IGNORECASE)
+    family = r"(?:-[\w.]+)*" if name in JVM_FAMILIES else ""
+    return re.compile(r"(?<![\w./@-])" + re.escape(name) + family + r"(?![\w-])", re.IGNORECASE)
 
 
 LIBRARY_PATTERNS = {name: _library_pattern(name) for name in CRYPTO_LIBRARIES}
+
+
+def is_manifest(path: Path) -> bool:
+    return (path.name in TEXT_MANIFESTS or path.name in JSON_MANIFESTS or path.name in DOTNET_MANIFESTS
+            or path.suffix.lower() in DOTNET_PROJECTS or is_requirements_file(path))
+
+
+def _ecosystem(path: Path) -> str:
+    """The package registry a manifest names its dependencies from."""
+    if path.name in DOTNET_MANIFESTS or path.suffix.lower() in DOTNET_PROJECTS:
+        return "nuget"
+    return {"package.json": "npm", "composer.json": "composer", "go.mod": "go", "Cargo.toml": "cargo", "pom.xml": "jvm",
+            "build.gradle": "jvm", "build.gradle.kts": "jvm", "Gemfile": "gem"}.get(path.name, "pypi")
+
+
+def _toml_dependencies(text: str) -> str:
+    """The dependency tables and arrays of a ``pyproject.toml`` or ``Cargo.toml``.
+
+    A line scan (``tomllib`` needs Python 3.11): the author, the description and the
+    configuration of the tools never name a dependency.
+    """
+    kept: List[str] = []
+    in_table = in_key = False
+    depth = 0  # open brackets of a value written over several lines
+    for raw in re.sub(r'"""[\s\S]*?"""|\'\'\'[\s\S]*?\'\'\'', '""', text).splitlines():
+        line = _without_end_comment(raw, ("#",)).strip()
+        header = TOML_TABLE.match(line) if depth == 0 else None
+        if header:
+            # [dependencies], [target.'cfg(unix)'.dev-dependencies], [dependencies.ring], [dependency-groups]
+            in_table = bool(re.search(r"(?:^|[.-])dependencies(?:\.|$)|^dependency-groups\b", header.group(1).strip()))
+            if in_table:
+                kept.append(line.replace(".", " "))  # [dependencies.ring] declares ring
+            continue
+        if depth == 0:
+            key = TOML_KEY.match(line)
+            in_key = bool(key and re.search(r"(?:dependencies|^requires)$", key.group(1)))
+        if in_table or in_key:
+            kept.append(line)
+        bare = TOML_STRING.sub("", line)
+        depth = max(depth + sum(map(bare.count, "[{")) - sum(map(bare.count, "]}")), 0)
+    return "\n".join(kept)
+
+
+def _setup_cfg_dependencies(text: str) -> str:
+    parser = configparser.RawConfigParser(strict=False)
+    parser.read_string(text)
+    values = [parser.get("options", key, fallback="") for key in SETUP_REQUIRE_KEYS]
+    if parser.has_section("options.extras_require"):
+        values += [value or "" for _, value in parser.items("options.extras_require")]
+    return "\n".join(values)
+
+
+def _setup_py_requirements(text: str) -> str:
+    """The strings of a ``setup.py`` that have the form of a requirement (``name``, ``name>=1``, ``name[extra]``),
+    wherever the script keeps them, except the metadata of the package."""
+    metadata = {"name", "author", "maintainer", "description", "long_description", "keywords", "license", "platforms"}
+    tree = ast.parse(text)
+    skipped = {id(inner) for node in ast.walk(tree) if isinstance(node, ast.keyword) and node.arg in metadata
+               for inner in ast.walk(node.value)}
+    return "\n".join(
+        line.strip() for node in ast.walk(tree)
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in skipped
+        for line in node.value.splitlines() if re.match(r"\s*[A-Za-z0-9][\w.-]*\s*(?:$|[\[(<>=!~;@,])", line))
+
+
+def _dependency_text(name: str, body: str) -> str:
+    """The part of a text manifest that declares dependencies; all of it when it does not parse."""
+    try:
+        if name in {"pyproject.toml", "Cargo.toml"}:
+            return _toml_dependencies(body)
+        if name == "setup.cfg":
+            return _setup_cfg_dependencies(body)
+        if name == "setup.py":
+            return _setup_py_requirements(body)
+    except (configparser.Error, SyntaxError, ValueError, RecursionError):
+        return body
+    if name == "pom.xml":
+        return "\n".join(MAVEN_ARTIFACT.findall(body))
+    if name.startswith("build.gradle"):  # quoted coordinates: "group:name:version" or name: "..."
+        return "\n".join(part for quoted in re.findall(r"\"([^\"\n]*)\"|'([^'\n]*)'", body)
+                         for part in "".join(quoted).split(":") if not re.search(r"\s", part))
+    return body
 
 
 def scan_manifest(path: Path, rel: str) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
@@ -352,6 +619,7 @@ def scan_manifest(path: Path, rel: str) -> Tuple[List[Dict[str, Any]], List[Dict
     text = read_text(path)
     name = path.name
     declared: List[str] = []
+    known = [lib for lib, entry in CRYPTO_LIBRARIES.items() if _ecosystem(path) in entry[2]]
     if name in JSON_MANIFESTS:
         try:
             data = json.loads(text)
@@ -365,13 +633,18 @@ def scan_manifest(path: Path, rel: str) -> Tuple[List[Dict[str, Any]], List[Dict
             if name == "package.json" and isinstance(engines, dict) and engines.get("node"):
                 runtimes.append({"file": rel, "runtime": "node", "declared": str(engines["node"]),
                                  "note": "confirm the bundled OpenSSL (node -p process.versions.openssl): hybrid ML-KEM groups need OpenSSL 3.5+"})
-        for lib in CRYPTO_LIBRARIES:
+        for lib in known:
             if lib in declared or lib.lower() in (d.lower() for d in declared):
                 libraries.append(_library_entry(rel, lib))
+    elif name in DOTNET_MANIFESTS or path.suffix.lower() in DOTNET_PROJECTS:
+        found = DOTNET_PACKAGE.findall(XML_COMMENT.sub("", text))
+        declared = [(reference or package).lower() for reference, package in found]
+        libraries.extend(_library_entry(rel, lib) for lib in known if lib.lower() in declared)
     else:
-        body = strip_config_comments(text)
-        for lib, pattern in LIBRARY_PATTERNS.items():
-            if pattern.search(body):
+        body = without_comments(text, path, "code" if file_kind(path) == "code" else "config")
+        declaring = _dependency_text(name, body)
+        for lib in known:
+            if LIBRARY_PATTERNS[lib].search(declaring):
                 libraries.append(_library_entry(rel, lib))
         if name == "go.mod":
             match = GO_VERSION.search(body)
@@ -384,7 +657,7 @@ def scan_manifest(path: Path, rel: str) -> Tuple[List[Dict[str, Any]], List[Dict
 
 
 def _library_entry(rel: str, lib: str) -> Dict[str, Any]:
-    note, pqc = CRYPTO_LIBRARIES[lib]
+    note, pqc, _ = CRYPTO_LIBRARIES[lib]
     return {"file": rel, "library": lib, "note": note, "pqc": pqc}
 
 
@@ -397,7 +670,7 @@ def scan_runtime_file(path: Path, rel: str) -> List[Dict[str, Any]]:
                  "note": "confirm the bundled OpenSSL (node -p process.versions.openssl): hybrid ML-KEM groups need OpenSSL 3.5+"}]
     if name.startswith("Dockerfile") or name == "Containerfile":
         out = []
-        for image in FROM_IMAGE.findall(strip_config_comments(text)):
+        for image in FROM_IMAGE.findall(strip_config_comments(text, path)):
             base = image.split("/")[-1].split(":")[0].split("@")[0].lower()
             if base in RUNTIME_IMAGES:
                 out.append({"file": rel, "runtime": f"image {base}", "declared": image,
@@ -419,11 +692,15 @@ def trust_material(path: Path, rel: str) -> Dict[str, Any]:
             head = handle.read(PEM_READ_BYTES)
     except OSError as error:
         return {"file": rel, "kind": "unreadable", "note": str(error)}
+    if head[:2] in (b"\xff\xfe", b"\xfe\xff"):  # what ``>`` writes in Windows PowerShell 5.1
+        head = head.decode("utf-16", errors="ignore").encode("ascii", errors="ignore")
     labels = [match.group(1).decode("ascii") for match in PEM_LABEL.finditer(head)]
     # A file that holds a private key anywhere (a certificate followed by its key) is a private key.
     label = next((item for item in labels if "PRIVATE KEY" in item), labels[0] if labels else "")
     if "PRIVATE KEY" in label:
-        kind = "private-key"
+        kind = "ssh-private-key" if SSH_KEY_COPY.match(path.name) else "private-key"
+    elif SSH_KEY_COPY.match(path.name) and path.name.endswith(".pub"):
+        kind = "ssh-public-key"
     elif "CERTIFICATE REQUEST" in label:
         kind = "certificate-request"
     elif "CERTIFICATE" in label:
@@ -454,7 +731,25 @@ def normalize_scope(project: Path, value: str) -> str:
     if normalized == ".." or normalized.startswith("../"):
         raise ValueError(f"--only path outside the project: {value}")
     parts = [part for part in normalized.split("/") if part not in {"", "."}]
-    return "/".join(parts)
+    return "/".join(_names_on_disk(project, parts))
+
+
+def _names_on_disk(project: Path, parts: List[str]) -> List[str]:
+    """``parts`` as the file system spells them: ``SRC`` opens ``src`` on Windows and macOS, and the walk
+    reports ``src``. A path that does not exist stays as written."""
+    if not project.joinpath(*parts).exists():
+        return parts
+    folder, names = project, []
+    for part in parts:
+        try:
+            entries = os.listdir(folder)
+        except OSError:
+            entries = []
+        if part not in entries:
+            part = next((entry for entry in entries if entry.casefold() == part.casefold()), part)
+        names.append(part)
+        folder = folder / part
+    return names
 
 
 def _in_scope(rel: str, only: Sequence[str]) -> bool:
@@ -463,10 +758,24 @@ def _in_scope(rel: str, only: Sequence[str]) -> bool:
     return any(rel == prefix or rel.startswith(prefix.rstrip("/") + "/") for prefix in only)
 
 
+_SECRET_NAME = r"(?:passw(?:or)?d|pwd|passphrase|\w{0,40}pass|secret|token|api_?key)\w{0,40}"
+_QUOTED = r"(?:\"(?:\\.|[^\"\\])*(?:\"|$)|'(?:\\.|[^'\\])*(?:'|$)|`[^`]*(?:`|$))"
+_SECRET_IN_MATCH = re.compile(
+    r"(\b" + _SECRET_NAME + r"[\"']?\s*(?:=>|[:=,])\s*)(?:" + _QUOTED + r"|[^\s\"'`,;(){}\[\]]+)"  # password="v", passphrase: v
+    r"|((?:^|\s)(?:--?\w{0,40}pass(?:word|phrase|in|out)?|-[NP])[ =]\s*)(?:" + _QUOTED + r"|\S+)"  # -passout pass:v, -storepass v, ssh-keygen -N v
+    r"|(://[^\s:/@]{0,200}:)[^\s@]+(?=@)", re.IGNORECASE)
+
+
+def _matched_text(text: str) -> str:
+    """The evidence of a finding, cut at 120 characters. A gap of a rule may span a password: it never goes to a report."""
+    return _SECRET_IN_MATCH.sub(lambda match: (match.group(1) or match.group(2) or match.group(3)) + "<redacted>", text.strip())[:120]
+
+
 def match_rules(text: str, profile: str) -> Iterable[Tuple[int, Rule, str]]:
     """(line number, rule, matched text) for every rule hit in ``text`` (comments already removed)."""
-    lines = text.splitlines()
+    lines = text.split("\n")
     for index, line in enumerate(lines):
+        hits: List[Tuple[Rule, str]] = []
         for rule in RULES:
             if profile not in rule.severity:
                 continue
@@ -476,7 +785,11 @@ def match_rules(text: str, profile: str) -> Iterable[Tuple[int, Rule, str]]:
             skip = rule.skip_if.get(profile) if rule.skip_if else None
             if skip is not None and any(skip.search(near) for near in lines[index:index + 1 + rule.skip_window]):
                 continue
-            yield index + 1, rule, match.group(0).strip()[:120]
+            hits.append((rule, _matched_text(match.group(0))))
+        covered = any(rule.rule_id in CLASSICAL_RULES for rule, _ in hits)
+        for rule, matched in hits:
+            if not (covered and rule.rule_id == "PQ116"):
+                yield index + 1, rule, matched
 
 
 def scan(project_path: str, profile: str = "commercial", path_filter=None, only: Sequence[str] = ()) -> Dict[str, Any]:
@@ -492,7 +805,7 @@ def scan(project_path: str, profile: str = "commercial", path_filter=None, only:
     runtimes: List[Dict[str, Any]] = []
     lockfiles: List[str] = []
     gaps: List[str] = []
-    counts = {"code": 0, "config": 0, "doc": 0}
+    counts = {"code": 0, "config": 0, "doc": 0, "manifest": 0}
     # The walk applies .gitignore unless --no-gitignore.
     private_key_label = (
         "Private key file in the project"
@@ -507,10 +820,11 @@ def scan(project_path: str, profile: str = "commercial", path_filter=None, only:
         if not _in_scope(rel, only):
             continue
         kind = file_kind(path)
-        manifest = path.name in TEXT_MANIFESTS or path.name in JSON_MANIFESTS
+        manifest = is_manifest(path)
         if manifest:
             try:
                 libs, rts = scan_manifest(path, rel)
+                counts["manifest"] += 1
             except OSError as error:
                 gaps.append(f"{rel}: {error}")
                 libs, rts = [], []
@@ -547,14 +861,15 @@ def scan(project_path: str, profile: str = "commercial", path_filter=None, only:
                 continue
             with open(path, "rb") as handle:
                 if b"\0" in handle.read(8192):
-                    continue  # binary
+                    gaps.append(f"{rel}: binary or UTF-16 content, not read")
+                    continue
             text = read_text(path)
         except OSError as error:
             gaps.append(f"{rel}: {error}")
             continue
         counts[kind] += 1
         context = "test" if is_test_path(rel) else kind
-        body = without_comments(text, path, kind)
+        body = without_disabled(without_comments(text, path, kind))
         seen = set()
         for number, rule, matched in match_rules(body, profile):
             key = (number, rule.rule_id)
@@ -563,7 +878,7 @@ def scan(project_path: str, profile: str = "commercial", path_filter=None, only:
             seen.add(key)
             findings.append(_finding(rule.action, rule.kind, rule.rule_id, rule.label,
                                      rule.severity[profile], rel, number, matched, context))
-        for number, line in enumerate(body.splitlines(), 1):
+        for number, line in enumerate(body.split("\n"), 1):
             match = PQC_PRESENT.search(line)
             if match:
                 pqc_present.append({"file": rel, "line": number, "match": match.group(0), "context": context})
@@ -583,9 +898,14 @@ def scan(project_path: str, profile: str = "commercial", path_filter=None, only:
     summary["total"] = len(findings)
     summary["in_tests"] = sum(1 for f in findings if f["context"] == "test")
     summary["by_action"] = {str(a): sum(1 for f in findings if f["action"] == a) for a in ACTIONS}
-    nothing = counts["code"] + counts["config"] == 0 and not trust and not libraries and not runtimes
-    summary["status"] = "SKIPPED (no source, configuration, manifest or certificate file to scan)" if nothing else (
-        "REVIEW" if findings else "NO LEADS")
+    nothing = counts["code"] + counts["config"] + counts["manifest"] == 0 and not trust and not libraries and not runtimes
+    if nothing and gaps:
+        more = f"; {len(gaps) - 1} more in gaps" if len(gaps) > 1 else ""
+        summary["status"] = f"SKIPPED (no file could be read: {gaps[0]}{more})"
+    elif nothing:
+        summary["status"] = "SKIPPED (no source, configuration, manifest or certificate file to scan)"
+    else:
+        summary["status"] = "REVIEW" if findings else "NO LEADS"
     return {
         "tool": "pqc_audit",
         "project": str(project),
@@ -593,7 +913,7 @@ def scan(project_path: str, profile: str = "commercial", path_filter=None, only:
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "scope": only or ["."],
         "scanned": {"code_files": counts["code"], "config_files": counts["config"],
-                    "documents_not_read": counts["doc"], "lockfiles_listed": len(lockfiles)},
+                    "manifests": counts["manifest"], "documents_not_read": counts["doc"], "lockfiles_listed": len(lockfiles)},
         "summary": summary,
         "findings": findings,
         "pqc_present": pqc_present,
@@ -607,6 +927,7 @@ def scan(project_path: str, profile: str = "commercial", path_filter=None, only:
             "live endpoints (negotiated TLS groups are confirmed in a handshake, never by this scan)",
             "contents of certificates, keys and keystores (algorithm and size need the owner or a read-only openssl command)",
             "infrastructure outside the repository (load balancers, CDN, HSM/KMS, vendor products)",
+            "cryptography the rules do not name (numeric identifiers, wrappers, less common APIs): no leads is not no cryptography",
         ],
     }
 
@@ -630,7 +951,7 @@ def print_summary(report: Dict[str, Any], excluded: str) -> None:
     print(excluded)
     scanned = report["scanned"]
     print(f"Status: {summary['status']}")
-    print(f"Files: {scanned['code_files']} code, {scanned['config_files']} configuration, "
+    print(f"Files: {scanned['code_files']} code, {scanned['config_files']} configuration, {scanned['manifests']} dependency manifests, "
           f"{scanned['documents_not_read']} documents not read, {scanned['lockfiles_listed']} lockfiles listed")
     print(f"Findings: {summary['total']} ({summary['in_tests']} in tests)")
     for level in ("critical", "high", "medium", "low", "info"):
@@ -683,8 +1004,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     report["excluded"] = path_filter.describe()
     if args.report:
         target = Path(args.report)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(json.dumps(report, indent=2, ensure_ascii=False).encode("utf-8"))
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(json.dumps(report, indent=2, ensure_ascii=False).encode("utf-8"))
+        except OSError as error:  # a folder, a read-only file, a parent that is a file
+            print(json.dumps({"error": f"--report cannot be written: {error}"}))
+            return EXIT_USAGE
     if args.output == "summary":
         print_summary(report, report["excluded"])
     else:

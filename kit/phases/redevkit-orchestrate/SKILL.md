@@ -1,6 +1,6 @@
 ---
 name: redevkit-orchestrate
-description: Coordinate personas: smallest set, parallel only for disjoint [P] tasks.
+description: "Coordinate personas: smallest set, parallel only for disjoint [P] tasks."
 ---
 
 # Orchestrate task execution
@@ -34,8 +34,7 @@ stay with the caller.
 
 - Delegation to a persona:
   {{#claude}}the Agent tool with `subagent_type` set to the persona name; several Agent calls in
-  one message run in parallel. Subagents cannot start further subagents, so delegation depth is
-  one.{{/claude}}{{#codex}}`spawn_agent` with `agent_type` set to the persona name; spawn
+  one message run in parallel.{{/claude}}{{#codex}}`spawn_agent` with `agent_type` set to the persona name; spawn
   several before waiting to run them in parallel. Custom agents require a trusted project. When
   they are unavailable, read `.codex/agents/<persona>.toml`, apply its
   `developer_instructions` and read the reference paths the plan's Domain Routing gives the
@@ -47,7 +46,10 @@ stay with the caller.
 - If no delegation is available at all, execute each task inline yourself after reading the
   persona file and the reference paths the plan's Domain Routing gives the task's part,
   strictly in order, and label every task "inline" in the report.
-- Delegated personas never delegate further.
+- When the plan gives a part no reference paths, or there is no `plan.md`, they come from the
+  route phase, as step 5 says, also for a task run inline.
+- By kit policy, delegation depth is one: a persona running as a subagent never delegates, even
+  when the runtime allows it.
 - Set no model on a delegation: each persona runs on the session's model. Pass another model
   only when the user explicitly asks for subagents on it.
 
@@ -104,6 +106,9 @@ trusted decisions, untrusted inputs, expected artifact, VERIFY command and crite
 conditions and the return format. The knowledge is the list of reference paths that `plan.md` ›
 Domain Routing gives the task's part, copied into the brief with the instruction to read them
 before changing code; a part with references and a brief without them is an incomplete brief.
+Without a `plan.md` (a lightweight spec), or when its Domain Routing does not cover the part (an
+appended Enhancement or Convergence task), follow `{{SKILL:redevkit-route}}` for the task and use
+the references it returns; "none" is a valid answer.
 Personas never edit `tasks.md`; you do.
 
 Delegate each task to the persona in its line. Example for a test task: {{DELEGATE:test-engineer}}.
@@ -126,8 +131,9 @@ In `--auto` or non-interactive runs, adopt the recommendation and record it as a
 spec's Assumptions section, or the report), except at gates. If you yourself run as a subagent,
 return the question to your caller instead.
 
-Gates always stop the run for the user, even with `--auto`: a constitution conflict (G3) and any
-destructive or irreversible action (G4).
+Gates always stop the run for the user, even with `--auto`: a constitution conflict the user has
+not accepted in the plan (G3; `{{SKILLDIR:redevkit-plan}}/references/plan-stage.md` § Accepted
+violation) and any destructive or irreversible action (G4).
 
 ## 7. Review, verify, mark
 
@@ -143,7 +149,9 @@ For each returned result:
    rest, then add one `MANUAL` or `SKIPPED` note line per such check
    (`{{SKILLDIR:redevkit-tasks}}/references/task-format.md` › Manual checks, which also says
    what `SKIPPED` needs) and report it as a check left, never as `PASS`. A tool that is
-   installed but fails, or a check that ran and failed, is a failure (retry, then `[!]`).
+   installed but fails, or a check that ran and failed, is a failure (retry, then `[!]`). The
+   exception is a Convergence task for an advisory audit finding: it ends `[X]` with a `MANUAL`
+   note when the code cannot resolve the finding, never `[!]` (same file › Advisory audit findings).
 4. **Fail:** write a corrected, more specific brief (what failed, the output, what to change) and
    try again within the budget, continuing the same subagent when the runtime supports it.
 5. **No progress or budget spent:** mark the task `[!]` in `tasks.md` and add its note line

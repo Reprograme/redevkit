@@ -40,7 +40,9 @@ attributes, SSR guards, polyfills).
 ## Checkbox and radio
 
 `indeterminate` is a property, not an attribute (`box.indeterminate = true`). For a custom
-look, `appearance: none` on the input itself; a mark drawn with borders survives forced colors:
+look, `appearance: none` on the input itself; a mark drawn with borders survives forced colors.
+`:indeterminate` also matches every radio of a group with none checked, so the dash names the
+checkbox:
 
 ```css
 .check { appearance: none; display: inline-grid; place-content: center; inline-size: 1.25em;
@@ -48,11 +50,12 @@ look, `appearance: none` on the input itself; a mark drawn with borders survives
 .check::before { content: ""; inline-size: 0.3em; block-size: 0.6em; border: solid currentColor;
   border-width: 0 0.15em 0.15em 0; rotate: 45deg; scale: 0; }
 .check:checked::before { scale: 1; }
-.check:indeterminate::before { scale: 1; rotate: 0deg; inline-size: 0.6em; block-size: 0;
-  border-width: 0 0 0.15em; }
+.check[type="checkbox"]:indeterminate::before { scale: 1; rotate: 0deg; inline-size: 0.6em;
+  block-size: 0; border-width: 0 0 0.15em; }
+.check[type="radio"] { border-radius: 50%; }
+.check[type="radio"]::before { inline-size: 0; block-size: 0; border: 0.3em solid currentColor;
+  border-radius: 50%; } /* the dot, still scale: 0 until checked */
 ```
-
-A radio adds `border-radius: 50%` and a dot (`CanvasText` under `forced-colors: active`).
 
 ## Switch
 
@@ -172,7 +175,8 @@ width (sideways growth jumps). Fallback: the default fixed size with scrolling.
   where Chromium would lay it out at the inline start; reverse the animation under
   `:dir(rtl)`. Never `animation: none` there: Chromium shows an empty bar.
 - Ring and spinner (`class="round ring"` or `"round spinner"`): a `conic-gradient` hollowed by
-  a mask (`background-clip: border-area` is Limited); `--accent` over `--track`, as on the slider.
+  a mask (`background-clip: border-area` is Newly available); `--accent` over `--track`, as on the
+  slider.
 
 ```css
 progress.round { appearance: none; border: 0; border-radius: 50%; inline-size: 2.5rem;
@@ -188,8 +192,8 @@ progress.spinner { background: conic-gradient(var(--accent) 0.3turn, var(--track
 @keyframes spin { to { rotate: 1turn; } }
 ```
 
-- Ring: script sets `--value` (0 to 100) with `value` (typed `attr()` is Limited); register
-  `@property --value` to transition it under `no-preference`. Center text is
+- Ring: script sets `--value` (0 to 100) with `value` (typed `attr()` is Newly available);
+  register `@property --value` to transition it under `no-preference`. Center text is
   `aria-hidden="true"`; text beyond the value ("3 of 5 files") goes to `aria-valuetext`.
 - Spinner: an activity indicator; reduced motion slows it down, never stops it.
 

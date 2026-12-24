@@ -71,7 +71,8 @@ project_name/
 
 ## Setup Steps
 
-1. `flutter create <project_name> --org com.<org>` (lowercase with underscores: a Dart package name)
+1. `flutter create <project_name> --org com.<org>` (lowercase with underscores: a Dart package
+   name), then move it to the project root (`SKILL.md`, Application Root)
 2. Update `pubspec.yaml`
 3. `flutter pub get`
 4. Run code generation: `dart run build_runner build`

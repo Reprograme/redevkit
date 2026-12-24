@@ -5,7 +5,7 @@
 
 ## 10. REFERENCE VOCABULARY (Pattern Names the Agent Should Know)
 
-This is a vocabulary, not a library. The agent should KNOW these pattern names to communicate about them, design with them in mind, and reach for them when the design read calls for them. **Implementations and code sketches live in the Block Library (Section 12), which is populated iteratively.**
+This is a vocabulary, not a library. The agent should KNOW these pattern names to communicate about them, design with them in mind, and reach for them when the design read calls for them. **The kit ships no implementations: the Block Library (Section 12) is the schema for generating them inline.**
 
 ### Hero Paradigms
 
@@ -88,9 +88,9 @@ This is a vocabulary, not a library. The agent should KNOW these pattern names t
 - **Three.js / WebGL** - for canvas backgrounds and 3D scenes. Same isolation rule.
 - **NEVER mix GSAP / Three.js with Motion in the same component tree.** They fight over the same frames.
 
-## 12. THE BLOCK LIBRARY (Contract - Implementations Land Here Iteratively)
+## 12. THE BLOCK LIBRARY (Schema)
 
-The Reference Vocabulary (Section 10) names patterns. The Block Library implements them with real props, real motion specs, and real code sketches.
+The Reference Vocabulary (Section 10) names patterns. This schema says what a block that implements one must contain: real props, real motion specs, and a real code sketch.
 
 **Status:** schema only. The kit ships no blocks and the skill directory is managed by REDEVKIT, so never write blocks into it. **Generate blocks inline following this schema.** If the project wants a reusable block library, keep it in the project (for example `design/blocks/`, next to `DESIGN.md`) and only when the user asks for it. Do not freelance new blocks without following this schema.
 

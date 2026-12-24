@@ -7,8 +7,8 @@ dangerous code patterns, and common security misconfiguration.
 The scanner is intentionally dependency-free. It is a guardrail, not a
 replacement for a full SAST/SCA product.
 
-External tools (``npm audit``) are resolved with ``shutil.which`` (``npm.cmd``
-on Windows) and run without a shell. When a sub-tool cannot run, the report
+External tools (``npm audit``) are resolved on PATH (``npm.cmd`` on Windows,
+never one inside the scanned project) and run without a shell. When a sub-tool cannot run, the report
 says ``SKIPPED (<reason>)`` for it; a failure is never silently swallowed.
 """
 from __future__ import annotations
@@ -16,11 +16,12 @@ from __future__ import annotations
 import argparse
 import bisect
 import io
+import itertools
 import json
 import re
-import shutil
 import sys
 import tokenize
+import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
@@ -28,7 +29,10 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 sys.dont_write_bytecode = True  # importing the shared helper must not leave __pycache__ behind
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-from audit_common import PathFilter, add_exclusion_arguments, path_filter_from_args, run_external  # noqa: E402
+from audit_common import (  # noqa: E402
+    DEPENDENCY_ECOSYSTEMS, NO_CWD_LOOKUP, PathFilter, add_exclusion_arguments, declares_dependencies,
+    has_dependency_manifest, path_filter_from_args, run_external, unlocked_manifest, which,
+)
 
 EXIT_PASS, EXIT_FAIL, EXIT_USAGE, EXIT_SKIPPED = 0, 1, 2, 3
 NPM_AUDIT_TIMEOUT = 90
@@ -42,59 +46,128 @@ def utf8_stdio() -> None:
             pass
 
 
+# Secrets recognised by their own shape, whatever the name of the key or the file format. Secrets
+# recognised by the name of the key are the job of ``_named_secrets``.
 SECRET_PATTERNS: Tuple[Tuple[str, str, str], ...] = (
-    (r"api[_-]?key\s*[=:]\s*[\"'][^\"']{10,}[\"']", "API Key", "high"),
-    (r"token\s*[=:]\s*[\"'][^\"']{10,}[\"']", "Token", "high"),
-    (r"bearer\s+[a-zA-Z0-9\-_.]{16,}", "Bearer Token", "critical"),
-    (r"AKIA[0-9A-Z]{16}", "AWS Access Key", "critical"),
-    (r"aws[_-]?secret[_-]?access[_-]?key\s*[=:]\s*[\"'][^\"']+[\"']", "AWS Secret", "critical"),
-    (r"AZURE[_-]?[A-Z_]+\s*[=:]\s*[\"'][^\"']+[\"']", "Azure Credential", "critical"),
-    (r"GOOGLE[_-]?[A-Z_]+\s*[=:]\s*[\"'][^\"']+[\"']", "GCP Credential", "critical"),
-    (r"password\s*[=:]\s*[\"'][^\"']{6,}[\"']", "Password", "high"),
-    (r"(?:mongodb|postgres(?:ql)?|mysql|redis):\/\/[^\s\"']+", "Database Connection String", "critical"),
+    (r"bearer\s+[a-zA-Z0-9\-_.]{16,}", "Bearer Token", "critical"),  # see ``_bearer_severity``
+    # A long-term (AKIA) or temporary (ASIA) key ID, in its letter case: "slovakia..." and a hash are none.
+    (r"(?-i:(?<![A-Za-z0-9])(?:AKIA|ASIA)[0-9A-Z]{16}(?![A-Za-z0-9]))", "AWS Access Key", "critical"),
+    # Azure connection strings and shared access signatures.
+    (r"\b(?:AccountKey|SharedAccessKey)=[A-Za-z0-9+/]{20,}={0,2}", "Azure Credential", "critical"),
+    (r"\bsv=\d{4}-\d\d-\d\d&[^\s\"']{0,600}?\bsig=[A-Za-z0-9%+/]{20,}", "Azure Credential", "critical"),
+    # Only a URL that holds a literal password: ``redis://localhost:6379`` is an address.
+    (r"(?:mongodb|postgres(?:ql)?|mysql|mariadb|rediss?|sqlserver|mssql)(?:\+\w+)?://[^\s\"'`/@:]{0,200}:(?!\d+(?:/|$))(?P<password>[^\s\"'`@]{1,300})@[^\s\"'`]+",
+     "Database Connection String", "critical"),
     # PKCS#8 (``PRIVATE KEY``, ``ENCRYPTED PRIVATE KEY``) and the typed headers (``RSA``, ``EC``,
-    # ``DSA``, ``OPENSSH`` ``PRIVATE KEY``; ``PGP PRIVATE KEY BLOCK``).
-    (r"-----BEGIN\s+(?:[A-Z0-9]+\s+){0,2}PRIVATE\s+KEY(?:\s+BLOCK)?-----", "Private Key", "critical"),
-    (r"ssh-rsa\s+[A-Za-z0-9+/]{80,}", "SSH Key", "critical"),
-    (r"eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+", "JWT Token", "high"),
+    # ``DSA``, ``OPENSSH`` ``PRIVATE KEY``; ``PGP PRIVATE KEY BLOCK``). A public key is no secret, and
+    # neither is a header that is only looked for: ``startsWith("...")``, ``replace("...", "")``, ``"..." in key``.
+    (r"-----BEGIN\s+(?:[A-Z0-9]+\s+){0,2}PRIVATE\s+KEY(?:\s+BLOCK)?-----(?!(?:\\[rn])*[\"'`](?:\s*\)|\s*,\s*(?:\"\"|'')|\s+in\b))",
+     "Private Key", "critical"),
+    # It starts a word (or follows ``%20`` or ``\n``): from every "eyJ" of a long run the search was quadratic.
+    (r"(?:(?<![A-Za-z0-9_-])|(?<=%[0-9A-Fa-f]{2})|(?<=\\[nrt]))eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+", "JWT Token", "high"),
+    # Tokens with a published prefix (letter case matters).
+    (r"(?-i:\b[sr]k_live_[0-9A-Za-z]{16,})", "Stripe Live Key", "critical"),
+    (r"(?-i:\b(?:gh[pousr]_[0-9A-Za-z]{30,}|github_pat_[0-9A-Za-z_]{30,}))", "GitHub Token", "critical"),
+    (r"(?-i:\b(?:xox[abeprs]-[0-9A-Za-z-]{20,}|xapp-\d-[0-9A-Z]+-\d+-[0-9A-Za-z]{20,}))", "Slack Token", "critical"),
 )
-# A quoted value with white space in it is UI text ("Enter your password"), not a secret:
-# these name-based rules skip it (real keys, tokens and passwords rarely hold a space).
-PROSE_EXEMPT_SECRETS = frozenset({"API Key", "Token", "Password"})
-_QUOTED_VALUE = re.compile(r"[\"']([^\"']*)[\"']\s*$")
+# More published prefixes. The first item is searched as plain text before the pattern runs.
+TOKEN_PATTERNS: Tuple[Tuple[str, "re.Pattern[str]", str, str], ...] = (
+    ("sk-", re.compile(r"\bsk-(?:(?:proj|svcacct|admin)-[0-9A-Za-z_-]{20,}|[0-9A-Za-z]{48}\b)"), "OpenAI Key", "critical"),
+    ("sk-ant-", re.compile(r"\bsk-ant-[a-z]+\d\d-[0-9A-Za-z_-]{20,}"), "Anthropic Key", "critical"),
+    ("SG.", re.compile(r"\bSG\.[0-9A-Za-z_-]{16,32}\.[0-9A-Za-z_-]{30,64}"), "SendGrid Key", "critical"),
+    ("gl", re.compile(r"\bgl(?:pat|dt|rt)-[0-9A-Za-z_-]{20,}"), "GitLab Token", "critical"),
+    ("npm_", re.compile(r"\bnpm_[0-9A-Za-z]{36}"), "npm Token", "critical"),
+    ("sb_secret_", re.compile(r"\bsb_secret_[0-9A-Za-z_-]{20,}"), "Supabase Secret Key", "critical"),
+    ("base64:", re.compile(r"(?<![A-Za-z0-9])APP_KEY[\"']?\s*[=:,]\s*[\"']?base64:[A-Za-z0-9+/]{43}="), "Laravel App Key", "critical"),
+    ("whsec_", re.compile(r"\bwhsec_[0-9A-Za-z+/]{24,}"), "Webhook Signing Secret", "high"),
+    ("hooks.slack.com", re.compile(r"\bhooks\.slack\.com/services/T\w+/B\w+/[0-9A-Za-z]{20,}"), "Slack Webhook", "high"),
+    # The key of a browser (Maps, Firebase) is public by design and limited in the console: worth a look only.
+    # Server keys (the language-model API of Google) have the same shape, so a name that says nothing about a
+    # browser keeps the severity of the rule by name: see ``_is_browser_key``.
+    ("AIza", re.compile(r"\bAIza[0-9A-Za-z_-]{35}"), "Google API Key", "medium"),
+)
+_MASKED_TOKEN = re.compile(r"([xX*])\1{5}")  # sk-proj-xxxxxxxx in a manual
+_GOOGLE_BROWSER_KEY = re.compile(r"\bAIza[0-9A-Za-z_-]{35}")
+_BROWSER_KEY_NAME = re.compile(r"maps|places|firebase|browser|public|vite_|react_app_", re.IGNORECASE)
+_FIREBASE_CONFIG = re.compile(r"\b(?:firebaseConfig|authDomain|messagingSenderId)\b")
 
 # Applied to code with strings AND comments removed, so text inside string
 # literals (documentation, error messages) never triggers them.
 # eval/exec are flagged as calls of the builtin only: a method or member call
 # (``regex.exec(``, ``model.eval()``, ``$pdo->exec(``, ``Foo::exec(``) is not one.
 DANGEROUS_PATTERNS: Tuple[Tuple[str, str, str, str], ...] = (
-    (r"(?<![.$>:])\beval\s*\(", "eval() usage", "critical", "Code injection risk"),
-    (r"(?<![.$>:])\bexec\s*\(", "exec() usage", "critical", "Code injection risk"),
-    (r"new\s+Function\s*\(", "Function constructor", "high", "Code injection risk"),
+    (r"(?<![.$:])(?<!->)\beval\s*\(", "eval() usage", "critical", "Code injection risk"),
+    (r"(?<![.$:])(?<!->)\bexec\s*\(", "exec() usage", "critical", "Code injection risk"),
+    (r"(?-i:new\s+Function\s*\()", "Function constructor", "high", "Code injection risk"),
     (r"child_process\.exec\s*\(", "child_process.exec", "high", "Command injection risk"),
-    (r"subprocess\.(?:call|run|Popen)\s*\([^\n]*shell\s*=\s*True", "subprocess shell=True", "high", "Command injection risk"),
+    (r"subprocess\.(?:call|run|Popen|check_call|check_output)\s*\([^\n]*shell\s*=\s*True", "subprocess shell=True", "high", "Command injection risk"),
+    (r"\bos\.(?:system|popen)\s*\(", "os.system usage", "high", "Command injection risk"),
     (r"dangerouslySetInnerHTML", "dangerouslySetInnerHTML", "high", "XSS risk"),
-    (r"\.innerHTML\s*=", "innerHTML assignment", "medium", "XSS risk"),
+    (r"\.innerHTML\s*\+?=(?!=)", "innerHTML assignment", "medium", "XSS risk"),
+    (r"\.outerHTML\s*\+?=(?!=)", "outerHTML assignment", "medium", "XSS risk"),
+    (r"\.insertAdjacentHTML\s*\(", "insertAdjacentHTML", "medium", "XSS risk"),
+    (r"\b(?:setHTMLUnsafe|parseHTMLUnsafe)\s*\(", "unsafe HTML parsing", "medium", "XSS risk"),
     (r"document\.write\s*\(", "document.write", "medium", "XSS risk"),
-    (r"verify\s*=\s*False", "SSL verification disabled", "high", "MITM risk"),
-    (r"disable[_-]?ssl", "SSL disabled", "high", "MITM risk"),
+    # What ``dangerouslySetInnerHTML`` is to React. A value that is one sanitizer call is accepted here too.
+    (r"(?<![\w-])v-html\s*=", "v-html", "high", "XSS risk"),
+    (r"\{@html\b", "{@html}", "high", "XSS risk"),
+    # Python's ``False`` only: ``let needsToVerify = false`` is another thing. ``ssl_verify=False`` counts,
+    # ``email_verify = False`` does not, and neither does a comparison with ``CERT_NONE``.
+    (r"(?-i:(?<![A-Za-z0-9_])(?:ssl_|tls_|cert_|https?_|_)?verify\s*=\s*False\b"
+     r"|\b(?:verify_(?:ssl|tls|certs?)|VERIFY_(?:SSL|TLS|CERTS?)|(?:SSL|TLS)_VERIFY|check_hostname)\s*=\s*False\b"
+     r"|(?:(?<![=!<>])=\s*|:[ \t]*)(?:\w+\.)?CERT_NONE\b|\b_create_unverified_context\b)", "SSL verification disabled", "high", "MITM risk"),
+    (r"\brejectUnauthorized\s*[:=]\s*false\b", "SSL verification disabled", "high", "MITM risk"),  # see ``_is_other_use``
+    (r"\bInsecureSkipVerify\s*[:=]\s*true\b", "SSL verification disabled", "high", "MITM risk"),
+    (r"disable[_-]?ssl(?!\w{0,40}[\"']?\??\s*[:=]\s*(?:(?:false|bool|boolean)\b|0\b))(?!\w{0,40}\s+bool\b)", "SSL disabled", "high", "MITM risk"),
     (r"pickle\.loads?\s*\(", "pickle usage", "high", "Unsafe deserialization risk"),
-    (r"yaml\.load\s*\(", "yaml.load usage", "high", "Unsafe deserialization risk"),
+    (r"yaml\.load(?:_all)?\s*\(", "yaml.load usage", "high", "Unsafe deserialization risk"),
 )
+# Languages a rule is about, when it is not every one: ``yaml.load`` of js-yaml 4 is safe, and a bare
+# ``exec(`` in Go or Java is a function of the project.
+RULE_SUFFIXES: Dict[str, set] = {
+    "eval() usage": {".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".mts", ".cts", ".vue", ".svelte", ".py", ".rb", ".php"},
+    "os.system usage": {".py"},
+    "yaml.load usage": {".py"},
+    "v-html": {".vue"},
+    "{@html}": {".svelte"},
+}
+RULE_SUFFIXES["exec() usage"] = RULE_SUFFIXES["eval() usage"]
 # A command-line flag lives inside a string literal (``["curl", "--insecure", url]``), so this
-# rule runs on the comment-free source with its strings kept.
+# rule runs on the comment-free source with its strings kept. The same for the value "0".
 STRING_PATTERNS: Tuple[Tuple[str, str, str, str], ...] = (
     (r"--insecure\b", "Insecure flag", "medium", "Security disabled"),
+    (r"\bNODE_TLS_REJECT_UNAUTHORIZED[\"']?\]?\s*[:=]\s*[\"'`]?0\b", "SSL verification disabled", "high", "MITM risk"),
+    (r"[\"']rejectUnauthorized[\"'](?:\s*:|\]\s*=)\s*false\b", "SSL verification disabled", "high", "MITM risk"),
 )
 # ``subprocess.run(\n    cmd,\n    shell=True)``: the call written over several lines (the line rule
 # above sees one line). Reported at the line of ``subprocess.``.
-SHELL_TRUE_CALL = re.compile(r"subprocess\.(?:call|run|Popen)\s*\((?:[^()]|\([^()]*\))*?\bshell\s*=\s*True")
+SHELL_TRUE_CALL = re.compile(
+    r"subprocess\.(?:call|run|Popen|check_call|check_output)\s*\((?:[^()]|\([^()]*\))*?\bshell\s*=\s*True")
+# The other ways to the same functions. JavaScript: the names a file gives to ``child_process`` and to its ``exec``.
+_CHILD_PROCESS = r"[\"'](?:node:)?child_process[\"']"
+_CHILD_PROCESS_NAME = re.compile(
+    r"\bimport\s+(?:\*\s*as\s+)?(\w+)\s*(?:,\s*\{[^{}]*\}\s*)?from\s*" + _CHILD_PROCESS
+    + r"|\b(?:const|let|var|import)\s+(\w+)\s*=\s*(?:await\s+)?(?:require|import)\s*\(\s*" + _CHILD_PROCESS)
+_CHILD_PROCESS_PARTS = re.compile(r"\{([^{}]*)\}\s*(?:from\s*|=\s*(?:await\s+)?(?:require|import)\s*\(\s*)" + _CHILD_PROCESS)
+_EXEC_RENAMED = re.compile(r"\bexec(?:Sync)?\s*(?:\bas\b|:)\s*(\w+)")
+_EXEC_PROMISIFIED = re.compile(r"\b(\w+)\s*=\s*(?:\w+\.)?promisify\(\s*(?:\w+\.)?exec\s*\)")
+_CHILD_PROCESS_INLINE = re.compile(r"\b(?:require|import)\s*\(\s*" + _CHILD_PROCESS + r"\s*\)\s*\)?\s*\.\s*exec(?:Sync)?\s*\(")
+_SPAWN = re.compile(r"(?<![\w$])(?:spawn|execFile)(?:Sync)?\s*\(")
+_CALL_LENGTH = 1500  # characters read of one call, from its name to its ``shell`` option
+_SHELL_OPTION = re.compile(r"\bshell\s*:\s*true\b")
+# execSync("git rev-parse HEAD"), exec(`ls`, cb): nothing to inject into.
+_JS_CONSTANT_ARGUMENT = re.compile(r"\s*(?:\"(?:[^\"\\\n]|\\.)*\"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\$]|\\.|\$(?!\{))*`)\s*[,)]")
+# Python: ``run(cmd, shell=True)`` in a file that imports subprocess, whatever the name of the function.
+_IMPORTS_SUBPROCESS = re.compile(r"^[ \t]*(?:import\s[^\n]*\bsubprocess\b|from\s+subprocess\s+import\b)", re.MULTILINE)
+_SHELL_TRUE = re.compile(r"\bshell\s*=\s*True\b")
+_CALLEE = re.compile(r"[\w.]+\s*$")
+_GETOUTPUT = re.compile(r"(?<![\w.])(?:\w+\s*\.\s*)?get(?:status)?output\s*\(")
 
 # SQL-building rules (S3). SQL lives inside string literals, so these rules run
 # on the comment-free source BEFORE strings are stripped. They do not require
 # the concatenated operand to be quoted: ``"SELECT ... " + userId`` matches.
 _SQL_KEYWORD = (
-    r"(?:\bSELECT\b"
+    r"(?:\bSELECT\b(?!(?<=[\"']SELECT)[\"'])"  # not the name of a tag: el.tagName === 'SELECT'
     r"|(?i:\binsert\s+into\b|\bupdate\s+[\w.\"`\[\]]+\s+set\b|\bdelete\s+from\b"
     r"|\bselect\s+(?:\*|[\w.]+(?:\s*,\s*[\w.]+)*)\s+from\b))"
 )
@@ -109,24 +182,61 @@ _PLUS_OPERAND = re.compile(r"\+\s*[A-Za-z_$]")
 _OPERAND_START = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_$")
 _OPERAND_PUNCTUATION = frozenset("_$.[]()")
 _OPERAND_GAP = 200  # white space (line breaks included) accepted between "+" and its operand
+# A string that holds a keyword and, after it, a hole (``{`` of an f-string, ``${`` of a template). Each string
+# is read once (``_interpolated_sql``): as one regular expression, every keyword of a long seed without a
+# hole searched the rest of the string again (0.76 MB took 19 s).
+SQL_F_STRING = ("SQL f-string", "critical", "SQL injection risk")
+SQL_TEMPLATE = ("SQL template literal interpolation", "critical", "SQL injection risk")
+_F_STRING = re.compile(r"\b(?:[fF][rR]?|[rR][fF])(?P<q>\"\"\"|'''|\"|')")
+_REST_OF_STRING = {
+    '"': re.compile(r"[^\"\\\n]*(?:\\.[^\"\\\n]*)*"), "'": re.compile(r"[^'\\\n]*(?:\\.[^'\\\n]*)*"),
+}
 SQL_PATTERNS: Tuple[Tuple["re.Pattern[str]", str, str, str], ...] = (
+    # The formatted string is the one that holds the keyword: execute("SELECT ... %s", ("%d" % n,)) is safe.
+    # One rule per quote; ``_closes_sql`` checks that the quote is the one that opened the string. ("a" "b"
+    # is one string in Python.)
     (
-        re.compile(r"\b(?:[fF][rR]?|[rR][fF])[\"'][^\n]*?" + _SQL_KEYWORD + r"[^\n]*?\{"),
-        "SQL f-string", "critical", "SQL injection risk",
-    ),
-    (  # the same in a triple-quoted f-string written over several lines (reported at its first line)
-        re.compile(r"\b(?:[fF][rR]?|[rR][fF])(\"\"\"|''')(?:(?!\1).)*?" + _SQL_KEYWORD + r"(?:(?!\1).)*?\{", re.DOTALL),
-        "SQL f-string", "critical", "SQL injection risk",
-    ),
-    (
-        re.compile(r"`[^`]*?" + _SQL_KEYWORD + r"[^`]*?\$\{"),
-        "SQL template literal interpolation", "critical", "SQL injection risk",
+        re.compile(_SQL_KEYWORD + r"(?:[^\n\"\\]|\\.|\"[ \t]+\"){0,1000}\"{1,3}(?P<after>\s*(?:%\s*[A-Za-z_(]|\.format\s*\())"),
+        "SQL string formatting", "critical", "SQL injection risk",
     ),
     (
-        re.compile(_SQL_KEYWORD + r"[^\n]*?[\"']\s*(?:%\s*[A-Za-z_(]|\.format\s*\()"),
+        re.compile(_SQL_KEYWORD + r"(?:[^\n'\\]|\\.|'[ \t]+'){0,1000}'{1,3}(?P<after>\s*(?:%\s*[A-Za-z_(]|\.format\s*\())"),
         "SQL string formatting", "critical", "SQL injection risk",
     ),
 )
+# A tagged template sends every ``${value}`` as a parameter (postgres.js, Prisma, Drizzle, Kysely, slonik).
+# Only these tags: ``String.raw`` and ``dedent`` return a plain string.
+_SQL_TAG = re.compile(r"(?:\b(?:sql|SQL|tx|trx)|\$queryRaw|\$executeRaw)\s*(?:<[^`()]*>)?\s*$")
+# sql`... ${sql.raw(id)}` is not a parameter; sql.raw("ASC") is a constant.
+_RAW_IN_TAG = re.compile(r"(?:\$\{\s*|\w\s*\.\s*)(?:raw|unsafe)\(\s*(?![\s\"']|`[^`$]*`\s*\))")
+_TEMPLATE_TEXT = re.compile(r"\\.|`|\$\{", re.DOTALL)
+_TEMPLATE_CODE = re.compile(r"[`{}]|\"(?:[^\"\\\n]|\\.)*\"|'(?:[^'\\\n]|\\.)*'")
+
+# SQL built inside or around ONE string literal (PHP, Ruby, Go, Java): ``_literal_sql_lines``.
+SQL_INTERPOLATION = ("SQL string interpolation", "critical", "SQL injection risk")
+# A table, a column list or a prefix cannot be a bound parameter: these names in these places are accepted.
+_SQL_NAME_PLACE = r"(?i:\b(?:from|join|into|update|table)\s+\\?[`\"\[]?)"
+_PHP_SAFE = re.compile(
+    r"\{?\$(?:this->)?wpdb->\w+\}?|\$\w*(?i:placeholders?)\w*"
+    r"|" + _SQL_NAME_PLACE + r"\{?\$(?!_)[\w>\[\]'\"-]*(?i:table|prefix|schema)\w*(?:['\"]?\]|->\w+)?\}?")
+_PHP_VARIABLE = re.compile(r"(?<!\\)\$[A-Za-z_]|(?<!\\)\{\$")
+_PHP_JOIN = re.compile(r"\s*\.\s*")
+_PHP_CAST = re.compile(r"\((?:int|integer|float|bool)\)\s*\$?")
+_PHP_OPERAND = re.compile(r"\$\w+(?:->\w+|::\$?\w+|\[[^\]\n]*\])*")
+_PHP_CALL = re.compile(r"\\?[A-Za-z_][\w\\]*(?:::\w+)*")
+_PHP_ESCAPE = re.compile(r"(?:quote\w*|\w*escape\w*|esc_\w+|prepare|intval|floatval|absint|count|implode|join)$", re.IGNORECASE)
+_PHP_REQUEST = re.compile(r"\$_(?:GET|POST|REQUEST|COOKIE|SERVER)\b")
+_RUBY_SAFE = re.compile(
+    r"#\{[^{}]*\b(?:quote\w*|sanitize_sql\w*|placeholders?)\b[^{}]*\}|#\{[^{}]*\.to_i\}"
+    r"|" + _SQL_NAME_PLACE + r"#\{[\w.:]*(?i:table|prefix|schema)\w*\}")
+_PLUS_JOIN = re.compile(r"\s*\+\s*")
+_SQL_HOLE = re.compile(r"\{?\$[\w>-]+\}?|#\{[^{}]*\}|%(?:\d+\$|\[\d+\])?[svq]")  # read as a name by ``_is_sql``
+_FORMAT_CALL = re.compile(r"(?:\bSprintf|\bFprintf|\bString\s*\.\s*format)\s*\(\s*(?:&?[\w.]+\s*,\s*)?$")
+_FORMATTED_CALL = re.compile(r"\s*\)?\s*\.\s*formatted\s*\(")
+_FORMAT_NAME = re.compile(r"(?i:\b(?:select|from|join|into|update|table|order\s+by|group\s+by)\s+[`\"\[]?)%(?:\d+\$|\[\d+\])?[+#-]?[svq]")
+_FORMAT_IN = re.compile(r"(?i:\bin\s*\(\s*)%(?:\d+\$|\[\d+\])?[sv]\s*\)")
+_FORMAT_LIST = re.compile(r"placeholder|\bRepeat\(|nCopies", re.IGNORECASE)
+_FORMAT_TEXT = re.compile(r"%(?:\d+\$|\[\d+\])?[+#-]?\d*[svqS]")
 
 # ``dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(html) }}`` hands React a sanitized value, which
 # is the documented way to use it, so it is not a finding. Only a value that IS one sanitizer call counts:
@@ -135,6 +245,552 @@ _INNER_HTML_NAME = re.compile(r"dangerouslySetInnerHTML", re.IGNORECASE)
 _INNER_HTML_VALUE = re.compile(r"\s*(?:=\s*\{|:)\s*\{\s*__html\s*:\s*")
 _SANITIZER_CALL = re.compile(r"(?:(?:DOMPurify|purify)\s*\.\s*sanitize|sanitizeHtml|filterXSS)\s*\(", re.IGNORECASE)
 _AFTER_SANITIZER_CALL = re.compile(r"\s*(?:as\s+string\s*)?,?\s*\}")
+
+
+# --------------------------------------------------------------------------
+# Secrets found by the name of a key: the name AND the shape of the value decide.
+# --------------------------------------------------------------------------
+
+# How the name of a key ends. ``pass`` only as a word (``DB_PASS``, ``dbPass``; not ``compass``).
+_SECRET_NAME = (
+    r"(?:(?:azure|google)[\w.-]{0,60}?(?:key|credentials?|connection[_.-]?string|sas(?:[_.-]?url)?)"
+    r"|api[_.-]?key|token|password|passwd|passphrase|pwd|(?<![a-z])pass|(?-i:(?<=[a-z0-9])Pass)"
+    r"|secret(?:[_.-]?(?:key(?:[_.-]?base)?|access[_.-]?key))?"
+    r"|(?:access|private|encryption|signing|master)[_.-]?key)"
+)
+# A literal: "v", 'v', `v` (JavaScript and Go), """v""", b"v", r"v".
+_LITERAL = r"(?:[bru]{1,2}(?=[\"']))?(?P<q>\"\"\"|'''|[\"'`])(?P<value>(?:\\.|(?!(?P=q))[^\\\n])+)(?P=q)"
+_TYPE = r"[a-z_$][\w.$]*(?:<[^<>\n=]{0,60}>|\[[^\[\]\n=]{0,60}\])*"  # string, Optional[str], Foo.Bar<T>
+_ASSIGNED = r"[!?]?\s*(?P<sep>=>|:=|:\s*" + _TYPE + r"(?:\s*[|&]\s*" + _TYPE + r")*\s*=(?![=>])|(?<=[ \t])string\s*=(?!=)|[=:]|,)\s*"
+# ``name = "v"``, ``"name": "v"``, ``cfg["name"] = "v"``, ``'name' => 'v'``, ``name := "v"``,
+# ``name: string = "v"``, ``name string = "v"``, ``name = ("v"``, ``name = []byte("v"``, ``define('NAME', 'v')``;
+# in YAML also ``name: &anchor "v"`` and ``name: !!str "v"``.
+_QUOTED_SECRET = re.compile(
+    _SECRET_NAME + r"(?P<kq>[\"']?)\]?" + _ASSIGNED + r"(?:(?:&[\w-]+|!!str)[ \t]+){0,2}(?:\[\]byte)?(?:\(\s*)?" + _LITERAL + r"(?!\s*:)",
+    re.IGNORECASE,
+)
+# The value used when an environment variable is missing: ``process.env.X || "v"``, ``os.getenv("X", "v")``,
+# ``os.environ.get("X") or "v"``, ``ENV.fetch("X", "v")``, ``ENV.fetch("X") { "v" }``, ``env('X', 'v')``, ``getenv('X') ?: 'v'``.
+_ENV_CALL = (r"(?:get_?env\w{0,40}|\benv(?:\.[a-z]\w*)?|\bENV\.fetch|environ\.(?:get|setdefault)|getOrDefault|\bconfig(?:\.get)?|SetDefault)"
+             r"\(\s*[\"'][\w.-]+[\"']")
+_ENV_FALLBACK = re.compile(
+    r"(?P<read>(?:\b(?:process|import\.meta|Bun)\.env(?:\.\w+|\[\s*[\"']\w+[\"']\s*\])|(?:\bENV|\b_ENV|\b_SERVER|\benviron)\[\s*[\"']\w+[\"']\s*\]"
+    r"|" + _ENV_CALL + r"\s*\))!?\s*(?:\|\||\?\?|\?:|\bor\b|\{)"
+    r"|" + _ENV_CALL + r"\s*,\s*(?:default\s*=)?)\s*\(?" + _LITERAL,
+    re.IGNORECASE,
+)
+_ENV_READ_NAME = re.compile(r"\b(?:process|meta|Bun)\.env\.(\w+)|[\"']([\w.-]+)[\"']", re.IGNORECASE)
+_ENDS_AS_SECRET = re.compile(r"[\w$.-]*" + _SECRET_NAME, re.IGNORECASE)
+_ASSIGNED_BEFORE = re.compile(r"(?P<key>[\w$.-]*" + _SECRET_NAME + r")[\"']?\]?" + _ASSIGNED + r"(?:\(\s*)?(?:\w+\.){0,3}$", re.IGNORECASE)
+# ``${DB_PASSWORD:-v}`` (Compose, shell) and ``${db.password:v}`` (Spring) inside a longer value.
+_DEFAULT_INSIDE = re.compile(
+    r"\$\{(?P<key>[\w.-]*" + _SECRET_NAME + r")(?::(?![-=?+])|:?[-=])(?P<value>[^{}$\"'\s]+)\}", re.IGNORECASE)
+# One ``NAME=value`` or ``name: value`` per line, the value without quotes. ``- NAME=value`` is an
+# item of a Docker Compose ``environment`` list.
+_UNQUOTED_SECRET = re.compile(
+    r"^\ufeff?[ \t]*(?:export[ \t]+|-[ \t]+[\"']?)?[\"']?(?P<key>[\w.-]*" + _SECRET_NAME + r")[\"']?"
+    r"[ \t]*[=:][ \t]*(?P<value>[^\s\"'][^\n]*)$",
+    re.IGNORECASE | re.MULTILINE,
+)
+_UNQUOTED_SUFFIXES = {".yaml", ".yml", ".ini", ".conf", ".cfg", ".cnf", ".properties"}  # and every environment file (``_is_env_file``)
+_TRAILING_COMMENT = re.compile(r"\s+[#;].*$")
+_YAML_SUFFIXES = {".yaml", ".yml"}
+_RESOURCE_SUFFIXES = _YAML_SUFFIXES | {".json", ".tf", ".tfvars"}  # files where ``secret`` often names a resource
+_YAML_DOCUMENT = re.compile(r"^---(?=\s|$)", re.MULTILINE)
+_YAML_NODE_PREFIX = re.compile(r"(?:(?:&[^\s,\[\]{}]+|!!str)[ \t]+)+")  # password: &anchor value, password: !!str value
+# ``password: |`` or ``password:`` with the value on the next line.
+_YAML_NEXT_LINE = re.compile(
+    r"^(?P<indent>[ \t]*(?:-[ \t]+)*)[\"']?(?P<key>[\w.-]*" + _SECRET_NAME + r")[\"']?[ \t]*:(?:[ \t]+(?:&[\w-]+|!!str))*"
+    r"[ \t]*(?P<block>[|>][-+0-9]{0,2})?[ \t]*(?:#[^\n]*)?\n(?P<inner>[ \t]+)(?P<value>[^\s\"'][^\n]*)$", re.IGNORECASE | re.MULTILINE)
+_YAML_NOT_A_SCALAR = re.compile(r"-[ \t]|[#&*!|>@`{\[]|[\"'\w.$/-]+[ \t]*:(?:\s|$)")
+_NEXT_INDENT = re.compile(r"\n(?:[ \t]*\n)*(?P<indent>[ \t]*)\S")
+_YAML_FLOW = re.compile(r"\{[^{}]{1,2000}\}")  # db: {user: app, password: v}
+_FLOW_SECRET = re.compile(
+    r"(?<=[{,\s])[\"']?(?P<key>[\w.-]*" + _SECRET_NAME + r")[\"']?\s*:\s+(?:(?:&[\w-]+|!!str)[ \t]+)*"
+    r"(?P<value>[^\s\"'&*!|>@`\[\]{},][^,{}\[\]\n]*)", re.IGNORECASE)
+# ``- name: DB_PASSWORD`` / ``value: v`` (Kubernetes, Helm), ``{"name": "DB_PASSWORD", "value": "v"}`` (ECS), either order.
+_PAIR_SUFFIXES = {".yaml", ".yml", ".json", ".tf", ".tfvars", ".toml"}
+_PAIR_NAME = r"(?<![\w.-])(?:parameter)?(?:name|key)[\"']?\s*[:=]\s*[\"']?(?P<key>[\w./-]*" + _SECRET_NAME + r")(?![\w./-])[\"']?"
+_PAIR_VALUE = (r"[\"']?(?<![\w.-])(?:parameter)?value[\"']?\s*[:=]\s*(?:(?:&[\w-]+|!!str)[ \t]+)*(?:(?P<q>[\"'])(?P<quoted>(?:\\.|(?!(?P=q))[^\\\n])+)(?P=q)"
+               r"|(?P<plain>[^\s\"',{}\[\]&*!|>@`][^\n,{}]{0,500}))")
+_PAIR_GLUE = r"(?:[ \t]*#[^\n]*)?\s*(?:,\s*)?"
+_NAME_VALUE = (
+    re.compile(_PAIR_NAME + _PAIR_GLUE + r"(?:\"\w+\"\s*:\s*(?:\"[^\"\n]{0,200}\"|\w+)\s*,\s*){0,2}" + _PAIR_VALUE, re.IGNORECASE),
+    re.compile(_PAIR_VALUE + _PAIR_GLUE + r"[\"']?" + _PAIR_NAME + r"(?=\s*(?:[,}#\n]|$))", re.IGNORECASE),
+)
+# Shell scripts and Dockerfiles: a value is one word, and "$" in it is a variable.
+_SHELL_SUFFIXES = {".sh", ".bash", ".zsh"}
+_SHELL_SECRET = re.compile(
+    r"(?:^|[;&|(]|\b(?:export|local|readonly|env|declare(?:[ \t]+-\w+)*))[ \t]*(?P<key>\w*" + _SECRET_NAME + r")=(?P<value>[^\s\"'`;&|()<>]+)",
+    re.IGNORECASE | re.MULTILINE)
+_DOCKER_VARIABLES = re.compile(r"^[ \t]*(?:ENV|ARG)[ \t]+(?P<body>[^\n\\]*(?:\\[\s\S][^\n\\]*)*)", re.IGNORECASE | re.MULTILINE)
+_DOCKER_SECRET = re.compile(r"(?<!\S)(?P<key>\w*" + _SECRET_NAME + r")=(?P<value>[^\s\"']+)", re.IGNORECASE)
+_DOCKER_OLD_FORM = re.compile(r"(?P<key>\w*" + _SECRET_NAME + r")[ \t]+(?P<value>[^\s=][^\n]*)", re.IGNORECASE)  # ENV NAME value
+_GROOVY_SECRET = re.compile(r"(?<![\w.$\"'-])(?P<key>\w*" + _SECRET_NAME + r")[ \t]+" + _LITERAL + r"(?!\s*:)", re.IGNORECASE)  # password 'v' (Gradle)
+_NPMRC_SECRET = re.compile(r"^[ \t]*(?:[^\s=]*:)?(?P<key>_authToken|_auth|_password)[ \t]*=[ \t]*(?P<value>[^\s\"']+)", re.MULTILINE)
+_SHELL_VARIABLE = re.compile(r"\$[\w({@*#?!$-]")
+
+# A literal password inside a connection string, judged by its shape like the value of a password key.
+_IN_CONNECTION_STRING = (
+    # scheme://user:password@host; https://user:...@host is how a manual writes it
+    re.compile(r"(?<=[a-z0-9])://(?!(?<=http://|ttps://)user(?:name)?:)[^\s\"'`/@:<>\[\]{}]{0,200}:(?P<value>[^\s\"'`/@?#<>\[\]{}]{1,200})@[\w\[$]", re.IGNORECASE),
+    # jdbc:mysql://db/app?user=app&password=v
+    re.compile(r"(?<!http)(?<!https)://[^\s\"'`]{1,300}?[?&;](?P<key>password|pwd)=(?P<value>[^&;\"'`\s]{1,200})", re.IGNORECASE),
+    # user:password@tcp(host:3306)/db (Go, MySQL)
+    re.compile(r"(?<![\w.-])[\w.-]{1,60}:(?P<value>[^\s\"'`@/:]{1,200})@(?:tcp|unix)\(", re.IGNORECASE),
+)
+# Server=db;User Id=sa;Password=v (ADO.NET, ODBC, OLE DB), host=db user=app password=v (PostgreSQL). In a
+# configuration file a known field stands before or after the password; in code see ``_literal_connection_passwords``.
+_CONNECTION_FIELD = (r"(?:server|data source|host|database|dbname|initial catalog|user(?: ?id|name)?|uid|port|dsn|driver|provider"
+                     r"|persist security info|encrypt|trustservercertificate)")
+_IN_FIELD_LIST = (
+    re.compile(r"\b" + _CONNECTION_FIELD + r"[ ]?=[^\"'`\n]{0,500}?[;\s][ ]?(?P<key>password|pwd)[ ]?=[ ]?(?P<value>[^;&\"'`\s]{1,200})", re.IGNORECASE),
+    re.compile(r"\b(?P<key>password|pwd)[ ]?=[ ]?(?P<value>[^;&\"'`\s]{1,200});[ ]?" + _CONNECTION_FIELD + r"[ ]?=", re.IGNORECASE),
+)
+_CONNECTION_PASSWORD = re.compile(
+    r"(?<![\w.-])(?P<key>password|pwd)[ ]?=[ ]?(?P<value>\{[^{}\"'`\n]{1,200}\}|[^;&\"'`\s]{1,200})", re.IGNORECASE)
+_FIRST_FIELD = re.compile(r"[ ]*(?:[A-Za-z][\w .-]{0,40}=[^;]*;|(?:" + _CONNECTION_FIELD + r"|\w{1,40})[ ]?=[ ]?\S*\s)", re.IGNORECASE)
+_FIELD_AFTER = re.compile(r";[ ]*(?:[\"'`]|[A-Za-z][\w .-]{0,40}=)|[ ]+\w{1,40}[ ]?=")
+_CONNECTION_LEAD = 700  # characters read before a password, back to the quote that opens the string
+_OPEN_HOLE = re.compile(r"\{[A-Za-z_][\w.]*[\[(]")  # f"...;Pwd={os.environ['X']}"
+# Generated files: every name in them is a package name (``csrf-token: 2.1.0``).
+_LOCK_FILE_NAMES = {"package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "composer.lock", "deno.lock"}
+# Translation files: a value is a label unless it holds a digit.
+_LANGUAGE = (r"(?:ar|bg|bn|ca|cs|da|de|el|en|es|et|fa|fi|fr|gl|he|hi|hr|hu|id|it|ja|ko|lt|lv|ms|nb|nl|no|pl|pt|ro|ru|sk|sl|sr"
+             r"|sv|th|tr|uk|ur|vi|zh)(?:[-_][a-z]{2,4})?")
+_LOCALE_FOLDER = r"(?:^|/)(?:locales?|i18n|l10n|lang|langs|languages|translations?"
+_LOCALE_PATH = re.compile(
+    _LOCALE_FOLDER + r"|messages)/|(?:^|/)messages(?:_\w+)?\.\w+$|_[a-z]{2}(?:_[a-z]{2})?\.properties$"
+    r"|(?:^|/)" + _LANGUAGE + r"\.(?:json|ya?ml)$", re.IGNORECASE)
+# Labels kept in code need both: a folder of translations, and in it a language or a file of texts (``lang/en/auth.php``,
+# ``locales/pt-BR.ts``), or the name ``messages.ts``. ``src/messages/kafka.js`` and ``src/it.ts`` are code.
+_LOCALE_CODE_PATH = re.compile(
+    _LOCALE_FOLDER + r")/(?:.*/)?(?:" + _LANGUAGE + r"(?:/.*|\.\w+)|(?:translations?|strings|resources|labels)\.\w+)$"
+    r"|(?:^|/)messages\.\w+$", re.IGNORECASE)
+
+# A value that only repeats what the field is (``password: "Password"``, ``csrfToken: "csrf-token"``,
+# ``"password": "string"``), or its label in another language, is no secret.
+_FIELD_WORDS = frozenset("""
+password passwd pwd pass passphrase passcode token secret key api apikey credential credentials auth oauth bearer
+access refresh session csrf xsrf id user username email login signin signup name value field form input label text
+type string str number integer boolean bool object null none undefined required optional default enabled disabled
+hidden masked redacted new old current confirm confirmation repeat reset forgot forgotten change update show hide
+invalid wrong incorrect missing expired weak x client public private
+csrfmiddlewaretoken
+passwort kennwort wachtwoord contrasena clave senha palavra passe mot de motdepasse losenord passord adgangskode
+kodeord salasana haslo heslo jelszo parola parole parool lozinka geslo sifre sandi lykilord slaptazodis
+""".split())
+_WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
+_REPEATED = re.compile(r"([*xX.•_-])\1{2,}")
+
+# The value names another place: a template, a variable, a function call, a secret manager.
+_TEMPLATE = re.compile(r"\$\{|\{\{|#\{|<%|\$\(")
+_VARIABLE = re.compile(
+    r"\$(?:[A-Z_][A-Z0-9_]*|[A-Za-z_]+(?:->\w+|\[[^\]]*\])*)"  # $DB_PASSWORD, $password; not $ecret2026
+    r"|%\w+%|%env\(.*|%\(?\w*\)?s|<[^>]*>|\[[^\]]*\]|\{[^{}]*\}|\(\(.*\)\)"
+    r"|@?[A-Za-z_][\w.]*\(.*\)|enc[\[(].*"
+    r"|(?:process\.env|import\.meta\.env|os\.environ|secrets|env|vars?|local|config|props|this|self)\.[\w.\[\]\"']+"
+    r"|(?:vault|op|ssm|sm|secretsmanager|awssm|gcpsm|doppler|keyvault|env|ref\+\w+|arn:aws[\w-]*):\S+",
+    re.IGNORECASE)
+_VARIABLE_CASE = re.compile(r"\$[A-Za-z_]*[a-z]\w*")
+_VARIABLE_DEFAULT = re.compile(r"\$\{(?:[\w.-]+:(?![-=?+])|\w+:?[-=])([^{}$]+)\}")  # Compose ${DB_PASSWORD:-value}, Spring ${db.password:value}
+# What describes the field and holds no value of it: a validation rule (Laravel ``required|min:8``, CodeIgniter
+# ``min_length[8]``), a type or a column (``string|null``, ``varchar(60)``, the cast ``hashed``).
+_RULE = re.compile(
+    r"(?:accepted|after|alpha(?:_dash|_num(?:eric)?)?|array|bail|before|between|boolean|confirmed|current_password|date|declined"
+    r"|different|digits(?:_between)?|email|exists|filled|in|integer|ip|is_unique|json|lowercase|matches|max(?:_?length)?|min(?:_?length)?"
+    r"|missing|mimes|not_?(?:in|regex)|nullable|numeric|present|prohibited|regex(?:_match)?|required(?:_\w+)?|same|size|sometimes"
+    r"|starts_with|ends_with|string|trim|ulid|unique|uppercase|url|uuid|valid_\w+)(?P<arguments>[:\[].*)?", re.IGNORECASE)
+_RULE_ALONE = re.compile(r"(?:required|nullable|sometimes|confirmed|filled|prohibited)(?:_\w+)?", re.IGNORECASE)
+_COLUMN_TYPE = (
+    r"\??(?:str|string|secretstr|(?:var|nvar|n)?char|varchar2|(?:tiny|medium|long)?text|n?clob|blob|bytea|(?:var)?binary|u?int(?:8|16|32|64)?"
+    r"|integer|bigint|bool|boolean|number|numeric|date|datetime|timestamp|jsonb?|uuid|array|list|collection|object|null|nil|none|undefined"
+    r"|unknown|any|hashed|encrypted|optional|required|nullable|unique|index|uniq)(?:\(\d+(?:,\d+)?\)|\[\d*\]|:\d+)?[?!]?")
+_COLUMN = re.compile(_COLUMN_TYPE + r"(?:[|&:,/]" + _COLUMN_TYPE + r")*", re.IGNORECASE)
+_FORMAT_HOLE = re.compile(r"%(?:\(\w+\))?[sdvqr](?![A-Za-z0-9])|\{(?:[A-Za-z_]\w*|\d?)\}")  # "token=%s", "Token {key}": a quoted string of code
+_TERMINAL_COLOR = re.compile(r"\\(?:033|x1b|e|u001b)\[", re.IGNORECASE)  # PASS="\033[32mPASS\033[0m"
+_HEX_COLOR = re.compile(r"#(?:[0-9a-f]{3,4}){1,2}", re.IGNORECASE)  # the "token" of a theme
+_VERSION = r"[~^<>=!]{0,3}v?\d+(?:\.(?:\d+|[xX*]))*(?:[-+.][0-9A-Za-z.+-]*)?"
+_VERSION_RANGE = re.compile(_VERSION + r"(?:(?:\|\||,)" + _VERSION + r")*")  # white space is already ruled out
+_VERSION_HINT = re.compile(r"\d\.[\dxX*]|^[~^<>=]")
+_PACKAGE_SOURCE = re.compile(
+    r"(?:npm|workspace|file|link|portal|patch|catalog|jsr|github|gitlab|bitbucket|git(?:\+\w+)?|ssh):", re.IGNORECASE)
+_URL = re.compile(r"(?:https?|wss?|ftp)://(?![^/\s:@]*:[^/\s@]+@)", re.IGNORECASE)  # not https://user:password@host
+_PATH = re.compile(r"(?:~|\.{1,2})?/|[A-Za-z]:[\\/]")
+_FILE_NAME = re.compile(
+    r"[\w./\\-]+\.(?:json|pem|key|crt|cer|p12|pfx|jks|txt|ya?ml|env|html?|[cm]?[jt]sx?|vue|svelte|php|py|rb|sh|css|svg|png|md|conf|ini|toml)",
+    re.IGNORECASE)
+_CODE_GLUE = re.compile(r"[+.].*[+.]|[,)\]};].*", re.DOTALL)  # minified ``"&token="+e.token+"&x="``
+_ENV_NAME = re.compile(r"[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+")
+# ``postgres-credentials-v2``, ``wildcard-tls-2026``: words and a version, the name of a resource.
+# No word fits two alternatives ("v1" did): that made a failed match exponential in the number of words.
+_RESOURCE_WORD = r"(?:[a-z]+\d{0,2}|v\d{3,4}|\d{1,4})"
+_RESOURCE_NAME = re.compile(_RESOURCE_WORD + r"(?:[-_./]" + _RESOURCE_WORD + r")+")
+_REFERENCE_KEY = re.compile(r"(?:tls|pull|external|sealed)[_.-]?secret$|existing[_.-]?secret[\w.-]*$", re.IGNORECASE)
+_DNS_NAME = re.compile(r"[a-z0-9]+(?:[-.][a-z0-9]+)+")
+# Word-only values (``_is_weak_secret``): letters, digits and symbols of one token; no "/", "." or ":" (a Vault
+# path, a property name).
+_WEAK_VALUE = re.compile(r"[\w@!#$%^&*+=?~-]+")
+_CONSTANT_NAME = re.compile(r"[A-Za-z@_./:-]+")
+_NAME_ROLE_WORDS = frozenset(
+    "screen page route view modal input field form request requested success failure event action bcrypt".split())
+_PUBLIC_ID = re.compile(r"(?:G|GT|GTM|UA|AW|DC)-[A-Z0-9]{4,}(?:-\d+)?")  # Google Analytics, Tag Manager, Ads
+_SITE_KEY = re.compile(r"site[_.-]?key$", re.IGNORECASE)  # reCAPTCHA: sent to every browser, unlike its secret key
+_CREDENTIAL_WORD = re.compile(r"(?:password|passwd|pass|secret|token|key|[_-])+")  # password, secret-key
+_NOT_A_CREDENTIAL = re.compile(
+    r"true|false|yes|no|on|off|always|never|auto|automatic|inherit|prompt|ask|read|write|plain|plaintext|todo|tbd"
+    r"|fixme|unset|empty|(?:replace|insert|enter|put|set|add|change)[_-].+|.+[_-]here", re.IGNORECASE)
+_DURATION = re.compile(r"\d+(?:ms|[smhdw]|secs?|seconds?|mins?|minutes?|hours?|days?|weeks?|months?|years?)", re.IGNORECASE)
+# ``reset_password: always``, ``showPassword: hover`` are options about a password. A bare ``pass`` is a result.
+_SETTING_KEY = re.compile(
+    r"(?:^|[_.-])(?i:show|hide|reset|change|forgot|allow|permit|require|use|enable|disable|validate|verify|check|has|is|with|need"
+    r"|missing|invalid)(?:[_.-]|(?=[A-Z]))[\w.-]*$|^pass$")
+_EXAMPLE_FILE = re.compile(r"(?:^|[._-])(?:example|sample|template|tmpl|dist)(?:[._-]|$)", re.IGNORECASE)
+_SECRET_MANAGER_KIND = re.compile(r"^kind:\s*(?:(?:Cluster)?ExternalSecret|SecretProviderClass)\b", re.MULTILINE)  # names only
+_RANDOM_SEGMENT = re.compile(r"(?=[^/]*[a-z])(?=[^/]*[A-Z])(?=[^/]*\d)[A-Za-z0-9+=]{20,}")
+
+
+def _is_reference(value: str) -> bool:
+    """The value points at another place (template, variable, call, secret manager), it is not the secret."""
+    if _TEMPLATE.search(value):
+        return True
+    if not _VARIABLE.fullmatch(value):
+        return False
+    # The ignore-case match above also accepts ``$ecret2026``: a name with lower case and a digit is a literal.
+    return not (_VARIABLE_CASE.fullmatch(value) and re.search(r"\d", value))
+
+
+def _is_location_or_version(value: str) -> bool:
+    if _URL.match(value) or _PACKAGE_SOURCE.match(value) or _FILE_NAME.fullmatch(value) or _DURATION.fullmatch(value):
+        return True
+    if _PATH.match(value):  # base64 may start with "/" too: a long random segment is not a path
+        return not any(_RANDOM_SEGMENT.fullmatch(part) for part in value.split("/"))
+    return len(value) <= 80 and bool(_VERSION_HINT.search(value)) and _VERSION_RANGE.fullmatch(value) is not None
+
+
+def _describes_the_field(value: str) -> bool:
+    """A validation rule, a type or a column definition."""
+    rules = value.split("|")
+    if len(rules) > 1:
+        described = sum(_RULE.fullmatch(rule) is not None for rule in rules) * 2 >= len(rules)  # "|" is also legal inside a regex: rule
+    else:
+        rule = _RULE.fullmatch(value)
+        described = _RULE_ALONE.fullmatch(value) is not None or (rule is not None and rule.group("arguments") is not None)
+    return described or _COLUMN.fullmatch(value) is not None
+
+
+def _names_the_field(key: str, value: str) -> bool:
+    """True for a value made only of field words and of the words of its own key."""
+    text = "".join(c for c in unicodedata.normalize("NFKD", value) if not unicodedata.combining(c)).strip("*:?!.… ")
+    if not re.fullmatch(r"[A-Za-z0-9_./:-]+", text):
+        return False
+    segments = [part for part in re.split(r"[_./:-]+", text) if part]
+    if len(segments) > 1:
+        segments = [part for part in segments if not re.fullmatch(r"v?\d{1,4}", part)]
+    words = [word.lower() for part in segments for word in _WORD.findall(part)]
+    if words and _ENV_NAME.fullmatch(text) and words[-1] in _FIELD_WORDS:
+        return True  # apiKey: "OPENAI_API_KEY" is the name of a variable
+    own = {word.lower() for word in _WORD.findall(key)}
+    # At least one word of the field: "postgres" for POSTGRES_PASSWORD is the password, not its label.
+    return any(word in _FIELD_WORDS for word in words) and all(word in _FIELD_WORDS or word in own for word in words)
+
+
+def _secret_kind(key: str) -> Tuple[str, str]:
+    """(type, severity) of a key whose name ends like ``_SECRET_NAME``."""
+    name = re.sub(r"[_.\-]", "", key).lower()
+    if name.endswith("secretaccesskey"):
+        return "AWS Secret", "critical"
+    if "azure" in name:
+        return "Azure Credential", "critical"
+    if "google" in name:
+        return "GCP Credential", "critical"
+    if name.endswith("apikey"):
+        return "API Key", "high"
+    if name.endswith("token"):
+        return "Token", "high"
+    if name.endswith(("password", "passwd", "passphrase", "pwd", "pass")):
+        return "Password", "high"
+    return "Secret", "high"
+
+
+def _is_env_file(path: Path) -> bool:
+    """``.env``, ``.env.local``, ``.flaskenv``, and also ``prod.env`` or ``docker.env.local``."""
+    name = path.name.lower()
+    if name.startswith(".env") or name.endswith((".env", ".flaskenv")):
+        return True
+    return ".env." in name and path.suffix.lower() not in CODE_EXTENSIONS | CONFIG_EXTENSIONS
+
+
+def _is_dockerfile(path: Path) -> bool:
+    name = path.name.lower()
+    return name.startswith(("dockerfile", "containerfile")) or name.endswith(".dockerfile")
+
+
+def _is_groovy(path: Path) -> bool:
+    return path.suffix.lower() in {".gradle", ".groovy"} or path.name.lower().startswith("jenkinsfile")
+
+
+def _is_code(path: Path) -> bool:
+    """Files whose quoted strings are judged as in a programming language."""
+    return path.suffix.lower() in CODE_EXTENSIONS | {".astro", ".kts"} or _is_groovy(path)
+
+
+def _is_secret_file(path: Path) -> bool:
+    """Files that only the secret scan reads, on top of code and configuration."""
+    return (path.suffix.lower() in _SHELL_SUFFIXES | {".properties", ".tf", ".tfvars", ".cfg", ".cnf"} or path.name == ".npmrc"
+            or _is_env_file(path) or _is_dockerfile(path) or _is_code(path))
+
+
+def _secret_strength(key: str, value: str, quoted_key: bool, quoted_value: bool, path: Path, locale: bool, weak: bool,
+                     default: bool = False) -> str:
+    """Decide from the shape of ``value`` whether ``key`` holds a literal secret: "strong", "weak" or "".
+
+    "strong" is a value shaped like a secret. "weak" (only when ``weak`` allows it) is a word in a
+    configuration file (``DB_PASSWORD=supersecret``): a credential, or a development default. In code
+    a quoted word is "strong": there the assignment itself says what it is; a password of four or five
+    characters, and a value that looks like the name of a constant, are "weak". ``default``: the value of a
+    missing variable, or a part of a connection string, judged in every language as in configuration.
+    """
+    value = value[:4096]  # its start tells the shape; the checks below are not made for a line of 1 MB
+    variable = _VARIABLE_DEFAULT.fullmatch(value)
+    if variable:
+        value, quoted_value = variable.group(1), False
+    kind = _secret_kind(key)[0]
+    code = _is_code(path)
+    if kind == "GCP Credential" and (_PUBLIC_ID.fullmatch(value) or _SITE_KEY.search(key)):
+        return ""
+    if (re.search(r"\s", value) or _is_placeholder(value) or _is_reference(value) or _is_location_or_version(value)
+            or _CODE_GLUE.fullmatch(value) or _describes_the_field(value) or _TERMINAL_COLOR.search(value) or _HEX_COLOR.fullmatch(value)):
+        return ""
+    if quoted_value and code and _FORMAT_HOLE.search(value):
+        return ""
+    if _names_the_field(key, value):
+        # "secret" is a word for the field, and also a password people do use. The value of an environment
+        # variable is never a label: POSTGRES_PASSWORD=password is the password.
+        environment = _is_env_file(path) or key.isupper()
+        if not (kind == "Password" and value.lower() == "secret") and not (environment and _CREDENTIAL_WORD.fullmatch(value)):
+            return ""
+    if _REFERENCE_KEY.search(key) and _DNS_NAME.fullmatch(value):
+        return ""  # Helm: existingSecret, tlsSecret name a Secret object
+    if value.isalpha() and (not value.isascii() or (kind != "Password" and value.istitle())):
+        return ""  # a label in some language
+    if locale and not value.isascii():
+        return ""
+    if _is_strong_secret(kind, key, value, quoted_key, quoted_value, path, locale):
+        if not (quoted_value and _is_constant_name(kind, value)):
+            return "strong"
+        return "weak" if weak else ""
+    short = kind == "Password" and quoted_value and not quoted_key and len(value) < 6  # DB_PASSWORD = "admin"
+    if weak and (default or not code or short) and _is_weak_secret(kind, key, value, path):
+        return "weak"
+    return ""
+
+
+def _is_constant_name(kind: str, value: str) -> bool:
+    """``"myapp_access_token"``, ``"ResetPasswordScreen"``: the name of a key, an error or a screen, not its secret."""
+    if not _CONSTANT_NAME.fullmatch(value):
+        return False
+    words = {word.lower() for word in _WORD.findall(value)}
+    if kind == "Token":
+        return "token" in words and "secret" not in words
+    return kind == "Password" and "password" in words and not words.isdisjoint(_NAME_ROLE_WORDS)
+
+
+def _is_random_letters(value: str) -> bool:
+    """kJhGfDsAqWeRtYuI: letters in random case are no words."""
+    return value.isalpha() and len(value) >= 16 and len(_WORD.findall(value)) * 2.5 > len(value)
+
+
+def _is_strong_secret(kind: str, key: str, value: str, quoted_key: bool, quoted_value: bool, path: Path, locale: bool) -> bool:
+    if len(value) < (6 if kind == "Password" else 10 if kind in {"API Key", "Token"} and quoted_value else 8):
+        return False
+    code = _is_code(path)
+    letter = re.search(r"[^\W\d_]", value)
+    digit = re.search(r"\d", value) is not None or _is_random_letters(value)
+    symbol = re.search(r"[^\w\s./:\\-]", value)
+    if quoted_value and not quoted_key and not locale and (code or digit or symbol):
+        named_secret = "secret" in key.lower() and code  # not every ``..._KEY``
+        if kind not in {"Secret", "Password"} or named_secret or key.lower().endswith("password"):
+            return True
+    if kind == "Password":
+        if value.isdigit() or (letter and digit) or (letter and symbol and not locale):
+            return True
+        return code and quoted_value and not locale and value.isalpha() and value.islower() and len(value) >= 8
+    if not (letter and digit):
+        return False
+    # In Kubernetes and Helm files a name such as ``secret`` often holds the name of a Secret object. An
+    # UPPER_CASE key is an environment variable and holds the value itself.
+    names_resource = path.suffix.lower() in _RESOURCE_SUFFIXES and not key.isupper()
+    return not (names_resource and _RESOURCE_NAME.fullmatch(value))
+
+
+def _is_weak_secret(kind: str, key: str, value: str, path: Path) -> bool:
+    """A word, or words and digits, as the credential of a configuration file."""
+    suffix = path.suffix.lower()
+    if kind == "Password" and value.isdigit() and len(value) in (4, 5):
+        return not _SETTING_KEY.search(key[-80:]) and not key.lower().endswith("pass")  # "pass" also counts results
+    if not re.search(r"[A-Za-z]", value) or not _WEAK_VALUE.fullmatch(value):
+        return False
+    shortest = 4 if kind == "Password" else 6
+    if len(value) < shortest + 2 * (suffix == ".json"):  # JSON holds more plain data than settings
+        return False
+    if _NOT_A_CREDENTIAL.fullmatch(value) or _SETTING_KEY.search(key[-80:]) or _REFERENCE_KEY.search(key):
+        return False
+    # In Kubernetes and Helm files a bare ``secret`` holds the name of a Secret object.
+    return not (suffix in _RESOURCE_SUFFIXES and re.search(r"(?:^|\.)secret$", key))
+
+
+def _named_secrets(content: str, path: Path, rel: str) -> List[Tuple[int, int, str, bool]]:
+    """(start, end, key, weak) of every literal secret recognised by the name of its key."""
+    if path.name in _LOCK_FILE_NAMES:
+        return []
+    if path.suffix.lower() not in _YAML_SUFFIXES or not _YAML_DOCUMENT.search(content):
+        return _named_secrets_of(content, path, rel)
+    # What the ``kind`` of a Kubernetes object says is true of its own document only.
+    found: List[Tuple[int, int, str, bool]] = []
+    start = 0
+    for end in [separator.start() for separator in _YAML_DOCUMENT.finditer(content)] + [len(content)]:
+        found += [(start + first, start + last, key, weak) for first, last, key, weak in _named_secrets_of(content[start:end], path, rel)]
+        start = end
+    return found
+
+
+def _named_secrets_of(content: str, path: Path, rel: str) -> List[Tuple[int, int, str, bool]]:
+    """``_named_secrets`` of a whole file, or of one document of a YAML file."""
+    suffix = path.suffix.lower()
+    code = _is_code(path)
+    if suffix in _YAML_SUFFIXES and re.search(r"^kind:\s*SealedSecret\b", content, re.MULTILINE):
+        return []  # encrypted values, made to be committed
+    locale = (_LOCALE_CODE_PATH if code else _LOCALE_PATH).search(rel) is not None
+    shell = suffix in _SHELL_SUFFIXES or _is_dockerfile(path)
+    weak = not locale and not _EXAMPLE_FILE.search(path.name) and not _SECRET_MANAGER_KIND.search(content)
+    found: List[Tuple[int, int, str, bool]] = []
+
+    def judge(start: int, end: int, key: str, value: str, default: bool = False, words: bool = True) -> None:
+        """A value without quotes, or one that is no plain ``name = "value"``."""
+        strength = _secret_strength(key, value, False, False, path, locale, weak and words, default)
+        if strength:
+            found.append((start, end, key, strength == "weak"))
+
+    for match in _QUOTED_SECRET.finditer(content):
+        quoted = match.group("q")
+        if (quoted == "`" and suffix not in _JS_SUFFIXES | {".go", ".astro"}) or (shell and quoted == '"' and _SHELL_VARIABLE.search(match.group("value"))):
+            continue  # a command, or a text with a variable in it
+        start = match.start()
+        floor = max(0, start - 80)
+        while start > floor and (content[start - 1].isalnum() or content[start - 1] in "_$.-"):
+            start -= 1
+        quote = match.group("kq")
+        before = content[max(0, start - 40):start]
+        if quote:
+            if not before.endswith(quote) or before[:-1].rstrip().endswith("?"):
+                continue  # the end of a phrase ("Invalid token": "..."), or a ternary
+        elif suffix == ".vue" and before.endswith((":", "@")):
+            continue  # :password="form.password" binds an expression
+        if match.group("sep") == "," and not re.search(r"\bdefine\s*\(\s*[\"']$", before):
+            continue
+        key = re.split(r"[\"'\]\s=:,]", content[start:match.start("value")], maxsplit=1)[0]
+        strength = _secret_strength(key, match.group("value"), bool(quote), True, path, locale, weak)
+        if strength:
+            found.append((start, match.end(), key, strength == "weak"))
+    if _is_groovy(path):
+        for match in _GROOVY_SECRET.finditer(content):
+            strength = _secret_strength(match.group("key"), match.group("value"), False, True, path, locale, weak)
+            if strength:
+                found.append((match.start(), match.end(), match.group("key"), strength == "weak"))
+    if suffix in _UNQUOTED_SUFFIXES or _is_env_file(path):
+        for match in _UNQUOTED_SECRET.finditer(content):
+            value = _TRAILING_COMMENT.sub("", match.group("value")).rstrip()
+            if match.group(0).lstrip("\ufeff \t").startswith("-"):
+                value = value.rstrip("\"'")  # - "NAME=value"
+            if suffix in _YAML_SUFFIXES:
+                value = _YAML_NODE_PREFIX.sub("", value, count=1)
+                if value[:1] in tuple("&*!|>@`{[\"'"):
+                    continue  # an alias, a tag (!Ref, !vault), a block, a flow collection, or a string (read above)
+            judge(match.start("key"), match.end(), match.group("key"), value)
+    if suffix in _YAML_SUFFIXES:
+        for match in _YAML_NEXT_LINE.finditer(content):
+            following = _NEXT_INDENT.match(content, match.end())
+            inner, outer = len(match.group("inner")), len(match.group("indent"))
+            if inner <= outer or (following and len(following.group("indent")) > outer):
+                continue  # another key, or a value of several lines
+            if match.group("block") or not _YAML_NOT_A_SCALAR.match(match.group("value")):
+                value = match.group("value") if match.group("block") else _TRAILING_COMMENT.sub("", match.group("value"))
+                judge(match.start("key"), match.end(), match.group("key"), value.rstrip())
+        for flow in _YAML_FLOW.finditer(content):
+            for match in _FLOW_SECRET.finditer(flow.group(0)):
+                judge(flow.start() + match.start("key"), flow.start() + match.end(), match.group("key"), match.group("value").rstrip())
+    if suffix in _PAIR_SUFFIXES:
+        for pattern in _NAME_VALUE:
+            for match in pattern.finditer(content):
+                key, value = match.group("key"), match.group("quoted") or _TRAILING_COMMENT.sub("", match.group("plain")).rstrip()
+                # Lists of names and values also hold plain data: a word counts for a variable or a password.
+                judge(match.start(), match.end(), key, value, words=key.isupper() or _secret_kind(key)[0] == "Password")
+    if suffix in _SHELL_SUFFIXES:
+        for match in _SHELL_SECRET.finditer(content):
+            if not _SHELL_VARIABLE.search(match.group("value")):
+                judge(match.start("key"), match.end(), match.group("key"), match.group("value"))
+    elif shell:
+        for line in _DOCKER_VARIABLES.finditer(content):
+            old_form = _DOCKER_OLD_FORM.fullmatch(content, line.start("body"), line.end("body"))
+            for match in [old_form] if old_form else _DOCKER_SECRET.finditer(content, line.start("body"), line.end("body")):
+                if not _SHELL_VARIABLE.search(match.group("value")):
+                    judge(match.start("key"), match.end(), match.group("key"), match.group("value").strip().strip("\"'"))
+    elif path.name == ".npmrc":
+        for match in _NPMRC_SECRET.finditer(content):
+            judge(match.start("key"), match.end(), match.group("key"), match.group("value"))
+    for match in _ENV_FALLBACK.finditer(content):
+        if match.group("q") == "`" and suffix not in _JS_SUFFIXES:
+            continue
+        names = [a or b for a, b in _ENV_READ_NAME.findall(content[match.start():match.start("value")])]
+        name = names[0] if names else ""
+        if not _ENDS_AS_SECRET.fullmatch(name):
+            assigned = _ASSIGNED_BEFORE.search(content, max(0, match.start() - 120), match.start())
+            name = assigned.group("key") if assigned and assigned.group("sep") != "," else ""
+        if name:
+            judge(match.start(), match.end(), name, match.group("value"), default=True)
+    if not code or suffix == ".java":
+        for match in _DEFAULT_INSIDE.finditer(content):
+            judge(match.start(), match.end(), match.group("key"), match.group("value"), default=True)
+    for pattern in _IN_CONNECTION_STRING + (() if code else _IN_FIELD_LIST):
+        for match in pattern.finditer(content):
+            judge(match.start("value"), match.end(), match.groupdict().get("key") or "password", match.group("value"), default=True)
+    if code:
+        for start, end, key, value in _literal_connection_passwords(content):
+            judge(start, end, key, value, default=True)
+    return found
+
+
+def _literal_connection_passwords(content: str) -> List[Tuple[int, int, str, str]]:
+    """(start, end, key, value) of each ``Password=v`` inside a string literal that is a list of ``field=value``.
+
+    The first field may have any name (``Driver=``, ``Provider=``, ``DSN=``, ``sslmode=``): what tells a
+    connection string from ``connect("abc", password=pw)`` is that the string itself starts with a field.
+    """
+    found: List[Tuple[int, int, str, str]] = []
+    for match in _CONNECTION_PASSWORD.finditer(content):
+        start, value = match.start(), match.group("value")
+        floor = max(0, start - _CONNECTION_LEAD)
+        floor = max(floor, content.rfind("\n", floor, start) + 1)
+        opening = max(content.rfind(quote, floor, start) for quote in "\"'`")
+        while opening > floor and content[opening - 1] == "\\":
+            opening = max(content.rfind(quote, floor, opening) for quote in "\"'`")
+        if opening == -1:
+            continue
+        lead = content[opening + 1:start]
+        # "Driver=x;Server=" + host + ";Uid=sa;Pwd=v": a later piece of the string starts with the separator.
+        if lead.startswith(";") and content[max(0, opening - 20):opening].rstrip()[-1:] in ("+", "."):
+            pass
+        elif lead.strip():
+            if lead[-1] not in "; \t" or not _FIRST_FIELD.match(lead):
+                continue
+        elif not _FIELD_AFTER.match(content, match.end()):
+            continue
+        if value.startswith("{") and value.endswith("}") and not re.fullmatch(r"\{[\w.]*\}", value):
+            value = value[1:-1]  # ODBC quotes a value with braces: PWD={a;b}
+        if not _OPEN_HOLE.match(value):
+            found.append((match.start("value"), match.end(), match.group("key"), value))
+    return found
 
 
 def _sanitized_inner_html(code: str, end: int) -> bool:
@@ -147,11 +803,21 @@ def _sanitized_inner_html(code: str, end: int) -> bool:
     call = _SANITIZER_CALL.match(code, head.end()) if head else None
     if call is None:
         return False
-    depth, index = 1, call.end()
-    while index < len(code) and depth:
+    depth, index, stop = 1, call.end(), min(len(code), call.end() + 5000)
+    while index < stop and depth:
         depth += (code[index] == "(") - (code[index] == ")")
         index += 1
     return depth == 0 and _AFTER_SANITIZER_CALL.match(code, index) is not None
+
+
+def _sanitized_directive(source: str, end: int) -> bool:
+    """The same for ``v-html="..."`` and ``{@html ...}``; ``end`` is the index after ``v-html=`` or ``{@html``."""
+    opening = re.compile(r"\s*([\"']?)\s*").match(source, end)
+    call = _SANITIZER_CALL.match(source, opening.end()) if opening else None
+    if opening is None or call is None:
+        return False
+    close = _closing_parenthesis(source, call.end() - 1)
+    return re.compile(r"\s*" + (opening.group(1) or r"\}")).match(source, close) is not None
 
 
 def _raw_inner_html_lines(code: str) -> set:
@@ -166,18 +832,19 @@ def _raw_inner_html_lines(code: str) -> set:
 SEVERITY_RANK = {"none": 99, "low": 1, "medium": 2, "high": 3, "critical": 4}
 # Directory exclusion is the shared policy of audit_common.PathFilter
 # (defaults + .gitignore + .redevkit/audit-ignore + --exclude).
-CODE_EXTENSIONS = {".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".py", ".go", ".java", ".rb", ".php"}
+CODE_EXTENSIONS = {
+    ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".mts", ".cts", ".vue", ".svelte", ".py", ".go", ".java", ".rb", ".php",
+}
 CONFIG_EXTENSIONS = {".json", ".yaml", ".yml", ".toml", ".env", ".ini", ".conf"}
 PLACEHOLDER_MARKERS = (
     "YOUR_", "EXAMPLE", "CHANGEME", "CHANGE_ME", "REPLACE_ME", "PLACEHOLDER",
-    "DUMMY", "SAMPLE", "FAKE_", "TEST_TOKEN", "TEST_KEY",
+    "DUMMY", "SAMPLE", "FAKE_", "TEST_TOKEN", "TEST_KEY", "YOUR-", "CHANGE-ME", "REPLACE-ME",
+    "EBY8VDM02XNOCQFL", "USEDEVELOPMENTSTORAGE",  # the Azure storage emulator: its public key, its connection string
 )
-ALLOW_MARKERS = ("redevkit: allow-secret", "# nosec")
+_YOUR_VALUE = re.compile(r"your(?=[A-Z])|your(?:strong|secret|password|token|api)")  # yourStrong(!)Password, yourpassword
+# On the line of the finding: ``redevkit: allow-secret``, or ``nosec`` that opens a comment of any language.
+ALLOW_MARKER = re.compile(r"redevkit: allow-secret|(?:#|//|/\*|<!--|;|--)\s*nosec\b", re.IGNORECASE)
 SELF_PATH = Path(__file__).resolve()
-
-
-def which(name: str) -> Optional[str]:
-    return shutil.which(name)
 
 
 def _new_result(tool: str, status: str) -> Dict[str, Any]:
@@ -188,12 +855,20 @@ def _filter_for(project: Path, path_filter: Optional[PathFilter]) -> PathFilter:
     return path_filter if path_filter is not None else PathFilter(project)
 
 
-def _iter_files(project: Path, extensions: set, path_filter: Optional[PathFilter] = None):
+def _iter_files(project: Path, extensions: set, path_filter: Optional[PathFilter] = None,
+                also: Optional[Callable[[Path], bool]] = None):
     for path in _filter_for(project, path_filter).walk(project):
         if path.resolve() == SELF_PATH:
             continue
-        if path.suffix.lower() in extensions or path.name.startswith(".env"):
+        if path.suffix.lower() in extensions or path.name.startswith(".env") or (also is not None and also(path)):
             yield path
+
+
+def _read_source(path: Path) -> str:
+    """The text of a file: UTF-8, or UTF-16 when its byte order mark says so (what ``>`` writes in Windows PowerShell 5.1)."""
+    with open(path, "rb") as handle:
+        encoding = "utf-16" if handle.read(2) in (b"\xff\xfe", b"\xfe\xff") else "utf-8"
+    return path.read_text(encoding, errors="ignore")
 
 
 def _relative(path: Path, project: Path) -> str:
@@ -205,7 +880,13 @@ def _relative(path: Path, project: Path) -> str:
 
 def _is_placeholder(value: str) -> bool:
     upper = value.upper()
-    return any(marker in upper for marker in PLACEHOLDER_MARKERS)
+    return (any(marker in upper for marker in PLACEHOLDER_MARKERS) or _REPEATED.fullmatch(value) is not None
+            or _YOUR_VALUE.match(value) is not None)
+
+
+def _is_unset_password(value: str) -> bool:
+    """The password part of a database URL is a template, a placeholder or an upper-case label."""
+    return _is_reference(value) or _is_placeholder(value) or (value.isupper() and _names_the_field("", value))
 
 
 def _redact(value: str) -> str:
@@ -255,46 +936,123 @@ def _python_views(text: str) -> Tuple[str, str]:
     return "".join("".join(line) for line in no_comments), "".join("".join(line) for line in no_strings)
 
 
-def _generic_views(text: str, hash_comments: bool = False) -> Tuple[str, str]:
+_JS_SUFFIXES = {".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".mts", ".cts", ".vue", ".svelte"}
+# A "/" opens a regular expression literal after one of these, or after one of these words; after a
+# value it divides. "<", ">" (except "=>") and "}" are left out: ``</b>``, ``/>`` and divisions.
+_REGEX_AFTER = frozenset("(,=:[!&|?{;+-*%~^")
+_REGEX_AFTER_WORD = re.compile(r"(?:^|[^\w$.])(?:return|typeof|case|void|delete|throw|in|of|new|do|else|yield|await)$")
+_REGEX_LITERAL = re.compile(r"/(?:\\[^\n]|\[(?:\\[^\n]|[^\]\\\n]){0,500}\]|[^/\\\[\n]){1,2000}/[A-Za-z]*")
+# JavaScript: a quote right after a letter opens a string only after one of these words (``return'x'``).
+_WORD_BEFORE_QUOTE = re.compile(r"(?<![\w$.])(?:return|typeof|case|void|delete|throw|in|of|else|yield|await|from|import|as|default)$")
+_URL_BEFORE = re.compile(r"(?<![A-Za-z])(?!default:)[A-Za-z]{2,10}:$")
+_PHP_OPEN = re.compile(r"<\?(?:php\b|=)", re.IGNORECASE)
+_PHP_HEREDOC = re.compile(r"<<<[ \t]*(?P<q>[\"']?)(?P<id>[A-Za-z_]\w*)(?P=q)[^\n]*(?=\n)")
+_RUBY_HEREDOC = re.compile(r"<<[~-]?(?P<q>[\"'`]?)(?P<id>[A-Z_]\w*)(?P=q)[^\n]*(?=\n)")
+
+
+def _heredoc_end(text: str, opening: Optional["re.Match[str]"], unterminated: set) -> int:
+    """Index after the heredoc that ``opening`` starts, or -1. ``unterminated``: names with no end ahead."""
+    if opening is None or opening.group("id") in unterminated:
+        return -1
+    close = re.compile(r"\n[ \t]*" + opening.group("id") + r"\b").search(text, opening.end())
+    if close is None:
+        unterminated.add(opening.group("id"))
+        return -1
+    return close.end()
+
+
+def _opens_regex(written: List[str]) -> bool:
+    """True when a "/" that follows the pieces in ``written`` starts a regular expression literal."""
+    before = ""
+    for piece in reversed(written):
+        before = piece + before if before else piece.rstrip()
+        if len(before) >= 16:
+            break
+    if not before:
+        return True
+    if before.endswith(("++", "--")):
+        return False  # i++ / 2
+    if before[-1] == "!":
+        return not re.search(r"[\w)\]]!$", before)  # TypeScript: total! / 2
+    return before[-1] in _REGEX_AFTER or before.endswith("=>") or _REGEX_AFTER_WORD.search(before) is not None
+
+
+def _generic_views(text: str, suffix: str = "", literals: Optional[List[Tuple[int, int, bool]]] = None) -> Tuple[str, str]:
     """C-family sources: return (without comments, without comments and strings).
 
-    ``hash_comments`` also treats ``#`` as a line comment (PHP, Ruby), except
-    PHP 8 attributes ``#[...]``.
+    ``suffix`` selects what differs between the languages: ``#`` comments (PHP except the attributes
+    ``#[...]``, Ruby), regular expression literals (JavaScript, TypeScript), heredocs and strings over
+    several lines (PHP, Ruby), raw strings without escapes (Go), and the text between JSX tags: the
+    apostrophe of ``Don't`` opens no string and the "//" of ``http://x`` no comment. ``literals``, when given, receives
+    (start, end, interpolates) for every string literal.
     """
+    php, ruby, script = suffix == ".php", suffix == ".rb", suffix in _JS_SUFFIXES
+    in_code = not php or _PHP_OPEN.search(text) is None  # False in the markup around the PHP blocks
+    heredoc = _PHP_HEREDOC if php else _RUBY_HEREDOC if ruby else None
+    unterminated: set = set()
     no_comments: List[str] = []
     no_strings: List[str] = []
     i, n = 0, len(text)
     while i < n:
         two = text[i:i + 2]
         char = text[i]
-        if two == "//" or (hash_comments and char == "#" and two != "#["):
+        if php and two == "<?" and not in_code and _PHP_OPEN.match(text, i):
+            in_code = True
+        elif php and two == "?>":
+            in_code = False
+        if (two == "//" and not ruby and not (script and _URL_BEFORE.search(text, max(0, i - 12), i) and text[i + 2:i + 3].strip())) or ((php or ruby) and in_code and char == "#" and two != "#["):
             end = text.find("\n", i)
             end = n if end == -1 else end
+            tag = text.find("?>" if in_code else "<?", i, end) if php else -1
+            if tag != -1:
+                end = tag  # "?>" ends a PHP comment, and "<?" ends what looks like one in the markup
             chunk = _blank(text[i:end])
             no_comments.append(chunk)
             no_strings.append(chunk)
             i = end
-        elif two == "/*":
+        elif two == "/*" and not ruby:
             end = text.find("*/", i + 2)
             end = n if end == -1 else end + 2
             chunk = _blank(text[i:end])
             no_comments.append(chunk)
             no_strings.append(chunk)
             i = end
-        elif char in "\"'`":
+        elif char == "/" and suffix in _JS_SUFFIXES and _REGEX_LITERAL.match(text, i) and _opens_regex(no_comments):
+            end = _REGEX_LITERAL.match(text, i).end()  # type: ignore[union-attr]
+            no_comments.append(text[i:end])
+            no_strings.append(_blank(text[i:end]))
+            i = end
+        elif two == "<<" and heredoc and in_code and _heredoc_end(text, heredoc.match(text, i), unterminated) != -1:
+            opening = heredoc.match(text, i)
+            end = _heredoc_end(text, opening, unterminated)
+            if literals is not None and opening:
+                literals.append((i, end, opening.group("q") != "'"))
+            no_comments.append(text[i:end])
+            no_strings.append(_blank(text[i:end]))
+            i = end
+        elif char in "\"'`" and not (char == "'" and script and text[i - 1:i].isalpha() and not _WORD_BEFORE_QUOTE.search(text, max(0, i - 12), i)):
+            escapes = char != "`" or suffix != ".go"
+            several_lines = char == "`" or (php and in_code)
             end = i + 1
+            if suffix == ".java" and text.startswith('"""', i):  # text block
+                close = text.find('"""', i + 3)
+                end = n if close == -1 else close + 2
             while end < n:
-                if text[end] == "\\":
+                if text[end] == "\\" and escapes:
                     end += 2
                     continue
                 if text[end] == char:
                     end += 1
                     break
-                if text[end] == "\n" and char != "`":
+                if text[end] == "\n" and not several_lines:
                     break
                 end += 1
             end = min(end, n)
             chunk = text[i:end]
+            if literals is not None and in_code:
+                literals.append((i, end, char != "'"))
+            if php and not in_code and chunk.rfind("<?") > chunk.rfind("?>"):
+                in_code = True  # markup text such as "Don't <?php" hid the opening tag
             no_comments.append(chunk)
             no_strings.append(_blank(chunk))
             i = end
@@ -305,10 +1063,49 @@ def _generic_views(text: str, hash_comments: bool = False) -> Tuple[str, str]:
     return "".join(no_comments), "".join(no_strings)
 
 
+_COMPONENT_PART = re.compile(
+    r"<!--.*?(?:-->|\Z)|<style\b.*?(?:</style\s*>|\Z)|<script\b[^>]*>(?P<code>.*?)(?=</script\s*>|\Z)",
+    re.DOTALL | re.IGNORECASE)
+# A quoted attribute value is text, except in a directive, where it is code (``@click="run(x)"``).
+# A quote right after a letter or a digit is an apostrophe or a unit of the text (``Don't``, ``6"``).
+_MARKUP_STRING = re.compile(
+    r"(?P<directive>(?:[@:#]|\bv-|\bon)[\w.:\[\]-]{0,100}\s*=\s*)(?:\"[^\"]*\"|'[^'\n]*')|(?<!\w)(?:\"[^\"]*\"|'[^'\n]*')")
+
+
+def _component_views(text: str, suffix: str) -> Tuple[str, str]:
+    """Vue and Svelte components: the ``<script>`` blocks are JavaScript, the rest is markup."""
+    no_comments: List[str] = []
+    no_strings: List[str] = []
+
+    def markup(chunk: str) -> None:
+        no_comments.append(chunk)
+        no_strings.append(_MARKUP_STRING.sub(lambda m: m.group(0) if m.group("directive") else _blank(m.group(0)), chunk))
+
+    position = 0
+    for part in _COMPONENT_PART.finditer(text):
+        markup(text[position:part.start()])
+        position = part.end()
+        if part.group("code") is None:
+            blank = _blank(part.group(0))
+            no_comments.append(blank)
+            no_strings.append(blank)
+        else:
+            markup(text[part.start():part.start("code")])
+            source, code = _generic_views(part.group("code"), suffix)
+            no_comments.append(source)
+            no_strings.append(code)
+    markup(text[position:])
+    return "".join(no_comments), "".join(no_strings)
+
+
 def code_views(text: str, suffix: str) -> Tuple[str, str]:
-    if suffix.lower() == ".py":
+    """(source without comments, source without comments and strings), every character at its place."""
+    suffix = suffix.lower()
+    if suffix == ".py":
         return _python_views(text)
-    return _generic_views(text, hash_comments=suffix.lower() in {".php", ".rb"})
+    if suffix in {".vue", ".svelte"}:
+        return _component_views(text, suffix)
+    return _generic_views(text, suffix)
 
 
 def _operand_before(text: str, plus: int) -> Optional[int]:
@@ -365,27 +1162,318 @@ def _sql_concatenation_lines(text: str) -> List[int]:
     return sorted(set(lines))
 
 
-def find_sql_injection(text_without_comments: str) -> List[Tuple[int, str, str, str]]:
-    """Return (line, name, severity, category) for SQL built from variables."""
-    found: List[Tuple[int, str, str, str]] = [
-        (line, *SQL_CONCATENATION) for line in _sql_concatenation_lines(text_without_comments)
-    ]
-    line_starts: Optional[List[int]] = None
-    seen = set()
-    for pattern, name, severity, category in SQL_PATTERNS:
-        for match in pattern.finditer(text_without_comments):
-            if line_starts is None:
-                line_starts = [0] + [m.end() for m in re.finditer("\n", text_without_comments)]
-            line = bisect.bisect_right(line_starts, match.start())
-            if (line, name) in seen:
+_LITERAL_START = re.compile(r"\"\"\"|'''|\"|(?<![A-Za-z]{2})'|`")  # not the apostrophe of a text (Don't)
+_LITERAL_JOINED = re.compile(r"[fFrRbBuU]{0,2}(?P<q>\"\"\"|'''|[\"'`])")
+_SPACE = re.compile(r"\s*")
+_REST_OF_TEMPLATE = re.compile(r"[^`\\]*(?:\\[\s\S][^`\\]*)*")
+_SQL_VERB = re.compile(r"\b(?:select|insert|update|delete)\b", re.IGNORECASE)
+_OPERAND_AFTER = re.compile(r"[A-Za-z_$]")
+# q += " WHERE id = " + id: a clause that ends in a comparison and receives a variable.
+_SQL_CLAUSE_ADDED = re.compile(
+    r"\+=\s*(?P<q>[\"'`])\s*(?:WHERE|AND|OR|HAVING|where)\b(?:(?!(?P=q))[^\n]){0,200}?(?:[=<>]|\b(?:LIKE|like)\b|\b(?:IN|in)\s*\()\s*['%]{0,2}(?P=q)\s*\+\s*[A-Za-z_$]")
+
+
+def _literal_end(text: str, start: int, quote: str) -> int:
+    """Index after the string literal that ``quote`` opens at ``start``; -1 for one that never closes."""
+    if len(quote) == 3:
+        close = text.find(quote, start + 3)
+        return -1 if close == -1 else close + 3
+    end = (_REST_OF_TEMPLATE if quote == "`" else _REST_OF_STRING[quote]).match(text, start + 1).end()  # type: ignore[union-attr]
+    if text[end:end + 1] == quote:
+        return end + 1
+    return -1 if quote == "`" else end
+
+
+def _joined_sql_starts(text: str, python: bool) -> List[int]:
+    """Index of the SQL keyword of every chain of literals (``"SELECT ... " +\n "WHERE id = " + id``) that ends in a variable.
+
+    The literals may be on several lines, and in Python also side by side without "+". Each one is read once.
+    """
+    if not _SQL_VERB.search(text):
+        return []
+    starts: List[int] = []
+    never_close = set()  # quotes with no end ahead
+    opening = _LITERAL_START.search(text)
+    while opening:
+        pieces: List[Tuple[int, int]] = []  # the literals of the chain
+        position = opening.end()
+        start, quote = opening.start(), opening.group(0)
+        while quote not in never_close:
+            end = _literal_end(text, start, quote)
+            if end == -1:
+                never_close.add(quote)
+                break
+            pieces.append((start + len(quote), end - len(quote)))
+            position = end
+            join = _PLUS_JOIN.match(text, end)
+            after = join.end() if join else _SPACE.match(text, end).end() if python else len(text)  # type: ignore[union-attr]
+            following = _LITERAL_JOINED.match(text, after)
+            if following is None:
+                if join and _OPERAND_AFTER.match(text, after):
+                    body = "".join(text[first:last] for first, last in pieces)
+                    keyword = _SQL_KEYWORD_RE.search(body) if _is_sql(body) else None
+                    offset = keyword.start() if keyword else 0
+                    for first, last in pieces if keyword else ():
+                        if offset < last - first:
+                            starts.append(first + offset)
+                            break
+                        offset -= last - first
+                break
+            start, quote = following.start("q"), following.group("q")
+        opening = _LITERAL_START.search(text, position)
+    return starts
+
+
+# "Select items from the list: " + total is a message. It is told from a query by its form, and stays a
+# finding of ``medium`` severity: the first word is capitalised, or the keyword comes after other words.
+_SQL_CLAUSE = re.compile(
+    r"(?i:\b(?:where|values|order\s+by|group\s+by|having|limit|join|union|returning)\b|\bset\s+[\w.\"`\[\]]+\s*=)|\b(?:FROM|INTO|SET)\b")
+_SELECT_AS_A_WORD = re.compile(r"SELECT\s+(?!(?:distinct|all|top|case|count)\b)[a-z]+\s+[a-z]+\b(?!\s*[,.(=])")
+_WORDS_BEFORE = re.compile(r"(?!(?:with|explain|union|begin|create|replace|if|as|exists|all)\b)[A-Za-z][\w' ,-]*\s", re.IGNORECASE)
+_PHRASE_SCOPE = 1000
+
+
+def _in_phrase(text: str, keyword: "re.Match[str]", end: int) -> bool:
+    """True when the SQL ``keyword`` belongs to a sentence; ``end`` is where its string or statement ends."""
+    word, start = keyword.group(0), keyword.start()
+    end = min(end, start + _PHRASE_SCOPE)
+    if _SQL_CLAUSE.search(text, start, end):
+        return False
+    if word == "SELECT":
+        return _SELECT_AS_A_WORD.match(text, start, end) is not None and not re.search(r"\bfrom\b", text[start:end])
+    if not re.fullmatch(r"[A-Za-z][a-z\s]+", word):
+        return False  # a list of columns, a quoted name, FROM in capitals
+    before = text[max(text.rfind(mark, max(0, start - 200), start) for mark in "\"'`\n") + 1:start]
+    return not before.strip() if word[0].isupper() else _WORDS_BEFORE.fullmatch(before) is not None
+
+
+def _statement_end(text: str, line_end: int) -> int:
+    """End of the last line that a concatenation started on the line ending at ``line_end`` goes on to."""
+    for _ in range(10):
+        following = text[line_end + 1:line_end + 200].lstrip()
+        if line_end >= len(text) or not (text[max(0, line_end - 200):line_end].rstrip().endswith("+") or following[:1] in tuple("+\"'")):
+            break
+        next_end = text.find("\n", line_end + 1)
+        line_end = len(text) if next_end == -1 else next_end
+    return line_end
+
+
+def _line_is_phrase(text: str, start: int, end: int) -> bool:
+    """True when every SQL keyword of the line ``start:end`` belongs to a sentence."""
+    keywords = list(itertools.islice(_SQL_KEYWORD_RE.finditer(text, start, end), 20))
+    statement = _statement_end(text, end) if keywords else end
+    return 0 < len(keywords) < 20 and all(_in_phrase(text, keyword, statement) for keyword in keywords)
+
+
+def _is_sql(text: str) -> bool:
+    text = _SQL_HOLE.sub("t", text)  # UPDATE $table SET ...
+    match = _SQL_KEYWORD_RE.search(text)
+    # A bare SELECT needs its FROM: "SELECT took #{ms} ms" is a log message.
+    return match is not None and (match.group(0) != "SELECT" or re.search(r"\bfrom\b", text[match.end():], re.IGNORECASE) is not None)
+
+
+def _php_operand(text: str, start: int, body: str) -> Tuple[int, bool]:
+    """(end, builds SQL from a variable) of the PHP operand at ``start`` of a ``.`` chain; end -1: not an operand."""
+    cast = _PHP_CAST.match(text, start)
+    operand = _PHP_OPERAND.match(text, cast.end() - 1 if cast and text[cast.end() - 1] == "$" else start)
+    if operand:
+        name = operand.group(0)
+        context = body[-20:] + name
+        risky = cast is None and not any(safe.end() == len(context) for safe in _PHP_SAFE.finditer(context))
+    else:
+        operand = _PHP_CALL.match(text, start)
+        if not operand:
+            return -1, False
+        name, risky = operand.group(0), False
+    end = operand.end()
+    if text[end:end + 1] == "(":
+        close = _closing_parenthesis(text, end)
+        if _PHP_ESCAPE.search(name):
+            risky = False
+        elif not risky:
+            risky = cast is None and _PHP_REQUEST.search(text, end, close) is not None
+        end = close
+    return end, risky
+
+
+_PARENTHESIS = re.compile(r"[()]")
+
+
+def _closing_parenthesis(code: str, start: int, limit: int = 5000) -> int:
+    """Index after the ")" that closes the "(" at ``start`` (or the end of what was read)."""
+    depth, stop = 0, min(len(code), start + limit)
+    for match in _PARENTHESIS.finditer(code, start, stop):
+        depth += 1 if match.group(0) == "(" else -1
+        if depth == 0:
+            return match.end()
+    return stop
+
+
+def _literal_sql_lines(text: str, suffix: str) -> List[int]:
+    """Lines (1-based) of the string literals that hold SQL and receive a variable.
+
+    Each literal is judged on its own, together with the literals joined to it, so a query with bound
+    parameters after ``logger("lookup");`` is never read as part of that string.
+    """
+    literals: List[Tuple[int, int, bool]] = []
+    _generic_views(text, suffix, literals)
+    ends = {start: (end, interpolates) for start, end, interpolates in literals}
+    joined = set()  # literals already read as part of an earlier one
+    lines: List[int] = []
+    for start, end, interpolates in literals:
+        if start in joined:
+            continue
+        body, dynamic = "", False
+        position = start
+        while position in ends:  # the literal and the ones joined to it
+            joined.add(position)
+            end, interpolates = ends[position]
+            piece = text[position:end]
+            body += piece[1:-1]
+            if suffix == ".php" and interpolates:
+                dynamic = dynamic or _PHP_VARIABLE.search(_PHP_SAFE.sub("", piece)) is not None
+            elif suffix == ".rb" and interpolates:
+                dynamic = dynamic or "#{" in _RUBY_SAFE.sub("", piece)
+            position = end
+            if suffix == ".php":
+                join = _PHP_JOIN.match(text, position)
+                while join and join.end() not in ends:
+                    after, risky = _php_operand(text, join.end(), body)
+                    if after == -1:
+                        break
+                    dynamic, position = dynamic or risky, after
+                    join = _PHP_JOIN.match(text, position)
+                position = join.end() if join else -1
+            elif suffix in {".go", ".java"}:
+                join = _PLUS_JOIN.match(text, position)
+                position = join.end() if join else -1
+            else:
+                position = -1
+        if suffix in {".go", ".java"}:
+            called = _FORMAT_CALL.search(text, max(0, start - 80), start) or (suffix == ".java" and _FORMATTED_CALL.match(text, end))
+            if not called:
                 continue
+            shape = _FORMAT_NAME.sub("", body.replace("%%", ""))
+            if _FORMAT_LIST.search(text, end, end + 300):
+                shape = _FORMAT_IN.sub("", shape)  # IN (%s) filled with "?, ?, ?"
+            dynamic = _FORMAT_TEXT.search(shape) is not None
+        if dynamic and _is_sql(body):
+            lines.append(text.count("\n", 0, start) + 1)
+    return lines
+
+
+def _template_end(text: str, start: int, limit: int = 5000) -> int:
+    """Index after the backtick that closes the template opened at ``start``, past the templates nested in it.
+
+    -1 when it does not close within ``limit`` characters.
+    """
+    inside = ["`"]  # what is open: a template, or a "{" of the code in it
+    position, stop = start + 1, min(len(text), start + limit)
+    while inside:
+        token = (_TEMPLATE_TEXT if inside[-1] == "`" else _TEMPLATE_CODE).search(text, position, stop)
+        if token is None:
+            return -1
+        position = token.end()
+        if token.group(0) == "`" and inside[-1] == "`" or token.group(0) == "}":
+            inside.pop()
+        elif token.group(0) in {"`", "{", "${"}:
+            inside.append(token.group(0)[-1])
+    return position
+
+
+def _interpolated_sql(text: str) -> Tuple[List[Tuple[int, bool]], List[Tuple[int, bool]]]:
+    """(start, is a phrase) of every f-string, and of every template literal, that puts a value into SQL."""
+    f_strings: List[Tuple[int, bool]] = []
+    position = 0
+    opening = _F_STRING.search(text)
+    while opening:
+        quote = opening.group("q")
+        if len(quote) == 3:
+            end = text.find(quote, opening.end())
+            end = len(text) if end == -1 else end
+        else:
+            end = _REST_OF_STRING[quote].match(text, opening.end()).end()  # type: ignore[union-attr]
+        keyword = _SQL_KEYWORD_RE.search(text, opening.end(), end)
+        if keyword and text.find("{", keyword.end(), end) != -1:
+            f_strings.append((opening.start(), _in_phrase(text, keyword, end)))
+        opening = _F_STRING.search(text, end)
+
+    templates: List[Tuple[int, bool]] = []
+    start = text.find("`")
+    while start != -1:
+        close = text.find("`", start + 1)
+        end = len(text) if close == -1 else close
+        keyword = _SQL_KEYWORD_RE.search(text, start + 1, end)
+        if keyword and text.find("${", keyword.end(), end) != -1:
+            if not _SQL_TAG.search(text, max(0, start - 400), start):
+                templates.append((start, _in_phrase(text, keyword, end)))
+            else:  # the values are parameters, except what raw() or unsafe() puts in
+                whole = _template_end(text, start)
+                if _RAW_IN_TAG.search(text, start, max(whole, end)):
+                    templates.append((start, False))
+                elif whole != -1:
+                    close = text.find("`", whole)
+        start = close
+    return f_strings, templates
+
+
+def _closes_sql(text: str, match: "re.Match[str]", line_start: int) -> bool:
+    """False for a quote inside the SQL: ``"SELECT ... LIKE '%name%'"`` is not ``'...' % name``."""
+    single, double = text.rfind("'", line_start, match.start()), text.rfind('"', line_start, match.start())
+    after = match.group("after")
+    if single == double:  # no quote before the keyword: a line inside a triple-quoted string
+        return re.match(r"%\w", after) is None
+    return text[match.start("after") - 1] == ("'" if single > double else '"')
+
+
+def find_sql_injection(text_without_comments: str, suffix: str = "") -> List[Tuple[int, str, str, str]]:
+    """Return (line, name, severity, category) for SQL built from variables."""
+    text = text_without_comments
+    line_starts = [0] + [m.end() for m in re.finditer("\n", text)]
+    found: List[Tuple[int, str, str, str]] = []
+    seen = set()
+
+    def add(line: int, phrase: bool, name: str, severity: str, category: str) -> None:
+        if (line, name) not in seen:
             seen.add((line, name))
-            found.append((line, name, severity, category))
+            found.append((line, name, "medium" if phrase else severity, category))
+
+    def line_of(start: int) -> int:
+        return bisect.bisect_right(line_starts, start)
+
+    def is_phrase(line: int) -> bool:
+        return _line_is_phrase(text, line_starts[line - 1], line_starts[line] - 1 if line < len(line_starts) else len(text))
+
+    joined = [line_of(start) for start in _joined_sql_starts(text, suffix.lower() == ".py")]
+    added = [line_of(match.start("q")) for match in _SQL_CLAUSE_ADDED.finditer(text)]
+    for line in sorted(set(_sql_concatenation_lines(text) + joined + added)):
+        add(line, is_phrase(line), *SQL_CONCATENATION)
+    if suffix.lower() in {".php", ".rb", ".go", ".java"}:
+        for line in sorted(set(_literal_sql_lines(text, suffix.lower()))):
+            add(line, is_phrase(line), *SQL_INTERPOLATION)
+    f_strings, templates = _interpolated_sql(text)
+    for start, phrase in f_strings:
+        add(line_of(start), phrase, *SQL_F_STRING)
+    for start, phrase in templates:
+        add(line_of(start), phrase, *SQL_TEMPLATE)
+    for pattern, *rule in SQL_PATTERNS:
+        for match in pattern.finditer(text):
+            line = line_of(match.start())
+            if _closes_sql(text, match, line_starts[line - 1]):
+                keyword = _SQL_KEYWORD_RE.match(text, match.start())
+                add(line, keyword is not None and _in_phrase(text, keyword, match.end()), *rule)
     return found
 
 
 def _skip(result: Dict[str, Any], reason: str) -> None:
     result["skipped"].append(reason)
+
+
+def _unreadable(result: Dict[str, Any], rel: str) -> None:
+    """A file that was counted and could not be opened (locked, no permission) was not scanned: say so."""
+    result["scanned_files"] -= 1
+    result["unreadable"] = result.get("unreadable", 0) + 1
+    _skip(result, f"{rel}: could not be read")
 
 
 def _npm_audit(project: Path, result: Dict[str, Any]) -> None:
@@ -394,7 +1482,7 @@ def _npm_audit(project: Path, result: Dict[str, Any]) -> None:
         _skip(result, "npm audit: npm not found on PATH")
         return
     try:
-        proc = run_external([npm, "audit", "--json"], cwd=project, timeout=NPM_AUDIT_TIMEOUT)
+        proc = run_external([npm, "audit", "--json"], cwd=project, timeout=NPM_AUDIT_TIMEOUT, env=NO_CWD_LOOKUP)
     except OSError as exc:
         _skip(result, f"npm audit: could not start npm ({exc})")
         return
@@ -425,11 +1513,11 @@ def _npm_audit(project: Path, result: Dict[str, Any]) -> None:
         return
     counts = {key: int(metadata.get(key, 0) or 0) for key in ("critical", "high", "moderate", "low")}
     result["npm_audit"] = counts
-    for severity in ("critical", "high"):
-        if counts[severity]:
+    for name, count in counts.items():
+        if count:
             result["findings"].append({
-                "type": "npm audit", "severity": severity,
-                "message": f"{counts[severity]} {severity} dependency vulnerabilities.",
+                "type": "npm audit", "severity": "medium" if name == "moderate" else name,
+                "message": f"{count} {name} dependency vulnerabilities.",
             })
 
 
@@ -438,28 +1526,18 @@ def scan_dependencies(project_path: str, path_filter: Optional[PathFilter] = Non
     project = Path(project_path)
     result = _new_result("dependency_scanner", "[OK] Supply chain checks passed")
 
-    ecosystems = {
-        "node": (["package.json"], ["package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock", "bun.lockb"]),
-        "python": (["pyproject.toml", "setup.py", "setup.cfg", "requirements.in"], ["poetry.lock", "Pipfile.lock", "uv.lock", "requirements.txt"]),
-        "ruby": (["Gemfile"], ["Gemfile.lock"]),
-        "rust": (["Cargo.toml"], ["Cargo.lock"]),
-        "go": (["go.mod"], ["go.sum"]),
-    }
-    for name, (manifests, locks) in ecosystems.items():
-        if name == "node" and not _node_has_dependencies(project):
-            continue  # nothing to lock: a package.json without dependencies needs no lock file
-        if name == "python" and not _python_has_dependencies(project):
-            continue  # a pyproject.toml that only configures tools (ruff, pytest, ...) locks nothing
-        if any((project / f).exists() for f in manifests) and not any((project / f).exists() for f in locks):
+    for ecosystem in DEPENDENCY_ECOSYSTEMS:  # the table and the rules shared with dependency_analyzer.py
+        manifest = unlocked_manifest(project, ecosystem)
+        if manifest:
             result["findings"].append({
                 "type": "Missing lock file",
                 "severity": "high",
-                "ecosystem": name,
-                "message": f"{name}: manifest found but no supported lock file is present.",
+                "ecosystem": ecosystem.key,
+                "message": f"{ecosystem.key}: no supported lock file for {manifest}.",
             })
 
     if (project / "package.json").exists():
-        if _node_has_dependencies(project):
+        if declares_dependencies(project / "package.json"):
             _npm_audit(project, result)
         else:
             result["npm_audit"] = "not_applicable (no dependencies)"
@@ -482,34 +1560,76 @@ def _lines(text: str) -> List[str]:
     return text.split("\n")
 
 
+def _bearer_severity(content: str, match: "re.Match[str]") -> str:
+    """"critical" for a token, "medium" for words where a token goes, "" for the word "bearer" in a phrase."""
+    token = match.group(0).split(None, 1)[1]
+    if re.search(r"\d", token) or _is_random_letters(token):
+        return "critical"
+    opening, after = content[match.start() - 1:match.start()], content[match.end():match.end() + 1]
+    return "medium" if opening and opening in "\"'`" and opening == after else ""
+
+
+def _is_browser_key(content: str, start: int, end: int, key: str) -> bool:
+    """A Google key that is sent to the browser: its name says so (Maps), or it stands in a Firebase configuration."""
+    return _GOOGLE_BROWSER_KEY.search(content, start, end) is not None and (
+        _BROWSER_KEY_NAME.search(key) is not None or _FIREBASE_CONFIG.search(content, max(0, start - 300), end + 300) is not None)
+
+
 def scan_secrets(project_path: str, path_filter: Optional[PathFilter] = None) -> Dict[str, Any]:
     project = Path(project_path).resolve()
     result = _new_result("secret_scanner", "[OK] No secrets detected")
     counts = {"critical": 0, "high": 0, "medium": 0, "low": 0}
 
-    for path in _iter_files(project, CODE_EXTENSIONS | CONFIG_EXTENSIONS, path_filter):
+    for path in _iter_files(project, CODE_EXTENSIONS | CONFIG_EXTENSIONS, path_filter, _is_secret_file):
         result["scanned_files"] += 1
         try:
-            content = path.read_text("utf-8", errors="ignore")
+            content = _read_source(path)
         except OSError:
+            _unreadable(result, _relative(path, project))
             continue
         lines = _lines(content)
+        line_starts = [0] + [match.end() for match in re.finditer("\n", content)]
+        accepted: Dict[int, bool] = {}  # line -> has an allow marker; a line may hold thousands of secrets
+        rel = _relative(path, project)
+        candidates: List[Tuple[int, int, str, str, str]] = []
         for pattern, secret_type, severity in SECRET_PATTERNS:
             for match in re.finditer(pattern, content, re.IGNORECASE):
                 matched = match.group(0)
-                line = content.count("\n", 0, match.start()) + 1
-                source_line = lines[line - 1].lower() if line <= len(lines) else ""
-                if _is_placeholder(matched) or any(marker in source_line for marker in ALLOW_MARKERS):
+                password = match.groupdict().get("password")
+                if _is_placeholder(matched) or (password and _is_unset_password(password)):
                     continue
-                if secret_type in PROSE_EXEMPT_SECRETS:
-                    value = _QUOTED_VALUE.search(matched)
-                    if value and re.search(r"\s", value.group(1)):
-                        continue
-                result["findings"].append({
-                    "file": _relative(path, project), "line": line, "type": secret_type,
-                    "severity": severity, "preview": _redact(matched),
-                })
-                counts[severity] += 1
+                grade = _bearer_severity(content, match) if secret_type == "Bearer Token" else severity
+                if grade:
+                    candidates.append((match.start(), match.end(), secret_type, grade, _redact(matched)))
+        for prefix, token, secret_type, severity in TOKEN_PATTERNS:
+            for match in token.finditer(content) if prefix in content else ():
+                if not _is_placeholder(match.group(0)) and not _MASKED_TOKEN.search(match.group(0)):
+                    candidates.append((match.start(), match.end(), secret_type, severity, _redact(match.group(0))))
+        for start, end, key, weak in _named_secrets(content, path, rel):
+            secret_type, severity = _secret_kind(key)
+            if weak or _is_browser_key(content, start, end, key):
+                severity = "medium"  # shown, but a development default does not fail the default gate
+            candidates.append((start, end, secret_type, severity, f"{key[-40:]}: <redacted>"))
+
+        # One secret found by two rules is one finding: the most severe, then the most specific.
+        candidates.sort(key=lambda item: -SEVERITY_RANK[item[3]])
+        reported: List[Tuple[int, int]] = []  # sorted and disjoint, so only the two neighbours can overlap
+        for start, end, secret_type, severity, preview in candidates:
+            place = bisect.bisect(reported, (start, end))
+            if any(start < other_end and other_start < end for other_start, other_end in reported[max(0, place - 1):place + 1]):
+                continue
+            line = bisect.bisect_right(line_starts, start)
+            last_line = bisect.bisect_left(line_starts, end, line)
+            for number in range(line, last_line + 1):
+                if number not in accepted:
+                    accepted[number] = ALLOW_MARKER.search(lines[number - 1]) is not None
+            if any(accepted[number] for number in range(line, last_line + 1)):
+                continue
+            reported.insert(place, (start, end))
+            result["findings"].append({
+                "file": rel, "line": line, "type": secret_type, "severity": severity, "preview": preview,
+            })
+            counts[severity] += 1
 
     result["by_severity"] = counts
     if counts["critical"]:
@@ -521,13 +1641,158 @@ def scan_secrets(project_path: str, path_filter: Optional[PathFilter] = None) ->
     return result
 
 
+# ``def exec``, ``async def eval``, ``def self.exec``, ``function exec``, ``function &exec``.
+_DEFINED_BEFORE = re.compile(r"\b(?:def|function)\b\s*(?:self\.|\*|&)?\s*$")
+_MEMBER_MODIFIERS = re.compile(r"[ \t]*(?:(?:public|private|protected|static|abstract|async|override|declare|get|set)[ \t]+)*")
+_TYPED_PARAMETER = re.compile(r"\s*(?:\.\.\.)?\w+\s*\??\s*:")
+_BODY_AFTER = re.compile(r"[ \t]*\{")
+_RETURN_TYPE_AFTER = re.compile(r"[ \t]*:[ \t]*[\w<>\[\]|&., ]+(?:\{[^{}\n]*\}[\w<>\[\]|&., ]*)?(?:;|\{[^\n]*)?[ \t]*(?:\n|$)")
+_EXPRESSION_BEFORE = re.compile(r"(?:\?|\b(?:await|return|typeof|void|new|throw|yield))\s*$")
+_READ_BEFORE = re.compile(r"[?.!&|=]\s*$")
+_SAFE_YAML_LOADER =re.compile(r"\bC?(?:Safe|Base)Loader\b")
+_PLAIN_STRING = r"[bBuUrR]{0,2}(?:\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*')"
+# os.system("clear"), os.system("cls" if os.name == "nt" else "clear"): nothing to inject into.
+_CONSTANT_ARGUMENT = re.compile(
+    r"\s*" + _PLAIN_STRING + r"(?:\s*if\s+[\w.]+(?:\(\))?\s*==\s*" + _PLAIN_STRING + r"\s*else\s*" + _PLAIN_STRING + r")?\s*[,)]")
+
+
+def _is_other_use(name: str, code: str, source: str, start: int, end: int, suffix: str) -> bool:
+    """True when the text at ``start:end`` looks like the rule ``name`` and is something else.
+
+    ``code`` has no comments and no strings, ``source`` keeps the strings; both have the same offsets.
+    ``end`` is the index after the "(" of a call.
+    """
+    if name in {"eval() usage", "exec() usage"}:
+        line_start = code.rfind("\n", 0, start) + 1
+        if _DEFINED_BEFORE.search(code, max(line_start, start - 60), start):
+            return True
+        if suffix not in _JS_SUFFIXES:
+            return False
+        close = _closing_parenthesis(code, end - 1)
+        if _TYPED_PARAMETER.match(source, end) or _BODY_AFTER.match(code, close):
+            return True  # exec(sql: string): void;   exec(sql) {
+        # exec(): Promise<void>;   JavaScript has no return types, and after "?" it is a branch: cond ?\n exec(x) : y;
+        return (suffix not in {".js", ".mjs", ".cjs", ".jsx"} and not _EXPRESSION_BEFORE.search(code[max(0, start - 200):start])
+                and _MEMBER_MODIFIERS.fullmatch(code, line_start, start) is not None
+                and _RETURN_TYPE_AFTER.match(code, close) is not None)
+    if name == "SSL verification disabled":
+        # strict ? !!options.rejectUnauthorized : false   reads the option
+        return ":" in code[start:end] and _READ_BEFORE.search(code[max(0, start - 200):start]) is not None
+    if name in {"v-html", "{@html}"}:
+        return _sanitized_directive(source, end)
+    if name == "os.system usage":
+        return _CONSTANT_ARGUMENT.match(source, end) is not None
+    if name == "yaml.load usage":
+        if _SAFE_YAML_LOADER.search(code, end, _closing_parenthesis(code, end - 1)):
+            return True
+        # ruamel.yaml: ``yaml = YAML(); yaml.load(f)`` builds no arbitrary object.
+        return re.search(r"\bruamel\b", code) is not None and re.search(r"^\s*import\s+yaml\b", code, re.MULTILINE) is None
+    return False
+
+
+def _child_process_calls(code: str, source: str) -> List[Tuple[int, str]]:
+    """(start, rule name) of the calls of ``child_process`` that run a variable command in a shell."""
+    if "child_process" not in source:
+        return []
+    found = [(match.start(), match.end()) for match in _CHILD_PROCESS_INLINE.finditer(source) if code[match.start()] != " "]
+    objects = {match.group(1) or match.group(2) for match in _CHILD_PROCESS_NAME.finditer(source)}
+    parts = _CHILD_PROCESS_PARTS.findall(source)
+    calls: List[Tuple[int, str]] = []
+    if objects or parts:
+        # A bare ``exec(`` is the finding "exec() usage" already.
+        functions = {name for part in parts for name in _EXEC_RENAMED.findall(part)} | set(_EXEC_PROMISIFIED.findall(source)) | {"execSync"}
+        names = [re.escape(name) for name in sorted(functions - {"exec"})] + [re.escape(name) + r"\s*\.\s*exec(?:Sync)?" for name in sorted(objects)]
+        found += [(match.start(), match.end()) for match in re.finditer(r"(?<![\w$.])(?:" + "|".join(names) + r")\s*\(", code)]
+    for start, end in found:
+        if not _JS_CONSTANT_ARGUMENT.match(source, end):
+            calls.append((start, "child_process.exec"))
+    for match in _SPAWN.finditer(code) if objects or parts else ():
+        close = _closing_parenthesis(code, match.end() - 1, _CALL_LENGTH)
+        option = _SHELL_OPTION.search(code, match.end(), close)
+        options = code.rfind("{", match.end(), option.start()) if option else -1
+        if options != -1 and (re.search(r"[A-Za-z_$]", code[match.end():options]) or "${" in source[match.end():options]):
+            calls.append((match.start(), "child_process shell: true"))
+    return calls
+
+
+def _subprocess_calls(code: str, source: str) -> List[Tuple[int, str]]:
+    """The same for Python: ``shell=True`` under any name of the function, and ``getoutput``."""
+    if not _IMPORTS_SUBPROCESS.search(code):
+        return []
+    calls: List[Tuple[int, str]] = []
+    for match in _SHELL_TRUE.finditer(code):
+        depth = 0
+        for parenthesis in reversed(list(_PARENTHESIS.finditer(code, max(0, match.start() - _CALL_LENGTH), match.start()))):
+            depth += 1 if parenthesis.group(0) == "(" else -1
+            if depth == 1:
+                callee = _CALLEE.search(code, max(0, parenthesis.start() - 200), parenthesis.start())
+                if callee and not _DEFINED_BEFORE.search(code, max(0, callee.start() - 60), callee.start()):
+                    calls.append((callee.start(), "subprocess shell=True"))
+                break
+    calls += [(match.start(), "subprocess.getoutput") for match in _GETOUTPUT.finditer(code)
+              if not _CONSTANT_ARGUMENT.match(source, match.end())
+              and not _DEFINED_BEFORE.search(code, max(0, match.start() - 60), match.start())]
+    return calls
+
+
+_SNIPPET_LENGTH = 120
+_SQL_EVIDENCE = re.compile(r"\b(?:select|insert|update|delete|from|where|into)\b", re.IGNORECASE)
+# The value a query compares with (or gives to) a column of a secret name, and the values of an INSERT that has one.
+# ``'" + name + "'`` and ``'{name}'`` are the evidence, not a value.
+_SQL_VALUE = r"\\?'(?![\"'`]|\$[{A-Za-z_]|#?\{|%[sdv(])(?:\\[^'\n]|[^'\"\\\n])+(?:\\?'|$)"
+_SQL_SECRET_VALUE = re.compile(
+    r"((?:(?:password|passwd|pwd|secret|token|api_?key)\w*[`\"\]]?\s*(?:=|<>|!=|\blike\b)|\bidentified\s+by)\s*)" + _SQL_VALUE, re.IGNORECASE)
+_SQL_SECRET_INSERT = re.compile(r"\binsert\b[^()]*\([^()]*(?:password|passwd|pwd|secret|token|api_?key)[^()]*\)\s*values\b", re.IGNORECASE)
+_FLAG_EVIDENCE = re.compile(r"^[\"'`]?(?:--insecure|NODE_TLS_REJECT_UNAUTHORIZED)[\"'`]?$")  # the flag alone, nothing beside it
+_QUOTED_TEXT = re.compile(r"([\"'`])((?:\\.|(?!\1).)*)(?:\1|$)")
+
+
+def _snippet(original: str, source: str, code: str, evidence: Optional["re.Pattern[str]"]) -> str:
+    """The line of a finding, cut at 120 characters, without its comments and with its strings masked.
+
+    A string next to a dangerous call may be a credential (``auth=("user", "...")``), and the snippet goes
+    to the reports. ``source`` and ``code`` are the same line without comments, and without comments and
+    strings: where they differ is a string. A string of up to three characters stays, and so does one that
+    matches ``evidence`` (the SQL text without the value of a password, the flag).
+    """
+    begin = len(original) - len(original.lstrip())
+    stop = min(begin + _SNIPPET_LENGTH, len(original), len(source), len(code))
+    pieces: List[str] = []
+    index = begin
+    while index < stop:
+        if source[index] == code[index]:
+            if source[index] == original[index]:
+                pieces.append(original[index])
+            index += 1
+            continue
+        end = last = index
+        while end < stop and (source[end] != code[end] or source[end].isspace()):
+            if source[end] != code[end]:
+                last = end
+            end += 1
+        text = source[index:last + 1]
+        keep = len(text) <= 5 or (evidence is not None and evidence.search(text))
+        pieces.append(text if keep else "<redacted>")
+        index = last + 1
+    line = "".join(pieces).strip()
+    if evidence is _SQL_EVIDENCE:
+        line = _SQL_SECRET_VALUE.sub(r"\1'<redacted>'", line)
+        insert = _SQL_SECRET_INSERT.search(line)
+        return line if insert is None else line[:insert.end()] + re.sub(_SQL_VALUE, "'<redacted>'", line[insert.end():])
+    if evidence is not None:
+        return line
+    # A file the tokenizer could not read to its end still has its strings here.
+    return _QUOTED_TEXT.sub(lambda m: m.group(0) if len(m.group(2)) < 4 else "<redacted>", line)
+
+
 def scan_code_patterns(project_path: str, path_filter: Optional[PathFilter] = None) -> Dict[str, Any]:
     project = Path(project_path).resolve()
     result = _new_result("pattern_scanner", "[OK] No dangerous patterns")
     by_category: Dict[str, int] = {}
 
-    def record(path: Path, line_number: int, name: str, severity: str, category: str, original: List[str]) -> None:
-        snippet = original[line_number - 1].strip()[:120] if line_number <= len(original) else ""
+    def record(path: Path, line_number: int, name: str, severity: str, category: str, views: Tuple[List[str], ...],
+               evidence: Optional["re.Pattern[str]"] = None) -> None:
+        snippet = _snippet(*(view[line_number - 1] for view in views), evidence) if line_number <= len(views[0]) else ""
         result["findings"].append({
             "file": _relative(path, project), "line": line_number,
             "pattern": name, "severity": severity, "category": category,
@@ -540,36 +1805,53 @@ def scan_code_patterns(project_path: str, path_filter: Optional[PathFilter] = No
             continue  # .env files: configuration values, read by the secret and config scans, not code
         result["scanned_files"] += 1
         try:
-            text = path.read_text("utf-8", errors="ignore")
+            text = _read_source(path)
         except OSError:
+            _unreadable(result, _relative(path, project))
             continue
-        original = _lines(text)
-        without_comments, without_strings = code_views(text, path.suffix)
+        suffix = path.suffix.lower()
+        without_comments, without_strings = code_views(text, suffix)
+        views = (_lines(text), _lines(without_comments), _lines(without_strings))
 
         # 1. Rules that read string literals first, while they are still present.
-        for line_number, name, severity, category in find_sql_injection(without_comments):
-            record(path, line_number, name, severity, category, original)
-        for line_number, code_line in enumerate(_lines(without_comments), 1):
-            for pattern, name, severity, category in STRING_PATTERNS:
-                if re.search(pattern, code_line, re.IGNORECASE):
-                    record(path, line_number, name, severity, category, original)
+        for line_number, name, severity, category in find_sql_injection(without_comments, suffix):
+            record(path, line_number, name, severity, category, views, _SQL_EVIDENCE)
+        line_starts = [0] + [match.end() for match in re.finditer("\n", without_strings)]  # the same in every view
+        for pattern, name, severity, category in STRING_PATTERNS:
+            for line_number in sorted({
+                bisect.bisect_right(line_starts, match.start())
+                for match in re.finditer(pattern, without_comments, re.IGNORECASE)
+            }):
+                record(path, line_number, name, severity, category, views, _FLAG_EVIDENCE)
 
-        # 2. Everything else on code without strings or comments.
+        # 2. Everything else on code without strings or comments: one finding per rule and line.
         raw_inner_html = _raw_inner_html_lines(without_strings)  # a sanitized value is not a finding
-        shell_lines = set()
-        for line_number, code_line in enumerate(_lines(without_strings), 1):
-            for pattern, name, severity, category in DANGEROUS_PATTERNS:
-                if re.search(pattern, code_line, re.IGNORECASE):
-                    if name == "dangerouslySetInnerHTML" and line_number not in raw_inner_html:
-                        continue
-                    if name == "subprocess shell=True":
-                        shell_lines.add(line_number)
-                    record(path, line_number, name, severity, category, original)
-        for match in SHELL_TRUE_CALL.finditer(without_strings):
-            line_number = without_strings.count("\n", 0, match.start()) + 1
-            if line_number not in shell_lines:
-                shell_lines.add(line_number)
-                record(path, line_number, "subprocess shell=True", "high", "Command injection risk", original)
+        found: Dict[Tuple[int, int], Tuple[str, str, str]] = {}
+        command_lines = set()
+        for order, (pattern, name, severity, category) in enumerate(DANGEROUS_PATTERNS):
+            if suffix not in RULE_SUFFIXES.get(name, CODE_EXTENSIONS):
+                continue
+            for match in re.finditer(pattern, without_strings, re.IGNORECASE):
+                line_number = bisect.bisect_right(line_starts, match.start())
+                if (line_number, order) in found or (name == "dangerouslySetInnerHTML" and line_number not in raw_inner_html):
+                    continue
+                if _is_other_use(name, without_strings, without_comments, match.start(), match.end(), suffix):
+                    continue
+                if category == "Command injection risk":
+                    command_lines.add(line_number)
+                found[(line_number, order)] = (name, severity, category)
+        for (line_number, _order), rule in sorted(found.items()):
+            record(path, line_number, *rule, views)
+        commands = [(match.start(), "subprocess shell=True") for match in SHELL_TRUE_CALL.finditer(without_strings)]
+        if suffix == ".py":
+            commands += _subprocess_calls(without_strings, without_comments)
+        elif suffix in _JS_SUFFIXES:
+            commands += _child_process_calls(without_strings, without_comments)
+        for start, name in sorted(commands):
+            line_number = bisect.bisect_right(line_starts, start)
+            if line_number not in command_lines:
+                command_lines.add(line_number)
+                record(path, line_number, name, "high", "Command injection risk", views)
 
     result["by_category"] = by_category
     critical = sum(f["severity"] == "critical" for f in result["findings"])
@@ -581,56 +1863,6 @@ def scan_code_patterns(project_path: str, path_filter: Optional[PathFilter] = No
     elif result["findings"]:
         result["status"] = "[?] Patterns need review"
     return result
-
-
-def _node_has_dependencies(project: Path) -> bool:
-    """True when package.json declares any dependency (or cannot be read: stay conservative)."""
-    manifest = project / "package.json"
-    if not manifest.exists():
-        return False
-    try:
-        data = json.loads(manifest.read_text("utf-8-sig"))
-    except (OSError, ValueError):
-        return True
-    if not isinstance(data, dict):
-        return True
-    keys =("dependencies", "devDependencies", "optionalDependencies", "peerDependencies")
-    return any(isinstance(data.get(k), dict) and data.get(k) for k in keys)
-
-
-def _python_has_dependencies(project: Path) -> bool:
-    """False only when the sole Python manifest is a pyproject.toml declaring no dependency."""
-    if any((project / name).exists() for name in ("setup.py", "setup.cfg", "requirements.in")):
-        return True
-    manifest = project / "pyproject.toml"
-    if not manifest.exists():
-        return False
-    try:
-        text = manifest.read_text("utf-8-sig")
-    except (OSError, ValueError):
-        return True
-    try:
-        import tomllib  # Python 3.11+
-    except ImportError:
-        tomllib = None  # type: ignore[assignment]
-    if tomllib is None:
-        return bool(
-            re.search(r"^\s*(?:dependencies|optional-dependencies|dev-dependencies)\s*=\s*[\[{]\s*[^\]}\s]", text, re.MULTILINE)
-            or re.search(r"^\s*\[(?:tool\.poetry\.(?:dev-)?dependencies|tool\.poetry\.group\.|dependency-groups)", text, re.MULTILINE)
-        )
-    try:
-        data = tomllib.loads(text)
-    except ValueError:  # tomllib.TOMLDecodeError
-        return True
-    table = data.get("project") if isinstance(data.get("project"), dict) else {}
-    if table.get("dependencies") or table.get("optional-dependencies") or data.get("dependency-groups"):
-        return True
-    tool = data.get("tool") if isinstance(data.get("tool"), dict) else {}
-    poetry = tool.get("poetry") if isinstance(tool.get("poetry"), dict) else {}
-    poetry_deps = poetry.get("dependencies") if isinstance(poetry.get("dependencies"), dict) else {}
-    if any(key.lower() != "python" for key in poetry_deps) or poetry.get("dev-dependencies") or poetry.get("group"):
-        return True
-    return False
 
 
 NEXT_CONFIG_NAMES = {"next.config.js", "next.config.mjs", "next.config.cjs", "next.config.ts"}
@@ -649,20 +1881,50 @@ def _looks_like_web_project(project: Path) -> bool:
     )
     if any((project / name).exists() for name in indicators):
         return True
-    manifest = project / "package.json"
-    if manifest.exists():
-        try:
-            data = json.loads(manifest.read_text("utf-8-sig"))
-        except (OSError, ValueError):
-            return False
-        if not isinstance(data, dict):
-            return False
-        deps = {}
-        for key in ("dependencies", "devDependencies"):
-            if isinstance(data.get(key), dict):
-                deps.update(data[key])
-        return any(name in deps for name in WEB_FRAMEWORKS)
+    return not WEB_FRAMEWORKS.isdisjoint(_root_dependencies(project)) or _uses_backend_framework(project)
+
+
+# The same for the other languages: manifests of the project root -> how they name a web framework.
+_PYTHON_WEB = r"(?:django|flask|fastapi)"
+_BACKEND_FRAMEWORKS: Tuple[Tuple[Tuple[str, ...], "re.Pattern[str]"], ...] = (
+    (("requirements*.txt", "requirements/*.txt"), re.compile(r"^[ \t]*" + _PYTHON_WEB + r"(?![\w.-])", re.IGNORECASE | re.MULTILINE)),
+    # "flask>=3" in a list of requirements, or ``flask = "^3"`` in a table (Poetry, Pipenv); not a description.
+    (("pyproject.toml", "Pipfile"), re.compile(
+        r"[\"']" + _PYTHON_WEB + r"[ \t]*(?:\[[^\]\"'\n]*\])?[ \t]*(?:[<>=!~;@][^\"'\n]*)?[\"'](?=[ \t]*(?:[,\]#]|$))"
+        r"|^[\"']?" + _PYTHON_WEB + r"[\"']?[ \t]*=", re.IGNORECASE | re.MULTILINE)),
+    (("Gemfile",), re.compile(r"^[ \t]*gem[ \t(]+[\"'](?:rails|sinatra)[\"']", re.MULTILINE)),
+    (("composer.json",), re.compile(r"\"(?:laravel/framework|symfony/framework-bundle)\"\s*:")),
+    (("pom.xml", "build.gradle", "build.gradle.kts"), re.compile(r"\bspring-boot-starter-web(?:flux)?\b")),
+    (("*.csproj",), re.compile(r"\bMicrosoft\.NET\.Sdk\.Web\b")),
+)
+_KEYWORDS_LIST = re.compile(r"^[ \t]*keywords[ \t]*=[ \t]*\[[^\]]*\]", re.MULTILINE)
+
+
+def _uses_backend_framework(project: Path) -> bool:
+    for names, pattern in _BACKEND_FRAMEWORKS:
+        for path in (found for name in names for found in sorted(project.glob(name))):
+            try:
+                if pattern.search(_KEYWORDS_LIST.sub("", _read_source(path))):
+                    return True
+            except OSError:
+                continue
     return False
+
+
+def _root_dependencies(project: Path) -> Dict[str, Any]:
+    try:
+        data = json.loads((project / "package.json").read_text("utf-8-sig"))
+    except (OSError, ValueError):
+        return {}
+    deps: Dict[str, Any] = {}
+    for key in ("dependencies", "devDependencies"):
+        if isinstance(data, dict) and isinstance(data.get(key), dict):
+            deps.update(data[key])
+    return deps
+
+
+def _depends_on_next(project: Path) -> bool:
+    return "next" in _root_dependencies(project)
 
 
 _JS_CONFIG_SUFFIXES = {".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"}
@@ -680,10 +1942,117 @@ def _config_without_comments(content: str, path: Path) -> str:
     """
     suffix = path.suffix.lower()
     if suffix in _JS_CONFIG_SUFFIXES:
-        return _generic_views(content)[0]
-    if suffix in _HASH_COMMENT_SUFFIXES or path.name.startswith(".env") or path.name == "nginx.conf":
+        return _generic_views(content, suffix)[0]
+    if suffix in _HASH_COMMENT_SUFFIXES or _is_env_file(path) or path.name.lower() in _HASH_COMMENT_NAMES or ".conf." in path.name:
         return _HASH_COMMENT.sub("", content)
     return content
+
+
+# --------------------------------------------------------------------------
+# Where a web project sets its security headers
+# --------------------------------------------------------------------------
+
+_HEADER_NAME = r"(?:Content-Security-Policy(?:-Report-Only)?|Strict-Transport-Security|X-Frame-Options|Referrer-Policy)"
+_HEADER_IN_CONFIG = re.compile(_HEADER_NAME + r"|frame-ancestors", re.IGNORECASE)
+# Files of a host or a server that hold response headers, besides ``.conf``, ``.conf.template`` and YAML (Kubernetes, Traefik, Amplify).
+_HEADER_FILE_NAMES = NEXT_CONFIG_NAMES | {
+    "vercel.json", "_headers", "netlify.toml", "staticwebapp.config.json", "firebase.json", "serve.json", ".htaccess", "caddyfile", "web.config",
+}
+_HASH_COMMENT_NAMES = {"_headers", ".htaccess", "caddyfile"}
+# nginx ``proxy_hide_header``, Apache ``Header unset``, IIS ``<remove name=...>``, Caddy ``-X-Frame-Options``.
+_HEADER_REMOVED = re.compile(r"^[^\n]*(?:\bproxy_hide_header\b|\bfastcgi_hide_header\b|\bunset\b|<remove\b|(?<=[ \t])-" + _HEADER_NAME + r")[^\n]*$",
+                             re.IGNORECASE | re.MULTILINE)
+_HEADER_KEYS = re.compile(r"\b(?:stsSeconds|frameDeny|customFrameOptionsValue|contentSecurityPolicy|nelmio_security)\b", re.IGNORECASE)  # Traefik, Symfony
+_CSP_META = re.compile(r"<meta\b[^>]{0,300}?\bhttp-?equiv\s*=\s*[{\"']*Content-Security-Policy\b", re.IGNORECASE)
+# A header set by hand: ``setHeader("X-Frame-Options", ...)``, ``{"X-Frame-Options": ...}``, ``headers["X-Frame-Options"] = ...``,
+# ``{key: "X-Frame-Options", value: ...}``, ``header("X-Frame-Options: DENY")``. Reading one has no value beside it, and an
+# empty value, ``undefined`` or ``true`` (a list of headers to block) removes it.
+_HEADER_VALUE = r"(?!\s*(?:(?:undefined|null|none|nil|false|true)\b|''|\"\"|``))"
+_HEADER_SET = re.compile(
+    r"[\"'`]" + _HEADER_NAME + r"[\"'`]\s*(?::|=>|\]\s*=(?!=))" + _HEADER_VALUE
+    + r"|(?:\(|\bkey[\"']?\s*:)\s*[\"'`]" + _HEADER_NAME + r"[\"'`]\s*," + _HEADER_VALUE
+    + r"|\bheader\s*\(\s*[\"']" + _HEADER_NAME + r"\s*:(?!\s*[\"'])", re.IGNORECASE)
+_HEADER_PACKAGE = r"[\"'](?:(?:@fastify/|fastify-|koa-)?helmet|hono/secure-headers|next-secure-headers|nosecone|@nosecone/[\w-]+|lusca)[\"']"
+_HEADER_IMPORT = re.compile(
+    r"\bimport\s+(?:\*\s*as\s+)?(?P<imported>\w+)?[^;\"'()]{0,300}?\bfrom\s*" + _HEADER_PACKAGE
+    + r"|(?:\b(?:const|let|var)\s+(?P<required>\w+)\s*=\s*)?\b(?:require|import)\s*\(\s*" + _HEADER_PACKAGE)
+# What a framework does by itself, or a middleware of it: language -> its marks in the code.
+_HEADER_FRAMEWORKS: Tuple[Tuple[set, "re.Pattern[str]"], ...] = (
+    ({".js", ".mjs", ".cjs", ".ts", ".mts"}, re.compile(r"[\"']nuxt-security[\"']|\bcsp\s*:\s*(?:\{|true\b)")),  # nuxt, svelte and astro configuration
+    ({".py"}, re.compile(r"django\.middleware\.(?:security\.SecurityMiddleware|clickjacking\.XFrameOptionsMiddleware)|\bcsp\.middleware\."
+                         r"|\bSECURE_HSTS_SECONDS\s*=\s*[1-9]|\bTalisman\s*\(")),
+    ({".rb"}, re.compile(r"<\s*(?:::)?Rails::Application\b|\bSecureHeaders::Configuration\b")),  # Rails sends X-Frame-Options and others by default
+    ({".php"}, re.compile(r"\bFrameGuard\b|\bAddCspHeaders\b|\bSecureHeaders(?:Middleware)?::class\b|\bNelmioSecurityBundle\b")),
+    ({".java", ".kt"}, re.compile(r"\bSecurity(?:Web)?FilterChain\b|@EnableWeb(?:Flux)?Security\b")),  # Spring Security, the same
+    ({".cs"}, re.compile(r"\bUse(?:Hsts|SecurityHeaders|Csp|Xfo)\s*\(")),
+    ({".go"}, re.compile(r"\bmiddleware\.Secure(?:WithConfig)?\(|\bsecure\.New\(|/helmet(?:/v\d+)?\"")),
+)
+_FRAMEWORK_CONFIG = re.compile(r"(?:nuxt|svelte|astro)\.config\.\w+")
+_HEADERS_OFF = re.compile(  # Spring ``headers(h -> h.disable())``, Rails ``default_headers.clear``
+    r"\bheaders\s*\(\s*(?:\w+\s*->\s*\w+\s*\.\s*disable\s*\(|\w+::disable)|\bheaders\(\)\s*\.\s*disable\s*\(|\bdefault_headers\s*(?:=\s*\{\s*\}|\.clear\b)")
+_SPRING_SECURITY = re.compile(r"\bspring-boot-starter-security\b")
+_TEST_PATH = re.compile(r"(?:^|/)(?:tests?|__tests__|specs?|e2e|fixtures|examples?|\.github)/|(?:^|/)(?:openapi|swagger)[^/]*$|\.(?:test|spec)\.\w+$|_test\.\w+$|(?:^|/)test_[^/]*$", re.IGNORECASE)
+_LOCAL_IMPORT = re.compile(r"(?:\bfrom\s*|\b(?:require|import)\s*\(\s*)[\"'](?:\.{1,2}|@|~)/(?:[^\"'\n]*/)?([\w.-]+)[\"']")
+
+
+def _imports_header_package(source: str, code: str) -> bool:
+    """True when the file imports helmet or the like and uses it. ``code`` is ``source`` without strings."""
+    for match in _HEADER_IMPORT.finditer(source):
+        name = match.group("imported") or match.group("required")
+        if not name or len(re.findall(r"\b" + name + r"\b", code)) > 1:
+            return True
+    return False
+
+
+def _sets_security_headers(path: Path, rel: str, by_hand: bool) -> bool:
+    """True when this file sets the headers. ``by_hand``: a header written in application code counts."""
+    name, suffix = path.name.lower(), path.suffix.lower()
+    server = (name in _HEADER_FILE_NAMES or suffix in {".conf", ".yaml", ".yml"} or ".conf." in name)
+    if not (server or suffix in CODE_EXTENSIONS | {".html", ".astro", ".kt", ".cs", ".gradle", ".kts"} or name == "pom.xml") or _TEST_PATH.search(rel):
+        return False
+    try:
+        text = _read_source(path)
+    except OSError:
+        return False
+    if server:
+        found = _HEADER_IN_CONFIG.search(text) or _HEADER_KEYS.search(text)
+        if not found:
+            return False
+        text = re.sub(r"<!--.*?-->", "", _config_without_comments(text, path), flags=re.DOTALL)
+        text = _HEADER_REMOVED.sub("", text)
+        return bool(_HEADER_IN_CONFIG.search(text) or _HEADER_KEYS.search(text))
+    if name in {"pom.xml", "build.gradle", "build.gradle.kts"}:
+        return _SPRING_SECURITY.search(re.sub(r"<!--.*?-->|^\s*//[^\n]*", "", text, flags=re.DOTALL | re.MULTILINE)) is not None
+    if suffix in {".html", ".astro"}:
+        return _CSP_META.search(re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL)) is not None
+
+    def marks(source: str) -> bool:
+        framework = any(suffix in suffixes and pattern.search(source) and (suffix not in _JS_SUFFIXES or _FRAMEWORK_CONFIG.fullmatch(name))
+                        for suffixes, pattern in _HEADER_FRAMEWORKS)
+        return framework or _CSP_META.search(source) is not None or (by_hand and _HEADER_SET.search(source) is not None)
+
+    if not marks(text) and not _HEADER_IMPORT.search(text):
+        return False  # the comments are removed only in the few files that name a header
+    source, code = code_views(text, suffix)
+    return not _HEADERS_OFF.search(source) and (marks(source) or _imports_header_package(source, code))
+
+
+def _credentials_with_wildcard(content: str) -> bool:
+    """``allowCredentials`` ... ``true`` ... ``origin`` ... ``*`` in this order on one line, each word searched once."""
+    lowered = content.lower()
+    start = lowered.find("allowcredentials")
+    while start != -1:
+        end = lowered.find("\n", start)
+        end = len(lowered) if end == -1 else end
+        position = start
+        for word in ("true", "origin", "*"):
+            position = lowered.find(word, position, end)
+            if position == -1:
+                break
+        else:
+            return True
+        start = lowered.find("allowcredentials", end)
+    return False
 
 
 def scan_configuration(project_path: str, path_filter: Optional[PathFilter] = None) -> Dict[str, Any]:
@@ -695,24 +2064,24 @@ def scan_configuration(project_path: str, path_filter: Optional[PathFilter] = No
         (r"\bdebug\s*=\s*True", "Debug mode enabled", "high"),
         (r'"CORS_ALLOW_ALL"\s*:\s*true', "CORS allows every origin", "high"),
         # A quoted "*" anywhere after the name, or a bare * right after it (nginx ``add_header
-        # Access-Control-Allow-Origin *;``, Apache ``Header set Access-Control-Allow-Origin *``).
-        (r'Access-Control-Allow-Origin(?:[^\n]*["\'`]\*["\'`]|["\'`]?[ \t]*[:=,]?[ \t]*\*(?=[\s;]|$))',
+        # Access-Control-Allow-Origin *;``, Apache ``Header set Access-Control-Allow-Origin *``), but
+        # not the "*" of another Access-Control-* header. ``"key"`` and ``"value"`` may be on two lines.
+        (r'Access-Control-Allow-Origin(?:(?:(?!Access-Control-)[^\n])*["\'`]\*["\'`]|["\'`]?[ \t]*[:=,]?[ \t]*\*(?=[\s;]|$)'
+         r'|["\'`]?\s*,?\s*["\'`]?value["\'`]?\s*[:=]\s*["\'`]?\*(?=["\'`\s,;}]|$))'
+         r'|\bvalue["\'`]?\s*[:=]\s*["\'`]\*["\'`]\s*,\s*["\'`]?key["\'`]?\s*[:=]\s*["\'`]Access-Control-Allow-Origin\b',
          "CORS wildcard", "high"),
-        (r"allowCredentials[^\n]*true[^\n]*origin[^\n]*\*", "Credentials with wildcard CORS", "critical"),
+        # Set in a .env file, a package.json script or a workflow.
+        (r'\bNODE_TLS_REJECT_UNAUTHORIZED["\']?\s*[:=]\s*["\']?0\b', "TLS certificate verification disabled", "high"),
     )
 
     extra_names = {"next.config.js", "next.config.mjs", "next.config.cjs", "next.config.ts", "webpack.config.js", ".eslintrc.js", "nginx.conf"}
-    header_files = {"next.config.js", "next.config.mjs", "next.config.cjs", "next.config.ts", "nginx.conf", "vercel.json"}
-    header_pattern = re.compile(
-        r"Content-Security-Policy|Strict-Transport-Security|X-Frame-Options|frame-ancestors|Referrer-Policy",
-        re.IGNORECASE,
-    )
     has_security_headers = False
     files = list(_filter_for(project, path_filter).walk(project))
     # Next.js middleware (``proxy`` from Next 16) is where many apps set their security headers. It is a
-    # .ts/.js file, so it is read by place, not by extension (no other .ts/.js file is): next to a
-    # next.config.* (or the project root) or in its src/.
+    # .ts/.js file, so it is read by place, not by extension (the rules above read no other .ts/.js file):
+    # next to a next.config.* (or the project root) or in its src/.
     app_dirs = {project} | {path.parent for path in files if path.name in NEXT_CONFIG_NAMES}
+    next_imports: set = set()  # names of the local modules that the middleware and next.config.* import
     middleware_files = {
         directory / name
         for directory in (base for app in app_dirs for base in (app, app / "src"))
@@ -724,20 +2093,32 @@ def scan_configuration(project_path: str, path_filter: Optional[PathFilter] = No
             continue
         is_middleware = path in middleware_files
         if (path.suffix.lower() not in CONFIG_EXTENSIONS and filename not in extra_names
-                and not filename.startswith(".env") and not is_middleware):
+                and not _is_env_file(path) and not is_middleware):
             continue
         result["scanned_files"] += 1
         try:
-            content = _config_without_comments(path.read_text("utf-8", errors="ignore"), path)
+            content = _config_without_comments(_read_source(path), path)
         except OSError:
+            _unreadable(result, _relative(path, project))
             continue
-        if (filename in header_files or is_middleware) and header_pattern.search(content):
-            has_security_headers = True
+        if is_middleware or filename in NEXT_CONFIG_NAMES:
+            has_security_headers = has_security_headers or _HEADER_IN_CONFIG.search(content) is not None
+            next_imports.update(Path(name).stem for name in _LOCAL_IMPORT.findall(content))
         for pattern, issue, severity in patterns:
             if re.search(pattern, content, re.IGNORECASE):
                 result["findings"].append({"file": _relative(path, project), "issue": issue, "severity": severity})
+        if _credentials_with_wildcard(content):
+            result["findings"].append({"file": _relative(path, project), "issue": "Credentials with wildcard CORS", "severity": "critical"})
 
     if _looks_like_web_project(project):
+        # In a Next.js app a header written in any other file reaches no response by itself: it counts when
+        # the middleware or next.config.* imports that file.
+        next_app = _depends_on_next(project) or any(path.name in NEXT_CONFIG_NAMES for path in files)
+        for path in files if not has_security_headers else ():
+            if path.resolve() != SELF_PATH and _sets_security_headers(path, _relative(path, project), not next_app or path.stem in next_imports):
+                has_security_headers = True
+                result["scanned_files"] = max(result["scanned_files"], 1)  # something was checked, also in a site of HTML files only
+                break
         checks["security_headers_config"] = has_security_headers
         if not checks["security_headers_config"]:
             result["findings"].append({
@@ -782,7 +2163,8 @@ def run_full_scan(project_path: str, scan_type: str = "all", path_filter: Option
             continue
         scan_result = scanner(project, path_filter)
         report["scans"][name] = scan_result
-        report["summary"]["skipped"].extend(scan_result.get("skipped", []))
+        skipped = report["summary"]["skipped"]
+        skipped.extend(reason for reason in scan_result.get("skipped", []) if reason not in skipped)  # one file, several scans
         findings = scan_result.get("findings", [])
         report["summary"]["total_findings"] += len(findings)
         for finding in findings:
@@ -801,25 +2183,22 @@ def run_full_scan(project_path: str, scan_type: str = "all", path_filter: Option
         # No file of a kind this scanner reads and no dependency manifest: nothing was
         # checked, so the result is SKIPPED (exit 3), never "[OK] SECURE".
         summary["nothing_scanned"] = True
-        summary["overall_status"] = f"SKIPPED ({NOTHING_TO_SCAN})"
+        unread = summary["skipped"]
+        more = f"; {len(unread) - 1} more" if len(unread) > 1 else ""
+        summary["overall_status"] = f"SKIPPED (no file could be read: {unread[0]}{more})" if unread else f"SKIPPED ({NOTHING_TO_SCAN})"
     return report
 
 
-DEPENDENCY_MANIFESTS = (
-    "package.json", "pyproject.toml", "setup.py", "setup.cfg", "requirements.in", "requirements.txt",
-    "Gemfile", "Cargo.toml", "go.mod",
-)
 NOTHING_TO_SCAN = "no source, configuration or dependency file to scan"
 
 
 def _nothing_scanned(report: Dict[str, Any]) -> bool:
     project = Path(report["project"])
     # A dependency manifest counts only when the dependency scan ran (not with --scan-type patterns).
-    manifests_checked = "dependencies" in report["scans"] and any(
-        (project / name).exists() for name in DEPENDENCY_MANIFESTS
-    )
+    manifests_checked = "dependencies" in report["scans"] and has_dependency_manifest(project)
     return (
-        not report["summary"]["skipped"]
+        # An audit that was skipped (npm) had something to check; a file that could not be read was not checked.
+        all(len(scan.get("skipped", [])) == scan.get("unreadable", 0) for scan in report["scans"].values())
         and all(scan.get("scanned_files", 0) == 0 for scan in report["scans"].values())
         and not manifests_checked
     )
@@ -870,8 +2249,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             print(f"\n{name.upper()}: {scan['status']}")
             for reason in scan.get("skipped", []):
                 print(f"  SKIPPED ({reason})")
-            for finding in scan.get("findings", [])[:10]:
+            findings = sorted(scan.get("findings", []), key=lambda finding: -SEVERITY_RANK.get(finding.get("severity", "low"), 0))
+            for finding in findings[:10]:
                 print(f"  - {finding}")
+            if len(findings) > 10:
+                print(f"  ... {len(findings) - 10} more in the JSON output")
     else:
         print(json.dumps(report, indent=2, ensure_ascii=False))
     if report["summary"].get("nothing_scanned"):

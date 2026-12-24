@@ -151,13 +151,13 @@ Reference: [https://github.com/shuding/better-all](https://github.com/shuding/be
 
 ## Prevent Waterfall Chains in API Routes
 
-In API routes and Server Actions, start independent operations immediately, even if you don't await them yet.
+In API routes and Server Actions, start independent operations immediately, even if you don't await them yet. `verifySession()` is the session helper of Rule 3.1 (3-server).
 
 **Incorrect (config waits for auth, data waits for both):**
 
 ```typescript
 export async function GET(request: Request) {
-  const session = await auth()
+  const session = await verifySession()
   const config = await fetchConfig()
   const data = await fetchData(session.user.id)
   return Response.json({ data, config })
@@ -168,9 +168,9 @@ export async function GET(request: Request) {
 
 ```typescript
 export async function GET(request: Request) {
-  const sessionPromise = auth()
+  const sessionPromise = verifySession()
   const configPromise = fetchConfig()
-  // Mark it handled now: a rejection while auth() is still pending would otherwise be
+  // Mark it handled now: a rejection while the session is still pending would otherwise be
   // an unhandled rejection. Promise.all below still receives the error.
   configPromise.catch(() => {})
   const session = await sessionPromise

@@ -6,7 +6,7 @@
 
 | Component | Technology |
 |-----------|------------|
-| Framework | Astro 6.x |
+| Framework | Astro (major 7 as of 2026-12) |
 | Content | MDX + Content Collections (Content Layer API) |
 | Styling | Tailwind CSS v4 (@tailwindcss/vite) |
 | Integrations | Sitemap, RSS, SEO |
@@ -46,10 +46,13 @@ project-name/
 
 ## Setup Steps
 
-1. `npm create astro@<version> <project-name>`
-2. Add integrations: `npx astro add mdx sitemap`; RSS: `npm install @astrojs/rss` (feed in `src/pages/rss.xml.js`)
-3. Add Tailwind v4: `npx astro add tailwind` (installs @tailwindcss/vite, not the legacy @astrojs/tailwind)
-4. Define collections in `src/content.config.ts` using `loader`s + Zod schemas
+1. `npm create astro@<version> <project-name> -- --no-install --no-git`, then move it to the project
+   root and install there (`SKILL.md`, Application Root)
+2. Add integrations: `npx --no-install astro add mdx sitemap`; RSS: `npm install @astrojs/rss` (feed in `src/pages/rss.xml.js`).
+   Set `site: "https://<domain>"` in `astro.config.mjs`: without it the sitemap is skipped with only a
+   warning, and the feed (`site: context.site`) fails the build
+3. Add Tailwind v4: `npx --no-install astro add tailwind` (installs @tailwindcss/vite, not the legacy @astrojs/tailwind)
+4. Define collections in `src/content.config.ts` using `loader`s + Zod schemas (`z` from `astro/zod`; the one from `astro:content` is deprecated)
 5. `npm run dev`
 
 ---

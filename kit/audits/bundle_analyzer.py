@@ -25,7 +25,11 @@ from audit_common import PathFilter, add_exclusion_arguments  # noqa: E402
 
 EXIT_PASS, EXIT_FAIL, EXIT_USAGE, EXIT_SKIPPED = 0, 1, 2, 3
 SKIP_DIRS = {"node_modules", ".git", ".agents", ".claude", ".codex", ".redevkit", ".venv", "venv", "__pycache__"}
-BUILD_ROOTS = (".next/static", "dist", "build/static", "build/assets", "out/_next/static")
+# Client output of Next.js, Vite and others, Create React App, React Router/Remix, SvelteKit (adapter-static),
+# Laravel Vite and Nuxt/Nitro.
+# ``out/_next/static`` comes before ``.next/static``: a static export copies one into the other (see analyze).
+BUILD_ROOTS = ("out/_next/static", ".next/static", "dist", "build/static", "build/assets", "build/client", "build/_app",
+               "public/build", ".output/public")
 SEVERITY = {"none": 99, "low": 1, "medium": 2, "high": 3, "critical": 4}
 
 
@@ -74,10 +78,14 @@ def analyze(root: Path, file_warn_kib: int, file_fail_kib: int, total_fail_kib: 
     path_filter = path_filter if path_filter is not None else bundle_filter(root)
     assets: list[dict[str, Any]] = []
     seen: set[Path] = set()
+    exported: dict[str, bytes] = {}  # out/_next/static: path below it -> content
+    measured: list[str] = []
     for relative in BUILD_ROOTS:
         build_root = root / relative
         if not build_root.is_dir():
             continue
+        copies = 0
+        counted = len(assets)
         for path in iter_build_files(build_root, path_filter):
             if path.suffix.lower() not in {".js", ".mjs", ".css"}:
                 continue
@@ -89,12 +97,20 @@ def analyze(root: Path, file_warn_kib: int, file_fail_kib: int, total_fail_kib: 
                 data = path.read_bytes()
             except OSError:
                 continue
+            below = path.relative_to(build_root).as_posix()
+            if relative == "out/_next/static":
+                exported[below] = data
+            elif relative == ".next/static" and exported.get(below) == data:
+                copies += 1  # ``output: 'export'`` copied it to out/; an old out/ does not hide the current build
+                continue
             assets.append({
                 "file": path.relative_to(root).as_posix(),
                 "type": path.suffix.lower().lstrip("."),
                 "bytes": len(data),
                 "gzip_bytes": len(gzip.compress(data, compresslevel=6)),
             })
+        if len(assets) > counted or not copies:
+            measured.append(relative)
 
     findings: list[dict[str, Any]] = []
     for asset in assets:
@@ -113,7 +129,7 @@ def analyze(root: Path, file_warn_kib: int, file_fail_kib: int, total_fail_kib: 
     return {
         "project": str(root),
         "timestamp": datetime.now(timezone.utc).isoformat(),
-        "build_roots_checked": [name for name in BUILD_ROOTS if (root / name).is_dir()],
+        "build_roots_checked": measured,
         "asset_count": len(assets),
         "totals": {
             "bytes": sum(a["bytes"] for a in assets),

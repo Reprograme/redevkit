@@ -7,6 +7,7 @@ type: assess-shape
 - **Slug**: [SLUG]
 - **Criado em**: [AAAA-MM-DD]
 - **Opção recomendada**: [NOME DA OPÇÃO | nenhuma]
+- **Opção escolhida**: [NOME DA OPÇÃO | nenhuma]
 - **Escolhida por**: [usuário / ASSUMPTION (modo auto, recomendação adotada)]
 
 <!--
@@ -56,10 +57,10 @@ inglês (small, medium, large).
 [Qual opção e por quê, ligada aos objetivos e às métricas de sucesso do definition.md; ou a
 recomendação de não seguir, com o motivo.]
 
-## Fora do escopo da opção recomendada
+## Fora do escopo da opção escolhida
 
 - [EXCLUÍDO, herdado de "Fora dos objetivos" ou excluído agora]
 
 ## Suposições a validar
 
-- [SUPOSIÇÃO DA QUAL A RECOMENDAÇÃO DEPENDE]
+- [SUPOSIÇÃO DA QUAL A ESCOLHA DEPENDE]

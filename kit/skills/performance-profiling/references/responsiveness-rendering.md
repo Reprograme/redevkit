@@ -24,7 +24,8 @@ Thresholds are in Section 2 of the skill. Prove each change as [Evidence](#evide
 | Over 250 ms | Move it to a Web Worker ([heavy-compute](heavy-compute.md)) |
 
 - Update the UI first (visible feedback), then run the heavy part in a later task.
-- Yield by time, with a deadline of about 50 ms, never every N items: item cost varies.
+- Yield by time, never every N items: item cost varies. The check runs after each item, so use a
+  deadline of about 40 ms to stay under 50; split an item that takes more than the 10 ms left.
 - `scheduler.yield()` resumes at the front of the queue; a `setTimeout(0)` continuation waits
   behind every queued task. The Scheduler API is Limited (no Safari): keep the fallback.
 - Read layout before writing styles (rule 7.1 of `{{SKILL:nextjs-react-expert}}`); no heavy
@@ -37,12 +38,12 @@ const yieldToMain = () =>
     : new Promise((resolve) => setTimeout(resolve, 0));
 
 export async function processAll(items, processItem) {
-  let deadline = performance.now() + 50;
+  let deadline = performance.now() + 40;
   for (const item of items) {
     processItem(item);
     if (performance.now() >= deadline) {
       await yieldToMain();
-      deadline = performance.now() + 50;
+      deadline = performance.now() + 40;
     }
   }
 }

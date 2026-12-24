@@ -45,8 +45,8 @@ Before fixing, reproduce the issue reliably.
 
 ## Reproduction Rate
 - [ ] Always (100%)
-- [ ] Often (50-90%)
-- [ ] Sometimes (10-50%)
+- [ ] Often (50-99%)
+- [ ] Sometimes (10-49%)
 - [ ] Rare (<10%)
 ```
 
@@ -65,7 +65,8 @@ Narrow down the source.
 - What is the smallest change that triggers it?
 ```
 
-Use `git bisect` when a known-good commit exists.
+Use `git bisect` when a known-good commit exists. `git bisect` changes the checkout: only with the
+user's consent and a clean working tree, ended with `git bisect reset`; never in `--auto`.
 
 ## Phase 3: Understand
 
@@ -138,6 +139,8 @@ git diff HEAD~5
 git bisect start
 git bisect bad
 git bisect good <known-good-sha>
+# test each commit it checks out, answer good or bad, then return to where you were
+git bisect reset
 
 # Search for a pattern
 grep -rn "errorPattern" --include="*.ts" .

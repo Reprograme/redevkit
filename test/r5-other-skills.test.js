@@ -13,9 +13,9 @@ const fence = (text, lang) => {
 };
 
 test("r5 M37: the PowerShell batch rewrites only matching files, case-sensitive, UTF-8 without BOM", () => {
-  const ps = fence(raw("skills/batch-operations/SKILL.md"), "powershell");
-  assert.match(ps, /if \(\$text -cmatch 'oldPattern'\)/);
-  assert.match(ps, /-creplace 'oldPattern', 'newPattern'/);
+  const ps = fence(raw("skills/batch-operations/SKILL.md").split("### Step 3")[1], "powershell");
+  assert.match(ps, /if \(\$text -cmatch '\\boldPattern\\b'\)/);
+  assert.match(ps, /-creplace '\\boldPattern\\b', 'newPattern'/);
   assert.match(ps, /New-Object System\.Text\.UTF8Encoding \$false/);
   assert.match(ps, /\[IO\.File\]::WriteAllText\(/);
   const code = ps.split("\n").filter((l) => !l.trim().startsWith("#")).join("\n");
@@ -25,7 +25,7 @@ test("r5 M37: the PowerShell batch rewrites only matching files, case-sensitive,
 test("r5 M36: the simplify-code example keeps the callback's arguments", () => {
   const js = fence(raw("skills/simplify-code/SKILL.md"), "javascript");
   assert.doesNotMatch(js, /\.forEach\(doSomething\)\s*$/m);
-  assert.match(js, /\.forEach\(item => doSomething\(item\)\)/);
+  assert.match(js.split("// ✅")[1], /\bdoSomething\(item\)/);
 });
 
 test("r5 F1-13/J36: optional tools in these skills install an exact version", () => {

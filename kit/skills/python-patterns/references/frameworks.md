@@ -58,9 +58,11 @@ Use async def when:
 Use def when:
 ├── Blocking operations
 ├── Sync database drivers
-├── CPU-bound work
 └── FastAPI runs in threadpool automatically
 ```
+
+Heavy CPU work goes to a process pool or a task queue, not to the request: in the threadpool it still
+holds the GIL and delays the other requests.
 
 ### Dependency Injection
 

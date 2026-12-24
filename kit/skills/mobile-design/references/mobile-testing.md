@@ -54,12 +54,13 @@ WHAT ARE YOU TESTING?
         │
         ├── Components with hooks, context, navigation
         │   ├── React Native → RNTL + mocked providers
-        │   └── Flutter → integration_test package
+        │   └── Flutter → flutter_test + provider overrides
         │
         ├── Full user flows (login, checkout, etc.)
-        │   ├── Detox (React Native, fast, reliable)
-        │   ├── Maestro (Cross-platform, YAML-based)
-        │   └── Appium (Legacy, slow, last resort)
+        │   ├── Detox (React Native): iOS simulator, Android emulator or device
+        │   ├── integration_test (Flutter); Patrol for native dialogs (permissions, notifications)
+        │   ├── Maestro (cross-platform, YAML): iOS simulator, Android emulator or device
+        │   └── Appium XCUITest driver / XCUITest: the option for physical iPhones (slower setup)
         │
         └── Performance, memory, battery
             ├── Flashlight (RN performance)
@@ -74,9 +75,13 @@ WHAT ARE YOU TESTING?
 | **Jest** | RN | ⚡⚡⚡ | ⚡⚡⚡ | Unit tests, logic |
 | **RNTL** | RN | ⚡⚡⚡ | ⚡⚡ | Component tests |
 | **flutter_test** | Flutter | ⚡⚡⚡ | ⚡⚡⚡ | Widget tests |
-| **Detox** | RN | ⚡⚡ | ⚡⚡⚡ | E2E, critical flows |
-| **Maestro** | Both | ⚡⚡ | ⚡⚡ | E2E, cross-platform |
-| **Appium** | Both | ⚡ | ⚡ | Legacy, last resort |
+| **integration_test** | Flutter | ⚡⚡ | ⚡⚡⚡ | E2E, critical flows (Patrol for native dialogs) |
+| **Detox** | RN | ⚡⚡ | ⚡⚡⚡ | E2E, critical flows (no physical iPhone) |
+| **Maestro** | Both | ⚡⚡ | ⚡⚡ | E2E, cross-platform (no physical iPhone) |
+| **Appium** | Both | ⚡ | ⚡ | E2E on a physical iPhone |
+
+Detox and Maestro do not officially run on physical iPhones yet: check their README before planning
+a real-device iOS run.
 
 ---
 
@@ -85,7 +90,7 @@ WHAT ARE YOU TESTING?
 ```text
                     ┌───────────────┐
                     │    E2E Tests  │  10%
-                    │  (Real device) │  Slow, expensive, essential
+                    │ (see part 4)  │  Slow, expensive, essential
                     ├───────────────┤
                     │  Integration  │  20%
                     │    Tests      │  Component + context
@@ -190,7 +195,7 @@ WHAT ARE YOU TESTING?
 | Area | iOS Behavior | Android Behavior | Test Both? |
 |------|--------------|------------------|------------|
 | **Back navigation** | Edge swipe | System back button | ✅ YES |
-| **Permissions** | Ask once, settings | Ask each time, rationale | ✅ YES |
+| **Permissions** | Ask once, settings | Two denials = permanent, then settings; one-time grants for location, mic, camera | ✅ YES |
 | **Keyboard** | Different appearance | Different behavior | ✅ YES |
 | **Date picker** | Wheel/modal | Material dialog | ⚠️ If custom UI |
 | **Push format** | APNs payload | FCM payload | ✅ YES |
@@ -203,9 +208,9 @@ WHAT ARE YOU TESTING?
 FOR EACH PLATFORM:
 ├── Run unit tests (same on both)
 ├── Run component tests (same on both)
-├── Run E2E on REAL DEVICE
-│   ├── iOS: iPhone (not just simulator)
-│   └── Android: Mid-range device (not flagship)
+├── Run E2E, then confirm on a REAL DEVICE
+│   ├── iOS: E2E on the simulator + smoke test on a real iPhone (manual, or Appium/XCUITest)
+│   └── Android: E2E on a mid-range device (not flagship)
 └── Test platform-specific features separately
 ```
 
@@ -230,7 +235,7 @@ APPROACH:
 ├── Unit tests: Mock NetInfo, test logic
 ├── Integration: Mock API responses, test UI
 ├── E2E (Detox): turn the device or emulator network off (setURLBlacklist only stops Detox waiting on URLs)
-├── E2E (Maestro): Use network conditions
+├── E2E (Maestro): `setAirplaneMode` (Android only; offline, not slow network)
 └── Manual: Use Charles Proxy / Network Link Conditioner
 ```
 
@@ -243,7 +248,7 @@ APPROACH:
 | Metric | Target | How to Measure |
 |--------|--------|----------------|
 | **App startup** | < 2 seconds | Profiler, Flashlight |
-| **Screen transition** | < 300ms | React DevTools |
+| **Screen transition** | ≤ 400ms, no dropped frames | Instruments, Android Macrobenchmark, Flutter DevTools |
 | **List scroll** | 60 FPS | Profiler, feel |
 | **Memory** | Stable, no leaks | Instruments / Android Profiler |
 | **Bundle size** | Minimize | Metro bundler analysis |
@@ -305,7 +310,7 @@ MANUAL:
 |-------|-------|---------|
 | **PR** | Unit + Component | None (fast) |
 | **Merge to main** | + Integration | Simulator/Emulator |
-| **Pre-release** | + E2E | Real devices (farm) |
+| **Pre-release** | + E2E | Real Android devices, iOS simulator + smoke on a real iPhone (local or farm) |
 | **Nightly** | Full suite | Device farm |
 
 ### Device Farm Options
@@ -330,7 +335,7 @@ MANUAL:
 
 ### Before Release
 
-- [ ] E2E on real iOS device
+- [ ] E2E on iOS simulator + smoke test on a real iPhone (manual, or Appium/XCUITest)
 - [ ] E2E on real Android device
 - [ ] Tested on low-end device
 - [ ] Offline scenarios verified

@@ -2,7 +2,8 @@
 
 > Part of the `frontend-design` skill. Read it when UI reacts to scroll state or overflow
 > (sticky or shrinking header, progress bar, back-to-top, scroll hints, pull to reveal, slide
-> effects), a box clips its overflow, or text must stay on one line.
+> effects), a box clips its overflow, or text must stay on one line. "Section N" refers to the
+> section map in the skill's `SKILL.md`.
 >
 > _Adapted from [Modern Web Guidance](https://github.com/GoogleChrome/modern-web-guidance)
 > 1.0.3 by GoogleChrome, licensed under

@@ -10,7 +10,17 @@ export const NOTES_HEADING = { "pt-BR": "## Notas do projeto", en: "## Project n
 
 const nl = (s) => s.replace(/\r\n?/g, "\n");
 
+/** `text` (LF) with the line endings most lines of `like` use, so an edit does not change them. */
+export const withEolOf = (text, like) => {
+  const lines = (String(like ?? "").match(/\n/g) ?? []).length;
+  const crlf = (String(like ?? "").match(/\r\n/g) ?? []).length;
+  return crlf > lines - crlf ? nl(text).replace(/\n/g, "\r\n") : text;
+};
+
 export const wrapBlock = (block) => `${BEGIN}\n\n${block.trim()}\n\n${END}`;
+
+/** True when CLAUDE.md content already imports AGENTS.md (an "@AGENTS.md" line). */
+export const importsAgents = (content) => /^@AGENTS\.md\s*$/m.test(content);
 
 /**
  * Locate the managed block. Returns {start, end} offsets or null; throws on malformed markers,
@@ -24,28 +34,30 @@ export const findBlock = (text) => {
   return { start: b.index, end: e.index + e[0].length, inner: text.slice(b.index + b[0].length, e.index).trim() };
 };
 
-/** Insert or replace the managed block. Idempotent. */
+/** Insert or replace the managed block, leaving the rest of the file as it is. Idempotent. */
 export const upsertAgentsBlock = (existing, block, lang) => {
-  const wrapped = wrapBlock(block);
   if (existing === null || existing === undefined || existing.trim() === "") {
-    return `${wrapped}\n\n${NOTES_HEADING[lang] ?? NOTES_HEADING.en}\n`;
+    return `${wrapBlock(block)}\n\n${NOTES_HEADING[lang] ?? NOTES_HEADING.en}\n`;
   }
-  const text = nl(existing);
-  const found = findBlock(text);
-  if (found) return text.slice(0, found.start) + wrapped + text.slice(found.end);
+  const wrapped = withEolOf(wrapBlock(block), existing);
+  const found = findBlock(existing);
+  if (found) return existing.slice(0, found.start) + wrapped + existing.slice(found.end);
   // Insert at the top, keeping the user's content below.
-  return `${wrapped}\n\n${text.replace(/^\n+/, "")}`;
+  return `${wrapped}${withEolOf("\n\n", existing)}${existing.replace(/^(?:\r?\n)+/, "")}`;
 };
 
-/** Remove the managed block, keeping everything else (uninstall). */
+/** Remove the managed block (uninstall): only the blank lines around it change, never the notes. */
 export const removeAgentsBlock = (existing) => {
   if (!existing) return existing;
-  const text = nl(existing);
-  const found = findBlock(text);
-  if (!found) return text;
-  const out = (text.slice(0, found.start) + text.slice(found.end)).replace(/^\n+/, "").replace(/\n{3,}/g, "\n\n");
-  return out;
+  const found = findBlock(existing);
+  if (!found) return existing;
+  const before = existing.slice(0, found.start).replace(/(?:\r?\n)+$/, "");
+  const after = existing.slice(found.end).replace(/^(?:\r?\n)+/, "");
+  return before && after ? `${before}${withEolOf("\n\n", existing)}${after}` : before ? `${before}${withEolOf("\n", existing)}` : after;
 };
+
+/** True when AGENTS.md holds nothing but the empty notes heading that init creates. */
+export const isEmptyNotes = (text) => Object.values(NOTES_HEADING).includes(text.trim());
 
 export const blockInner = (existing) => {
   if (!existing) return null;
@@ -59,13 +71,28 @@ export const isPointer = (content, pointers) => {
   return pointers.some((p) => norm(p) === norm(content));
 };
 
-/** Content to migrate from an existing CLAUDE.md: drop a bare "@AGENTS.md" line (self-import). */
+/** True when CLAUDE.md holds a line that is not the pointer's, a heading or an HTML comment. */
+export const hasContentBesidesPointer = (content, pointers) => {
+  const known = new Set(["@AGENTS.md", ...pointers.flatMap((p) => nl(p).split("\n").map((l) => l.trim()))]);
+  return nl(content).replace(/<!--[\s\S]*?-->/g, "").split("\n").map((l) => l.trim()).some((l) => l && !/^#{1,6}\s/.test(l) && !known.has(l));
+};
+
+/**
+ * Content to migrate from an existing CLAUDE.md: drop a bare "@AGENTS.md" line (self-import) and a
+ * copy of the managed block (AGENTS.md may hold only one). Throws on malformed block markers.
+ */
 export const migratableContent = (content) =>
-  nl(content)
+  removeAgentsBlock(nl(content))
     .split("\n")
     .filter((line) => line.trim() !== "@AGENTS.md")
     .join("\n")
     .trim();
+
+/**
+ * True when the user's part of AGENTS.md already has `notes` (from migratableContent), as whole lines:
+ * a CLAUDE.md that was a copy. A fragment of a line, or a text only the block has, does not count.
+ */
+export const hasNotes = (agentsText, notes) => `\n${removeAgentsBlock(nl(agentsText))}\n`.includes(`\n${notes}\n`);
 
 /** Append migrated CLAUDE.md content to AGENTS.md (outside the block). */
 export const appendMigratedNotes = (agentsText, migrated, lang, date) => {
@@ -73,8 +100,11 @@ export const appendMigratedNotes = (agentsText, migrated, lang, date) => {
     lang === "pt-BR"
       ? `## Notas do projeto (migrado de CLAUDE.md em ${date})`
       : `## Project notes (migrated from CLAUDE.md on ${date})`;
-  const base = nl(agentsText).replace(/\n*$/, "");
-  return `${base}\n\n${heading}\n\n${migrated}\n`;
+  // The empty heading a new AGENTS.md ends with gives way to the dated one.
+  const empty = new RegExp(`(?:^|\\r?\\n)(?:${Object.values(NOTES_HEADING).join("|")})[ \\t]*$`);
+  const trimEnd = (s) => s.replace(/(?:\r?\n)*$/, "");
+  const base = trimEnd(trimEnd(agentsText).replace(empty, ""));
+  return `${base}${withEolOf(`\n\n${heading}\n\n${migrated}\n`, agentsText)}`;
 };
 
 /** Minimal unified-style diff for the confirmation prompt (D40). */

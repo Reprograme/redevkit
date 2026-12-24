@@ -6,11 +6,12 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
-import { BIN, cli, has, read, rm, tmpProject, treeState, write } from "./helpers.js";
+import { compare } from "../src/core/semver.js";
+import { BIN, cli, copy, has, read, rm, ROOT, tmpProject, treeState, write } from "./helpers.js";
 
 const init = (dir, extra = []) => cli(["init", "--yes", "--target", "both", "--lang", "pt-BR", ...extra], dir);
 
-test("init without TTY and without --yes fails and writes nothing (C4)", () => {
+test("init without TTY and without --yes fails and writes nothing, not even .redevkit/ (C4, B14)", () => {
   const dir = tmpProject();
   try {
     const r = cli(["init"], dir);
@@ -72,7 +73,7 @@ test("init migrates an existing CLAUDE.md with backup (D40) and keeps AGENTS.md 
     assert.match(agents, /Be kind\./);
     assert.match(agents, /migrado de CLAUDE\.md em \d{4}-\d{2}-\d{2}\)\n\n# Old rules\n\nUse tabs\.\n@docs\/extra\.md/);
     assert.match(read(dir, "CLAUDE.md"), /^@AGENTS\.md\n\nAs instruções/);
-    const backups = fs.readdirSync(path.join(dir, ".redevkit", "backups"));
+    const backups = fs.readdirSync(path.join(dir, ".redevkit", "backups")).filter((b) => b !== ".gitignore");
     assert.equal(backups.length, 1);
     assert.match(read(dir, `.redevkit/backups/${backups[0]}/CLAUDE.md`), /Use tabs/);
   } finally {
@@ -99,7 +100,7 @@ test("invalid settings.json aborts that step without overwriting", () => {
     const r = init(dir);
     assert.equal(r.status, 0, r.stderr);
     assert.equal(read(dir, ".claude/settings.json"), "{ not json");
-    assert.match(r.stdout, /settings\.json/);
+    assert.match(r.stdout, /^! \.claude\/settings\.json: invalid JSON/m); // not the trust note, printed by every install
   } finally {
     rm(dir);
   }
@@ -264,6 +265,10 @@ test("status compares versions with semver and reports drift", () => {
     const s = JSON.parse(r.stdout);
     assert.equal(s.relation, "older");
     assert.ok(s.missing.includes(".claude/skills/redevkit-status/SKILL.md"));
+    // A version that string order puts on the other side of this CLI's (1.10.0 against 1.5.3).
+    m.version = ["1.10.0", "1.9.0", "10.0.0", "9.0.0"].find((v) => v < s.cli !== compare(v, s.cli) < 0);
+    write(dir, ".redevkit/manifest.json", JSON.stringify(m));
+    assert.equal(JSON.parse(cli(["status", "--json"], dir).stdout).relation, compare(m.version, s.cli) < 0 ? "older" : "newer", m.version);
   } finally {
     rm(dir);
   }
@@ -495,14 +500,19 @@ test("doctor: memory size limits (files 256 warn, changelog 512 warn, MEMORY.md 
   }
 });
 
-test("bin guard works through a path with spaces (H1) and when imported", async () => {
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), "redevkit bin "));
+test("bin guard works from a path with spaces and accents (H1) and when imported", async () => {
+  // The guard compares the real path of the file with argv[1], so the package itself must be in such a
+  // path: a copy (a link would resolve to the repository, whose path is plain in the CI) (TST-05).
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "redevkit bin ação "));
   try {
-    const r = spawnSync(process.execPath, [BIN, "--version"], { cwd: base, encoding: "utf8" });
-    assert.equal(r.stdout.trim(), JSON.parse(fs.readFileSync(path.join(path.dirname(BIN), "..", "package.json"), "utf8")).version);
+    for (const part of ["bin", "src", "package.json"]) copy(path.join(ROOT, part), path.join(base, part));
+    fs.symlinkSync(path.join(ROOT, "node_modules"), path.join(base, "node_modules"), "junction");
+    const r = spawnSync(process.execPath, [path.join(base, "bin", "redevkit.js"), "--version"], { cwd: base, encoding: "utf8" });
+    assert.equal(r.stdout.trim(), JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).version, r.stderr);
     const mod = await import(pathToFileURL(BIN).href);
     assert.equal(typeof mod.main, "function");
   } finally {
+    fs.rmSync(path.join(base, "node_modules"), { force: true }); // the link itself, before the folder it is in
     fs.rmSync(base, { recursive: true, force: true });
   }
 });

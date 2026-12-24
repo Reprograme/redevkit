@@ -79,15 +79,16 @@ The plan is approved by the user (gate G2) before implementation starts.
 `mobile-developer` is full-stack inside a mobile project. For a new app, `{{SKILL:app-builder}}`
 chooses the stack and template; record the choice and rationale in `plan.md`.
 
-Typical order: foundation (`database-architect`, then `security-auditor` review) → core
-(`backend-specialist`) → UI (`frontend-specialist` or `mobile-developer`, not both for the same
-screens) → polish (`test-engineer`, `performance-optimizer`, `seo-specialist` as needed).
+Typical order: foundation (`database-architect`, then `security-auditor` review) → per user story:
+failing tests (`test-engineer`) → core (`backend-specialist`) → UI (`frontend-specialist` or
+`mobile-developer`, not both for the same screens) → after the stories, polish
+(`performance-optimizer`, `seo-specialist` as needed).
 
 ## Task principles
 
 | Principle | Rule |
 | --- | --- |
-| Verifiable | Every task has a VERIFY criterion with an observable result |
+| Verifiable | Every task has a VERIFY criterion with an observable result. An audit in it is a single script, never `checklist.py` or `verify_all.py`: those run only in the verify command |
 | Explicit dependencies | Only hard blockers; no "maybe" relationships |
 | Small and focused | One clear outcome, roughly 2-10 minutes of work |
 | Context-rich | Says why it matters, not just what |
@@ -114,10 +115,11 @@ change before the client that consumes it.
 
 ## Plan content
 
-`plan.md` covers: summary and project type, technical context (from `tech.md`), constitution
-check, project structure (directory layout), design source of truth (deltas to `DESIGN.md` for
-UI), complexity tracking, risks. Success criteria come from the spec; verification commands come
-from `tech.md` and the Polish phase of `tasks.md`.
+`plan.md` follows its template, in this order: summary, technical context (from `tech.md`, with
+the project type), domain routing, constitution check, project structure (directory layout),
+design source of truth (deltas to `DESIGN.md` for UI), execution phases, risks, complexity
+tracking, plan report. Success criteria come from the spec; verification commands come from
+`tech.md` and the Polish phase of `tasks.md`.
 
 ## Missing information
 

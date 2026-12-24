@@ -10,7 +10,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/). Este arquivo espelha a
 projeto declara. Ele nunca é consolidado; acima de 512 linhas, as entradas mais antigas vão
 para `archive/changelog-AAAA-MM.md`, listadas aqui em linhas `Archived: …`.
 
-## [Não versionado]
+## [Não publicado]
 
 <!-- Agrupe os itens em Adicionado, Alterado, Corrigido, Removido: - o quê — por quê.
      Quando o projeto subir de versão, mova estes itens para a nova versão. -->

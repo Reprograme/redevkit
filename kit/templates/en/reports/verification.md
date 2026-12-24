@@ -59,8 +59,8 @@ and Audits sections are SKIPPED (test run FAIL).
 <!--
 LOW findings become tasks only in the first convergence round. From the second round on a new
 LOW finding is listed here and gets no task: it is not a gap and never changes the verdict.
-CRITICAL, HIGH and MEDIUM findings become tasks in every round. An in-scope audit finding of
-`low` severity follows the same round rule as a LOW finding.
+CRITICAL, HIGH and MEDIUM findings become tasks in every round. An audit finding that is LOW, or
+advisory whatever its severity (see Audits), follows the same round rule as a LOW finding and is listed here in a later round.
 -->
 
 ### Execution evidence
@@ -88,16 +88,18 @@ CRITICAL, HIGH and MEDIUM findings become tasks in every round. An in-scope audi
 
 | Audit | Command | Result | Notes |
 | --- | --- | --- | --- |
-| [AUDIT NAME] | `[COMMAND]` | PASS / FAIL / SKIPPED ([REASON]) | [in scope: N findings; baseline (pre-existing): N findings in N files; out of scope (third-party/generated): paths] |
+| [AUDIT NAME] | `[COMMAND]` | PASS / FAIL / SKIPPED ([REASON]) | [in scope: N findings; advisory: N findings; baseline (pre-existing): N findings in N files; out of scope (third-party/generated): paths] |
 
 <!--
-Only in-scope findings (files the features in scope created or changed) become tasks or failed.
+Only in-scope findings (files the features in scope created or changed) become tasks or failed. One
+that makes its audit FAIL counts in every round. Advisory findings (warnings, and findings below the
+severity the audit fails on) become tasks only in the first convergence round; later they are Polish.
 Baseline and out-of-scope findings are listed in Notes and never change the verdict.
 -->
 
 ### Not verified
 
-- [What could not be exercised and why, or none]
+- [What could not be exercised and why; what waits for approval, as SKIPPED (waiting for approval) with the command that approves it; advisory Security Scan findings; or none]
 
 ### Assumptions
 
@@ -108,13 +110,13 @@ Baseline and out-of-scope findings are listed in Notes and never change the verd
 **[converged+verified | gaps | failed]** — [one or two sentences with the decisive evidence].
 
 <!--
-converged+verified: whole-suite test run PASS (baseline failures aside); no convergence gaps in any feature in scope (the Polish list is not a gap); build and critical flows pass; no audit
-FAIL with in-scope findings (baseline findings in files the features in scope did not touch and findings
-in third-party or generated code are listed in Notes and never become tasks; a later-round `low`
-audit finding is Polish and does not count either).
-gaps: test run PASS and execution passes, but convergence or non-critical audits appended tasks,
-or open tasks already cover a gap (`tasks_open`).
-failed: the test run is FAIL, or the build, a critical flow or a blocking audit fails.
+converged+verified: whole-suite test run PASS (baseline failures aside); no convergence gaps in any feature in scope (the Polish list is not a gap); build and critical flows pass; no
+in-scope audit finding appended or cited a task in this run (baseline and out-of-scope findings never
+do, nor do the advisory and LOW ones a later round lists as Polish).
+gaps: test run PASS and execution passes, but convergence or in-scope audit findings that do not
+block appended tasks, or open tasks already cover a gap (`tasks_open`).
+failed: the test run is FAIL, or the build, a critical flow or a blocking audit fails (an in-scope
+high or critical Security Scan finding, or a Lint Check FAIL in in-scope files). An application that does not start is failed too.
 -->
 
 - **Correction cycle** (after this run): debug rounds [N]/3 · rounds without convergence [N]/3

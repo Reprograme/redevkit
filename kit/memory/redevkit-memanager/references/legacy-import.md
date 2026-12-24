@@ -87,11 +87,13 @@ With **Do not import**, run only step 8 (record the choice) and the report; skip
      as plain commands from the project root, one per call: create the folder (`mkdir -p
      <archive>`, and each subfolder a file sits in), then move the files (`mv <source>/<path>
      <archive>/<path>`, or `Move-Item` in PowerShell), with no `cd`, `&&`, variables or loops, so a permission prompt shows exactly
-     what moves. If the move is refused, never copy instead: the originals stay in place, as
-     in "keep the originals", and the report gives the move commands still to run.
+     what moves. If the move is refused, never copy instead: the originals stay in place, recorded
+     as in "keep the originals", and the report gives the move commands still to run.
    - **Import and keep the originals:** leave every source file untouched. Record in
      `changelog.md` that the originals were kept and are no longer maintained; on conflict,
-     `.redevkit/memory` wins.
+     `.redevkit/memory` wins. Record it also in `active.md` › Workflow preferences
+     (`- Legacy memory at <path> imported, originals kept (YYYY-MM-DD)`), so a resumed run does
+     not import it again.
    - **Do not import:** touch nothing. Record the choice in `active.md` › Workflow preferences
      (`- Legacy memory at <path> not imported (YYYY-MM-DD)`) so later runs do not ask again
      unless the user brings it up.

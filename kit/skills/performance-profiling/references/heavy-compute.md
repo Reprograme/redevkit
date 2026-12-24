@@ -149,7 +149,7 @@ A call longer than a few milliseconds runs in the Worker, never on the main thre
   falls back to a slower full download. Keep it beside the glue, which finds it from
   `import.meta.url`.
 - Frame loops use `emscripten_set_main_loop`; synchronous C that must await JavaScript uses
-  Asyncify (`-sASYNCIFY`, larger code) or JSPI (`-sJSPI`, Limited).
+  Asyncify (`-sASYNCIFY`, larger code) or JSPI (`-sJSPI`, Newly available).
 
 ## CPU Fallback and Evidence
 

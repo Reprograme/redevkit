@@ -53,7 +53,7 @@ description: Review checklist - correctness, security, performance, quality, tes
 
 ### Logic & Hallucinations
 
-- [ ] **Chain of Thought:** Does the logic follow a verifiable path?
+- [ ] **Traceable logic:** Does the logic follow a verifiable path?
 - [ ] **Edge Cases:** Did the AI account for empty states, timeouts, and partial failures?
 - [ ] **External State:** Is the code making safe assumptions about file systems or networks?
 
@@ -63,7 +63,8 @@ description: Review checklist - correctness, security, performance, quality, tes
 // ❌ Vague prompt in code
 const response = await ai.generate(userInput);
 
-// ✅ Structured & Safe prompt
+// ✅ Structured prompt: lowers the injection risk, does not remove it (sanitize() included).
+// Treat the output as untrusted; limit the tools and data the model can reach.
 const response = await ai.generate({
   system: "You are a specialized parser...",
   input: sanitize(userInput),
@@ -89,7 +90,7 @@ if (!b) return;
 if (!c) return;
 // do work
 
-// ❌ Long functions (100+ lines)
+// ❌ Long functions (well over the clean-code limit)
 // ✅ Small, focused functions
 
 // ❌ any type

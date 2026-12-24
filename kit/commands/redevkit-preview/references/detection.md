@@ -18,20 +18,25 @@ Use the first source that answers; state which one was used.
 
 | Signal | Dev command | Default port | Port flag |
 | --- | --- | --- | --- |
-| `next` dependency | `<pm> run dev` | 3000 | `-- -p <port>` |
-| `vite` dependency | `<pm> run dev` | 5173 | `-- --port <port>` |
-| `astro` dependency | `<pm> run dev` | 4321 | `-- --port <port>` |
-| `@angular/core` | `<pm> run start` | 4200 | `-- --port <port>` |
-| `nuxt` dependency | `<pm> run dev` | 3000 | `-- --port <port>` |
-| `@sveltejs/kit` | `<pm> run dev` | 5173 | `-- --port <port>` |
+| `next` dependency | `<pm> run dev` | 3000 | `-p <port>` |
+| `vite` dependency | `<pm> run dev` | 5173 | `--port <port>` |
+| `astro` dependency | `<pm> run dev` | 4321 | `--port <port>` |
+| `@angular/core` | `<pm> run start` | 4200 | `--port <port>` |
+| `nuxt` dependency | `<pm> run dev` | 3000 | `--port <port>` |
+| `@sveltejs/kit` | `<pm> run dev` | 5173 | `--port <port>` |
 | `react-scripts` | `<pm> run start` | 3000 | env `PORT=<port>` |
-| `expo` (web) | `npx expo start --web` | 8081 | `--port <port>` |
+| `expo` (web) | `npx --no-install expo start --web` | 8081 | `--port <port>` |
 | Django `manage.py` | `python manage.py runserver` | 8000 | `runserver <port>` |
 | Flask app | `flask run` | 5000 | `--port <port>` |
 | FastAPI with uvicorn | `uvicorn <module>:app --reload` | 8000 | `--port <port>` |
 | Rails `bin/rails` | `bin/rails server` | 3000 | `-p <port>` |
 | Phoenix `mix.exs` | `mix phx.server` | 4000 | env `PORT=<port>` |
 | Static `index.html` only | `npx serve@<version> .` (`<version>` from `npm view serve version`, stated in the report); no Node: `python -m http.server <port>` | 3000 (Python: 8000) | `-l <port>` (Python: the port argument) |
+
+**Port flag of a `<pm> run` script.** With `npm`, put `--` before the flag
+(`npm run dev -- --port 3001`): npm keeps the flags that come before it. With `pnpm`, `yarn` and
+`bun`, append the flag alone (`pnpm run dev --port 3001`): pnpm passes a literal `--` on to the
+script, and the framework then ignores the port and starts on its default.
 
 ## 4. Ask
 

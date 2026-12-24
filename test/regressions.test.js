@@ -1,7 +1,6 @@
 // Regression tests for the CLI defects found by the 1.2.0 audit (RELATORIO_ASTRA_VERIFICADO.md,
 // A12–A21). A22 is covered in docs.test.js, next to the check it fixes.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
@@ -11,11 +10,11 @@ import { loadManifest } from "../src/core/manifest.js";
 import { loadRuntimeEntries, packageVersion } from "../src/core/render.js";
 import { mergeCodexConfig, unmergeCodexConfig } from "../src/core/runtime-config.js";
 import { runStep } from "../e2e/run.mjs";
-import { BIN, cli, has, read, rm, ROOT, tmpProject, treeState, write } from "./helpers.js";
+import { cli, has, read, rm, ROOT, tmpProject, treeState, write } from "./helpers.js";
 
 const MANIFEST = ".redevkit/manifest.json";
 const manifestOf = (dir) => JSON.parse(read(dir, MANIFEST));
-const backupsOf = (dir) => (has(dir, ".redevkit/backups") ? fs.readdirSync(path.join(dir, ".redevkit", "backups")) : []);
+const backupsOf = (dir) => (has(dir, ".redevkit/backups") ? fs.readdirSync(path.join(dir, ".redevkit", "backups")).filter((b) => b !== ".gitignore") : []);
 const codexEntries = loadRuntimeEntries().codexEntries;
 
 test("A12: rollback of the first init keeps a pre-existing file the init adopted unchanged", () => {
@@ -186,9 +185,10 @@ test("A17: an entry that cannot be added safely is skipped alone, with one clear
     assert.equal(tomlParse(read(dir, ".codex/config.toml")).skills.max_context_tokens, 10000);
     assert.ok(manifestOf(dir).config.codexKeys.some((k) => k.table === "skills"));
 
-    // The inline case end to end: both keys land and the doctor sees them.
+    // The inline case end to end: both keys land and the doctor sees them. The file was replaced, so
+    // the key written before counts as removed by the user: --restore asks for it again (CLI-04).
     write(dir, ".codex/config.toml", "features = { custom = true }\n");
-    assert.equal(cli(["update"], dir).status, 0);
+    assert.equal(cli(["update", "--restore"], dir).status, 0);
     const doc = JSON.parse(cli(["doctor", "--json"], dir).stdout);
     assert.deepEqual(doc.issues.filter((i) => i.file === ".codex/config.toml" && /not set/.test(i.message)), []);
   } finally {
@@ -256,9 +256,7 @@ test("A20: Python older than 3.9 is skipped for the next candidate and flagged b
     fs.mkdirSync(bin);
     if (process.platform === "win32") fs.writeFileSync(path.join(bin, "python.cmd"), "@echo off\r\necho Python 3.8.10\r\n");
     else fs.writeFileSync(path.join(bin, "python"), "#!/bin/sh\necho Python 3.8.10\n", { mode: 0o755 });
-    // Only the fake bin on PATH (one PATH key: Windows env names are case-insensitive).
-    const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toUpperCase() !== "PATH")), PATH: bin, REDEVKIT_NO_TTY: "1" };
-    const r = spawnSync(process.execPath, [BIN, "doctor", "--json"], { cwd: dir, encoding: "utf8", env });
+    const r = cli(["doctor", "--json"], dir, { PATH: bin }); // only the fake bin on PATH
     const report = JSON.parse(r.stdout);
     assert.equal(report.tools.python, null);
     assert.ok(report.issues.some((i) => i.file === "tools" && /incompatible Python.*3\.8\.10.*3\.9\+/.test(i.message)), JSON.stringify(report.issues));

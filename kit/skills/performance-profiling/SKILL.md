@@ -13,12 +13,14 @@ React and Next.js specific rules are in `{{SKILL:nextjs-react-expert}}`; mobile 
 
 ## 1. Automated Audits
 
-Run these with the Python interpreter detected per `.redevkit/audits/README.md`. Without
-Python, record each one as `SKIPPED (no Python)` and use the fallback.
+These run in the verify command's audit step (not during implementation, unless the task's VERIFY
+names one: `{{SKILL:lint-and-validate}}` › When Checks Run). Alone, in a case that rule allows, run
+one with the Python interpreter detected per `.redevkit/audits/README.md`; without Python, record
+it as `SKIPPED (no Python)`. To measure at any other time, use the Fallback column.
 
 | Audit | Command | Needs | Fallback |
 | --- | --- | --- | --- |
-| Bundle size | `.redevkit/audits/bundle_analyzer.py <project_path>` | A production build (`.next/static`, `dist`, `build`, `out`) | The framework's own build output or bundle analyzer plugin |
+| Bundle size | `.redevkit/audits/bundle_analyzer.py <project_path>` | A production build (`.next/static`, `dist`, `build`, `out`) | The framework's bundle analyzer, or its build output when it prints sizes (`next build` stopped in Next.js 16: use its analyzer, see Automated Check in `{{SKILL:nextjs-react-expert}}`) |
 | Lighthouse | `.redevkit/audits/lighthouse_audit.py <url>` | Lighthouse CLI on the `PATH` (`npm install -g lighthouse@<version>`) and a running app | `npx lighthouse@<version> <url>` (`<version>` from `npm view lighthouse version`, stated in the report) or Chrome DevTools > Lighthouse |
 
 - Both accept thresholds; run them with `--help` to see the options.
@@ -39,8 +41,10 @@ Python, record each one as `SKIPPED (no Python)` and use the fallback.
 | CI/CD | Lighthouse CI |
 | Production | RUM (real user monitoring) |
 
-Lab tools (Lighthouse) cannot measure INP directly; use Total Blocking Time as the lab proxy
-and field data for INP (how to collect it: [field-measurement](references/field-measurement.md)).
+A Lighthouse navigation run (the audit) cannot measure INP: use Total Blocking Time as the lab
+proxy and field data for INP (how to collect it:
+[field-measurement](references/field-measurement.md)). A lab run with interactions (Lighthouse
+timespan mode, DevTools Performance panel) does measure it, for those interactions only.
 
 ## 3. Profiling Workflow
 
@@ -58,7 +62,7 @@ and field data for INP (how to collect it: [field-measurement](references/field-
 | Runtime | DevTools Performance panel |
 | Memory | DevTools Memory panel |
 | Network | DevTools Network panel |
-| Node.js server | `node --cpu-prof`, `node --heap-prof`, clinic.js |
+| Node.js server | `node --cpu-prof`, `node --heap-prof` |
 | Python | `cProfile`, `py-spy` |
 
 ## 4. Bundle Analysis

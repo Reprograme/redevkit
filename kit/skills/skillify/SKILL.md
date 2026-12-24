@@ -79,7 +79,7 @@ description: <one sentence, what + when, <= 160 chars>
 - **Claude Code** also understands optional fields such as `argument-hint` (shown in the menu),
   `paths` (glob patterns that limit automatic activation) and `disable-model-invocation: true`
   (only the user can invoke it). Add them to the Claude copy only.
-- **Codex** reads only `name`, `description` and an optional short label:
+- **Codex** reads only `name`, `description` and an optional short label from the frontmatter:
 
 ```markdown
 ---
@@ -88,6 +88,15 @@ description: <one sentence, what + when, <= 160 chars>
 metadata:
   short-description: <label, <= 60 chars>
 ---
+```
+
+A skill that only the user may start (it publishes, deploys, deletes) needs the setting in **both**
+targets: `disable-model-invocation: true` in the Claude copy and, because Codex ignores that field,
+the file `.agents/skills/<name>/agents/openai.yaml` for Codex (`$<name>` still works):
+
+```yaml
+policy:
+  allow_implicit_invocation: false
 ```
 
 Body template:
@@ -125,6 +134,7 @@ target-specific tool names so both copies stay identical.
 - [ ] Every relative link resolves
 - [ ] No secrets, no absolute machine-specific paths
 - [ ] The Claude and Codex copies have the same body
+- [ ] A user-only skill is user-only in every copy (`disable-model-invocation`, `agents/openai.yaml`)
 
 Tell the user where the files were written and how to invoke the skill (`/<name>` in Claude
 Code, `$<name>` in Codex).

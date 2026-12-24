@@ -33,8 +33,10 @@ user the exact entry before writing it.
 # stdio server (local process)
 claude mcp add --transport stdio <name> -- <command> [args...]
 
-# stdio server with environment variables (keep another option between --env and the name)
-claude mcp add --env API_KEY=value --transport stdio <name> -- npx -y <package>@<version>
+# stdio server with environment variables (keep another option between --env and the name);
+# single quotes: the reference is stored, not the key (a literal value would be saved in clear
+# text, with --scope project in the versioned .mcp.json)
+claude mcp add --env 'API_KEY=${API_KEY}' --transport stdio <name> -- npx -y <package>@<version>
 
 # Streamable HTTP server
 claude mcp add --transport http <name> <url>
@@ -75,8 +77,10 @@ claude mcp remove <name>
 
 - `${VAR}` expands an environment variable; `${VAR:-default}` supplies a fallback. Expansion
   works in `command`, `args`, `env`, `url` and `headers`.
-- Claude Code asks for approval before using project-scoped servers from `.mcp.json`;
-  `claude mcp reset-project-choices` resets those choices.
+- In an interactive session, Claude Code asks for approval before using project-scoped servers
+  from `.mcp.json`; `claude mcp reset-project-choices` resets those choices. `claude -p`, the
+  Agent SDK and cloud sessions (outside a cloud project's threads) load them without asking: read
+  the file first, and keep a server out with `disabledMcpjsonServers` or `--strict-mcp-config`.
 
 ### Verify
 
@@ -128,7 +132,8 @@ available.
 ### CLI
 
 ```bash
-codex mcp add <name> --env VAR1=VALUE1 -- <stdio server command>
+# --env stores the literal value in config.toml: never a secret (forward those with env_vars)
+codex mcp add <name> --env LOG_LEVEL=info -- <stdio server command>
 codex mcp list
 ```
 

@@ -33,7 +33,7 @@ inside quotes. Keep enumerated tokens in English (mode, type, policy branch).
 
 | URL (sanitized) | Host | Policy branch |
 | --- | --- | --- |
-| [URL] | [HOST] | allowlisted / confirmed-by-user / auto-refused: [REASON] |
+| [URL] | [HOST] | allowlisted / confirmed-by-user / auto-refused: [REASON] / search-snippet |
 
 ### Unverified
 

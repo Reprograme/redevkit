@@ -27,8 +27,9 @@ verdict opens the way to the deploy. The two loops (spec and global) are defined
 
 - Memory initialized. If not, suggest `{{CMD:redevkit-new}}` and stop.
 - An active feature with `spec.md`, `tasks.md` and `plan.md`. A lightweight spec of the
-  enhance command (D55) has no `plan.md`: converge against `spec.md` and `tasks.md`, and take
-  the Project Type and the technical context from `tech.md`.
+  enhance command (D55; `mode: light`, rule in `{{SKILL:redevkit-specify}}` › Light mode) has no
+  `plan.md`: converge against `spec.md` and `tasks.md`, and take the Project Type and the
+  technical context from `tech.md`.
 - Without a feature: convergence is `SKIPPED (no feature spec)`; step 1 always runs the whole
   suite (there is no `test-report.md` to reuse or append to: the suite result goes to the
   answer and `active.md` › Last results), then steps 3 and 4. No report file is written, step 6
@@ -38,6 +39,12 @@ verdict opens the way to the deploy. The two loops (spec and global) are defined
 - **Features in scope:** the active feature plus every feature listed on `active.md` › Last
   results › `- Unverified:`. Steps 2–4 cover all of them; their in-scope files are the union
   of each feature's files.
+- **Nothing approved yet in the active feature** (`- Plan approved: no` and no `[X]` task in its
+  `tasks.md`, or no `tasks.md`): it has nothing to verify and is not in scope. With
+  `- Unverified: none`, stop and hand off to the command that approves it
+  (`{{SKILL:redevkit-specify}}` › Approval). Otherwise verify the listed features: step 1 maps no
+  scenario, step 2 converges only them, and the report lists the active one under **Not
+  verified** as `SKIPPED (waiting for approval)`.
 - Templates resolve per T10: `.redevkit/templates/overrides/reports/verification.md` if it
   exists, otherwise `.redevkit/templates/reports/verification.md`.
 
@@ -74,23 +81,21 @@ run recorded without one, never counts as the same code state:
 | --- | --- | --- |
 | `PASS` with Scope `global` | yes | Reuse it; do not run the tests again |
 | `PASS` with Scope `spec (full suite)` whose **Outside the spec** lists no failure | yes | Reuse it; do not run the tests again |
-| `FAIL` with Scope `global`, no `environment` class, no `test-defect` class and no debug handback since | yes | Reuse it, with its failure classes: the verdict is `failed`; go to step 5 |
-| Any other, or none | no, or no run | Run the test procedure below |
+| Any other, `FAIL` included, or none | any | Run the test procedure below |
 
 Only a `global` verdict is reused as it stands. A `spec (full suite)` run never judged the
 failures outside the spec, so when its **Outside the spec** lists a failure the test procedure
-runs and classifies them by the global rules. A `FAIL` with the `environment` class is never
-reused: the environment may be fixed while the files stay the same, so the suite runs again.
-A `FAIL` with the `test-defect` class is never reused either: the test correction and the
-question for the user are resolved only by the test procedure, which runs again and follows
-the answer recorded in `spec.md` (`{{SKILLDIR:redevkit-test}}/SKILL.md` step 4). A debug
-handback since the `FAIL` (the debug command changed code or tests, or sent a test back as
-wrong: the Correction cycle debug rounds in `active.md` differ from the **Correction cycle**
-the latest `verification.md` run recorded) asks for a new judgment: the suite runs again. A
-`PASS` followed in `test-report.md` by a `FAIL` run is never reused: the suite runs again. A
+runs and classifies them by the global rules. A `FAIL` is never reused, whatever its class, also
+on the same code: what made it red may be outside the fingerprint (an ignored `.env`, an external
+service, an unstable test), and only the test procedure corrects a test or follows the answer
+recorded in `spec.md` (`{{SKILLDIR:redevkit-test}}/SKILL.md` step 4). So running this command
+again always judges a red run anew, and G5 still bounds the loop. A
+`PASS` followed in `test-report.md` by a `FAIL` run is never reused: the suite runs again. A run
+whose **Not verified** lists something as `SKIPPED (waiting for approval)` is reused only while
+all of it still waits: once approved, its scenarios need their tests. A
 reused run counts as it stands: a reused `spec (full suite)` `PASS` with no failure under
 **Outside the spec** is a fully green whole-suite run for the `baseline` class, like a
-`global` `PASS` with no baseline failure.
+`global` `PASS` with no baseline failure and no failure waiting for approval.
 
 **Test procedure.** Execute steps 1–6 of `{{SKILLDIR:redevkit-test}}/SKILL.md` in the
 **global scope** (map the active feature's scenarios and generate its missing tests, run the
@@ -104,7 +109,9 @@ and the handoff once.
 - `FAIL` → the verdict is `failed`, with the failure classes of that run. Skip steps 2–4
   (record them as `SKIPPED (test run FAIL)`) and go to step 5.
 - `PASS` → continue. The run's **Not verified** scenarios and **Baseline failures** carry over
-  to this report.
+  to this report. A test that was red in the previous whole-suite run and passes now on the same
+  Tree fingerprint is listed under **Not verified** too, as unstable or dependent on the
+  environment: nothing in the code fixed it.
 
 ### 2. Converge
 
@@ -117,7 +124,8 @@ create and test commands work on the active feature only (append-only, same task
 `@persona` chosen with `{{SKILL:redevkit-route}}`); a gap already covered by an open or blocked
 task of the **active** feature's `tasks.md` is cited, not appended. A task that covers a gap
 only in an Unverified feature's own `tasks.md` is carried into the active one, so the create
-command can run it (`{{SKILL:redevkit-converge}}` step 3). Outcome `tasks_appended`
+command can run it (`{{SKILL:redevkit-converge}}` step 3), except for a change of that feature
+that still waits for approval: it is reported, never carried. Outcome `tasks_appended`
 or `tasks_open` for any feature means gaps remain (verdict `gaps` at best); `converged` for
 all means none. Decide the convergence round once, before the first converge call: `first`
 when the active `tasks.md` has no `## Phase N: Convergence` yet, otherwise `later`; pass that
@@ -135,7 +143,9 @@ Prove the behavior by running it, with the method in [execution](references/exec
 identify what changed, pick the method per change type, run the build and — when the Project
 Type has a runtime — start the app in the background as `{{SKILL:redevkit-preview}}` describes
 for `start`, walk the critical flows of each feature's `quickstart.md` (happy path and error
-paths), and keep it running: step 4 audits it by its URL. For bug fixes, reproduce the
+paths), and keep it running: step 4 audits it by its URL. Flows and runtime audits run only
+against a process this run started, after the build: a preview left running is restarted, since
+it may still serve the old code (same reference, § Execute). For bug fixes, reproduce the
 original scenario from `.redevkit/bugs/<slug>/assessment.md`. The test suite is not run again
 here: step 1 is its evidence. Delegate browser flows when needed: {{DELEGATE:qa-automation-engineer}}.
 
@@ -146,7 +156,7 @@ per `.redevkit/audits/README.md`; `verify_all.py` or `checklist.py` chosen by th
 in `plan.md` (or `tech.md` for a lightweight spec), with `--url` of the app step 3 started
 (not for `api`: the runtime checks audit a web page, so an API runs `--no-runtime`, and step
 3 already called its endpoints);
-`--no-runtime` only when the type has no runtime or the app did not start; always
+`--no-runtime` only for `api`, for a type without a runtime, or when the app did not start; always
 `--no-tests` (step 1 is the test evidence). When the audits end, stop the app step 3 started
 and confirm its port is free; stop it also when the run leaves steps 3–4 early (an error, a
 gate, a timeout). No Python → `SKIPPED (no Python)` plus the project's own lint
@@ -154,10 +164,13 @@ and type-check commands.
 Audit exit codes: `0` PASS, `1` FAIL, `2` usage error, `3` SKIPPED. Exit `3` is never a pass:
 record `SKIPPED (<reason printed by the script>)`. One orchestrator run is the suite; give
 the call a timeout above its duration or run it in the background, as the test procedure
-does for the suite. Then triage the findings by file (same reference, step 6): only findings
+does for the suite. Then triage the findings by file (same reference, step 6, which also places
+a finding that names no file): only findings
 in files the features in scope created or changed are **in scope**; findings in the rest of
 the project are the **baseline**, and findings in third-party or generated code are out of
-scope. Baseline and out-of-scope findings never become tasks or `failed`.
+scope. Baseline and out-of-scope findings never become tasks or `failed`. In scope, the findings
+that make their audit `FAIL` do; the rest are advisory and become tasks only in the first
+convergence round (same reference, § Fix policy).
 
 ### 5. Report
 
@@ -175,11 +188,13 @@ template when missing; append-only, never edit a past run):
 - Execution evidence: commands with exit codes and observed results; critical flows walked;
   the app stop after the audits (port free).
 - Audit table (`PASS`, `FAIL`, `SKIPPED (reason)`), runner and Project Type; in Notes, the
-  findings counted as in scope, baseline and out of scope.
+  findings counted as in scope (advisory ones apart), baseline and out of scope.
 - **Not verified** list with reasons, including the open items of domain checklists
   (`checklists/<domain>.md`), the `MANUAL` and `SKIPPED` notes of `tasks.md` (a `SKIPPED` note
-  keeps its install command), the test run's Not verified scenarios and its baseline
-  failures.
+  keeps its install command), the open bugs this run did not prove fixed
+  ([execution](references/execution.md) § Open bugs), the advisory findings of the Security Scan,
+  the changes of any feature in scope that wait for approval (steps 1 and 2), the test run's Not
+  verified scenarios and its baseline failures.
 - Assumptions taken in this run.
 - Verdict `converged+verified`, `gaps` or `failed` (rules in the reference), the Correction
   cycle counters and the Unverified line after step 6, and the next step. Tokens stay in
@@ -204,7 +219,7 @@ G5: the chain stops, even in `--auto`.
 | --- | --- |
 | G5 | Preconditions and step 6, the Correction cycle reached its limit |
 | G4 | Steps 1 and 3, tests or flows that write to real external systems or delete data need confirmation |
-| G3 | Step 1, a requirement can only be tested by violating the constitution; step 2, a CRITICAL constitution finding: stop and report |
+| G3 | Step 1, a requirement can only be tested by violating the constitution; step 2, a CRITICAL constitution finding (in both, never a violation the user accepted in the plan): stop, report and offer the choices of `{{SKILLDIR:redevkit-plan}}/references/plan-stage.md` § Accepted violation |
 
 ## Artifacts
 
@@ -218,10 +233,11 @@ G5: the chain stops, even in `--auto`.
 ## Memory phase 3
 
 Save per `{{SKILL:redevkit-memanager}}`: `changelog.md` (verification event and verdict),
-`active.md` › Last results (Test when step 1 ran the test procedure; Verify: date, verdict,
+`active.md` › phase `verify`, Last results (Test when step 1 ran the test procedure; Verify: date, verdict,
 link, rewritten without the `invalidated by test FAIL` marker; Failing scope; Correction cycle; Unverified) and Known issues (failing tests or checks on
-`failed`; on `converged+verified`, every `- Bug <slug>: open` of the features in scope becomes
-`- Bug <slug>: closed (verify YYYY-MM-DD)`), `tech.md` when the test command was detected
+`failed`; on `converged+verified`, each `- Bug <slug>: open` that this verify proved fixed, by
+the rule of [execution](references/execution.md) § Open bugs, becomes
+`- Bug <slug>: closed (verify YYYY-MM-DD)`; the others stay `open`), `tech.md` when the test command was detected
 or changed, `MEMORY.md`. Print `💾 Memory updated (files).`
 
 ## Evidence rule
@@ -229,8 +245,9 @@ or changed, `MEMORY.md`. Print `💾 Memory updated (files).`
 Every line of the report comes from a command that ran and its observed output, or from the
 reused `test-report.md` run it names. A skipped audit or flow is `SKIPPED (reason)`, never
 `PASS`. `converged+verified` is allowed only when the test run is `PASS`, convergence found no
-gaps in any feature in scope (a Polish list is not a gap) and every executed check passed
-(audit findings that are all out of scope, baseline or later-round `low` polish aside). A
+gaps in any feature in scope (a Polish list is not a gap), every executed step passed and no
+in-scope audit finding appended or cited a task in this run ([execution](references/execution.md)
+§ Fix policy: from the second round on, an advisory finding is polish). A
 `MANUAL` or `SKIPPED` note of a done task is listed under Not verified, never as `PASS`, and
 does not stop
 `converged+verified`: a check whose tool is not installed was not executed, it did not fail.
@@ -245,18 +262,19 @@ does not stop
   back to this command.
 - `failed` → by what failed; the first that applies wins:
   - a `FAIL` test run whose failure class is `environment` → no command: name what must be
-    fixed, then run `{{CMD:redevkit-verify}}` again (its step 1 never reuses an `environment`
-    `FAIL`: the suite runs again);
+    fixed, then run `{{CMD:redevkit-verify}}` again (its step 1 never reuses a `FAIL`: the suite
+    runs again);
   - a `FAIL` test run with `test-defect` left → no command: the question for the user is
     pending (a spec decision, or how to test a scenario still `MISSING`); once answered, run
-    `{{CMD:redevkit-verify}}` again: its step 1 never reuses a `test-defect` `FAIL`, so the
+    `{{CMD:redevkit-verify}}` again: its step 1 never reuses a `FAIL`, so the
     test procedure runs the whole suite again and corrects the test or follows the answer. This
     holds also when the defective test is outside the active feature's spec test set: never
     `{{CMD:redevkit-test}}` for it, whose spec scope does not run that test;
   - a `FAIL` test run with `not-implemented` → `{{CMD:redevkit-create}}` for the open tasks
     (only blocked `[!]` tasks → name them and what each needs);
   - anything else (a `product-defect`, a build failure, an application that does not start, a
-    broken flow, a blocking audit) → `{{CMD:redevkit-debug}}` with the failing evidence
+    broken flow, a blocking audit as [execution](references/execution.md) § Fix policy defines
+    it) → `{{CMD:redevkit-debug}}` with the failing evidence
     (Failing scope `global`); the debug command hands back to this command, also when it
     judges the test wrong, and that handback counts as a debug round.
 - `--auto`: `gaps` → continue with `{{CMD:redevkit-create}}` `--auto`; its chain runs the test

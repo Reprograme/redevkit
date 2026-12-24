@@ -22,17 +22,17 @@ clean, dirty.
 
 - **Test**: `[path/to/test::name]`
 - **Command**: `[COMMAND]`
-- **Before the fix**: FAIL
+- **Before the fix**: [FAIL | PASS (the test cannot capture the bug) | SKIPPED (reason)]
 - **Fails for the right reason**: [yes — the assertion matches the symptom / no — explain]
-- **After the fix**: PASS
+- **After the fix**: [PASS | FAIL | SKIPPED (reason)]
 - **Test-first waiver**: [none / constitution amendment that waives it; test added after the fix]
 
 ```text
-[FAILING OUTPUT BEFORE THE FIX]
+[OUTPUT BEFORE THE FIX]
 ```
 
 ```text
-[PASSING OUTPUT AFTER THE FIX]
+[OUTPUT AFTER THE FIX]
 ```
 
 ## Changes
@@ -46,7 +46,7 @@ clean, dirty.
 
 | Check | Command | Result | Notes |
 | --- | --- | --- | --- |
-| Regression test | `[COMMAND]` | PASS / FAIL | [NOTE] |
+| Regression test | `[COMMAND]` | PASS / FAIL / SKIPPED ([REASON]) | [NOTE] |
 | Tests for changed modules | `[COMMAND]` | PASS / FAIL / SKIPPED ([REASON]) | [N passed, N failed] |
 | Lint / type-check | `[COMMAND]` | PASS / FAIL / SKIPPED ([REASON]) | [NOTE] |
 

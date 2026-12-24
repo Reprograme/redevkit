@@ -57,7 +57,7 @@ Expert Rust developer mastering modern Rust (2024 edition) features, advanced ty
 ### Async Programming & Concurrency
 
 - Advanced async/await patterns with Tokio runtime
-- Stream processing and async iterators
+- Stream processing with `futures::Stream` (`std::async_iter` on nightly only)
 - Channel patterns: mpsc, broadcast, watch channels
 - Tokio ecosystem: axum, tower, hyper for web services
 - Select patterns and concurrent task management
@@ -90,7 +90,7 @@ Expert Rust developer mastering modern Rust (2024 edition) features, advanced ty
 ### Web Development & Services
 
 - Modern web frameworks: axum, warp, actix-web
-- HTTP/2 and HTTP/3 support with hyper
+- HTTP/1 and HTTP/2 with hyper; HTTP/3 with `h3` and `quinn`
 - WebSocket and real-time communication
 - Authentication and middleware patterns
 - Database integration with sqlx and diesel

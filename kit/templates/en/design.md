@@ -1,11 +1,12 @@
 ---
 type: design
-version: "[DESIGN_VERSION, e.g. 1.0.0]"
+version: alpha
 created: "[DATE]"
 updated: "[DATE]"
 name: "[PROJECT_NAME]"
+# `version` is the version of the DESIGN.md format, not of this document.
 # Design tokens (normative; the tables below mirror these values, see design-spec).
-# Elevation and motion are not YAML tokens: they live in their tables.
+# Elevation is not a YAML token: it lives in its table.
 colors:
   primary: "[#RRGGBB]"
   on-primary: "[#RRGGBB]"
@@ -20,14 +21,14 @@ colors:
 typography:
   display: { fontFamily: "[HEADING_FONT]", fontSize: "[48px]", fontWeight: "[700]", lineHeight: "[1.1]", letterSpacing: "[-0.02em]" }
   headline-lg: { fontFamily: "[HEADING_FONT]", fontSize: "[32px]", fontWeight: "[600]", lineHeight: "[1.2]", letterSpacing: "[-0.01em]" }
-  headline-md: { fontFamily: "[HEADING_FONT]", fontSize: "[24px]", fontWeight: "[600]", lineHeight: "[1.3]", letterSpacing: "[0]" }
-  body-lg: { fontFamily: "[BODY_FONT]", fontSize: "[18px]", fontWeight: "[400]", lineHeight: "[1.6]", letterSpacing: "[0]" }
-  body-md: { fontFamily: "[BODY_FONT]", fontSize: "[16px]", fontWeight: "[400]", lineHeight: "[1.6]", letterSpacing: "[0]" }
-  body-sm: { fontFamily: "[BODY_FONT]", fontSize: "[14px]", fontWeight: "[400]", lineHeight: "[1.5]", letterSpacing: "[0]" }
+  headline-md: { fontFamily: "[HEADING_FONT]", fontSize: "[24px]", fontWeight: "[600]", lineHeight: "[1.3]", letterSpacing: "[0px]" }
+  body-lg: { fontFamily: "[BODY_FONT]", fontSize: "[18px]", fontWeight: "[400]", lineHeight: "[1.6]", letterSpacing: "[0px]" }
+  body-md: { fontFamily: "[BODY_FONT]", fontSize: "[16px]", fontWeight: "[400]", lineHeight: "[1.6]", letterSpacing: "[0px]" }
+  body-sm: { fontFamily: "[BODY_FONT]", fontSize: "[14px]", fontWeight: "[400]", lineHeight: "[1.5]", letterSpacing: "[0px]" }
   label-md: { fontFamily: "[BODY_FONT]", fontSize: "[14px]", fontWeight: "[600]", lineHeight: "[1.2]", letterSpacing: "[0.01em]" }
   label-sm: { fontFamily: "[BODY_FONT]", fontSize: "[12px]", fontWeight: "[600]", lineHeight: "[1.2]", letterSpacing: "[0.02em]" }
 rounded:
-  none: "[0]"
+  none: "[0px]"
   sm: "[4px]"
   md: "[8px]"
   lg: "[16px]"
@@ -38,6 +39,10 @@ spacing:
   md: "[16px]"
   lg: "[24px]"
   xl: "[48px]"
+motion:
+  fast: { duration: "[120ms]", timingFunction: "[ease-out]" }
+  base: { duration: "[200ms]", timingFunction: "[ease-in-out]" }
+  slow: { duration: "[320ms]", timingFunction: "[cubic-bezier(0.2, 0, 0, 1)]" }
 components:
   button-primary: { backgroundColor: "{colors.primary}", textColor: "{colors.on-primary}", typography: "{typography.label-md}", rounded: "{rounded.md}", padding: "{spacing.md}" }
   input: { backgroundColor: "{colors.surface}", textColor: "{colors.on-surface}", rounded: "{rounded.sm}" }
@@ -66,8 +71,10 @@ components:
 
 **Platforms**: [web | iOS | Android | desktop | game canvas]
 
-**Color policy (Purple Ban)**: default ON. Purple and violet hues, and purple-blue "AI glow"
-gradients, are not used unless the brand says otherwise.
+**Color policy (Purple Ban)**: default ON. Purple and violet are neither the primary color nor
+the default accent, purple-blue "AI glow" gradients included, unless the brand says otherwise.
+`ux_audit.py` fails any strong purple in the code until this file declares one with its hex
+color: give an intended purple with another role (a chart series) its own token below.
 Brand override: [none | "brand color is purple: ban lifted for colors.primary only"]
 
 ## Colors
@@ -95,10 +102,10 @@ Brand override: [none | "brand color is purple: ban lifted for colors.primary on
 | --- | --- | --- | --- | --- | --- |
 | `typography.display` | [48px] | [700] | [1.1] | [-0.02em] | Hero titles |
 | `typography.headline-lg` | [32px] | [600] | [1.2] | [-0.01em] | Page titles |
-| `typography.headline-md` | [24px] | [600] | [1.3] | [0] | Section titles |
-| `typography.body-lg` | [18px] | [400] | [1.6] | [0] | Lead paragraphs |
-| `typography.body-md` | [16px] | [400] | [1.6] | [0] | Body text |
-| `typography.body-sm` | [14px] | [400] | [1.5] | [0] | Secondary text |
+| `typography.headline-md` | [24px] | [600] | [1.3] | [0px] | Section titles |
+| `typography.body-lg` | [18px] | [400] | [1.6] | [0px] | Lead paragraphs |
+| `typography.body-md` | [16px] | [400] | [1.6] | [0px] | Body text |
+| `typography.body-sm` | [14px] | [400] | [1.5] | [0px] | Secondary text |
 | `typography.label-md` | [14px] | [600] | [1.2] | [0.01em] | Buttons, labels |
 | `typography.label-sm` | [12px] | [600] | [1.2] | [0.02em] | Tags, captions |
 
@@ -116,7 +123,7 @@ Brand override: [none | "brand color is purple: ban lifted for colors.primary on
 
 **Breakpoints**: [e.g. sm 640px, md 768px, lg 1024px, xl 1280px]
 
-## Elevation and Depth
+## Elevation & Depth
 
 | Token | Value | Use for |
 | --- | --- | --- |
@@ -131,7 +138,7 @@ Brand override: [none | "brand color is purple: ban lifted for colors.primary on
 
 | Token | Value | Use for |
 | --- | --- | --- |
-| `rounded.none` | [0] | Tables, full-bleed media |
+| `rounded.none` | [0px] | Tables, full-bleed media |
 | `rounded.sm` | [4px] | Inputs, tags |
 | `rounded.md` | [8px] | Buttons, cards |
 | `rounded.lg` | [16px] | Modals, large panels |
@@ -170,8 +177,8 @@ keep opacity changes under 120ms].
 
 - Do use only the tokens in this file; add a token here before using a new value.
 - Do keep one primary action per screen.
-- Don't use purple or violet unless the Color policy above lifts the Purple Ban.
-- Don't mix rounded and sharp corners in the same view.
+- Don't use purple or violet as the primary color or the default accent unless the Color policy above lifts the Purple Ban.
+- Don't deviate from the Shapes table: each kind of component uses one radius on every screen.
 - [Project-specific rule]
 
 ## Change Log

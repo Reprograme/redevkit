@@ -117,7 +117,7 @@ File to edit: UserService.ts
 | Reproduce bugs with a failing test, then fix | Patch symptoms without a regression test |
 | Inline small things | Create unnecessary files |
 | Name things clearly | Use abbreviations |
-| Keep functions small | Write 100+ line functions |
+| Keep functions small | Exceed the limits in Function Rules without a reason |
 
 > **Remember: The user wants working code, not a programming lesson.**
 
@@ -141,10 +141,12 @@ File to edit: UserService.ts
 
 ## Verification and Audits
 
-This skill runs no scripts. One rule covers tests and audits: the tests run as
-`{{CMD:redevkit-test}}` step 3 says (the spec's tests; the whole suite in the verify) (test runner audit when Python is found, otherwise the
-`tech.md` test command), and the audits (`.redevkit/audits/*.py`) run inside
-`{{CMD:redevkit-verify}}` step 4.
+This skill runs no scripts. One rule covers tests and audits:
+
+- **Test scope:** the spec's tests in `{{CMD:redevkit-test}}`, the whole suite in
+  `{{CMD:redevkit-verify}}`.
+- **Test execution and audits** (`.redevkit/audits/*.py`): as `{{SKILL:lint-and-validate}}` › When
+  Checks Run says, exceptions and fallbacks included.
 
 While writing code (light verification), run the project's own build, type-check, linter and
 the tests you touched, not the audit scripts, and report the commands with their observed

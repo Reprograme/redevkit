@@ -29,14 +29,36 @@ export class CliError extends Error {
 
 export const resolveProjectDir = (dir, opts = {}) => (opts.here || !dir ? process.cwd() : path.resolve(dir));
 
+/**
+ * CLI-26: an option or argument given empty (an unset shell variable) is a usage error, never the
+ * default. `values` maps the name shown to the value; undefined means "not given".
+ */
+export const refuseEmpty = (values) => {
+  for (const [name, value] of Object.entries(values)) if (typeof value === "string" && !value.trim()) throw new CliError(t("emptyOption", { v: name }), 2);
+};
+
+/** CLI-26: a file where the project directory (or a parent of it, or .redevkit/) must be, also in --dry-run. */
+const assertProjectDir = (projectDir) => {
+  let dir = projectDir;
+  while (!fs.existsSync(dir) && path.dirname(dir) !== dir) dir = path.dirname(dir);
+  for (const p of [dir, path.join(projectDir, ".redevkit")]) {
+    if (fs.existsSync(p) && !fs.statSync(p).isDirectory()) throw new CliError(t("notADirectory", { v: p }), 2);
+  }
+};
+
 export const runInit = async (dir, opts, { log = console.log } = {}) => {
+  // The refusals and the lock messages below come before the manifest is read.
+  const lang = LANGS.includes(opts.lang) ? opts.lang : null;
+  if (lang) setLang(lang);
+  refuseEmpty({ "[dir]": dir, "--target": opts.target, "--lang": opts.lang });
   // M13: --here and a directory contradict each other; never drop one silently.
   if (opts.here && dir) throw new CliError(t("hereWithDir", { v: dir }), 2);
   const projectDir = resolveProjectDir(dir, opts);
+  assertProjectDir(projectDir);
   // B14: the manifest is read under the write lock. A project directory that does not exist yet is
   // locked right after it is created (see below).
   if (opts.dryRun || !fs.existsSync(projectDir)) return initProject(projectDir, opts, log, false);
-  return withWriteLock(projectDir, "init", () => initProject(projectDir, opts, log, true), { log });
+  return withWriteLock(projectDir, "init", () => initProject(projectDir, opts, log, true), { log, lang });
 };
 
 const initProject = async (projectDir, opts, log, locked) => {
@@ -49,8 +71,8 @@ const initProject = async (projectDir, opts, log, locked) => {
   if (previous) assertNoDowngrade(previous, opts); // A14
 
   const interactive = isInteractive();
-  // M13: --dry-run asks nothing and writes nothing, so it runs without a terminal (as uninstall
-  // --dry-run does), with the --yes defaults for whatever is not given.
+  // M13: --dry-run writes nothing, so without a terminal it does not need --yes (as uninstall --dry-run)
+  // and takes the --yes defaults for whatever is not given. In a terminal it still asks target and language.
   if (!interactive && !opts.yes && !opts.dryRun) throw new CliError(t("noTtyNeedsYes"), 2);
 
   let targets = parseTargets(opts.target);
@@ -77,7 +99,7 @@ const initProject = async (projectDir, opts, log, locked) => {
   setLang(lang);
 
   if (!fs.existsSync(projectDir)) {
-    if (opts.dryRun) log(`(dry-run) mkdir ${projectDir}`);
+    if (opts.dryRun) log(t("dryRunMkdir", { v: projectDir }));
     else fs.mkdirSync(projectDir, { recursive: true });
   }
 
@@ -91,7 +113,7 @@ const initProject = async (projectDir, opts, log, locked) => {
         if (again.manifest || again.error) throw new CliError(t("lockChanged"), 1);
         return installProject(projectDir, opts, log, { previous, targets, lang });
       },
-      { log },
+      { log, lang },
     );
   }
   return installProject(projectDir, opts, log, { previous, targets, lang });
@@ -104,14 +126,23 @@ const installProject = async (projectDir, opts, log, { previous, targets, lang }
   if (legacy.length) log(t("legacyMemory", { v: legacy.join(", ") }));
 
   const sync = computeSync({ projectDir, targets, lang, force: Boolean(opts.force), previousManifest: previous });
-  printPlan(sync, { verbose: Boolean(opts.verbose), out: log });
+  const runId = createRunId();
+  printPlan(sync, { verbose: Boolean(opts.verbose), out: log, runId, dryRun: Boolean(opts.dryRun) });
   printConfigPreview(sync, { out: log });
+  // --target replaces the list of targets: say it, and ask in a terminal, before the other one is removed.
+  const dropped = sync.removedTargets.join(", ");
+  if (dropped) log(t("targetsReplaced", { v: dropped }));
 
   if (opts.dryRun) {
     if (sync.claude.action === "migrate") log(sync.claude.diff);
     printMissing(sync, { out: log });
     log(t("dryRun"));
     return { dryRun: true, sync };
+  }
+
+  if (dropped && !opts.yes && !isYes(await ask(t("targetsReplacedAsk", { v: dropped })))) {
+    log(t("aborted"));
+    return { aborted: true };
   }
 
   let migrateClaude = false;
@@ -123,7 +154,6 @@ const installProject = async (projectDir, opts, log, { previous, targets, lang }
     }
   }
 
-  const runId = createRunId();
   // init has no --no-backup (only update offers it): a re-run over an installation always backs up.
   const result = applySync(sync, { projectDir, previousManifest: previous, migrateClaude, backup: true, runId });
   printMessages(result.messages, { out: log });

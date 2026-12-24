@@ -14,20 +14,20 @@ Frontend:
   bundler: Turbopack (Stable for Dev & Build)
 
 Backend:
-  runtime: Node.js 24 (Krypton LTS)
-  framework: Next.js API Routes / Hono (for Edge)
+  runtime: Node.js Active LTS (26 as of 2026-12)
+  framework: Next.js Route Handlers / Hono (for Edge)
   validation: Zod / TypeBox
 
 Database:
   primary: PostgreSQL
-  orm: Prisma / Drizzle
+  orm: Prisma 7 (pinned; Prisma 8 is a different workflow) / Drizzle
   hosting: Supabase / Neon
 
 Auth:
-  provider: Auth.js (v5, next-auth beta dist-tag) / Clerk
+  provider: Better Auth / Clerk (Auth.js only where the codebase already uses it)
 
 Monorepo:
-  tool: Turborepo 2.0
+  tool: Turborepo 2.x
 ```
 
 ## Alternative Options

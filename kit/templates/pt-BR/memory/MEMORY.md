@@ -17,7 +17,7 @@ updated: "YYYY-MM-DD"
 - [project] [Arquitetura em uma linha]; invariantes: [N] → system.md
 - [project] [Stack em uma linha]; teste: [comando de teste] → tech.md
 - [project] Feature ativa: [specs/NNN-nome (fase) ou nenhuma] → active.md
-- [project] Última versão: [X.Y.Z ou Não versionado] ([AAAA-MM-DD]) → changelog.md
+- [project] Última versão: [X.Y.Z ou Não publicado] ([AAAA-MM-DD]) → changelog.md
 - [user] [Ambiente e estilo de comunicação em uma linha] → user.md
 
 ## Usuário

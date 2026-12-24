@@ -14,7 +14,8 @@ specify phase refer here.
 A `PASS` in the spec scope proves the feature; it never proves the rest of the project, so
 only a verify (global scope) opens the way to the deploy. Only code defects enter a loop: a
 `product-defect` test failure and, in the verify, a build failure, an application that does
-not start, a broken flow or a blocking audit. The other failure classes leave the loop
+not start, a broken flow or a blocking audit (defined in the `execution.md` reference of
+`redevkit-verify`, § Fix policy). The other failure classes leave the loop
 (`redevkit-test` step 4).
 
 ## The lines
@@ -66,18 +67,15 @@ Tells the debug command where to hand back.
   to `redevkit-test`, so the whole suite judges it again), and to `redevkit-create` for
   behavior never built, so verify → debug → create → test → verify is bounded too. A test
   `PASS` never resets this counter. Reset to 0 by a verify that ends in `converged+verified` or
-  `gaps`. A verify that follows a debug handback never reuses the old `FAIL` test run
-  (`redevkit-verify` step 1), so every round is judged on a new run.
+  `gaps`. A verify never reuses a `FAIL` test run (`redevkit-verify` step 1), so every round is
+  judged on a new run, also after a debug that changed nothing.
 - **Rounds without convergence:** the verify command adds 1 for a `gaps` verdict and for a
   `failed` verdict that hands off to the create command (`not-implemented`), and resets it to 0
   on `converged+verified`. A `failed` verdict that hands off to the debug command is counted by
   the debug rounds instead, so the limit of 3 debug rounds is the one that applies to a code
   defect. Test runs never change it, so a gaps → create → test → verify loop still reaches
-  G5. A `failed` verdict whose only failure class is `environment`, or that reused a `FAIL`
-  test run on the same code (nothing changed and no debug handback since), changes neither
-  counter: the code was not judged. An `environment` `FAIL` is never reused, so the next
-  verify runs the suite again; neither is a `test-defect` `FAIL`, whose test correction or
-  question for the user only the test procedure resolves.
+  G5. A `failed` verdict whose only failure class is `environment` changes neither counter: the
+  code was not judged.
 - **G5:** a verify reaches G5 when its verdict is `failed` while debug rounds is 3 or more
   and that verdict would hand off to the debug command, or when rounds without convergence
   reaches 3. A `failed` verdict by `environment` or `test-defect` names its fix or question
@@ -92,14 +90,26 @@ Features that left the active slot without a verify, so that no feature skips th
 convergence and the audits.
 
 - The specify phase (and the enhance command when it makes another feature active) appends
-  the previous active feature when the active feature changes, unless the latest run of its
-  `verification.md` is `converged+verified` and its Tree fingerprint is the current one
-  ([code-state](code-state.md) § Compare).
+  the previous active feature when the active feature changes, unless it is **verified**: the
+  latest run of its `verification.md` is `converged+verified`, its Tree fingerprint is the
+  current one ([code-state](code-state.md) § Compare) and, while `active.md` holds a
+  `- Plan approved:` date for it, its `tasks.md` has no open `[ ]` or blocked `[!]` task. The
+  fingerprint does not cover `specs/`, so an approved enhancement nobody implemented shows only
+  in the tasks.
+- A verified feature left with a change that was never approved (`- Plan approved: no` and open
+  tasks) is not appended either: tell the user in one line, and record the pending change in
+  `changelog.md`. Before the switch, its `spec.md` must carry the `pending` field
+  (`redevkit-specify` › Approval; add it when an older kit wrote the change): it says which
+  command approves the change later, `redevkit-enhance` or `redevkit-plan`, and that command makes
+  the feature active again first.
+- A feature that is appended with such a change carries the `pending` field too: the verify covers
+  what was approved and never turns the change into tasks (`redevkit-converge` step 3).
 - A feature whose plan was never approved is not appended: `active.md` says
   `- Plan approved: no` at the change and no task of its `tasks.md` is `[X]` (G2 never passed
   and nothing was built for it). The verify must not turn its scope into tasks without G2.
   Tell the user in one line and record it in `changelog.md` as left unapproved; to build it
-  later, make it active again with `redevkit-plan` (G2 applies).
+  later, make it active again with `redevkit-plan` (G2 applies), or with `redevkit-enhance` for a
+  lightweight spec marked `pending: enhance`.
 - The verify command converges and audits the active feature and every listed feature, and
   writes `none` when it ends in `converged+verified`. A gap found in a listed feature becomes a
   Convergence task of the **active** feature's `tasks.md` (citing the listed feature's spec),
@@ -109,7 +119,8 @@ convergence and the audits.
   create command can run.
 - The deploy is `BLOCKED` while the line lists any feature. To drop a feature that was
   abandoned, the user asks `redevkit-memanager` to remove it from the line; the reason goes to
-  `changelog.md`.
+  `changelog.md`, as `abandoned: specs/NNN-name — reason`. A feature left unapproved (never on
+  the line) is abandoned with the same entry.
 
 ## G5
 

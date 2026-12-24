@@ -149,9 +149,10 @@ session. In `--auto`, the markers stay.
 ### Bootstrap
 
 Called by `{{CMD:redevkit-new}}` when `.redevkit/memory/` does not exist, or exists without
-`MEMORY.md` and `constitution.md` (an earlier run stopped at G1): then keep the files it holds
-and create only the missing ones. When both exist, do nothing here: the new command offers
-amend, resync or exit.
+`MEMORY.md`, without `constitution.md` or without both (an earlier run stopped midway): then keep
+the files it holds and create only the missing ones; step 4 of that command says where it goes
+on, and when a `constitution.md` that exists needs no new G1. When both exist, do nothing here:
+the new command offers amend, resync or exit.
 
 1. Resolve each template (T10): `.redevkit/templates/overrides/<name>` if it exists, otherwise
    `.redevkit/templates/<name>`, where `<name>` is `memory/project.md`, `memory/system.md` and
@@ -164,7 +165,8 @@ amend, resync or exit.
    gets the pending marker. Never fill by guessing.
 4. `changelog.md` baseline: the version the project already declares (package manifest, git
    tag); use `0.1.0` only when there is none.
-5. `active.md` › Active feature: none yet.
+5. `active.md` › Active feature and Last results: the initial values of `{{CMD:redevkit-new}}`
+   step 9.
 6. Once the constitution exists, write `MEMORY.md` from `memory/MEMORY.md` with every Core line
    filled.
 7. Emit the 💾 line.

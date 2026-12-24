@@ -2,15 +2,15 @@
 // Removes managed files and managed config entries. Keeps .redevkit/memory/, specs/, DESIGN.md,
 // the AGENTS.md notes and the CLAUDE.md pointer. Locally modified managed files are kept too.
 import path from "node:path";
-import { removeAgentsBlock } from "../core/context-files.js";
-import { assertRemovable, assertWritable, exists, hashFileIfExists, readText, removeInside, resolveInside, writeInside } from "../core/fsutil.js";
+import { isEmptyNotes, removeAgentsBlock } from "../core/context-files.js";
+import { assertRemovable, assertWritable, exists, hashFileIfExists, resolveInside } from "../core/fsutil.js";
 import { isYes, t } from "../core/i18n.js";
-import { CONFIG_FILES, CONTEXT_FILES } from "../core/install.js";
-import { withWriteLock } from "../core/lock.js";
-import { createBackup, createRunId } from "../core/managed-tree.js";
+import { CONFIG_FILES, CONTEXT_FILES, readRel } from "../core/install.js";
+import { assertLockHeld, withWriteLock } from "../core/lock.js";
+import { commitChanges, createBackup, createRunId } from "../core/managed-tree.js";
 import { MANIFEST_REL } from "../core/manifest.js";
 import { ask, isInteractive } from "../core/prompt.js";
-import { unmergeClaudeSettings, unmergeCodexConfig } from "../core/runtime-config.js";
+import { codexRecords, unmergeClaudeSettings, unmergeCodexConfig } from "../core/runtime-config.js";
 import { CliError } from "./init.js";
 import { requireManifest } from "./update.js";
 
@@ -22,35 +22,34 @@ import { requireManifest } from "./update.js";
 export const planUninstallContext = (projectDir, manifest) => {
   const ops = [];
   const warnings = [];
-  const agentsAbs = resolveInside(projectDir, "AGENTS.md");
-  if (exists(agentsAbs)) {
-    const before = readText(agentsAbs);
+  const before = readRel(projectDir, "AGENTS.md");
+  if (before !== null) {
     let after;
     try {
       after = removeAgentsBlock(before);
     } catch {
       throw new CliError(t("agentsMalformed"), 1);
     }
-    if (!after.trim()) ops.push({ type: "remove", rel: "AGENTS.md", pruneParents: false });
+    // The empty heading init created goes too, unless a CLAUDE.md (kept, D40) may point to the file.
+    if (!after.trim() || (isEmptyNotes(after) && !exists(resolveInside(projectDir, "CLAUDE.md")))) ops.push({ type: "remove", rel: "AGENTS.md", pruneParents: false });
     else if (after !== before) ops.push({ type: "write", rel: "AGENTS.md", data: after });
   }
-  const settingsAbs = resolveInside(projectDir, CONFIG_FILES.claude);
-  if (manifest.config?.claudeAllow?.length && exists(settingsAbs)) {
-    const r = unmergeClaudeSettings(readText(settingsAbs), manifest.config.claudeAllow, { deleteIfEmpty: Boolean(manifest.config.claudeSettingsCreated) });
+  const settings = manifest.config?.claudeAllow?.length ? readRel(projectDir, CONFIG_FILES.claude) : null;
+  if (settings !== null) {
+    const r = unmergeClaudeSettings(settings, manifest.config.claudeAllow, { deleteIfEmpty: Boolean(manifest.config.claudeSettingsCreated) });
     if (!r.ok) warnings.push(`! ${CONFIG_FILES.claude}: ${r.error}`);
     else if (r.text === null) ops.push({ type: "remove", rel: CONFIG_FILES.claude });
     else if (r.text !== undefined) ops.push({ type: "write", rel: CONFIG_FILES.claude, data: r.text });
   }
   // A16: touch .codex/config.toml only when the kit managed entries in it, and never delete a file
   // from which nothing was removed (an empty or user-only config is the user's).
-  const codexAbs = resolveInside(projectDir, CONFIG_FILES.codex);
   const codexManaged = manifest.targets.includes("codex") || Boolean(manifest.config?.codexKeys?.length);
-  if (codexManaged && exists(codexAbs)) {
-    const r = unmergeCodexConfig(readText(codexAbs));
-    if (r.removed > 0) {
-      if (r.text === null) ops.push({ type: "remove", rel: CONFIG_FILES.codex });
-      else if (r.text !== undefined) ops.push({ type: "write", rel: CONFIG_FILES.codex, data: r.text });
-    }
+  const codex = codexManaged ? readRel(projectDir, CONFIG_FILES.codex) : null;
+  if (codex !== null) {
+    const r = unmergeCodexConfig(codex, codexRecords(manifest.config?.codexKeys));
+    if (r.text === null) ops.push({ type: "remove", rel: CONFIG_FILES.codex });
+    else if (r.text !== undefined) ops.push({ type: "write", rel: CONFIG_FILES.codex, data: r.text });
+    for (const k of r.kept) warnings.push(`  ${t("configKept", { file: CONFIG_FILES.codex, key: `${k.table}.${k.key}`, val: JSON.stringify(k.userValue) })}`);
   }
   return { ops, warnings };
 };
@@ -93,12 +92,13 @@ const uninstall = async (opts, log, projectDir) => {
     return { dryRun: true, remove, keptModified };
   }
   if (!opts.yes) {
-    if (!isInteractive()) throw new CliError(t("noTtyNeedsYes"), 2);
+    if (!isInteractive()) throw new CliError(t("noTtyNeedsYesOnly"), 2);
     if (!isYes(await ask(t("uninstallAsk")))) {
       log(t("aborted"));
       return { aborted: true };
     }
   }
+  assertLockHeld(projectDir); // CLI-18: the answer may have taken long enough to lose the lock
   const runId = createRunId();
   const backupDir = createBackup({
     projectDir,
@@ -111,12 +111,14 @@ const uninstall = async (opts, log, projectDir) => {
     link: { runId, previousRunId: manifest.lastRunId, resultRunId: null },
     missingBefore: missing,
   });
-  for (const rel of remove) removeInside(projectDir, rel);
-  for (const op of ops) {
-    if (op.type === "write") writeInside(projectDir, op.rel, op.data);
-    else removeInside(projectDir, op.rel, { pruneParents: op.pruneParents !== false });
-  }
-  removeInside(projectDir, MANIFEST_REL, { pruneParents: false });
+  commitChanges({ projectDir, backupDir }, (change) => {
+    for (const rel of remove) change.remove(rel);
+    for (const op of ops) {
+      if (op.type === "write") change.write(op.rel, op.data);
+      else change.remove(op.rel, { pruneParents: op.pruneParents !== false });
+    }
+    change.remove(MANIFEST_REL, { pruneParents: false });
+  });
   log(t("uninstallDone"));
   if (backupDir) log(t("backupAt", { v: path.relative(projectDir, backupDir) })); // relative, as init and update print it (B1)
   return { removed: remove, keptModified, backupDir };

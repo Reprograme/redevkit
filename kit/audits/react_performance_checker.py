@@ -30,6 +30,7 @@ if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 from audit_common import PathFilter, add_exclusion_arguments, path_filter_from_args  # noqa: E402
 from accessibility_checker import _opening_tag_end  # noqa: E402  (JSX-aware end of an opening tag)
+from mobile_audit import _closing_parenthesis, mask_source  # noqa: E402  (code without comments and strings)
 
 EXIT_PASS, EXIT_FAIL, EXIT_USAGE, EXIT_SKIPPED = 0, 1, 2, 3
 
@@ -46,7 +47,23 @@ COMPONENT_PATTERN = re.compile(
     r"(?:React\.)?(?:memo\s*\(|forwardRef\s*[<(]|function\b|async\s*\(|\([^)\n]*\)\s*(?::\s*[^=\n]+)?=>|[A-Za-z_$][\w$]*\s*=>))",
     re.MULTILINE,
 )
-WATERFALL_PATTERN = re.compile(r"await\s+\w+.*?\n\s*(?:const\s+\w+\s*=\s*|let\s+\w+\s*=\s*)?await\s+\w+")
+# Two awaits on consecutive lines; the second may be assigned to a name, ``{ data }`` or ``[rows]``.
+WATERFALL_PATTERN = re.compile(
+    r"await\s+\w+.*?\n\s*"
+    r"(?:(?:const|let|var)\s+(?:\w+|\{[^{}\n]*\}|\[[^\[\]\n]*\])\s*(?::[^=\n]+)?=\s*)?await\s+\w+")
+# ``fetch(`` or ``window.fetch(``, not ``refetch(`` or ``router.prefetch(``.
+FETCH_CALL = re.compile(r"(?<![\w$])fetch\(")
+# The start of a named function: ``function load``, ``const load = async () =>``, ``const load = useCallback(``.
+FUNCTION_DECLARATION = re.compile(
+    r"\bfunction\s+([\w$]+)|\b(?:const|let|var)\s+([\w$]+)\s*(?::[^=\n]+)?=\s*"
+    r"(?=async\b|function\b|(?:React\.)?useCallback\b|\(|[\w$]+\s*=>)")
+
+# The names (group 1) and the module (group 2) of a value import.
+IMPORT_CLAUSE = re.compile(r"\bimport\s+(?!type\s+(?!from\b))([\w$\s,{}*]{1,2000}?)\s*\bfrom\s*['\"]([^'\"\n]+)['\"]")
+# A value import of a local module: ./ui, ../ui, @/components, ~/components.
+LOCAL_IMPORT = re.compile(r"\bimport\b(?!\s+type\s)[^;'\"]*?\bfrom\s*['\"]((?:[@~]|\.{1,2})/[^'\"]*|\.{1,2})['\"]")
+# ``export * from './a'``, ``export { A } from './a'``: the module an index file re-exports.
+RE_EXPORT = re.compile(r"\bexport\s+(?!type\s)(?:\*(?:\s+as\s+\w+)?|\{[^{}]*\})\s*from\s*['\"]([^'\"]+)['\"]")
 
 # <img> instead of next/image (Section 6) is only a hint, and not even that when next/image cannot help:
 # a static export / ``images.unoptimized`` project, an SVG or data: source (next/image does not optimize
@@ -88,11 +105,40 @@ def find_components(content: str) -> List[str]:
     return [a or b for a, b in COMPONENT_PATTERN.findall(content)]
 
 
+def _statement_end(code: str, start: int) -> int:
+    """Index of the end of the statement of the masked ``code`` that ``start`` is in: a ``;`` or a line that ends complete."""
+    depth = 0
+    for token in re.compile(r"[(\[{]|[)\]}]|;|\n").finditer(code, start):
+        if token.group() in "([{":
+            depth += 1
+        elif token.group() in ")]}":
+            depth -= 1
+            if depth < 0:
+                return token.start()
+        elif depth == 0 and (token.group() == ";" or not code[start:token.start()].rstrip().endswith(("=", "=>"))):
+            return token.start()
+    return len(code)
+
+
+def fetches_in_effect(content: str) -> bool:
+    """True when a ``useEffect`` calls ``fetch``, itself or through a function of the same file that it calls or is given."""
+    if "useEffect" not in content or not FETCH_CALL.search(content):
+        return False
+    code = mask_source(content)
+    called = set()
+    for effect in re.finditer(r"\buseEffect\s*\(", code):
+        setup = code[effect.end():_closing_parenthesis(code, effect.end())]
+        if FETCH_CALL.search(setup):
+            return True
+        called.update(re.findall(r"(?<![\w$.])([\w$]+)\s*\(", setup), re.findall(r"\A\s*([\w$]+)\s*(?:,|\Z)", setup))
+    return any(FETCH_CALL.search(code, declared.end(), _statement_end(code, declared.end()))
+               for declared in FUNCTION_DECLARATION.finditer(code) if (declared.group(1) or declared.group(2)) in called)
+
+
 class PerformanceChecker:
     def __init__(self, project_path: str, path_filter: Optional[PathFilter] = None):
         self.project_path = Path(project_path).resolve()
         self.path_filter = path_filter if path_filter is not None else PathFilter(self.project_path)
-        self.issues: List[Dict[str, str]] = []
         self.warnings: List[Dict[str, str]] = []
         self.info: List[Dict[str, str]] = []  # hints: never block, not even with --fail-on-warnings
         self.passed: List[str] = []
@@ -100,11 +146,16 @@ class PerformanceChecker:
         self.is_react_project = False
         self.is_next_project = False
         self.images_unoptimized = False  # next.config: static export or images.unoptimized
+        self.bases = [self.project_path]  # folders "@/" and "~/" imports are resolved from
         self.scan_roots = self._discover_scan_roots()
         self._files: Optional[Dict[Path, str]] = None
 
     def _discover_scan_roots(self) -> List[Path]:
-        """Prefer actual React source roots over generated or unrelated files."""
+        """Prefer actual React source roots over generated or unrelated files.
+
+        With ``src/``, the ``app/`` and ``pages/`` folders next to it count too: they are the routes of
+        the project (Next.js ignores ``src/app`` and ``src/pages`` when the root has them).
+        """
         candidates = []
         for base in (self.project_path, self.project_path / "web"):
             package_json = base / "package.json"
@@ -121,8 +172,12 @@ class PerformanceChecker:
             if "next" in dependencies:
                 self.is_next_project = True
                 self.images_unoptimized = self.images_unoptimized or self._next_config_unoptimized(base)
-            source = base / "src"
-            candidates.append(source if source.is_dir() else base)
+            if base not in self.bases:
+                self.bases.append(base)
+            if (base / "src").is_dir():
+                candidates.extend(base / name for name in ("src", "app", "pages") if (base / name).is_dir())
+            else:
+                candidates.append(base)
         return candidates or [self.project_path]
 
     @staticmethod
@@ -196,13 +251,36 @@ class PerformanceChecker:
                 )
 
     def check_barrel_imports(self) -> None:
-        """Barrel imports (Section 2)."""
+        """Barrel imports (Section 2): an import of an ``index`` file that re-exports several modules."""
         print("[*] Checking for barrel imports...")
-        pattern = re.compile(r"import[^;\n]*from\s+['\"](?:@/|\.{1,2}/)[^'\"]*/index['\"]")
         for path, content in self._iter_files(["ts", "tsx", "js", "jsx"]):
-            if pattern.search(content):
+            if any(self._is_barrel(path, spec) for spec in dict.fromkeys(LOCAL_IMPORT.findall(content))):
                 self._warn(path, "Potential barrel imports detected", "Import directly from specific files",
                            "2-bundle-bundle-size-optimization.md")
+
+    def _is_barrel(self, importer: Path, spec: str) -> bool:
+        """True when ``spec`` resolves to an index file that re-exports two or more modules.
+
+        ``Button/index.tsx`` that holds the component, or re-exports only it, is not a barrel. An explicit
+        ``.../index`` that cannot be resolved still counts.
+        """
+        spec = re.sub(r"/index\.[jt]sx?$", "/index", spec)
+        if spec[0] in "@~":
+            targets = [base / folder / spec[2:] for base in self.bases for folder in ("src", "", "app")]
+        else:
+            targets = [importer.parent / spec]
+        for target in targets:
+            if spec not in (".", "..") and any(Path(f"{target}{ext}").is_file() for ext in SOURCE_EXTENSIONS):
+                if target.name != "index":
+                    return False  # ./ui.tsx wins over ./ui/index.tsx
+                target = target.parent
+            for ext in SOURCE_EXTENSIONS:
+                try:
+                    index = (target / f"index{ext}").read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    continue
+                return len(set(RE_EXPORT.findall(index))) >= 2
+        return spec.endswith("/index")
 
     def check_dynamic_imports(self) -> None:
         """Large components imported statically (Section 2), using one import index."""
@@ -211,11 +289,14 @@ class PerformanceChecker:
         large = {path.stem for path, content in ts_files if len(content) > 10000}
         if not large:
             return
-        import_re = re.compile(r"import\s+(?:\{\s*)?([A-Za-z_$][\w$]*)")
         for path, content in ts_files:
             if "dynamic(" in content:
                 continue
-            imported = set(import_re.findall(content))
+            imported = set()
+            for clause, module in IMPORT_CLAUSE.findall(mask_source(content, strings=False)):
+                names = set(re.findall(r"[A-Za-z_$][\w$]*", re.sub(r"\btype\s+(?!as\b|from\b)[\w$]+", "", clause)))
+                # a package may export the name of a local file (Tooltip of recharts)
+                imported |= names if re.match(r"\.|[@~]/", module) else names & {module.split("/")[-1]}
             for name in sorted((imported & large) - {path.stem}):
                 self._warn(path, f"Large component {name} imported statically", "Use dynamic() for code splitting",
                            "2-bundle-bundle-size-optimization.md")
@@ -225,7 +306,7 @@ class PerformanceChecker:
         """Data fetching in useEffect (Section 4)."""
         print("[*] Checking for useEffect data fetching...")
         for path, content in self._iter_files(["ts", "tsx"]):
-            if "useEffect" in content and re.search(r"useEffect.*?fetch\(", content, re.DOTALL):
+            if fetches_in_effect(content):
                 self._warn(path, "Data fetching in useEffect", "Consider using SWR or React Query for deduplication",
                            "4-client-client-side-data-fetching.md")
 
@@ -271,9 +352,6 @@ class PerformanceChecker:
         print("\n" + "=" * 60)
         print("REACT PERFORMANCE AUDIT REPORT")
         print("=" * 60)
-        print(f"\n[CRITICAL ISSUES] ({len(self.issues)})")
-        for issue in self.issues:
-            print(f"  - {issue['file']}\n    Issue: {issue['issue']}\n    Fix: {issue['fix']}\n    Reference: {issue['section']}\n")
         print(f"\n[WARNINGS] ({len(self.warnings)})")
         for warning in self.warnings[:10]:
             print(f"  - {warning['file']}\n    Issue: {warning['issue']}\n    Fix: {warning['fix']}\n    Reference: {warning['section']}\n")
@@ -287,23 +365,22 @@ class PerformanceChecker:
                 print(f"  ... and {len(self.info) - 10} more hints")
         print("\n" + "=" * 60)
         print("SUMMARY:")
-        print(f"  Critical Issues: {len(self.issues)}")
         print(f"  Warnings: {len(self.warnings)}")
         print(f"  Info: {len(self.info)}")
         print(f"  Files scanned: {len(self.files)}")
         print("=" * 60)
-        if not self.issues and not self.warnings:
+        if not self.warnings:
             print("\n[SUCCESS] No major performance issues detected!")
         else:
             print("\n[REVIEW] Review the findings above (WARNINGs are advisory)")
 
     def applicable(self) -> bool:
         if self.is_react_project:
-            return True
+            return bool(self.files)
         return any(path.suffix in {".tsx", ".jsx"} for path in self.files)
 
-    def run(self) -> bool:
-        """Run all checks; returns True when there are no CRITICAL issues."""
+    def run(self) -> None:
+        """Run all checks and print the report; the findings are in ``warnings`` and ``info``."""
         print("=" * 60)
         print("React Performance Checker (Vercel Engineering)")
         print("=" * 60)
@@ -315,7 +392,6 @@ class PerformanceChecker:
         self.check_missing_memoization()
         self.check_image_optimization()
         self.generate_report()
-        return len(self.issues) == 0
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -331,11 +407,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     checker = PerformanceChecker(args.project_path, path_filter_from_args(Path(args.project_path).resolve(), args))
     if not checker.applicable():
-        print("SKIPPED (not a React project: no react/next dependency and no .jsx/.tsx files)")
+        if checker.is_react_project:
+            folders = ", ".join(checker._rel(root) for root in checker.scan_roots)
+            print(f"SKIPPED (no .ts, .tsx, .js or .jsx source file in {'the project' if folders == '.' else folders})")
+        else:
+            print("SKIPPED (not a React project: no react/next dependency and no .jsx/.tsx files)")
         return EXIT_SKIPPED
-    critical_passed = checker.run()
-    passed = critical_passed and (not args.fail_on_warnings or not checker.warnings)
-    return EXIT_PASS if passed else EXIT_FAIL
+    checker.run()
+    return EXIT_FAIL if args.fail_on_warnings and checker.warnings else EXIT_PASS
 
 
 if __name__ == "__main__":

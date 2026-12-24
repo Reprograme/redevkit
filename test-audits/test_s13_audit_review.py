@@ -50,7 +50,7 @@ class TestSecurityScan(unittest.TestCase):
 
     def test_tool_only_pyproject_needs_no_lock_file(self):
         # Bug: a pyproject.toml holding only [tool.ruff] made "Missing lock file" (high) fail the scan.
-        with TempProject() as project, mock.patch.object(security_scan.shutil, "which", return_value=None):
+        with TempProject() as project, mock.patch.object(security_scan, "which", return_value=None):
             project.write("pyproject.toml", "[tool.ruff]\nline-length = 100\n")
             clean = security_scan.scan_dependencies(str(project.root))["findings"]
             project.write("pyproject.toml", '[project]\nname = "x"\ndependencies = ["requests>=2"]\n')
@@ -217,7 +217,7 @@ class TestTestRunner(unittest.TestCase):
         self.assertEqual((result["status"], result["error"]), ("skipped", "no tests found"))
 
     def test_bom_package_json_is_read(self):
-        with TempProject() as project, mock.patch.object(test_runner.shutil, "which", return_value="npm.cmd"):
+        with TempProject() as project, mock.patch.object(test_runner, "which", return_value="npm.cmd"):
             (project.root / "package.json").write_bytes(b'\xef\xbb\xbf{"scripts": {"test": "vitest run"}}')
             info = test_runner.detect_test_framework(project.root)
         self.assertEqual(info["cmd"], ["npm.cmd", "test"])

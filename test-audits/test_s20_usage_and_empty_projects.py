@@ -63,12 +63,12 @@ class TestS20NothingScannedIsSkipped(unittest.TestCase):
         self.assertEqual(code, 3, out)
 
     def test_anything_scanned_is_a_real_result(self):
-        with TempProject() as project, mock.patch.object(security_scan.shutil, "which", return_value=None):
+        with TempProject() as project, mock.patch.object(security_scan, "which", return_value=None):
             project.write("src/app.py", "print('hello')\n")
             code, out = run_main(security_scan, [str(project.root), "--output", "summary"])
             self.assertEqual(code, 0, out)
             self.assertIn("[OK] SECURE", out)
-        with TempProject() as project, mock.patch.object(security_scan.shutil, "which", return_value=None):
+        with TempProject() as project, mock.patch.object(security_scan, "which", return_value=None):
             project.write("package.json", '{"name": "only-a-manifest"}\n')
             code, out = run_main(security_scan, [str(project.root), "--output", "summary", "--scan-type", "deps"])
             self.assertEqual(code, 0, out)  # a manifest was checked
@@ -105,7 +105,7 @@ class TestS20LighthouseCommandLine(unittest.TestCase):
     def test_url_with_ampersand_reaches_the_lighthouse_shim_whole(self):
         with TempProject() as project:
             shim = project.write("fake bin/lighthouse.cmd", "@echo off\r\necho ARGV: %* 1>&2\r\nexit /b 1\r\n")
-            with mock.patch.object(lighthouse.shutil, "which", return_value=str(shim)):
+            with mock.patch.object(lighthouse, "which", return_value=str(shim)):
                 result = lighthouse.run_lighthouse("http://localhost:9/?a=1&b=2", timeout=30)
         self.assertEqual(result["status"], "error")  # the fake CLI exits 1 without a report
         self.assertIn("http://localhost:9/?a=1&b=2", result["stderr"])

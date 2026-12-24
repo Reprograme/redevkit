@@ -7,7 +7,7 @@
 | Component | Technology |
 |-----------|------------|
 | Framework | FastAPI |
-| Language | Python 3.12+ (current stable 3.14) |
+| Language | Python 3.12+ |
 | ORM | SQLAlchemy 2.0 (async) |
 | Validation | Pydantic v2 |
 | Migrations | Alembic |
@@ -28,16 +28,17 @@ project-name/
 │   │   ├── schemas.py   # Pydantic models
 │   │   ├── models.py    # SQLAlchemy models
 │   │   ├── service.py   # Business logic
+│   │   ├── config.py    # Settings of this domain (BaseSettings)
 │   │   ├── dependencies.py
 │   │   └── exceptions.py
 │   ├── posts/           # Same shape per domain
-│   ├── config.py        # Global settings (BaseSettings)
+│   ├── config.py        # App-wide settings only (database URL, environment)
 │   ├── database.py      # Async engine / session
 │   ├── models.py        # Shared base models
 │   ├── exceptions.py    # Global exceptions
 │   └── main.py          # FastAPI() + include_router
 ├── tests/
-├── requirements/        # base.txt / dev.txt / prod.txt
+├── requirements/        # base.txt (runtime) / dev.txt (base + tests)
 ├── alembic.ini
 └── .env
 ```
@@ -72,20 +73,25 @@ project-name/
 
 1. `python -m venv venv`
 2. `source venv/bin/activate` (Windows: `venv\Scripts\activate`)
-3. `pip install fastapi uvicorn "sqlalchemy[asyncio]" alembic pydantic pydantic-settings pyjwt "pwdlib[argon2]"`
-   plus the async driver of the database (`asyncpg` for PostgreSQL, `aiosqlite` for SQLite)
+3. Write `requirements/base.txt`, one package per line with its version: `fastapi`, `uvicorn`,
+   `sqlalchemy[asyncio]`, `alembic`, `pydantic`, `pydantic-settings`, `pyjwt`, `pwdlib[argon2]` and
+   the async driver of the database (`asyncpg` for PostgreSQL, `aiosqlite` for SQLite). Write
+   `requirements/dev.txt`: `-r base.txt`, `pytest`, `pytest-asyncio` and `httpx2` (the client that
+   Starlette's `TestClient` imports). Then `pip install -r requirements/dev.txt`
 4. Create `.env`
 5. `alembic init -t async alembic` (once; point `alembic/env.py` at the settings and models)
-6. `alembic upgrade head`
-7. `uvicorn src.main:app --reload`
+6. Write the models, then `alembic revision --autogenerate -m "init"` and review the file it creates:
+   with no revision, the upgrade creates no table and reports no error
+7. `alembic upgrade head`
+8. `uvicorn src.main:app --reload`
 
 ---
 
 ## Best Practices
 
 - Use async everywhere (AsyncSession, async dependencies; wrap sync SDKs in `run_in_threadpool`)
-- Per-module `BaseSettings` over one global config
+- Per-module `BaseSettings` (`auth/config.py`) over one global config; `src/config.py` keeps only the app-wide settings
 - Pydantic v2 for validation
 - SQLAlchemy 2.0 async sessions
 - Alembic migrations: static, reversible, descriptive slugs
-- pytest-asyncio for tests; use `dependency_overrides` to mock
+- pytest-asyncio for tests, run with `python -m pytest` so that `src` is importable; use `dependency_overrides` to mock

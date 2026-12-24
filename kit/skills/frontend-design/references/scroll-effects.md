@@ -1,7 +1,8 @@
 # Frontend Design: Scroll Effects
 
 > Part of the `frontend-design` skill. Read it when an effect follows the scroll position, a
-> scroll snap or a programmatic scroll.
+> scroll snap or a programmatic scroll. "Section N" refers to the section map in the skill's
+> `SKILL.md`.
 >
 > _Adapted from [Modern Web Guidance](https://github.com/GoogleChrome/modern-web-guidance)
 > 1.0.3 by GoogleChrome, licensed under
@@ -57,7 +58,7 @@ attributes, SSR guards, polyfills).
   `entry 100%, exit 0%` as the resting state; `exit 100%`) and fill `both`.
 - **Audit.** `ux_audit.py` ignores CSS timelines (`animation-timeline`, `view-timeline`,
   `scroll-timeline`): they run off the main thread and need no throttling. It fails only
-  JavaScript scroll code (`scroll…progress`, `IntersectionObserver…animate`) without
+  JavaScript scroll code (a scroll listener next to `scroll…progress`) without
   `requestAnimationFrame`, `throttle` or `debounce` ("Scroll-driven animation without
   throttling"). Never add a scroll listener or `requestAnimationFrame` to a CSS timeline.
 

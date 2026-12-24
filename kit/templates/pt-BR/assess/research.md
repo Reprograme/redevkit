@@ -38,11 +38,15 @@ low). A pesquisa reúne evidências; não decide nem projeta. Mantenha os tokens
 
 - [NEEDS CLARIFICATION: PERGUNTA]
 
+## Suposições
+
+- [ASSUMPTION: o que foi adotado sem resposta, e por quê], ou nenhuma
+
 ## Fontes
 
 | Fonte (URL sanitizada ou caminho) | Host | Ramo da política |
 | --- | --- | --- |
-| [FONTE] | [HOST, ou local] | allowlisted / confirmed-by-user / auto-refused: [MOTIVO] / local |
+| [FONTE] | [HOST, ou local] | allowlisted / confirmed-by-user / auto-refused: [MOTIVO] / search-snippet / local |
 
 ### Não verificado
 

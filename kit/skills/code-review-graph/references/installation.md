@@ -21,12 +21,16 @@ Install an exact version, never the latest by default: resolve `<version>` with
 # Recommended: isolated environment
 pipx install code-review-graph==<version>
 
-# Alternative: fastest, no permanent install
-uvx code-review-graph@<version> install
+# Alternative with uv: also a permanent, isolated install
+uv tool install code-review-graph==<version>
 
 # Alternative: global pip
 pip install code-review-graph==<version>
 ```
+
+`uvx code-review-graph@<version> <command>` runs the tool from a disposable environment and puts
+nothing on the `PATH`: every command below, and the `command -v` check of the skill, then needs that
+same prefix. Prefer one of the installs above.
 
 ### Step 2: Configure MCP Client
 

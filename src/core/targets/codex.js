@@ -28,7 +28,8 @@ export const placeholders = {
       "states your recommendation and why, with the alternatives in prose (no numbered multiple choice).",
       "At most 5 questions in this command; ask only what changes scope or architecture and record every",
       "assumption. In `codex exec`, `--auto` or other non-interactive runs, do not ask: adopt the",
-      "recommendation and record it as an assumption. Gates G1-G7 always stop and report to the user.",
+      "recommendation and record it as an assumption, unless this file keeps the question for the user",
+      "or says to stop. Gates G1-G7 always stop and report to the user.",
     ].join("\n"),
 };
 

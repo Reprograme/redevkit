@@ -91,16 +91,15 @@ class TestS17ZeroTestsIsNeverPass(unittest.TestCase):
     def test_unknown_format_that_clearly_ran_tests_is_pass_not_skipped(self):
         # The rule: an output the runner cannot count still passes when it shows executed tests.
         for output in (
+            # Formats the runner counts: TestS22Counts (PHPUnit, dotnet...) and test_r7_test_runner (jasmine).
             "ok 1 - adds\nok 2 - subs\n",                           # TAP without a summary
-            "5 specs, 0 failures\nFinished in 0.01 seconds\n",       # jasmine
-            "OK (5 tests, 10 assertions)\n",                         # PHPUnit
             "ok  \texample.com/pkg\t0.012s\n",                       # go test
             "PASS src/a.test.js\n",                                  # a runner that only lists files
-            "Passed!  - Failed: 0, Passed: 5, Skipped: 0, Total: 5\n",  # dotnet test
             "  ✓ adds two numbers\n  ✓ subtracts\n",                 # check marks only
             "All good: 14 checks passed\n",
         ):
             with self.subTest(output.strip()[:30]):
+                self.assertFalse(counts(output)[0], "counted: this case no longer tests the evidence rule")
                 self.assertTrue(test_runner.has_test_evidence(output))
                 self.assertEqual(verdict(0, output)[0], "passed")
         for output in ("no tests yet\n", "ok\n", "done in 0 ms\n", "0 tests\n"):
@@ -108,22 +107,20 @@ class TestS17ZeroTestsIsNeverPass(unittest.TestCase):
                 self.assertFalse(test_runner.has_test_evidence(output))
 
     def test_real_unittest_project_passes_and_empty_one_is_skipped(self):
-        with mock.patch.object(test_runner, "python_module_available", return_value=False):  # force unittest
-            with TempProject("S17/root-tests") as project:
-                code, out = run_main(test_runner, [str(project.root)])
-            self.assertEqual(code, 0, out)
-            self.assertIn("Tests: 2 total, 2 passed, 0 failed", out)
-            with TempProject() as project:
-                project.write("pyproject.toml", '[project]\nname = "empty"\nversion = "0"\n')
-                code, out = run_main(test_runner, [str(project.root)])
-            self.assertEqual(code, 3, out)
-            self.assertNotIn("[PASS]", out)
+        with TempProject("S17/root-tests") as project:
+            code, out = run_main(test_runner, [str(project.root)])
+        self.assertEqual(code, 0, out)
+        self.assertIn("Tests: 2 total, 2 passed, 0 failed", out)
+        with TempProject() as project:
+            project.write("pyproject.toml", '[project]\nname = "empty"\nversion = "0"\n')
+            code, out = run_main(test_runner, [str(project.root)])
+        self.assertEqual(code, 3, out)
+        self.assertNotIn("[PASS]", out)
 
 
 class TestS17UnittestDiscovery(unittest.TestCase):
     def test_tests_folder_without_init_is_the_start_directory(self):
-        with TempProject("S17/tests-dir") as project, \
-                mock.patch.object(test_runner, "python_module_available", return_value=False):
+        with TempProject("S17/tests-dir") as project:
             info = test_runner.detect_test_framework(project.root)
             code, out = run_main(test_runner, [str(project.root)])
         self.assertEqual(info["cmd"][-2:], ["-s", "tests"])
@@ -184,7 +181,7 @@ class TestS17FrameworkNotInstalled(unittest.TestCase):
 
     def test_installed_framework_runs_the_project_script(self):
         with TempProject() as project, mock.patch.object(test_runner, "local_bin", return_value="vitest.cmd"), \
-                mock.patch.object(test_runner.shutil, "which", return_value="npm.cmd"):
+                mock.patch.object(test_runner, "which", return_value="npm.cmd"):
             project.write("package.json", self.PACKAGE)
             info = test_runner.detect_test_framework(project.root)
         self.assertEqual((info["framework"], info["cmd"]), ("vitest", ["npm.cmd", "test"]))
@@ -208,14 +205,14 @@ class TestS17Coverage(unittest.TestCase):
     def test_vitest_coverage_needs_its_provider(self):
         package = '{"scripts": {"test": "vitest run"}, "devDependencies": {"vitest": "^3.0.0"}}'
         with TempProject() as project, mock.patch.object(test_runner, "local_bin", return_value="vitest.cmd"), \
-                mock.patch.object(test_runner.shutil, "which", return_value="npm.cmd"):
+                mock.patch.object(test_runner, "which", return_value="npm.cmd"):
             project.write("package.json", package)
             missing = test_runner.detect_test_framework(project.root)
             project.write("node_modules/@vitest/coverage-v8/package.json", "{}")
             installed = test_runner.detect_test_framework(project.root)
         self.assertIsNone(missing["coverage_cmd"])
         self.assertEqual(missing["coverage_skip_reason"], "coverage provider not installed")
-        self.assertEqual(installed["coverage_cmd"], ["vitest.cmd", "run", "--coverage"])
+        self.assertEqual(installed["coverage_cmd"], ["npm.cmd", "test", "--", "--coverage"])  # through the script (AUT-04)
 
     def test_missing_provider_runs_the_suite_and_says_coverage_was_skipped(self):
         info = framework(["npm.cmd", "test"])
@@ -319,12 +316,13 @@ class TestS17ProjectInterpreter(unittest.TestCase):
             self.assertEqual(test_runner.project_python(project.root), str(other))
             preferred = self.venv_python(project, ".venv")
             self.assertEqual(test_runner.project_python(project.root), str(preferred))
-            project.write("requirements.txt", "requests==2.0.0\n")
+            project.write("requirements.txt", "pytest==9.0.2\n")  # pytest runs only a project that uses it (AUD-14)
             with mock.patch.object(test_runner, "python_module_available", return_value=True) as available:
                 info = test_runner.detect_test_framework(project.root)
             self.assertEqual(info["cmd"][:3], [str(preferred), "-m", "pytest"])
             available.assert_any_call("pytest", str(preferred))
-            with mock.patch.object(test_runner, "python_module_available", return_value=False):
+            project.write("requirements.txt", "requests==2.0.0\n")
+            with mock.patch.object(test_runner, "python_module_available", return_value=True):  # installed, not used
                 info = test_runner.detect_test_framework(project.root)
             self.assertEqual(info["cmd"][:4], [str(preferred), "-m", "unittest", "discover"])
 

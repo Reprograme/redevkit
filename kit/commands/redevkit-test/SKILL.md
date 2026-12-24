@@ -34,9 +34,13 @@ the global scope, without this file's memory phases, handoff and `--auto` contin
   `--auto` never continues from here.
 - G5 not pending: if the Test cycle line names the active feature and says G5 was reached,
   present the G5 question again before anything else ([loops](references/loops.md) § G5).
+- Something approved to test. `- Plan approved: no` and no `[X]` task in `tasks.md` (or no
+  `tasks.md`) mean that nothing of this feature was approved and built. Stop without a run and
+  hand off to the command that approves it (`{{SKILL:redevkit-specify}}` › Approval).
 - Open work: when `tasks.md` still has open `[ ]` or blocked `[!]` tasks, say so in one line
   (count and IDs) and continue. The tests still run; a failure inside the scope of such a
-  task is `not-implemented` (step 4), never a bug.
+  task is `not-implemented` (step 4), never a bug. The tasks of a change that waits for approval
+  are not open work yet (step 1).
 - Templates resolve per T10: `.redevkit/templates/overrides/reports/test-report.md` if it
   exists, otherwise `.redevkit/templates/reports/test-report.md`.
 
@@ -70,6 +74,16 @@ Read the acceptance scenarios of `spec.md` (user stories, `## Clarifications` /
 `{{SKILL:webapp-testing}}`: {{DELEGATE:qa-automation-engineer}}. Build the table scenario →
 test file and name → `covered` or `missing`. Both scopes map the active feature only.
 
+**Waiting for approval.** Content the user has not approved is not a scenario yet: what
+`{{SKILL:redevkit-converge}}` step 3 describes for a feature whose `spec.md` has a `pending`
+field, or reads as pending (`{{SKILL:redevkit-specify}}` › Approval), also when you cannot tell
+whether a scenario belongs to it. List it under **Not verified** as
+`SKIPPED (waiting for approval)`, with the command that approves it. Generate no test for it,
+never change an existing test to match it, never count it as `MISSING`. An existing test that
+fails and checks only such content is not this run's: list it there too, without a class; it
+never makes the run FAIL, in both scopes. Beside it, name the pending text it checks; when you
+cannot, the failure counts like any other.
+
 ### 2. Generate the missing tests
 
 Following `{{SKILL:testing-patterns}}` and `{{SKILL:tdd-workflow}}`: use the project's test
@@ -86,7 +100,9 @@ table (the ones step 2 generated or corrected included), the test files among th
 folders whose `assessment.md` links this feature). Tests the user asks for that cover behavior
 outside this spec are generated and listed under **Outside the spec**, but they are not in the
 set and never decide this run's verdict: the verify runs them with the whole suite.
-An empty set runs the whole suite. Scope `global`: the whole suite, end-to-end tests included.
+An empty set runs the whole suite: the report's Scope stays `spec` (Spec test set: empty, the
+whole suite ran) and every failure counts for this run. Scope `global`: the whole suite,
+end-to-end tests included.
 
 Every run is non-interactive and bounded:
 
@@ -107,16 +123,41 @@ Every run is non-interactive and bounded:
    files go); otherwise the runner detects it. In scope `spec` add `--paths` followed by the
    spec test set. Add `--coverage` to collect coverage, `--timeout SECONDS` when the suite
    needs more than 300 seconds. Exit `3` means SKIPPED, never PASS: fall back to item 3. Exit
-   `2` with `invalid --cmd` means the command needs a shell (`&&`, a pipe): run it as item 3
-   says. A `[TIMEOUT]` line is an `environment` failure (step 4): do not run the same command
-   again unchanged. The runner prints `Scope: paths (N)`, or `Scope: full suite (reason)` when
-   the test command cannot take files: then the report's Scope is `spec (full suite)`.
+   `2` with `invalid --cmd` says why the runner refused the command: a `<…>` label copied from a
+   `Running:` line → run without `--cmd`, since the runner detects that command itself, and remove
+   it from `tech.md`; `{paths}` inside another
+   word (`--filter={paths}`; it must be a word of its own) → when the test tool also takes the
+   files as separate words, run it again with `{paths}` alone; a command that needs a shell
+   (`&&`, a pipe), or any other reason → run it as item 3 says. A `[TIMEOUT]` line is an
+   `environment` failure (step 4): do not run the same command again unchanged. The runner
+   prints `Scope: paths (N)`, or `Scope: full suite (reason)` when the test command cannot take
+   files: then the report's Scope is `spec (full suite)`.
+   A line `SKIPPED (<suite> suite found, but the detected test command does not name it: …)` (JSON
+   `suites_not_run`) names a suite of another stack that did not run: that `PASS` says nothing about
+   it. Run each one with its own command (`--cmd`) and its own `--log` file, and judge all the runs
+   as one; one that cannot run is an `environment` failure (step 4). Only when the spec test set
+   selects files may a suite that holds none of them stay out (each command gets only its own files):
+   name it under **Not verified**, the verify runs it.
+   When `tech.md` has no test command, the runner detects it in every run and that is enough.
+   Record the command it printed (`Running:`, with the bare executable name) only when all of
+   this holds; otherwise leave `tech.md` without one:
+   - it was printed by a run without `--paths` (a run with it names this run's files or
+     packages, not the suite);
+   - it shows no `<…>` label, which stands for code the runner did not print: `--cmd` refuses it;
+   - the run did not print that a suite was left out: with a recorded command the runner stops
+     looking for the others and says nothing. For a project with several suites, suggest to the user
+     one project script that runs them all;
+   - the tool takes test files as words of their own, and `{paths}` marks the place
+     (`pytest {paths}`). Declared without it (`go test -v ./...`, `python -m unittest discover`),
+     the command always runs the whole suite, while the detection can still select files.
 3. No Python, or the runner cannot drive this project → run the project test command from
    `tech.md` › Dev environment, with the spec test set as file arguments when the command
    takes them (otherwise the whole suite, Scope `spec (full suite)`). If `tech.md` has none,
-   record the command the runner printed (`Running:`, with the bare executable name and
-   `{paths}` where files go), or detect it (`package.json` `scripts.test`, `pytest`,
-   `vendor/bin/phpunit`, `go test ./...`, `cargo test`, `dotnet test`, …).
+   detect it (`package.json` `scripts.test`, `pytest`, `vendor/bin/phpunit`, `go test -v ./...`,
+   `cargo test`, `dotnet test`, …; with several stacks, one command for each suite) and record it,
+   with `{paths}` where the tool takes test files; with several suites, record none.
+   A `go test` command without `-v` gets it, here and in `--cmd`: without it, a package whose tests
+   were all skipped prints `ok`.
    The test command recorded in `tech.md` runs the whole suite: no test-name filters, skip
    or ignore lists, path subsets, `|| true` or flags that turn failures into success (the
    spec scope comes from `--paths` or `{paths}`, never from the recorded command). Never
@@ -134,7 +175,7 @@ exactly one class; the first row that fits wins:
 | Class | When | What happens |
 | --- | --- | --- |
 | `environment` | The suite could not run or finish: missing dependency or tool, runner crash before any test, `[TIMEOUT]`, port in use, no test framework | Not a bug. Fix it now when that needs no application code (install per `tech.md`, a one-shot flag, a longer `--timeout`, freeing a port this run took) and run once more; otherwise report what is needed |
-| `baseline` | Scope `global` only, while the project has never had a fully green whole-suite run (no run of any `specs/*/test-report.md` with Scope `global`, or kit 1.1's `feature`, that is `PASS` with no baseline failure, and none with Scope `spec (full suite)` that is `PASS` with no failure under **Outside the spec**: the whole suite ran and passed, also when the verify reused that run): a test in a file that neither the active feature nor an Unverified feature created or changed (the in-scope files of `{{SKILLDIR:redevkit-verify}}/references/execution.md` § Audits step 6), whose failure does not point at code those features changed (the stack trace or the module under test is outside their in-scope files) | Pre-existing, not this feature's. Listed under **Baseline failures** and in Not verified; never a task, never debugged, never makes the run FAIL. After the first fully green whole-suite run every red test is a regression and this class no longer applies |
+| `baseline` | Scope `global` only, while the project has never had a fully green whole-suite run (no run of any `specs/*/test-report.md` with Scope `global`, or kit 1.1's `feature`, that is `PASS` with no baseline failure and no failure waiting for approval, and none with Scope `spec (full suite)` that is `PASS` with no failure under **Outside the spec**: the whole suite ran and passed, also when the verify reused that run): a test in a file that neither the active feature nor an Unverified feature created or changed (the in-scope files of `{{SKILLDIR:redevkit-verify}}/references/execution.md` § Audits step 6), whose failure does not point at code those features changed (the stack trace or the module under test is outside their in-scope files). When a `global` run of any `specs/*/test-report.md` that executed the suite (no `environment` failure) exists, the test was red there too: the latest such run lists it under **Baseline failures** | Pre-existing, not this feature's. Listed under **Baseline failures** and, in the verify report, also under Not verified; never a task, never debugged, never makes the run FAIL. A red test that run did not list is a regression, whoever broke it: classify it by the rows below. After the first fully green whole-suite run every red test is a regression and this class no longer applies |
 | `test-defect` | The test is wrong: it contradicts the spec, or fails by its own error (syntax, test helper import, fixture, selector) while the behavior it targets is right. Also a missing test: a scenario that can be automated and is still `MISSING` after step 2 | Correct the test code only: {{DELEGATE:test-engineer}}. Cite the spec scenario or the error as evidence, list it under Tests corrected and run once more. A missing test gets one more attempt to generate it (step 2); still `MISSING` → ask the user how to test it, or whether it cannot be automated here (`SKIPPED (reason)`) |
 | `not-implemented` | The behavior belongs to an open `[ ]` or blocked `[!]` task of `tasks.md` | Not a bug: it goes to the create command |
 | `product-defect` | The test matches the spec and the code behaves differently | It goes to the debug command (the loop) |
@@ -159,7 +200,7 @@ with the answer as evidence, and a scenario the answer says cannot be automated 
 on request for behavior outside the spec, and, in scope `spec (full suite)` (the whole suite
 ran only because the test command cannot select files), every other test of the suite. A
 failure there is not this run's.
-List it under **Outside the spec** (in Not verified) without a class; it never makes the run
+List it under **Outside the spec** (in Results) without a class; it never makes the run
 FAIL. The verify command judges the whole suite: it never reuses a run whose **Outside the
 spec** lists a failure. A test whose correction needs a spec decision (spec and test
 disagree and the spec is unclear) stays `test-defect`: stop and ask the user. Record the class
@@ -187,7 +228,8 @@ stay in English in every language.
 
 Verdict: **PASS** only when no test of this run's scope failed: every command exited 0, or its
 only failures are `baseline` failures (scope `global`) or tests listed under **Outside the
-spec** (scope `spec (full suite)`; the verify judges them), and every acceptance scenario that
+spec** (scope `spec (full suite)`; the verify judges them), or tests that check only content
+waiting for approval (step 1), every suite of the scope ran (step 3), and every approved acceptance scenario that
 can be automated maps to a passing test. Anything else is **FAIL**, including a suite that
 could not run or an automatable scenario left `MISSING` (class `test-defect`: the test is
 missing, step 4); a `FAIL` run always names its failure classes, and the handoff follows them.
@@ -210,7 +252,7 @@ it cannot run or finish it stays an `environment` failure (step 4).
 | --- | --- |
 | G5 | Preconditions and Handoff: the Test cycle reached 5 debug rounds ([loops](references/loops.md)) |
 | G4 | Tests that hit real external services, real databases or delete data need confirmation |
-| G3 | A requirement can only be tested by violating the constitution: stop and report |
+| G3 | A requirement can only be tested by violating the constitution beyond what the user accepted in the plan: stop and report |
 
 ## Artifacts
 
@@ -219,7 +261,7 @@ it cannot run or finish it stays an `environment` failure (step 4).
 
 ## Memory phase 3
 
-Save per `{{SKILL:redevkit-memanager}}`: `active.md` › Last results › Test (date, verdict,
+Save per `{{SKILL:redevkit-memanager}}`: `active.md` › phase `test`, Last results › Test (date, verdict,
 scope, failure classes on `FAIL`, run by, command, link to the run), Failing scope and Test
 cycle as [loops](references/loops.md) defines (`PASS` resets the debug rounds), and Known
 issues (failing tests on `FAIL`). On `FAIL`, when `- Verify:` of the active feature is
@@ -232,15 +274,16 @@ deploy no longer accepts that verify, even on the same code, until a new verify 
 
 The verdict comes only from commands that ran and their exit codes and counts, copied into the
 report. A step that did not run is `SKIPPED (reason)`, never `PASS`. Never write `PASS` when
-a test of this run's scope (not `baseline`, not listed under **Outside the spec**) failed,
-errored or was not executed because the runner crashed.
+a test of this run's scope (not `baseline`, not listed under **Outside the spec**, not waiting for approval) failed,
+errored or was not executed because the runner crashed, or when a suite of the scope did not run.
 
 ## Handoff
 
 - `PASS` → `{{CMD:redevkit-verify}}` (Recommended): it runs the whole suite, the convergence
   and the audits, and it is the only way to the deploy. Or `{{CMD:redevkit-plan}}` for the
   next feature: this one then goes to the Unverified list and the next verify covers it.
-  Name the manual checks left, if any. Never the deploy.
+  Name the manual checks left, if any, and what waits for approval, with the command that
+  approves it. Never the deploy.
 - `FAIL`, by failure class; the first that applies wins:
   - `environment` → no command: name what must be fixed, then run `{{CMD:redevkit-test}}`
     again. Never send an environment failure to the debug command.

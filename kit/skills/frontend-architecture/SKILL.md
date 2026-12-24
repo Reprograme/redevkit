@@ -171,6 +171,11 @@ type ProductCardProps = { product: Product; onSelect?: (p: Product) => void }
 <ProductCard id={id} name={name} price={price} image={image} discount={discount} stock={stock} />
 ```
 
+Exception: from a Server Component to a Client Component, every field of the object is serialized
+into the page. Pass only the fields the client uses (for example
+`Pick<Product, 'id' | 'name' | 'price'>`): Rule 3.4 of
+`{{SKILLDIR:nextjs-react-expert}}/references/3-server-server-side-performance.md`.
+
 ---
 
 ## 11. Anti "god component"
@@ -207,8 +212,8 @@ Page
 // ✅
 const cardClassName = cn(
   'rounded-xl border p-4',
-  isActive && 'bg-blue-500 text-white',
-  isError && 'border-red-500',
+  isActive && 'bg-primary text-on-primary', // DESIGN.md tokens, a pair checked for 4.5:1
+  isError && 'border-error',
 )
 ```
 

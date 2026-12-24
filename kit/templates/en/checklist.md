@@ -23,16 +23,16 @@ consistent, measurable). It does not mean the implementation is done.
   ============================================================================
   The items below are SAMPLES. The checklist phase replaces them with items built from the
   spec (and plan.md and tasks.md when they exist). Each item asks about the quality of
-  what is written, carries its dimension and a reference ([Spec §FR-001], [Gap],
-  [Ambiguity], [Conflict], [Assumption]) and starts unchecked.
+  what is written, carries its dimension, and at least 80% also carry a reference
+  ([Spec §FR-001], [Gap], [Ambiguity], [Conflict], [Assumption]). Every item starts unchecked.
   Do not keep sample items in the generated file.
   ============================================================================
 -->
 
 ## Requirement Completeness
 
-- [ ] CHK001 Are error handling requirements defined for every failure mode? [Gap]
-- [ ] CHK002 Are accessibility requirements specified for all interactive elements? [Completeness]
+- [ ] CHK001 Are error handling requirements defined for every failure mode? [Completeness, Gap]
+- [ ] CHK002 Are accessibility requirements specified for all interactive elements? [Completeness, Spec §FR-001]
 
 ## Requirement Clarity
 

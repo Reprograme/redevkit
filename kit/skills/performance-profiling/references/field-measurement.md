@@ -54,7 +54,7 @@ Start with the subparts `web-vitals/attribution` reports for the INP interaction
 import { onINP } from "web-vitals/attribution";
 import { queueMetric } from "./beacon.js";
 
-onINP(({ value, attribution: a }) => {
+onINP(({ id, value, navigationType, navigationURL, attribution: a }) => {
   const script = a.longestScript?.entry;
   let styleDuration = 0; // rendering work summed over the interaction's frames
   let layoutDuration = 0;
@@ -64,7 +64,10 @@ onINP(({ value, attribution: a }) => {
   }
   queueMetric({
     name: "INP",
+    id, // one per page visit: the server's grouping key
     value,
+    navigationType,
+    navigationURL,
     target: a.interactionTarget,
     inputDelay: a.inputDelay,
     processingDuration: a.processingDuration,
@@ -81,6 +84,9 @@ onINP(({ value, attribution: a }) => {
   });
 });
 ```
+
+`onINP` calls back each time the page hides with a new value, so one visit sends several events.
+The server keeps only the last value per `id` and computes the 75th percentile over those.
 
 ## Heavy Scripts
 

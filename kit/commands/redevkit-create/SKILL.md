@@ -9,7 +9,8 @@ argument-hint: "[--auto] [--retry-blocked] [task range, e.g. T001-T020]"
 
 **Input:** {{ARGS}}
 
-Flags: `--auto` continues to the test command at the end, unless a task is blocked.
+Flags: `--auto` continues to the test command at the end, unless a task is blocked or the
+requested range leaves open tasks outside it.
 `--retry-blocked` tries the blocked `[!]` tasks again. Optional task range or phase name
 limits the run; default is every open task. Write artifacts in {{LANG}}; answer the user in
 the user's language.
@@ -23,11 +24,14 @@ first. Ends with a light verification (D25) and hands off to the test command.
 ## Preconditions
 
 - An active feature in `active.md` with `- Plan approved: <date>` (set at G2 by the plan
-  command, or by the enhance command when it approved a lightweight spec). If it says `no`,
-  offer `{{CMD:redevkit-plan}}` and stop.
+  command, or by the enhance command at its step 4). If it says `no`, or the feature's `spec.md`
+  has a `pending` field in its front matter (a change nobody approved, whatever the line says),
+  offer `{{CMD:redevkit-plan}}`, or `{{CMD:redevkit-enhance}}` for `pending: enhance`
+  (`{{SKILL:redevkit-specify}}` › Approval), and stop.
 - `spec.md` and `tasks.md` exist in `specs/NNN-short-name/`, and `plan.md` too, except for a
-  lightweight spec of the enhance command (D55): then the technical context comes from
-  `tech.md` and `system.md`.
+  lightweight spec of the enhance command (D55; `mode: light`, rule in
+  `{{SKILL:redevkit-specify}}` › Light mode): then the technical context comes from `tech.md`
+  and `system.md`. Without the `plan.md` of a full spec, offer `{{CMD:redevkit-plan}}` and stop.
 - UI tasks: `DESIGN.md` exists at the project root. If not, return to the plan's DESIGN.md
   gate.
 
@@ -60,15 +64,17 @@ non-interactive runs, adopts the recommendation and records it, except at gates.
   `--retry-blocked`, when the input names it, or when the user says what it needed is
   resolved.
 - No open task in the range and none blocked: nothing to implement. Say so, skip steps 2–4
-  and hand off as "all tasks done" (with `--auto`, the chain still continues to the test
-  command).
+  and hand off as "all tasks done" when no open task is left in the file (with `--auto`, the chain
+  still continues to the test command). With a range or phase name, open tasks outside it stop the
+  chain: report them and hand off as "open tasks".
 - Nothing can run because only blocked tasks and their dependents remain: do not start.
   Report each blocked task with its `BLOCKED` note and hand off as "blocked".
 
 ### 2. Scaffolding (new application)
 
 When `plan.md` records an `app-builder` template, run the Setup tasks with
-`{{SKILL:app-builder}}` and that template. Scaffold into an empty or new folder only. If the
+`{{SKILL:app-builder}}` and that template. Scaffold into a new subfolder and move
+the app to the project root, as its Application Root section says. If the
 scaffold would overwrite existing files, stop for confirmation (G4).
 
 ### 3. Implement phase by phase
@@ -86,7 +92,8 @@ does not replace them:
   Routing gives its part and the files involved; it never delegates the understanding of the
   feature. With the delegation tool available, it never runs the tasks itself in the persona's
   role. A brief for a part that Domain Routing gives reference paths lists those paths, with
-  the instruction to read them before changing code. The delegation sets no model: the persona
+  the instruction to read them before changing code. When the plan gives none, they come from
+  `{{SKILL:redevkit-route}}` (orchestrate step 5). The delegation sets no model: the persona
   runs on the session's model unless the user named another for subagents.
 - Tasks marked `[P]` whose files are disjoint from the other tasks of the phase run in
   parallel; everything else runs in order.
@@ -101,8 +108,12 @@ does not replace them:
   `{{SKILLDIR:redevkit-tasks}}/references/task-format.md` › Manual checks. A
   Convergence task that carries another feature's task ("carries <feature> T0NN") also
   marks that original `[X]` in its own `tasks.md` (the only edit there). A task still failing when its retry budget is spent is marked `[!]` with its `BLOCKED` note
-  (`{{SKILL:redevkit-orchestrate}}` step 7); it is never left as a plain `[ ]`.
-- A task that would violate the constitution stops the run (G3). A destructive or
+  (`{{SKILL:redevkit-orchestrate}}` step 7), except a Convergence task for an advisory audit
+  finding when only the finding remains: it ends `[X]` with a `MANUAL` note
+  (`{{SKILLDIR:redevkit-tasks}}/references/task-format.md` › Advisory audit findings). It is never left as a plain `[ ]`.
+- A task that would violate the constitution stops the run (G3), except for what a violation the
+  user accepted in the plan covers (`{{SKILLDIR:redevkit-plan}}/references/plan-stage.md` §
+  Accepted violation). A destructive or
   irreversible action (deleting files or data, dropping tables, rewriting history) needs
   explicit confirmation (G4).
 
@@ -128,7 +139,7 @@ notes, with the install command of each missing tool) and assumptions taken.
 
 | Gate | Where |
 | --- | --- |
-| G3 | Step 3, a task would violate the constitution |
+| G3 | Step 3, a task would violate the constitution beyond what the user accepted in the plan |
 | G4 | Steps 2 and 3, overwriting files, deleting data or any irreversible action |
 
 ## Artifacts
@@ -160,5 +171,8 @@ task as done because the code "should work".
   (Recommended when the need is concrete), revise the plan with `{{CMD:redevkit-plan}}`, or
   go on to `{{CMD:redevkit-test}}` knowing those behaviors will fail as `not-implemented`.
   Never hand off to this command again while nothing changed.
-- `--auto`: no blocked task → continue with `{{CMD:redevkit-test}}` `--auto`. Any blocked
-  task → the chain stops here with the blocked list; it needs the user.
+- `--auto`: no blocked task and no open `[ ]` task left → continue with `{{CMD:redevkit-test}}`
+  `--auto`. Any blocked task → the chain stops here with the blocked list; it needs the user.
+  With a range or phase name that leaves open tasks outside it → the chain stops here too and
+  lists them: the range is the user's limit, and the commands after this one would send the rest
+  back to a create without it.

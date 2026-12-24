@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Run a Lighthouse audit and enforce configurable quality thresholds.
 
-The ``lighthouse`` CLI is resolved with ``shutil.which`` (``lighthouse.cmd`` on
-Windows) and run without a shell through audit_common.run_external: when
+The ``lighthouse`` CLI is resolved on PATH (``lighthouse.cmd`` on Windows,
+never the one of the current directory) and run without a shell through audit_common.run_external: when
 ``--timeout`` expires, Lighthouse and the browser it started are killed. When
-the CLI is not installed or cannot start, the audit is SKIPPED (exit 3), never
-PASS. On Windows ``lighthouse.cmd`` runs through cmd.exe: run_external quotes
+the CLI is not installed or cannot start, or finds no Chrome, the audit is SKIPPED
+(exit 3), never PASS. A page that does not load, or a category Lighthouse could not
+score, is ``"status": "error"`` with the cause (exit 1), never a score of 0. On Windows ``lighthouse.cmd`` runs through cmd.exe: run_external quotes
 its arguments and refuses a URL holding ``%`` or ``!`` (cmd.exe expands them even
 inside quotes), which is SKIPPED with that reason.
 
@@ -16,7 +17,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -26,9 +26,13 @@ from urllib.parse import urlparse
 sys.dont_write_bytecode = True  # importing the shared helper must not leave __pycache__ behind
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-from audit_common import UnsafeCommandLine, run_external  # noqa: E402
+from audit_common import NO_CWD_LOOKUP, UnsafeCommandLine, run_external, which  # noqa: E402
 
 EXIT_PASS, EXIT_FAIL, EXIT_USAGE, EXIT_SKIPPED = 0, 1, 2, 3
+CATEGORIES = (("performance", "performance"), ("accessibility", "accessibility"),
+              ("best-practices", "best_practices"), ("seo", "seo"))
+# chrome-launcher's messages when the machine has no Chrome (the second one on Linux).
+CHROME_MISSING = ("No Chrome installations found", "The CHROME_PATH environment variable must be set")
 
 
 def utf8_stdio() -> None:
@@ -71,7 +75,7 @@ def positive_seconds(value: str) -> int:
 
 
 def run_lighthouse(url: str, timeout: int = 180) -> dict:
-    executable = shutil.which("lighthouse")
+    executable = which("lighthouse")
     if not executable:
         return {"url": url, "status": "skipped", "reason": "Lighthouse CLI not found on PATH", "fix": "npm install -g lighthouse@<version> (resolve <version> with npm view lighthouse version)"}
 
@@ -92,7 +96,7 @@ def run_lighthouse(url: str, timeout: int = 180) -> dict:
         # A .cmd/.bat shim (Windows) runs through cmd.exe: run_external quotes every argument (an
         # unquoted "&" in the URL would end the command there) and refuses one cmd.exe would expand.
         try:
-            proc = run_external(command, timeout=timeout)
+            proc = run_external(command, timeout=timeout, env=NO_CWD_LOOKUP)
         except UnsafeCommandLine:
             raise
         except OSError as exc:  # not found, not executable, blocked: the CLI cannot start (SKIPPED)
@@ -100,26 +104,37 @@ def run_lighthouse(url: str, timeout: int = 180) -> dict:
         if proc.timed_out:
             return {"url": url, "status": "error", "error": f"Lighthouse timed out after {timeout}s"}
         if proc.returncode != 0 and (not output_path.exists() or output_path.stat().st_size == 0):
+            if any(marker in proc.stderr for marker in CHROME_MISSING):
+                return {"url": url, "status": "skipped", "reason": "Lighthouse found no installed Chrome",
+                        "fix": "install Chrome, or set CHROME_PATH to an installed Chrome or Chromium"}
             return {"url": url, "status": "error", "error": "Lighthouse execution failed", "stderr": proc.stderr[-1200:]}
         report = json.loads(output_path.read_text("utf-8"))
-        categories = report.get("categories", {})
-        scores = {
-            "performance": round(float(categories.get("performance", {}).get("score") or 0) * 100),
-            "accessibility": round(float(categories.get("accessibility", {}).get("score") or 0) * 100),
-            "best_practices": round(float(categories.get("best-practices", {}).get("score") or 0) * 100),
-            "seo": round(float(categories.get("seo", {}).get("score") or 0) * 100),
-        }
-        audits = report.get("audits", {})
+        runtime_error = report.get("runtimeError")
+        if runtime_error:  # the page did not load: Lighthouse still writes a report, without scores
+            return {"url": url, "status": "error", "code": runtime_error.get("code"),
+                    "error": runtime_error.get("message") or "Lighthouse could not load the page"}
+        categories, audits = report.get("categories", {}), report.get("audits", {})
+        scores, unscored = {}, {}
+        for key, label in CATEGORIES:
+            category = categories.get(key, {})
+            score = category.get("score")
+            scores[label] = None if score is None else round(float(score) * 100)
+            if score is None:  # one audit that errors leaves the whole category without a score
+                failed = (audits.get(ref.get("id"), {}) for ref in category.get("auditRefs", []))
+                unscored[label] = [f"{audit.get('id')}: {audit.get('errorMessage') or 'error'}" for audit in failed
+                                   if audit.get("scoreDisplayMode") == "error"]
         metrics = {}
-        for key, label in (
+        for key, label in (  # a navigation run has no INP: that audit needs a timespan with interactions
             ("largest-contentful-paint", "lcp_ms"),
             ("cumulative-layout-shift", "cls"),
-            ("interaction-to-next-paint", "inp_ms"),
             ("total-blocking-time", "tbt_ms"),
         ):
             value = audits.get(key, {}).get("numericValue")
             if value is not None:
                 metrics[label] = round(float(value), 3)
+        if unscored:
+            return {"url": url, "status": "error", "error": f"Lighthouse gave no score for: {', '.join(unscored)}",
+                    "failed_audits": unscored, "scores": scores, "metrics": metrics}
         return {"url": url, "status": "success", "scores": scores, "metrics": metrics}
     except UnsafeCommandLine as exc:
         return {"url": url, "status": "skipped", "reason": f"Lighthouse cannot receive this command line: {exc}"}

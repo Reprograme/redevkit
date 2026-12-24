@@ -93,45 +93,39 @@ function Profile() {
 
 ## Use Passive Event Listeners for Scrolling Performance
 
-Add `{ passive: true }` to touch and wheel event listeners to enable immediate scrolling. Browsers normally wait for listeners to finish to check if `preventDefault()` is called, causing scroll delay.
+Add `{ passive: true }` to touch and wheel listeners on ordinary elements (a scroll container, a carousel). There the browser waits for the listener to finish, in case it calls `preventDefault()`, and the scroll is delayed. On `window`, `document`, `<html>` and `<body>` these listeners are passive by default.
 
-**Incorrect:**
+**Incorrect (the panel waits for the listener before it scrolls):**
 
 ```typescript
+const panelRef = useRef<HTMLDivElement>(null)
+
 useEffect(() => {
+  const panel = panelRef.current
+  if (!panel) return
   const handleTouch = (e: TouchEvent) => console.log(e.touches[0].clientX)
   const handleWheel = (e: WheelEvent) => console.log(e.deltaY)
   
-  document.addEventListener('touchstart', handleTouch)
-  document.addEventListener('wheel', handleWheel)
+  panel.addEventListener('touchstart', handleTouch)
+  panel.addEventListener('wheel', handleWheel)
   
   return () => {
-    document.removeEventListener('touchstart', handleTouch)
-    document.removeEventListener('wheel', handleWheel)
+    panel.removeEventListener('touchstart', handleTouch)
+    panel.removeEventListener('wheel', handleWheel)
   }
 }, [])
 ```
 
-**Correct:**
+**Correct (only the two `addEventListener` calls change):**
 
 ```typescript
-useEffect(() => {
-  const handleTouch = (e: TouchEvent) => console.log(e.touches[0].clientX)
-  const handleWheel = (e: WheelEvent) => console.log(e.deltaY)
-  
-  document.addEventListener('touchstart', handleTouch, { passive: true })
-  document.addEventListener('wheel', handleWheel, { passive: true })
-  
-  return () => {
-    document.removeEventListener('touchstart', handleTouch)
-    document.removeEventListener('wheel', handleWheel)
-  }
-}, [])
+  panel.addEventListener('touchstart', handleTouch, { passive: true })
+  panel.addEventListener('wheel', handleWheel, { passive: true })
 ```
 
 **Use passive when:** tracking/analytics, logging, any listener that doesn't call `preventDefault()`.
 
-**Don't use passive when:** implementing custom swipe gestures, custom zoom controls, or any listener that needs `preventDefault()`.
+**Don't use passive when:** implementing custom swipe gestures, custom zoom controls, or any listener that needs `preventDefault()` (on `window`, `document`, `<html>` or `<body>`, pass `{ passive: false }` for it to work).
 
 ---
 
@@ -218,7 +212,7 @@ function saveConfig(config: { theme: string; language: string }) {
   try {
     localStorage.setItem(`userConfig:${VERSION}`, JSON.stringify(config))
   } catch {
-    // Throws in incognito/private browsing, quota exceeded, or disabled
+    // Quota exceeded, or storage blocked by settings or policy
   }
 }
 
@@ -258,6 +252,6 @@ function cachePrefs(user: FullUser) {
 }
 ```
 
-**Always wrap in try-catch:** `getItem()` and `setItem()` throw in incognito/private browsing (Safari, Firefox), when quota exceeded, or when disabled.
+**Always wrap in try-catch:** `setItem()` throws when the quota is exceeded, and any access (even reading `window.localStorage`) can throw when storage is blocked by browser settings or policy. Private windows accept the data and discard it on close.
 
 **Benefits:** Schema evolution via versioning, reduced storage size, prevents storing tokens/PII/internal flags.

@@ -50,12 +50,15 @@ project-name/
 
 > `tasks` is the v2 key. The `pipeline` key was renamed — migrate with `npx @turbo/codemod@<version> rename-pipeline`.
 
-| Task | Depends On |
-|------|------------|
-| build | ^build (dependencies first) |
-| dev | cache: false, persistent |
-| lint | ^build |
-| test | ^build |
+| Task | Depends On | Outputs |
+|------|------------|---------|
+| build | ^build (dependencies first) | `[".next/**", "!.next/cache/**", "!.next/dev/**", "dist/**"]` |
+| dev | cache: false, persistent | none |
+| lint | ^build | none |
+| test | ^build | none, or the report folder (`coverage/**`) |
+
+Without `outputs`, Turborepo caches only the log: a cache hit reports `build` as done and restores no
+file. List the build folder of every app and package.
 
 ---
 
@@ -64,10 +67,15 @@ project-name/
 1. Create root directory
 2. `pnpm init`
 3. Create pnpm-workspace.yaml
-4. Create turbo.json
-5. Add apps and packages
-6. `pnpm install`
-7. `pnpm dev`
+4. `pnpm add -Dw turbo`, then add the root scripts: `"dev": "turbo run dev"`,
+   `"build": "turbo run build"`, `"lint": "turbo run lint"`, `"test": "turbo run test"`
+5. Create turbo.json
+6. Add apps and packages
+7. `pnpm install`. If it stops with `ERR_PNPM_IGNORED_BUILDS` (`esbuild`, which `tsx` brings, has an
+   install script), show the user the packages it lists and approve only those they accept:
+   `pnpm approve-builds <name>...`, recorded under `allowBuilds` in `pnpm-workspace.yaml`; never
+   `dangerouslyAllowAllBuilds` or `--all`
+8. `pnpm dev`
 
 ---
 

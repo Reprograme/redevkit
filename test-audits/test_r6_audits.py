@@ -26,6 +26,7 @@ class A13PureJsonWhenSkipped(unittest.TestCase):
     def assert_pure_json_skip(self, code, out):
         self.assertEqual(code, 3)
         data = json.loads(out)  # nothing after the JSON object
+        self.assertEqual(data["status"], "skipped")
         self.assertTrue(data["verdict"].startswith("SKIPPED ("))
         # The orchestrators still read the reason (a JSON string value).
         self.assertEqual(runner._skip_notes(out), [data["verdict"]])
@@ -94,14 +95,14 @@ class M16MobileLeftovers(unittest.TestCase):
 
 class B11LighthouseCannotStart(unittest.TestCase):
     def test_permission_error_is_skipped_not_an_error(self):
-        with mock.patch.object(lighthouse.shutil, "which", return_value="/usr/bin/lighthouse"), \
+        with mock.patch.object(lighthouse, "which", return_value="/usr/bin/lighthouse"), \
                 mock.patch.object(lighthouse, "run_external", side_effect=PermissionError("not executable")):
             result = lighthouse.run_lighthouse("http://localhost:1")
         self.assertEqual(result["status"], "skipped")
         self.assertIn("could not start", result["reason"])
 
     def test_unsafe_command_line_is_still_skipped_with_its_reason(self):
-        with mock.patch.object(lighthouse.shutil, "which", return_value="lighthouse.cmd"), \
+        with mock.patch.object(lighthouse, "which", return_value="lighthouse.cmd"), \
                 mock.patch.object(lighthouse, "run_external", side_effect=lighthouse.UnsafeCommandLine("holds %")):
             result = lighthouse.run_lighthouse("http://localhost:1/%41")
         self.assertEqual(result["status"], "skipped")

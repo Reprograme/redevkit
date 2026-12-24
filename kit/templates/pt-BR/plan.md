@@ -10,7 +10,7 @@ updated: "[DATA]"
 
 **Diretório da feature**: `specs/[###-nome-da-feature]/` | **Data**: [DATA]
 
-**Spec**: `specs/[###-nome-da-feature]/spec.md` | **Branch**: `[###-nome-da-feature]` (opcional)
+**Spec**: `specs/[###-nome-da-feature]/spec.md`
 
 ## Resumo
 
@@ -141,8 +141,8 @@ api/
 
 **Metas de acessibilidade desta feature**: [ex.: contraste WCAG 2.2 AA, caminho por teclado para toda ação]
 
-**Nota de cor**: o Purple Ban vale por padrão; roxo ou violeta só quando o DESIGN.md ou a
-marca pedirem.
+**Nota de cor**: o Purple Ban vale por padrão; roxo ou violeta como cor primária ou
+destaque padrão só quando o DESIGN.md ou a marca pedirem.
 
 ## Fases de Execução
 
@@ -164,13 +164,20 @@ marca pedirem.
 - [ ] `tasks.md` gerado pela fase tasks (Setup, Fundação, US1..n, Polimento; testes que falham primeiro)
 - [ ] Análise sem achados CRITICAL
 
+## Riscos
+
+| Risco | Impacto | Mitigação |
+| --- | --- | --- |
+| [o que pode dar errado, ou nenhum] | [o que afeta, e quanto] | [como o plano evita ou contém o risco] |
+
 ## Controle de Complexidade
 
 > Preencha SOMENTE quando a Verificação da Constituição tiver uma violação que precisa ser justificada.
+> Sem a data em que o usuário a aceitou, a linha ainda é uma violação (gate G3). Nunca para o Test-First.
 
-| Violação | Por que é necessária | Alternativa mais simples rejeitada porque |
-| --- | --- | --- |
-| [ex.: um 4º projeto] | [necessidade atual] | [por que 3 projetos não bastam] |
+| Violação | Por que é necessária | Alternativa mais simples rejeitada porque | Aceita pelo usuário (data) |
+| --- | --- | --- | --- |
+| [ex.: um 4º projeto] | [necessidade atual] | [por que 3 projetos não bastam] | [AAAA-MM-DD] |
 
 ## Relatório do Plano
 
@@ -179,4 +186,3 @@ marca pedirem.
 - **Artefatos**: [research.md, data-model.md, contracts/, quickstart.md, mudanças no DESIGN.md]
 - **Verificação da Constituição**: [resultado inicial] → [resultado pós-design]
 - **Análise**: [contagens CRITICAL / HIGH / MEDIUM / LOW]
-- **Aprovação (gate G2)**: [pendente | aprovado em DATA]

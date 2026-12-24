@@ -31,7 +31,7 @@ function LoadingSpinner() {
       height="24" 
       viewBox="0 0 24 24"
     >
-      <circle cx="12" cy="12" r="10" stroke="currentColor" />
+      <circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" strokeWidth="2" strokeDasharray="47 16" />
     </svg>
   )
 }
@@ -42,13 +42,13 @@ function LoadingSpinner() {
 ```tsx
 function LoadingSpinner() {
   return (
-    <div className="animate-spin motion-reduce:animate-[spin_3s_linear_infinite]">
+    <div className="flex size-6 animate-spin motion-reduce:animate-[spin_3s_linear_infinite]">
       <svg 
         width="24" 
         height="24" 
         viewBox="0 0 24 24"
       >
-        <circle cx="12" cy="12" r="10" stroke="currentColor" />
+        <circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" strokeWidth="2" strokeDasharray="47 16" />
       </svg>
     </div>
   )
@@ -56,6 +56,9 @@ function LoadingSpinner() {
 ```
 
 This applies to all CSS transforms and transitions (`transform`, `opacity`, `translate`, `scale`, `rotate`). The wrapper div allows browsers to use GPU acceleration for smoother animations.
+
+Give the wrapper the size of the icon (`flex size-6` for 24 px). A plain block `<div>` takes the whole
+line and turns around its own middle, so the icon travels in a circle as wide as the container.
 
 A spinner is an activity indicator: under reduced motion it spins slower, never stops; decorative
 loops (`animate-pulse`) take `motion-safe:` (`{{SKILL:tailwind-patterns}}`, Reduced motion).
@@ -320,7 +323,7 @@ function Timestamp() {
 
 ## Use Activity Component for Show/Hide
 
-Use React's `<Activity>` to preserve state/DOM for expensive components that frequently toggle visibility.
+Use React's `<Activity>` (React 19.2+) to preserve state/DOM for expensive components that frequently toggle visibility.
 
 **Usage:**
 
@@ -336,7 +339,9 @@ function Dropdown({ isOpen }: Props) {
 }
 ```
 
-Avoids expensive re-renders and state loss.
+Avoids expensive re-renders and state loss. While `hidden`, state and DOM stay (`display: none`),
+but effects are cleaned up, and they run again when the content is `visible`: subscriptions, timers
+and playback stop only if their effect has a cleanup.
 
 Outside React, or for DOM that React does not own, the platform equivalent is
 `content-visibility: hidden` plus `inert` on the inactive view:

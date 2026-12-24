@@ -24,16 +24,16 @@ claro, consistente, mensurável). Não quer dizer que a implementação está pr
   ============================================================================
   Os itens abaixo são EXEMPLOS. A fase checklist os substitui por itens construídos a partir
   da spec (e do plan.md e do tasks.md, quando existirem). Cada item pergunta sobre a
-  qualidade do que está escrito, traz a dimensão e uma referência ([Spec §FR-001], [Gap],
-  [Ambiguity], [Conflict], [Assumption]) e começa desmarcado.
+  qualidade do que está escrito, traz a dimensão, e ao menos 80% trazem também uma referência
+  ([Spec §FR-001], [Gap], [Ambiguity], [Conflict], [Assumption]). Todo item começa desmarcado.
   Não mantenha itens de exemplo no arquivo gerado.
   ============================================================================
 -->
 
 ## Completude dos Requisitos
 
-- [ ] CHK001 Os requisitos de tratamento de erro estão definidos para cada modo de falha? [Gap]
-- [ ] CHK002 Os requisitos de acessibilidade estão especificados para todos os elementos interativos? [Completeness]
+- [ ] CHK001 Os requisitos de tratamento de erro estão definidos para cada modo de falha? [Completeness, Gap]
+- [ ] CHK002 Os requisitos de acessibilidade estão especificados para todos os elementos interativos? [Completeness, Spec §FR-001]
 
 ## Clareza dos Requisitos
 

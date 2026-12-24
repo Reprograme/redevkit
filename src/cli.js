@@ -1,4 +1,4 @@
-// redevkitCLI entry (commander). Exit codes: 0 ok, 1 error, 2 usage, 130 interrupted (Ctrl+C), 143 terminated (SIGTERM).
+// redevkit CLI entry (commander). Exit codes: 0 ok, 1 error, 2 usage, 130 interrupted (Ctrl+C), 143 terminated (SIGTERM).
 import { Command, CommanderError } from "commander";
 import { runDoctor } from "./commands/doctor.js";
 import { runInit } from "./commands/init.js";
@@ -43,11 +43,11 @@ export const buildProgram = () => {
     .command("init [dir]")
     .description("install REDEVKIT in a project (new or existing)")
     .option("--here", "install in the current directory")
-    .option("--target <target>", "claude | codex | both")
+    .option("--target <target>", "claude | codex | both; in an installed project it replaces the targets and removes the files of the one left out (to add one: target add)")
     .option("--lang <lang>", "artifact language: pt-BR | en")
     .option("--dry-run", "show what would change, write nothing")
-    .option("-y, --yes", "accept defaults and confirmations (required without a TTY)")
-    .option("--force", "overwrite conflicting files and restore missing managed files (after backup)")
+    .option("-y, --yes", "accept defaults and confirmations (required without a TTY, except with --dry-run)")
+    .option("--force", "overwrite conflicting files, restore missing managed files and re-add removed config entries (after backup)")
     .option("--verbose", "list every file action")
     .option("--allow-downgrade", "allow rewriting an installation made by a newer CLI version")
     .action((dir, opts) => runInit(dir, opts));
@@ -57,7 +57,7 @@ export const buildProgram = () => {
     .description("three-way update of managed files (memory, specs and DESIGN.md are never touched)")
     .option("--dry-run", "show what would change, write nothing")
     .option("--no-backup", "skip the backup")
-    .option("--restore", "re-add managed files that are missing locally (local changes are kept)")
+    .option("--restore", "re-add managed files and config entries that are missing locally (local changes are kept)")
     .option("--conflict-report <file>", "write a JSON report of actions and conflicts")
     .option("--verbose", "list every file action")
     .option("--allow-downgrade", "allow rewriting an installation made by a newer CLI version")

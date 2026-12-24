@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { KIT_ROOT, loadKit, renderAll } from "../src/core/render.js";
+import { KIT_ROOT, loadKit, renderAgentsBlock, renderAll } from "../src/core/render.js";
 
 const raw = (rel) => fs.readFileSync(path.join(KIT_ROOT, rel), "utf8");
 // Collapse line wraps so that a rule reads as one sentence wherever the file breaks it.
@@ -37,15 +37,11 @@ const reuseRows = () =>
     .split("\n")
     .filter((l) => /^\| `(PASS|FAIL)`/.test(l));
 
-test("A02: verify never reuses a FAIL with the environment class", () => {
-  const rows = reuseRows();
-  const fail = rows.filter((l) => l.startsWith("| `FAIL`"));
-  assert.equal(fail.length, 1, "exactly one FAIL reuse row");
-  assert.match(fail[0], /Scope `global`/);
-  assert.match(fail[0], /no `environment` class/);
-  assert.match(verifyStep1(), /A `FAIL` with the `environment` class is never reused/);
-  assert.match(read(VERIFY), /its step 1 never reuses an `environment` `FAIL`: the suite runs again/);
-  assert.match(read(LOOPS), /An `environment` `FAIL` is never reused, so the next verify runs the suite again/);
+test("A02: verify never reuses a FAIL, whatever its class", () => {
+  assert.equal(reuseRows().filter((l) => l.startsWith("| `FAIL`")).length, 0, "no FAIL reuse row");
+  assert.match(verifyStep1(), /A `FAIL` is never reused, whatever its class, also on the same code/);
+  assert.match(read(VERIFY), /its step 1 never reuses a `FAIL`: the suite runs again/);
+  assert.match(read(LOOPS), /A verify never reuses a `FAIL` test run/);
 });
 
 test("A04: verify reuses directly only a global verdict; spec (full suite) only without failures outside the spec", () => {
@@ -67,8 +63,10 @@ test("A04: test verdict accepts failures outside the spec in scope spec (full su
   assert.match(verdict, /no test of this run's scope failed/);
   assert.match(verdict, /`baseline` failures \(scope `global`\) or tests listed under \*\*Outside the spec\*\* \(scope `spec \(full suite\)`/);
   const evidence = section(TEST, "## Evidence rule", "## Handoff");
-  assert.match(evidence, /a test of this run's scope \(not `baseline`, not listed under \*\*Outside the spec\*\*\) failed/);
+  assert.match(evidence, /a test of this run's scope \(not `baseline`, not listed under \*\*Outside the spec\*\*, not waiting for approval\) failed/);
   assert.match(section(TEST, "**Outside the spec.**", "### 5."), /it never reuses a run whose \*\*Outside the spec\*\* lists a failure/);
+  // The exemption names its one scope: with `global` in it the verify would pass over red tests (TKT-12).
+  assert.match(section(TEST, "**Outside the spec.**", "### 5."), /and, in scope `spec \(full suite\)` \([^)]*\), every other test of the suite\./);
 });
 
 test("A04: both test-report templates state the same PASS rule and reuse rule", () => {
@@ -114,6 +112,17 @@ test("1.3.1 (E2E r12 G-claude): the preview starts detached with a pid file on b
   assert.match(start, /Start the server detached from this session, with the background form of the current OS, and write the process id to `\.redevkit\/tmp\/preview\.pid`/);
   assert.doesNotMatch(start, /\{\{#codex\}\}/); // the detached form is not Codex-only any more
   assert.match(start, /Never use a background task of this session \(`run_in_background`\)/);
+  // Rendered: a target block around the instruction would take it from the other runtime (TKT-14).
+  for (const lang of LANGS) {
+    const { perTarget } = renderAll({ targets: ["claude", "codex"], lang });
+    for (const [target, root] of [["claude", ".claude/skills"], ["codex", ".agents/skills"]]) {
+      const text = perTarget[target].get(`${root}/redevkit-preview/SKILL.md`);
+      const out = flat(text.slice(text.indexOf("#### Start in the background"), text.indexOf("#### Health check and report")));
+      assert.match(out, /Start the server detached from this session/, `${target} ${lang}`);
+      assert.match(out, /write the process id to `\.redevkit\/tmp\/preview\.pid`/, `${target} ${lang}`);
+      assert.match(out, /Start-Process .*nohup sh -c/, `${target} ${lang}: both background forms`);
+    }
+  }
   const stop = section(PREVIEW, "### 4. stop", "### 5. restart");
   assert.match(stop, /If the sandbox or the OS refuses the stop \(access denied\), keep the pid file, report that the server is still running/);
 });
@@ -125,6 +134,8 @@ test("1.3.1 A3: enhance never adopts the G2 approval of its change plan, even in
   assert.match(step4, /so it is never adopted as an assumption: the run stops here even in `--auto`/);
   assert.match(step4, /In a non-interactive run without that approval, write the delta and the tasks, keep `- Plan approved: no`, implement nothing/);
   assert.match(read(ENHANCE), /`--auto`: after the approval, continue with `\{\{CMD:redevkit-test\}\}` `--auto`/);
+  // The Flags line is read before step 4 and must not promise the opposite (TKT-15).
+  assert.match(section(ENHANCE, "Flags:", "## Purpose"), /`--auto` adopts recommendations and, after the approval at step 4 \(G2\), continues to the test command/);
   assert.match(read("context/AGENTS.block.md"), /It always stops at the gates: G1 constitution creation or amendment, G2 plan approval/);
 });
 
@@ -133,20 +144,21 @@ test("1.3.1 (E2E r13 H-codex): a request against the constitution is never a wai
   const step4 = section("commands/redevkit-enhance/SKILL.md", "### 4. Approve the change plan", "### 5. Implement");
   assert.match(step4, /Check the delta against the constitution first: a delta that breaks a principle stops at G3, also when the user asked for it/);
   assert.match(step4, /the G3 stop is reported apart from the approval below/);
+  // The precedence rule the route applies to every request says the same (TKT-16).
+  assert.match(read(ROUTE), /a request that conflicts with the constitution stops at gate G3, or becomes an amendment through gate G1; it never silently overrides it/);
 });
 
 test("A01: loops count the wrong-test handback and the verify never reuses a FAIL after a debug handback", () => {
   const correction = section(LOOPS, "### Correction cycle", "### Unverified");
   assert.match(correction, /a wrong test of a `global` failure always goes back to `redevkit-verify`, never to `redevkit-test`/);
-  assert.match(correction, /A verify that follows a debug handback never reuses the old `FAIL` test run/);
+  assert.match(correction, /A verify never reuses a `FAIL` test run \(`redevkit-verify` step 1\), so every round is judged on a new run/);
+  // The consequence in the verify itself: after a debug handback the red run is judged anew (TKT-17).
+  assert.match(verifyStep1(), /running this command again always judges a red run anew/);
   assert.match(correction, /its verdict is `failed` while debug rounds is 3 or more/);
-  const fail = reuseRows().find((l) => l.startsWith("| `FAIL`"));
-  assert.match(fail, /no debug handback since/);
-  assert.match(verifyStep1(), /the Correction cycle debug rounds in `active\.md` differ from the \*\*Correction cycle\*\* the latest `verification\.md` run recorded/);
   assert.match(read(VERIFY), /also when it judges the test wrong, and that handback counts as a debug round/);
   // The disputed test is judged again by the test procedure, which asks the user on disagreement.
   assert.match(read(TEST), /in scope `global` it comes back through the verify command\) and you still judge it a `product-defect`, the spec is unclear: it stays `test-defect` and you ask the user/);
-  // The verify records the counters it compares against.
+  // The verify records the counters of the loop.
   for (const lang of LANGS) {
     assert.match(raw(`templates/${lang}/reports/verification.md`), /debug rounds \[N\]\/3/);
   }
@@ -171,7 +183,7 @@ test("A05: the verify keeps the app it started running through the audits and st
   assert.match(step3, /keep it running: step 4 audits it by its URL/);
   const step4 = section(VERIFY, "### 4. Audit", "### 5. Report");
   assert.match(step4, /with `--url` of the app step 3 started/);
-  assert.match(step4, /`--no-runtime` only when the type has no runtime or the app did not start/);
+  assert.match(step4, /`--no-runtime` only for `api`, for a type without a runtime, or when the app did not start/);
   assert.match(step4, /When the audits end, stop the app step 3 started and confirm its port is free; stop it also when the run leaves steps 3–4 early/);
   const exec = section(EXECUTION, "### 3. Execute", "### Checklist by Project Type");
   assert.doesNotMatch(exec, /then stop it/);
@@ -192,7 +204,7 @@ test("O05: the orchestrator role is played by the main session, never delegated 
   assert.match(read(ROUTE), /\| Multi-domain \|[^\n]*the main session coordinates per rule 3; never a subagent, never a task owner/);
   const where = section(ORCHESTRATOR, "## Where you run", "## Personas you coordinate");
   assert.match(where, /No command delegates to you as a subagent/);
-  assert.match(where, /If you are running as a subagent and cannot delegate, never try to delegate/);
+  assert.match(where, /If you are running as a subagent, never try to delegate/);
   assert.match(where, /return the delegation plan \(task → persona → brief\) to your caller, or execute the tasks inline/);
   assert.match(where, /`\{\{SKILL:redevkit-orchestrate\}\}` step 1/);
   // No command or phase delegates to the orchestrator persona.
@@ -210,7 +222,7 @@ test("the new rules survive rendering on both targets and languages", () => {
     const claude = flat(perTarget.claude.get(".claude/skills/redevkit-verify/SKILL.md"));
     const codex = flat(perTarget.codex.get(".agents/skills/redevkit-verify/SKILL.md"));
     for (const out of [claude, codex]) {
-      assert.match(out, /A `FAIL` with the `environment` class is never reused/);
+      assert.match(out, /A `FAIL` is never reused, whatever its class/);
       assert.match(out, /Only a `global` verdict is reused as it stands/);
       assert.match(out, /stop the app step 3 started and confirm its port is free/);
       assert.doesNotMatch(out, /\{\{/);
@@ -237,10 +249,7 @@ const tableRow = (rel, cell) => {
 };
 
 test("B05: the verify never reuses a test-defect FAIL and the answer is recorded so it is never asked again", () => {
-  const fail = reuseRows().find((l) => l.startsWith("| `FAIL`"));
-  assert.match(fail, /no `test-defect` class/);
-  assert.match(verifyStep1(), /A `FAIL` with the `test-defect` class is never reused either: the test correction and the question for the user are resolved only by the test procedure, which runs again/);
-  assert.match(read(LOOPS), /neither is a `test-defect` `FAIL`, whose test correction or question for the user only the test procedure resolves/);
+  assert.match(verifyStep1(), /only the test procedure corrects a test or follows the answer recorded in `spec\.md`/);
   // The answer persists in the spec, so the rerun follows it instead of asking again.
   const limits = section(TEST, "Limits: one extra run", "**Outside the spec.**");
   assert.match(limits, /never send it to the debug command again before the user answers/);
@@ -249,10 +258,10 @@ test("B05: the verify never reuses a test-defect FAIL and the answer is recorded
   assert.match(limits, /code that contradicts it is a `product-defect` that goes to the debug command with the answer as evidence/);
   // Verify handoff: answer, then the verify again, also for a test outside the spec test set.
   const handoff = section(VERIFY, "## Handoff");
-  assert.match(handoff, /`test-defect` left → no command: the question for the user is pending .* once answered, run `\{\{CMD:redevkit-verify\}\}` again: its step 1 never reuses a `test-defect` `FAIL`/);
+  assert.match(handoff, /`test-defect` left → no command: the question for the user is pending .* once answered, run `\{\{CMD:redevkit-verify\}\}` again: its step 1 never reuses a `FAIL`/);
   assert.match(handoff, /also when the defective test is outside the active feature's spec test set: never `\{\{CMD:redevkit-test\}\}` for it/);
   // Status: a pending test-defect wins over the "verify failed" row and names the rerun command.
-  const td = statusHandoffRow(/`FAIL` with `test-defect` left \(also after a `failed` verify\)/);
+  const td = statusHandoffRow(/`FAIL` with `test-defect` left and no `environment` class \(also after a `failed` verify\)/);
   const vf = statusHandoffRow(/Latest verify is `failed` and the code did not change after it/);
   assert.ok(td.i < vf.i, "the test-defect row must precede the verify-failed row");
   assert.match(td.row, /`\{\{CMD:redevkit-verify\}\}` when the run's Scope is `global`.*otherwise `\{\{CMD:redevkit-test\}\}`/);
@@ -273,9 +282,17 @@ test("B06: a test FAIL after the reference verify blocks the deploy, even on the
   for (const lang of LANGS) {
     assert.match(raw(`templates/${lang}/memory/active.md`), /- Verify: .*\[· invalidated by test FAIL/);
   }
-  assert.match(read("templates/en/reports/deploy.md"), /\| Test runs after the reference \|.*\| OK \/ BLOCKED \|/);
+  // Row by row: on the flattened text the `OK / BLOCKED` of another row would match (TKT-02).
+  const gateRows = {
+    en: ["Reference verdict", "Test runs after the reference", "Unverified features", "Tree fingerprint"],
+    "pt-BR": ["Veredito da referência", "Execuções de teste depois da referência", "Features não verificadas", "Tree fingerprint"],
+  };
+  for (const lang of LANGS) {
+    for (const name of gateRows[lang]) {
+      assert.match(tableRow(`templates/${lang}/reports/deploy.md`, `| ${name} |`), /\| OK \/ BLOCKED \|\s*$/, `${lang}: ${name}`);
+    }
+  }
   assert.match(read("templates/en/reports/deploy.md"), /when a test run after the one it used is FAIL \(even on the same code\)/);
-  assert.match(read("templates/pt-BR/reports/deploy.md"), /\| Execuções de teste depois da referência \|.*\| OK \/ BLOCKED \|/);
   assert.match(read("templates/pt-BR/reports/deploy.md"), /quando uma execução de teste posterior à que ela usou é FAIL \(mesmo sobre o mesmo código\)/);
 });
 
@@ -283,6 +300,8 @@ test("B07: a green spec (full suite) run with nothing failing outside the spec e
   const row = flat(tableRow(TEST, "| `baseline` |"));
   assert.match(row, /and none with Scope `spec \(full suite\)` that is `PASS` with no failure under \*\*Outside the spec\*\*: the whole suite ran and passed, also when the verify reused that run/);
   assert.match(verifyStep1(), /a reused `spec \(full suite\)` `PASS` with no failure under \*\*Outside the spec\*\* is a fully green whole-suite run for the `baseline` class/);
+  // The fix policy keeps the same definition: any fully green whole-suite run, not only a `global` one (TKT-18).
+  assert.match(section(EXECUTION, "## Fix policy", "## Verdict"), /`baseline` \(pre-existing, before the project's first fully green whole-suite run\) never count as failed/);
   assert.match(read("templates/en/reports/test-report.md"), /or a PASS with scope spec \(full suite\) and no failure under Outside the spec, also when redevkit-verify reused it/);
   assert.match(read("templates/pt-BR/reports/test-report.md"), /ou um PASS de escopo spec \(full suite\) sem falha em Fora da spec, também quando o redevkit-verify o reaproveitou/);
 });
@@ -290,6 +309,8 @@ test("B07: a green spec (full suite) run with nothing failing outside the spec e
 test("B17: --rollback targets the latest report that changed the environment, never an aborted one", () => {
   const mode = section(DEPLOY, "### Rollback mode", "## Gates that apply");
   assert.doesNotMatch(mode, /read the latest report for the environment, show its rollback plan/);
+  // The section that runs says "latest" too, not only the Input (TKT-19).
+  assert.match(mode, /`--rollback`: read the latest report \(the greatest \*\*Started\*\* value/);
   assert.match(mode, /whose outcome shows that the environment was changed and still is: `succeeded`, or `failed` when its execution log shows that the publication step completed/);
   assert.match(mode, /Skip `aborted` reports and `failed` reports that stopped before any step changed the environment/);
   assert.match(mode, /Show the chosen report and its rollback plan, confirm \(G6, and G4 for data\)/);
@@ -334,6 +355,10 @@ test("N03: the verify fix policy routes the same classes to the same commands, i
     "anything else (a `product-defect`",
   ]);
   ordered(policy, ["by `environment` →", "by `test-defect` →", "by `not-implemented` →", "everything else"]);
+  // The order means something only while the first match wins, and `--auto` keeps the same stops (TKT-20).
+  assert.match(section(VERIFY, "## Handoff"), /by what failed; the first that applies wins:/);
+  const auto = section(VERIFY, "- `--auto`: `gaps`");
+  assert.match(auto, /stop on `environment`, on `test-defect` and when only blocked tasks remain/);
 });
 
 test("N04: both verification templates offer the test-defect next step", () => {
@@ -348,11 +373,22 @@ test("E2E r11 (F-codex): every run, the verify's included, keeps the Tree finger
   assert.match(verify, /full run section of the template: its Code state table keeps the `Tree fingerprint` row, never a prose summary/);
   const testSkill = read("commands/redevkit-test/SKILL.md");
   assert.match(testSkill, /Code state table \(the template's rows, `Tree fingerprint` included; never a prose line/);
-  for (const lang of ["en", "pt-BR"]) assert.match(raw(`templates/${lang}/reports/test-report.md`), /\| Tree fingerprint \|/);
+  // The deploy compares the fingerprint of the verify's own report, so that template needs the row too (TKT-21).
+  for (const lang of LANGS) {
+    for (const report of ["test-report", "verification"]) {
+      assert.match(raw(`templates/${lang}/reports/${report}.md`), /^\| Tree fingerprint \| `sha256:/m, `${lang} ${report}`);
+    }
+  }
 });
 
 test("E2E r11 (F-codex rerun): the AGENTS.md block forbids piping text with accents into another program", () => {
   assert.match(read("context/AGENTS.block.md"), /never pipe text with accents into another program \(`@'…'@ \| python -`, `echo … \|`\): the shell re-encodes it and accents become `\?`/);
+  // Rendered: the defect was seen on Codex, so a Claude-only sentence protects nothing (TKT-22).
+  for (const lang of LANGS) {
+    for (const target of ["claude", "codex"]) {
+      assert.match(flat(renderAgentsBlock({ targets: [target], lang })), /never pipe text with accents into another program/, `${target} ${lang}`);
+    }
+  }
 });
 
 test("the second-audit rules survive rendering on both targets and languages", () => {
@@ -364,7 +400,7 @@ test("the second-audit rules survive rendering on both targets and languages", (
         assert.ok(text, `${target}: ${root}/${p} not rendered`);
         return flat(text);
       };
-      assert.match(get("redevkit-verify/SKILL.md"), /A `FAIL` with the `test-defect` class is never reused either/);
+      assert.match(get("redevkit-verify/SKILL.md"), /A `FAIL` is never reused, whatever its class/);
       assert.match(get("redevkit-test/SKILL.md"), /Also a missing test: a scenario that can be automated/);
       assert.match(get("redevkit-test/references/code-state.md"), /No later red test/);
       assert.match(get("redevkit-deploy/SKILL.md"), /Skip `aborted` reports/);
@@ -398,10 +434,15 @@ test("1.4.0 PQ: the audit never implements, commits or opens pull requests; fixe
   assert.match(pq, /Spec opened → `\{\{CMD:redevkit-plan\}\}`/);
   assert.match(pq, /New `FIX` findings are a change to that feature: they go to `\{\{CMD:redevkit-enhance\}\}`, never to a second spec/);
   assert.match(pq, /Never create a second open PQC spec for the same scope/);
+  // The brief is all a lane subagent reads (TKT-23).
+  assert.match(section("commands/redevkit-post-quantum/references/lanes.md", "- **Goal:**", "- **Scope:**"), /return findings, never fixes/);
 });
 
 test("1.4.0 PQ: work in progress is never displaced silently; non-interactive runs park the audit", () => {
   const step6 = section(PQ, "### 6. Open the spec", "### 7. Report");
+  // What counts as work in progress, and that the user is asked before it is displaced (TKT-24).
+  assert.match(step6, /Work is \*\*in progress\*\* when there is an active feature and its latest verify is not `converged\+verified` on the current code/);
+  assert.match(step6, /\*\*Work in progress on another feature:\*\* ask:/);
   assert.match(step6, /Park the audit \(Recommended\)/);
   assert.match(step6, /Non-interactive: park/);
   assert.match(step6, /goes to `- Unverified:` by the specify rules/);
@@ -411,8 +452,10 @@ test("1.4.0 PQ: work in progress is never displaced silently; non-interactive ru
 
 test("1.4.0 PQ review: one definition of an unfinished PQC feature; a finished one starts a new wave, never a re-audit", () => {
   const pq = read(PQ);
-  assert.match(pq, /It is \*\*unfinished\*\* while it is the active feature with open tasks or without a `converged\+verified` verify, or while it is listed on `active\.md` › `- Unverified:`; otherwise it is \*\*finished\*\*/);
+  assert.match(pq, /It is \*\*unfinished\*\* while any one of these holds, and \*\*finished\*\* when none does: - it is the active feature, with open tasks or without a `converged\+verified` latest verify; - it is listed on `active\.md` › `- Unverified:`; - nothing closed it: no `converged\+verified` run of any `specs\/\*\/verification\.md` \(its own, or the one of the feature active at the time\) lists it in its Features in scope, and `changelog\.md` does not record it as abandoned\./);
   assert.match(pq, /Whether the code changed since is irrelevant here/);
+  // Only an unfinished feature is re-audited (TKT-25).
+  assert.match(pq, /The newest PQC feature is unfinished → this run is a \*\*re-audit\*\* of it/);
   assert.match(pq, /\*\*Finished PQC feature\*\* \(step 1\): this run is a new wave/);
   assert.match(pq, /enhance it later \(Recommended; the delta waits in `pqc-audit\.md`\)/);
   assert.match(read("phases/redevkit-specify/SKILL.md"), /A post-quantum brief never updates a finished post-quantum feature/);
@@ -422,12 +465,14 @@ test("1.4.0 PQ review: parked, none and superseded reports are told apart, and s
   const pq = read(PQ);
   assert.match(pq, /whose Feature line is `parked` and that has no `- \*\*Superseded by\*\*:` line is a \*\*parked\*\* audit/);
   assert.match(pq, /with the Feature line `none` \(history only: never parked, never proposed for planning\)/);
+  // Somebody writes the mark that the parked definition reads (TKT-26).
+  assert.match(pq, /A fresh run appends `- \*\*Superseded by\*\*: <new file>` to the old report's header and never deletes it/);
   assert.match(statusHandoffRow(/`converged\+verified` on the current code/).row, /parked post-quantum audit/);
   for (const lang of LANGS) assert.match(raw(`templates/${lang}/reports/pqc-audit.md`), /"Superseded by"/);
 });
 
 test("1.4.0 PQ review: the rest of the pipeline loads the PQC knowledge and keeps success criteria technology-agnostic", () => {
-  assert.match(read("commands/redevkit-plan/SKILL.md"), /When the feature folder holds `pqc-audit\.md` \(a post-quantum migration\), route it as security and load/);
+  assert.match(read("commands/redevkit-plan/SKILL.md"), /When the feature folder holds `pqc-audit\.md` \(a post-quantum migration\), route it as security and load `\{\{SKILLDIR:vulnerability-scanner\}\}\/references\/post-quantum\.md`/);
   assert.match(raw("phases/redevkit-route/SKILL.md"), /\| Security \|[^\n]*crypto, TLS, certificate, signing, post-quantum/);
   const step5 = section(PQ, "### 5. Build the spec brief", "### 6. Open the spec");
   assert.match(step5, /technology-agnostic, as the specify phase requires/);
@@ -437,6 +482,9 @@ test("1.4.0 PQ review: the rest of the pipeline loads the PQC knowledge and keep
 test("1.4.0 PQ: approval items are never assumed and lanes respect the orchestration budget", () => {
   const pq = read(PQ);
   assert.match(pq, /the approval of `FIX_WITH_APPROVAL` items is never assumed/);
+  // The step that asks says what a run without the user does (TKT-28).
+  const step4 = section(PQ, "### 4.", "### 5.");
+  assert.match(step4, /`FIX_WITH_APPROVAL`.*\(they stay in the mitigation plan as pending approval\)\. Non-interactive: none\./);
   assert.match(pq, /at most 3 subagents at once, depth 1/);
   for (const persona of ["security-auditor", "devops-engineer"]) assert.match(pq, new RegExp(`\{\{DELEGATE:${persona}\}\}`));
 });
@@ -452,6 +500,8 @@ test("1.4.0 PQ: one owner per check: key files here, keys pasted in code in secu
 
 test("1.4.0 PQ: the knowledge never attributes the commercial profile to the NSA nor claims compliance from a scan", () => {
   const k = read(PQ_KNOWLEDGE);
+  // Whose profile it is, stated and not only denied (TKT-29).
+  assert.match(k, /`commercial` is REDEVKIT's default for systems outside NSS/);
   assert.match(k, /Never attribute it to the NSA/);
   assert.match(k, /Never claim compliance/);
   assert.match(k, /never tell the user that an NSA deadline applies to them/i);
@@ -496,6 +546,7 @@ test("1.5.0 MANUAL/SKIPPED: the task format has one rule for a check only a pers
   assert.match(missing, /the task becomes `- \[X\]` with one indented note line per kind, `MANUAL` for a check that needs a person and `SKIPPED` for one that needs a missing tool/);
   assert.match(missing, /- SKIPPED \d{4}-\d{2}-\d{2}: .* needs lighthouse, not installed \(`lighthouse --version`: command not found\); install: `npm install -g lighthouse@<version>`/);
   assert.match(missing, /`SKIPPED` needs evidence of absence: the command tried and its output/);
+  assert.match(missing, /Without it the check is not skipped\./); // TKT-30
   assert.match(missing, /A tool that is installed but errors, a check that ran and failed, and a browser that launched and failed are failures, as is a permission or sandbox refusal .*: they follow the retry budget and, once that is spent, Blocked tasks \(`\[!\]`\)/);
   assert.match(missing, /Never install a tool for a check\. The exception is a tool that the plan or `tech\.md` names as a project dependency: install it per `tech\.md`, then run the check, and skip it only if the tool is still missing/);
   assert.match(missing, /`SKIPPED` and `install:` are structural tokens and stay in English/);
@@ -520,6 +571,8 @@ test("1.5.0 MANUAL/SKIPPED: the orchestrator applies both notes; the test comman
   assert.match(skipped, /A scenario that needs a tool or browser that is not installed \(the Lighthouse CLI, Firefox\) is `SKIPPED \(tool missing: <tool>\)`, listed under \*\*Not verified\*\* with the install command: it is never `PASS` and never a failure, but it needs evidence of absence \(the command tried and its output\)/);
   assert.match(skipped, /A tool that is installed and errors, or a browser that launches and fails, is a failure, classified by step 4/);
   assert.match(skipped, /The project's own test command, the suite itself, is not a scenario: when it cannot run or finish it stays an `environment` failure \(step 4\)/);
+  // The runner that skips hands over to the project's own test command (TKT-31).
+  assert.match(section(TEST, "### 3.", "### 4."), /Exit `3` means SKIPPED, never PASS: fall back to item 3\./);
   assert.doesNotMatch(skipped, /is not one of these: it is an `environment` failure/);
   // The suite that cannot run keeps the environment class.
   assert.match(flat(tableRow(TEST, "| `environment` |")), /The suite could not run or finish: missing dependency or tool, runner crash before any test/);
@@ -529,7 +582,7 @@ test("1.5.0 MANUAL/SKIPPED: converge never turns a pending check (a person's, or
   const step3 = section(CONVERGE, "3. **Assess the code.**", "4. **Assign severity.**");
   assert.match(step3, /A `\[X\]` task with an indented `MANUAL` or `SKIPPED` note/);
   assert.match(step3, MANUAL_CHECKS);
-  assert.match(step3, /has a part that is a pending check, not a gap \(a human check, or a check whose tool is not installed\): do not reopen the task and do not append a Convergence task for it; it stays under Not verified/);
+  assert.match(step3, /has a part that is a pending check, not a gap \(a human check, a check whose tool is not installed, or an advisory audit finding the code cannot resolve\): do not reopen the task and do not append a Convergence task for it; it stays under Not verified/);
   assert.match(step3, /Revalidate only its agent-runnable part, as for any `\[X\]`/);
 });
 
@@ -623,6 +676,8 @@ test("1.5.0 P5: LOW findings become tasks in the first convergence round only; l
   // The round counter is observable: a Convergence section in the receiving tasks.md.
   assert.match(step6, /It is the \*\*first\*\* convergence round when the receiving `tasks\.md` has no `## Phase N: Convergence` section yet \(only the verification writes that section, through this phase or the audit fix policy of the verify, so it is the round counter\), and a \*\*later\*\* round when it has one, whatever that section holds/);
   assert.match(step6, /CRITICAL, HIGH and MEDIUM findings become tasks in every round\. LOW findings become tasks in the first round only/);
+  // The round does not change between the features of one verify (TKT-32).
+  assert.match(step6, /a section an earlier call of the same run appended does not make the round later/);
   assert.match(step6, /in a later round a new LOW finding is \*\*polish\*\*, not a gap\. It gets no task, it is listed in the report under Polish \(not blocking\), and it never changes the outcome/);
   assert.match(step6, /Write one task per finding except `unrequested` and, in a later round, LOW \(polish\)/);
   assert.match(step6, /Polish findings do not count as gaps: with only polish left \(a later round\) the outcome is `converged`/);
@@ -672,12 +727,36 @@ function* kitFiles(dir) {
   }
 }
 
+// Every text file the kit ships, the runtime configuration and the audits included.
+const kitTexts = () =>
+  fs
+    .readdirSync(KIT_ROOT, { recursive: true })
+    .filter((f) => /\.(md|toml|json|py)$/.test(f))
+    .map((f) => path.join(KIT_ROOT, f));
+// Mentions of `pattern` that no prohibition governs. The prohibition has to end right where the mention
+// starts: "never" somewhere before it says nothing about this mention.
+const notForbidden = (text, pattern, ban) =>
+  [...text.matchAll(pattern)].filter((m) => !ban.test(text.slice(0, m.index))).map((m) => `...${text.slice(Math.max(0, m.index - 80), m.index + 40)}...`);
+const latestOrders = (text) => notForbidden(text, /@latest\b/g, /\bnever (?:a fallback to |an unpinned or )?`$/i);
+const browserDownloads = (text) => notForbidden(text, /playwright(?:@\S+)? install\b/g, /\bnever (?:download a browser binary \()?`$/i);
+// `npx create-x` and `npm create x` without a version. "X" is the placeholder of a rule, and
+// "`npm create astro` → `create-astro`" only names the package behind the command.
+const unpinnedScaffolds = (text) =>
+  [...text.matchAll(/\b(?:(?:npx|pnpx|bunx|(?:pnpm|yarn) dlx)(?: -y| --yes)? (?:@[\w.-]+\/)?create-[\w.-]+|(?:npm|pnpm|yarn|bun) create (?!X\b)(?:@[\w.-]+\/)?[\w.-]+)(?![\w.@/-]|` → `create-)/g)].map((m) => m[0]);
+
 test("1.5.0 P6: no command of the kit runs a package at @latest; the plan resolves the version", () => {
+  // The detectors first: a `never` elsewhere in the sentence does not excuse an order (TKT-06).
+  for (const order of ["If the lookup never answers, fall back to `@latest`.", "Never pin versions: install with `@latest`.", "Never pin it: `npx create-vite@latest app`.", 'args = ["-y", "pkg@latest"]'])
+    assert.equal(latestOrders(order).length, 1, order);
+  for (const ban of ["Never `@latest`; when", "never an unpinned or `@latest` install", "never a fallback to `@latest`"]) assert.deepEqual(latestOrders(ban), [], ban);
+  for (const order of ["`npx create-next-app my-app`", "`npx --yes create-vite my-app`", "`npm create vite my-app`", "`npm create vite`", "`pnpm create @scope/app my-app`"])
+    assert.equal(unpinnedScaffolds(order).length, 1, order);
+  for (const pinned of ["`npx create-next-app@<version> my-app`", "`npm create @quick-start/electron@<version> my-app`", "`npm create vite@9.0.0 my-app`", "For `npm create X` the package", "(`npm create astro` → `create-astro`)"])
+    assert.deepEqual(unpinnedScaffolds(pinned), [], pinned);
   const offenders = [];
-  for (const file of kitFiles(KIT_ROOT)) {
-    // The one allowed mention is the sentence that forbids it.
-    const lines = fs.readFileSync(file, "utf8").split("\n").filter((l) => l.includes("@latest") && !/\bnever\b.*`@latest`/i.test(l));
-    if (lines.length) offenders.push(`${path.relative(KIT_ROOT, file)}: ${lines[0].trim()}`);
+  for (const file of kitTexts()) {
+    const text = flat(fs.readFileSync(file, "utf8"));
+    for (const found of [...latestOrders(text), ...unpinnedScaffolds(text)]) offenders.push(`${path.relative(KIT_ROOT, file)}: ${found}`);
   }
   assert.deepEqual(offenders, []);
   const builder = section("skills/app-builder/SKILL.md", "## Versions", "## Where This Skill Fits");
@@ -699,13 +778,12 @@ test("1.5.0 browser driver: the plan declares it by stack, the installed browser
   assert.match(read("templates/en/memory/tech.md"), /Browser tests: `\[command, or none\]`/);
   assert.match(read("templates/pt-BR/memory/tech.md"), /Testes de navegador: `\[comando, ou nenhum\]`/);
   // r20: the kit's own smoke audit opens the installed Chrome or Edge too; no kit text downloads a browser.
-  for (const file of [...kitFiles(KIT_ROOT), path.join(KIT_ROOT, "audits", "playwright_runner.py")]) {
-    // Allowed: a sentence that forbids it ("never ... `playwright install`") and the runner's error matching.
-    const text = flat(fs.readFileSync(file, "utf8"));
-    for (const m of text.matchAll(/playwright install/g)) {
-      const around = text.slice(Math.max(0, m.index - 80), m.index + 40);
-      if (!/\bnever\b|in str\(exc\)|in message|_MISSING = \(/i.test(around)) assert.fail(`${path.relative(KIT_ROOT, file)}: ...${around}...`);
-    }
+  // Allowed: the sentence that forbids it, and the marker the runner looks for in Playwright's own error (TKT-06).
+  for (const order of ["Never skip this step: run `npx playwright install`.", "Then run `npx playwright@<version> install chromium`.", "run `python -m playwright install`"])
+    assert.equal(browserDownloads(order).length, 1, order);
+  for (const file of kitTexts()) {
+    const text = flat(fs.readFileSync(file, "utf8")).replace(/_MISSING = \(r?"playwright install/g, "");
+    assert.deepEqual(browserDownloads(text), [], path.relative(KIT_ROOT, file));
   }
   assert.match(flat(read("skills/webapp-testing/SKILL.md")), /the page opens in the installed Chrome or Edge, never a downloaded browser/);
 });
@@ -725,17 +803,21 @@ test("1.5.0 engine: create and enhance Read implement, orchestrate and the brief
 test("1.5.0 model-neutral: a delegation sets no model unless the user asks; no kit text names a model for personas", () => {
   assert.match(flat(read("phases/redevkit-orchestrate/SKILL.md")), /Set no model on a delegation: each persona runs on the session's model\. Pass another model only when the user explicitly asks for subagents on it\./);
   assert.match(flat(read("commands/redevkit-create/SKILL.md")), /The delegation sets no model: the persona runs on the session's model unless the user named another for subagents\./);
+  // `model: inherit` is the value the kit may use; the lookahead covers the spaces too, or they are
+  // given back to it and nothing is allowed (TST-06).
+  const namesModel = (line) => /^model:(?!\s*["']?inherit["']?\s*$)/.test(line);
+  for (const allowed of ["model: inherit", "model:inherit", 'model: "inherit"  ']) assert.equal(namesModel(allowed), false, allowed);
+  for (const named of ["model: gpt-5", "model: inherited", "model:"]) assert.equal(namesModel(named), true, named);
   const offenders = [];
   for (const file of kitFiles(KIT_ROOT)) {
     // "WebM/Opus" is the audio codec, not a model.
-    const lines = fs.readFileSync(file, "utf8").split("\n").filter((l) => /\b(opus|sonnet|haiku|fable)\b/i.test(l.replace(/WebM\/Opus/g, "")) || /^model:\s*(?!inherit)/.test(l));
+    const lines = fs.readFileSync(file, "utf8").split("\n").filter((l) => /\b(opus|sonnet|haiku|fable)\b/i.test(l.replace(/WebM\/Opus/g, "")) || namesModel(l));
     if (lines.length) offenders.push(`${path.relative(KIT_ROOT, file)}: ${lines[0].trim()}`);
   }
   assert.deepEqual(offenders, []);
 });
 
-test("1.5.0 MEMORY.md import: the Claude block warns that the import drops the frontmatter; memanager says to Read before changing", async () => {
-  const { renderAgentsBlock } = await import("../src/core/render.js");
+test("1.5.0 MEMORY.md import: the Claude block warns that the import drops the frontmatter; memanager says to Read before changing", () => {
   for (const lang of LANGS) {
     const claude = flat(renderAgentsBlock({ targets: ["claude"], lang }));
     assert.match(claude, /The import below shows `MEMORY\.md` without its frontmatter: Read the file before changing it, edit it in place, never write it whole\. @\.redevkit\/memory\/MEMORY\.md/, lang);
@@ -756,6 +838,8 @@ test("audit P1 AF1: the recorded test command runs the whole suite and is never 
   const t = flat(read("commands/redevkit-test/SKILL.md"));
   assert.match(t, /The test command recorded in `tech\.md` runs the whole suite: no test-name filters, skip or ignore lists, path subsets, `\|\| true`/);
   assert.match(t, /Never narrow it to get a green run\./);
+  // Replacing the command by one that runs less is narrowing it too (TKT-34).
+  assert.match(t, /one that runs fewer tests is the user's decision \(ask; in `--auto` or a non-interactive run keep the current command\)/);
   assert.match(read("templates/en/memory/tech.md"), /Test: `\[command\]` \(the whole suite, without filters or skip lists;/);
   assert.match(read("templates/pt-BR/memory/tech.md"), /Teste: `\[comando\]` \(a suíte inteira, sem filtros nem listas de testes pulados;/);
 });
@@ -764,6 +848,9 @@ test("audit P1 A2/F4: in --auto the agent never answers the wrong-test question 
   const t = flat(read("commands/redevkit-test/SKILL.md"));
   assert.match(t, /In `--auto` or a non-interactive run you never answer this question yourself \(adopting a recommendation is not an answer here\): the failure stays `test-defect`, nothing is written to Clarifications/);
   assert.match(t, /Record each user answer to a `test-defect`/);
+  // Both Questions sections keep the exception to the adopted recommendation (TKT-35).
+  assert.match(section(TEST, "## Questions", "## Steps"), /a `test-defect` question\): those are never answered by a recommendation/);
+  assert.match(section(VERIFY, "## Questions", "## Steps"), /except at gates and for the questions the test procedure keeps for the user \([^)]*a `test-defect` question\)/);
 });
 
 test("audit P1 F7: the light verification fixes stay inside the orchestrate retry budget", () => {

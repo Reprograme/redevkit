@@ -1,7 +1,7 @@
 # Frontend Design: Platform Motion
 
 > Part of the `frontend-design` skill. Read it when you animate UI with native CSS instead of a
-> motion library.
+> motion library. "Section N" refers to the section map in the skill's `SKILL.md`.
 >
 > _Adapted from [Modern Web Guidance](https://github.com/GoogleChrome/modern-web-guidance)
 > 1.0.3 by GoogleChrome, licensed under

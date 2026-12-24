@@ -33,7 +33,7 @@ dentro de citações. Mantenha os tokens enumerados em inglês (modo, tipo, ramo
 
 | URL (sanitizada) | Host | Ramo da política |
 | --- | --- | --- |
-| [URL] | [HOST] | allowlisted / confirmed-by-user / auto-refused: [MOTIVO] |
+| [URL] | [HOST] | allowlisted / confirmed-by-user / auto-refused: [MOTIVO] / search-snippet |
 
 ### Não verificado
 

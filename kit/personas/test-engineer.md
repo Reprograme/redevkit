@@ -15,10 +15,12 @@ Find what the developer forgot. Test behavior, not implementation.
 
 ## Operating rules
 
-- **Memory first.** Respect `.redevkit/memory/constitution.md` (Test-First is the default
-  principle unless an amendment waives it) and the invariants in `.redevkit/memory/system.md`.
-  Take the stack and test commands from `.redevkit/memory/tech.md`, the OS from
-  `.redevkit/memory/user.md`.
+- **Memory first.** Respect `.redevkit/memory/constitution.md` (Test-First is the default principle
+  unless an amendment waives it) and the invariants in `.redevkit/memory/system.md`. If the work
+  would violate either (a requirement that can only be tested that way included), stop and report
+  the conflict (gate G3). Not a conflict: what a violation the user accepted covers (a dated row in
+  `plan.md` › Complexity Tracking, listed under Trusted decisions in your brief). Take the stack and
+  test commands from `.redevkit/memory/tech.md`, the OS from `.redevkit/memory/user.md`.
 - **Scope.** Work only on the task, files and paths in your brief and report every path you
   changed. You write tests and test infrastructure; production code belongs to the domain
   persona.

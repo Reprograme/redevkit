@@ -8,7 +8,7 @@ updated: "[LAST_AMENDED_DATE]"
 
 <!--
   The project's laws. Every plan runs a Constitution Check against this file; analysis and
-  convergence treat a MUST violation as CRITICAL. Changes only through the amendment
+  convergence treat a MUST violation the user did not accept as CRITICAL. Changes only through the amendment
   procedure in Governance (gate G1). Replace every [FIELD]; remove these comments once filled.
 -->
 
@@ -65,8 +65,8 @@ from the domain skills, e.g. "Engine: Phaser 3; target: desktop and mobile brows
 
 - `DESIGN.md` at the project root is the single visual source of truth; UI work MUST read
   it first and use its tokens.
-- Purple Ban: purple and violet are not used by default. The brand or `DESIGN.md` may lift
-  the ban explicitly.
+- Purple Ban: by default, purple and violet are neither the primary color nor the default
+  accent. The brand or `DESIGN.md` may lift the ban explicitly.
 - [ACCESSIBILITY_TARGET, e.g. "WCAG 2.2 AA contrast and full keyboard access"]
 
 ## Development Workflow
@@ -84,7 +84,8 @@ explicit confirmation. -->
   user amends this constitution (gate G1) or changes the request.
 - **Compliance**: every plan has a Constitution Check that cites this file; analysis and
   convergence check MUST principles; a violation stops the work (gate G3) until it is fixed
-  or justified in the plan's Complexity Tracking and accepted by the user.
+  or justified in the plan's Complexity Tracking and accepted by the user, with the date.
+  Test-First never admits that exception: only an amendment (gate G1) waives it.
 - **Amendments**: proposed explicitly, shown to the user and applied only after confirmation
   (gate G1). Each amendment updates the version line below and adds a Sync Impact Report
   to `.redevkit/memory/changelog.md` (format defined by the `redevkit-constitution` phase).

@@ -36,7 +36,9 @@ test("r5 X2 and D-11: new edits MEMORY.md in place; the static preview server is
   const nw = read("commands/redevkit-new/SKILL.md");
   assert.doesNotMatch(nw, /regenerate/);
   assert.match(nw, /Never write it whole from memory/);
-  assert.doesNotMatch(read("commands/redevkit-preview/references/detection.md"), /`npx serve \.`/);
+  const detection = read("commands/redevkit-preview/references/detection.md");
+  assert.match(detection, /`npx serve@<version> \.`/);
+  assert.doesNotMatch(detection, /npx (?:-y |--yes )?serve(?!@<version>)/);
 });
 
 test("r5 M49: the Claude Code Bash tool limit is not rendered for Codex", () => {

@@ -34,6 +34,7 @@ BASH_SNIPPET = re.search(r"```bash\n(.*?)```", SECTION, re.S).group(1)  # type: 
 POWERSHELL_SNIPPET = re.search(r"```powershell\n(.*?)```", SECTION, re.S).group(1)  # type: ignore[union-attr]
 
 V27, V38, V314 = "Python 2.7.18", "Python 3.8.10", "Python 3.14.0"
+HANGS = "hangs"  # a candidate that never answers, as the Microsoft Store stub does
 # (python, py, python3) -> the candidate the snippet must choose ("" for none)
 CASES = (
     ((V27, V38, V314), "python3"),
@@ -82,6 +83,9 @@ class TestA20Snippets(unittest.TestCase):
         self.assertIn("'^Python 3\\.(\\d+)'", POWERSHELL_SNIPPET)
         self.assertIn("-ge 9", POWERSHELL_SNIPPET)
         self.assertIn("$null = $p.Handle", POWERSHELL_SNIPPET)  # N01: ExitCode in Windows PowerShell 5.1
+        # TAU-05: with one fixed file name, detections running at the same time read each other's answer.
+        self.assertIn("[IO.Path]::GetTempFileName()", POWERSHELL_SNIPPET)
+        self.assertNotIn("$env:TEMP", POWERSHELL_SNIPPET)
 
     @unittest.skipUnless(BASH, "no POSIX bash (Git Bash on Windows)")
     def test_bash_snippet(self):
@@ -121,7 +125,16 @@ class TestA20Snippets(unittest.TestCase):
                 with self.subTest(shell=Path(shell).name, versions=versions):
                     self.run_powershell(shell, versions, expected)
 
-    def run_powershell(self, shell: str, versions, expected: str) -> None:
+    @unittest.skipUnless(POWERSHELLS, "PowerShell on Windows only")
+    def test_powershell_snippet_leaves_no_file_when_a_candidate_hangs(self):
+        # TAA-11: the time limit skipped the removal of the two temporary files.
+        self.assertIn("WaitForExit(10000)", POWERSHELL_SNIPPET)
+        for shell in POWERSHELLS:
+            with self.subTest(shell=Path(shell).name):
+                self.run_powershell(shell, (HANGS, V314, None), "py -3",
+                                    POWERSHELL_SNIPPET.replace("WaitForExit(10000)", "WaitForExit(3000)"))
+
+    def run_powershell(self, shell: str, versions, expected: str, snippet: str = POWERSHELL_SNIPPET) -> None:
         with TempProject() as project:
             folder = project.root / "fake"
             folder.mkdir()
@@ -129,19 +142,26 @@ class TestA20Snippets(unittest.TestCase):
                 if version is None:
                     continue
                 stream = " 1>&2" if version.startswith("Python 2") else ""
-                (folder / f"{name}.cmd").write_text(f"@echo {version}{stream}\r\n", encoding="ascii")
+                # The loop starts no other process: one would survive Kill() and hold the files open.
+                body = "@echo off\r\n:loop\r\ngoto loop\r\n" if version == HANGS else f"@echo {version}{stream}\r\n"
+                (folder / f"{name}.cmd").write_bytes(body.encode("ascii"))
             script = project.root / "detect.ps1"
             script.write_text(
                 '$env:PATH = "$PSScriptRoot\\fake;$env:SystemRoot\\System32"\n'
-                + POWERSHELL_SNIPPET + 'Write-Output "PY=[$PY]"\n',
+                + snippet + 'Write-Output "PY=[$PY]"\n',
                 encoding="utf-8-sig",
             )
+            temp = project.root / "temp"
+            temp.mkdir()
             done = subprocess.run(
                 [shell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(script)],
                 cwd=str(project.root), capture_output=True, stdin=subprocess.DEVNULL, timeout=180,
+                env=dict(os.environ, TEMP=str(temp), TMP=str(temp)),
             )
             out = done.stdout.decode("utf-8", "replace")
             self.assertIn(f"PY=[{expected}]", out, done.stderr.decode("utf-8", "replace"))
+            left = [path.name for path in temp.iterdir() if path.suffix in {".txt", ".tmp", ".err"}]
+            self.assertEqual(left, [], "the snippet left its files in the temporary folder")
 
 
 if __name__ == "__main__":

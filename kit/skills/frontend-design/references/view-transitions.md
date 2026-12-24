@@ -1,7 +1,8 @@
 # Frontend Design: View Transitions
 
 > Part of the `frontend-design` skill. Read it when a state change or a page navigation should
-> animate from one view to the next.
+> animate from one view to the next. "Section N" refers to the section map in the skill's
+> `SKILL.md`.
 >
 > _Adapted from [Modern Web Guidance](https://github.com/GoogleChrome/modern-web-guidance)
 > 1.0.3 by GoogleChrome, licensed under
@@ -71,6 +72,7 @@ async function swapView(update, getHeading, types = []) {
   const typed = types.length > 0 && "types" in ViewTransition.prototype;
   const vt = document.startViewTransition(typed ? { update, types } : update);
   vt.ready.catch(() => {});
+  vt.updateCallbackDone.catch(() => {}); // the caller gets the same error from `finished`
   await vt.finished.finally(() => getHeading()?.focus());
 }
 ```
@@ -101,7 +103,7 @@ async function swapView(update, getHeading, types = []) {
 ## Cross-Document Transitions
 
 - Both pages opt in, inside `no-preference`: `@view-transition { navigation: auto; }`.
-  Same-origin only. Limited (no Firefox): elsewhere navigation is instant, the default path.
+  Same-origin only. Newly available: in older browsers navigation is instant, the default path.
   Detect with `"onpagereveal" in window`.
 - Name shared elements in CSS. A name that depends on the previous page is set in a
   `pagereveal` listener registered before first render (an inline script, or

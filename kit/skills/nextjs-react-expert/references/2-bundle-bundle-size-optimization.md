@@ -1,7 +1,7 @@
 # 2. Bundle Size Optimization
 
 > **Impact:** CRITICAL
-> **Focus:** Reducing initial bundle size improves Time to Interactive and Largest Contentful Paint.
+> **Focus:** Reducing initial bundle size improves Largest Contentful Paint, Total Blocking Time (lab) and Interaction to Next Paint (field).
 
 ---
 
@@ -24,7 +24,21 @@ Popular icon and component libraries can have **up to 10,000 re-exports** in the
 
 **Why tree-shaking doesn't help:** When a library is marked as external (not bundled), the bundler can't optimize it. If you bundle it to enable tree-shaking, builds become substantially slower analyzing the entire module graph.
 
-**Incorrect (imports entire library):**
+**In Next.js, keep the named imports.** Next.js rewrites them to direct imports for the packages it
+optimizes by default (`lucide-react`, `@mui/material`, `date-fns`, `lodash-es`, `react-icons/*` and
+others: the list is in the `optimizePackageImports` API reference). Add only packages outside that
+list:
+
+```js
+// next.config.js (the option is still experimental)
+module.exports = {
+  experimental: {
+    optimizePackageImports: ['@phosphor-icons/react']
+  }
+}
+```
+
+**Outside Next.js, incorrect (imports entire library):**
 
 ```tsx
 import { Check, X, Menu } from 'lucide-react'
@@ -35,12 +49,12 @@ import { Button, TextField } from '@mui/material'
 // Loads 2,225 modules, takes ~4.2s extra in dev
 ```
 
-**Correct (imports only what you need):**
+**Outside Next.js, correct (public, typed subpaths):**
 
 ```tsx
-import Check from 'lucide-react/dist/esm/icons/check'
-import X from 'lucide-react/dist/esm/icons/x'
-import Menu from 'lucide-react/dist/esm/icons/menu'
+import Check from 'lucide-react/icons/check'
+import X from 'lucide-react/icons/x'
+import Menu from 'lucide-react/icons/menu'
 // Loads only 3 modules (~2KB vs ~1MB)
 
 import Button from '@mui/material/Button'
@@ -48,22 +62,10 @@ import TextField from '@mui/material/TextField'
 // Loads only what you use
 ```
 
-**Alternative (Next.js 13.5+):**
+Use only subpaths the installed version declares in the `exports` of its `package.json`: a deep path
+into `dist/` breaks between versions or has no types.
 
-```js
-// next.config.js - use optimizePackageImports
-module.exports = {
-  experimental: {
-    optimizePackageImports: ['lucide-react', '@mui/material']
-  }
-}
-
-// Then you can keep the ergonomic barrel imports:
-import { Check, X, Menu } from 'lucide-react'
-// Automatically transformed to direct imports at build time
-```
-
-Direct imports (or `optimizePackageImports`) cut cold-boot and build times measurably — see Vercel's writeup below for benchmarks on real apps.
+The numbers above are for unoptimized imports; Vercel's writeup below has benchmarks on real apps.
 
 Libraries commonly affected: `lucide-react`, `@mui/material`, `@mui/icons-material`, `@tabler/icons-react`, `react-icons`, `@headlessui/react`, `@radix-ui/react-*`, `lodash`, `ramda`, `date-fns`, `rxjs`, `react-use`.
 
@@ -99,7 +101,7 @@ function AnimationPlayer({ enabled, setEnabled }: { enabled: boolean; setEnabled
 }
 ```
 
-The `typeof window !== 'undefined'` check keeps the import from running during SSR; the bundler still emits the module as its own client chunk, loaded only when the code runs.
+Effects never run on the server, so the `typeof window !== 'undefined'` check is for the build: Next.js resolves it to `false` in the server build, and the bundler leaves the module out of the server bundle. In the client build the module is its own chunk, loaded only when the code runs.
 
 ---
 
@@ -257,7 +259,7 @@ function FlagsProvider({ children, flags }: Props) {
 }
 ```
 
-The `typeof window !== 'undefined'` check keeps the preload from running during SSR; the bundler still emits each module as its own client chunk.
+Handlers and effects never run on the server; the `typeof window !== 'undefined'` check keeps the module out of the server bundle (Rule 2.2).
 
 Intent preloading is for chunks inside a React app; in the App Router, `<Link>` already
 prefetches routes. Document-to-document navigation in a multi-page site uses Speculation Rules

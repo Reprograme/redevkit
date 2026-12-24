@@ -66,11 +66,15 @@ project-name/
 ## Setup Steps
 
 1. `npm create @quick-start/electron@<version> <project-name> -- --template react-ts`
-2. `cd <project-name> && npm install`
+2. Move it to the project root (`SKILL.md`, Application Root), then `npm install`
 3. Add Tailwind v4: `npm install tailwindcss @tailwindcss/vite`, add `tailwindcss()` to `renderer.plugins`
    in `electron.vite.config.ts`, and start the renderer CSS with `@import "tailwindcss";`
-4. Define IPC types in `src/preload/index.d.ts`
-5. `npm run dev`
+4. Turn the sandbox on (the scaffold writes `sandbox: false`): set `sandbox: true` in
+   `src/main/index.ts` and `preload: { build: { externalizeDeps: false } }` in
+   `electron.vite.config.ts`. A sandboxed preload cannot load npm modules at run time, so they are
+   bundled into it
+5. Define IPC types in `src/preload/index.d.ts`
+6. `npm run dev`
 
 ---
 
@@ -86,7 +90,7 @@ project-name/
 
 ## Best Practices
 
-- `contextIsolation: true` (default v12+), `sandbox: true` (default v20+), `nodeIntegration: false` (default v5+) — never enable Node for remote content
+- `contextIsolation: true` (default v12+), `sandbox: true` (default v20+, but the scaffold turns it off: Setup step 4), `nodeIntegration: false` (default v5+) — never enable Node for remote content
 - Expose a narrow API via `contextBridge.exposeInMainWorld`, never raw `ipcRenderer`
 - Validate IPC `sender` against an allowlist; set a restrictive CSP (`script-src 'self'`)
 - Type-safe IPC: share types from `preload/index.d.ts` into the renderer

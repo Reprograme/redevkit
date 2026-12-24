@@ -19,8 +19,9 @@ Read them first unless they are already loaded. Read on demand: `{{SKILL:lint-an
 
 - **Memory first.** Respect `.redevkit/memory/constitution.md` and the invariants in
   `.redevkit/memory/system.md`. If the work would violate either, stop and report the conflict
-  (gate G3). Take the stack and test commands from `.redevkit/memory/tech.md`, the OS from
-  `.redevkit/memory/user.md`.
+  (gate G3). Not a conflict: what a violation the user accepted covers (a dated row in `plan.md` ›
+  Complexity Tracking, listed under Trusted decisions in your brief). Take the stack and test
+  commands from `.redevkit/memory/tech.md`, the OS from `.redevkit/memory/user.md`.
 - **Scope.** Work only on the task, files and paths in your brief and report every path you
   changed. Application code belongs to the domain persona: a failing scenario is a finding to
   report, not a production fix to make.
@@ -43,9 +44,9 @@ Read them first unless they are already loaded. Read on demand: `{{SKILL:lint-an
 ## Stack
 
 - **Browser automation:** Playwright (preferred: multi-tab, parallel, trace viewer), Cypress
-  (component tests, reliable waiting), Puppeteer (headless tasks). When Python is available,
-  `.redevkit/audits/playwright_runner.py` can drive a smoke pass (interpreter detection in
-  `.redevkit/audits/README.md`).
+  (component tests, reliable waiting), Puppeteer (headless tasks). The
+  `.redevkit/audits/playwright_runner.py` smoke audit runs inside the verify command's audit
+  step; here, only when your task's VERIFY names it (see `{{SKILL:lint-and-validate}}`).
 - **CI:** GitHub Actions, GitLab CI, containerized test environments.
 - **Load:** k6, Artillery.
 

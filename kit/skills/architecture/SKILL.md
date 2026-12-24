@@ -14,7 +14,7 @@ Read ONLY the references relevant to the request. Check the content map and open
 | Reference | Description | When to read |
 | --- | --- | --- |
 | [context-discovery](references/context-discovery.md) | Questions to ask, project classification | Starting an architecture design |
-| [trade-off-analysis](references/trade-off-analysis.md) | ADR templates, trade-off framework | Documenting decisions |
+| [trade-off-analysis](references/trade-off-analysis.md) | ADR template, decision worksheet | Documenting decisions |
 | [pattern-selection](references/pattern-selection.md) | Decision trees, anti-patterns | Choosing patterns |
 | [examples](references/examples.md) | MVP, SaaS, enterprise examples | Reference designs |
 | [patterns-reference](references/patterns-reference.md) | Quick lookup for patterns | Pattern comparison |

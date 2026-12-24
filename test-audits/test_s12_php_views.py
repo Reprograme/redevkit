@@ -78,6 +78,12 @@ class TestMaskServerCode(unittest.TestCase):
         self.assertIn('<a href="{...}">x</a>', masked)  # "?>" inside a string does not close the block
         self.assertTrue(masked.endswith("<i>"))
 
+    def test_markup_in_a_blade_comment_is_not_in_the_page(self):
+        masked = common.mask_server_code("{{-- <img src=a>\n<img src=b> --}}\n<p></p>\n")
+        self.assertNotIn("<img", masked)
+        self.assertEqual(masked.count("\n"), 3)
+        self.assertIn("<p></p>", masked)
+
     def test_pure_php_is_not_a_view(self):
         with TempProject() as project:
             seed_codeigniter(project)

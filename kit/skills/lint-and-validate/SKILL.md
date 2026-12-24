@@ -14,14 +14,23 @@ One rule for tests and audits:
 
 - **During implementation (light verification):** the project's own build, type-check, lint
   and the tests you touched, with the commands from `.redevkit/memory/tech.md`. Not the audit
-  scripts.
-- **Spec tests and whole suite:** `{{CMD:redevkit-test}}` step 3 (the whole suite in
-  `{{CMD:redevkit-verify}}` step 1) (Python found → `.redevkit/audits/test_runner.py`
-  per `.redevkit/audits/README.md`, exit `3` → the `tech.md` test command; no Python → the
-  `tech.md` command).
-- **Audits** (`.redevkit/audits/*.py`): only inside `{{CMD:redevkit-verify}}` step 4, as one
+  scripts, except one that the task's VERIFY names (below).
+- **Test scope:** the spec's tests in `{{CMD:redevkit-test}}` step 3, the whole suite in
+  `{{CMD:redevkit-verify}}` step 1.
+- **Test execution, in both:** Python found → `.redevkit/audits/test_runner.py` per
+  `.redevkit/audits/README.md` (exit `3` → the `tech.md` test command); no Python → the
+  `tech.md` test command.
+- **Audits** (`.redevkit/audits/*.py`): inside `{{CMD:redevkit-verify}}` step 4, as one
   orchestrator run (`checklist.py` or `verify_all.py`); the test command runs only
-  `test_runner.py`.
+  `test_runner.py`. Anywhere else, run a single audit script, never an orchestrator, and only
+  when:
+  - the VERIFY of the task at hand names it (typically a Convergence task that fixes a finding
+    of that audit): judge only the files the task touches. A finding in another file is
+    reported; it neither blocks the task nor gets fixed in it, the verify triages it;
+  - `{{CMD:redevkit-debug}}` reproduces or confirms a bug that this audit reported;
+  - it is a scan of `{{SKILL:vulnerability-scanner}}` › Automated Scans in a case that section
+    allows (a security review the user asked for, the post-quantum inventory);
+  - it is a read-only check of the `{{CMD:redevkit-deploy}}` pre-flight (step 2).
 
 ## Procedures by Ecosystem
 
@@ -30,9 +39,16 @@ commands recorded in `.redevkit/memory/tech.md`. The commands below are the usua
 
 ### Node.js / TypeScript
 
-1. **Lint/Fix:** `npm run lint` or `npx eslint "path" --fix`
-2. **Types:** `npx tsc --noEmit`
+1. **Lint/Fix:** `npm run lint` or `npx --no-install eslint "path" --fix`
+2. **Types:** `npx --no-install tsc --noEmit`
 3. **Security:** `npm audit --audit-level=high`
+
+Run a Node tool only when the project has it (`node_modules/.bin/<tool>`, its own or a parent
+folder's), and always with `--no-install`: without a terminal, plain `npx` downloads a missing
+package without asking (`tsc` on npm is not the TypeScript compiler), and `--no-install` still runs
+a stray copy from the npx cache. A tool that the project declares but has not installed: install the
+project's dependencies per `tech.md` first. A tool that it does not declare is
+`SKIPPED (<tool> not installed)`: never install one for a check.
 
 ### Python
 
@@ -43,7 +59,7 @@ commands recorded in `.redevkit/memory/tech.md`. The commands below are the usua
 ## The Quality Loop
 
 1. **Write/Edit code**
-2. **Run the checks:** for example `npm run lint && npx tsc --noEmit`
+2. **Run the checks:** for example `npm run lint && npx --no-install tsc --noEmit`
 3. **Analyze the report:** errors first, then warnings
 4. **Fix and repeat:** code with failing checks is not done
 
@@ -52,12 +68,18 @@ commands recorded in `.redevkit/memory/tech.md`. The commands below are the usua
 - If `lint` fails: fix the style or syntax issues immediately.
 - If `tsc` fails: correct type mismatches before proceeding.
 - If no tool is configured: check the project root for `.eslintrc`/`eslint.config.*`,
-  `tsconfig.json`, `pyproject.toml` and suggest adding one. Do not report "lint passed" when no
-  linter ran.
+  `tsconfig.json`, `pyproject.toml` and suggest adding one. That check is
+  `SKIPPED (not configured)`, named in the report, and does not block done. Do not report "lint
+  passed" when no linter ran.
+- If `npm audit` or `bandit` reports a problem that the change did not introduce: report it; it
+  neither blocks done nor gets fixed here.
 
-**Strict rule:** no code is reported as "done" without passing these checks, with evidence.
+**Strict rule:** no code is reported as "done" while a check that the project has fails or was not
+run, and every check that ran is reported with evidence.
 
-## Audits (verify command only)
+## Audits
+
+When they run: § When Checks Run.
 
 | Audit | Purpose |
 | --- | --- |

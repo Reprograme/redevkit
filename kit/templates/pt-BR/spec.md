@@ -1,6 +1,7 @@
 ---
 type: spec
 feature: "[###-nome-da-feature]"
+mode: full
 status: draft
 created: "[DATA]"
 updated: "[DATA]"
@@ -10,9 +11,7 @@ updated: "[DATA]"
 
 **Diretório da feature**: `specs/[###-nome-da-feature]/`
 
-**Branch**: `[###-nome-da-feature]` (opcional; remova esta linha quando nenhuma branch for criada)
-
-**Status**: Rascunho
+**Branch**: `[###-nome-da-feature]` (opcional; só a oferta de branch escreve esta linha, depois de criar a branch)
 
 **Entrada**: descrição do usuário: "[DESCRIÇÃO DA FEATURE COMO O USUÁRIO ESCREVEU]"
 

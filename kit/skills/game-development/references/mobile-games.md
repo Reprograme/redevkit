@@ -31,7 +31,7 @@
 
 ### Best Practices
 
-- Minimum touch target: 44x44 points
+- Minimum touch target: 44 pt (iOS) / 48 dp (Android)
 - Visual feedback on touch
 - Avoid precise timing requirements
 - Support both portrait and landscape
@@ -59,21 +59,27 @@
 
 ## 4. App Store Requirements
 
+The stores raise these every year: confirm the current value on the page named in each row
+before a release.
+
 ### iOS (App Store)
 
 | Requirement | Note |
 |-------------|------|
+| Build SDK | The minimum in Apple's "Upcoming Requirements" (iOS 26 SDK since 2026-04-28) |
 | Privacy labels | Required |
-| Account deletion | If account creation exists |
-| Screenshots | For all device sizes |
+| Account deletion | In the app, if account creation exists |
+| Screenshots | Only the required iPhone size, plus iPad 13" if the game supports iPad; smaller sizes are scaled (App Store Connect "Screenshot specifications") |
 
 ### Android (Google Play)
 
 | Requirement | Note |
 |-------------|------|
-| Target API | Current year's SDK |
+| Target API | The level in Play's "Target API level requirements" (API 36 for new apps and updates since 2026-08-31) |
+| 16 KB page size | Required for native code, so for most game engines, with target API 35+ (Play blocks updates without it from 2027-02-01): update the engine and every native plugin |
 | 64-bit | Required |
 | App bundles (AAB) | Required for new apps |
+| Account deletion | If account creation exists: a path in the app and a web link |
 
 ---
 

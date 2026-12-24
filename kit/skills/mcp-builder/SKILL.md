@@ -174,6 +174,6 @@ official MCP Inspector is useful for manual checks; it does not replace automate
 - [ ] Tool names, schemas, `outputSchema` and error semantics follow the spec.
 - [ ] Network `$ref` resolution is off by default and validation is bounded.
 - [ ] Annotations are not trusted for authorization; consent happens outside prompts.
-- [ ] Secrets come from the environment; nothing sensitive in config, logs or errors.
+- [ ] Secrets come from the environment or a secret manager; nothing sensitive in config, logs or errors.
 - [ ] No new design depends on roots, sampling, logging or HTTP+SSE.
 - [ ] Contract, security, extension and cross-version tests pass (show the run).

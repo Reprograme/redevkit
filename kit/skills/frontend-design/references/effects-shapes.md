@@ -1,7 +1,8 @@
 # Frontend Design: Effects and Shapes
 
 > Part of the `frontend-design` skill. Read it when you add gradients, patterns, blends, masks,
-> cutouts, shaped borders, textures, teaser fades or overflow clipping.
+> cutouts, shaped borders, textures, teaser fades or overflow clipping. "Section N" refers to
+> the section map in the skill's `SKILL.md`.
 >
 > _Adapted from [Modern Web Guidance](https://github.com/GoogleChrome/modern-web-guidance)
 > 1.0.3 by GoogleChrome, licensed under
@@ -26,16 +27,12 @@ attributes, SSR guards, polyfills).
 - Name the interpolation space: `in oklab` by default; `in oklch` only between two distinct
   saturated hues (it can leave the gamut); never for neutrals or alpha fades; `in srgb` only with
   a reason. Mixing rules: [color-theming](color-theming.md).
-- Gradient interpolation spaces are Newly available: use a variable that stays empty where
-  unsupported, always after a non-empty preamble (`to bottom`; without one, the empty value
-  leaves a leading comma, a syntax error). `color-mix()` needs no guard.
+- Gradient interpolation spaces are Widely available: write them inline. Only when `tech.md`
+  targets older browsers, declare the gradient without the space and repeat it with the space
+  inside `@supports (background: linear-gradient(in oklab, red, blue))`.
 
 ```css
-:root { --in-oklab: ; }
-@supports (background: linear-gradient(in oklab, red, blue)) {
-  :root { --in-oklab: in oklab; }
-}
-.hero { background: linear-gradient(to bottom var(--in-oklab), var(--accent), var(--surface)); }
+.hero { background: linear-gradient(to bottom in oklab, var(--accent), var(--surface)); }
 ```
 
 - Patterns: gradients with hard stops beat images (they read tokens); a stop at `0` snaps to the
@@ -90,12 +87,14 @@ Shaped decorations around text, beyond the native `text-decoration` of
   fully drawn).
 - Outlines around text: `corner-shape` (Limited) with `border-radius` for beveled or notched
   corners (falls back to round; the Shape Consistency Lock of Section 4.4 holds). A gradient
-  ring with `background-clip: border-area` (Limited, no Firefox) goes inside `@supports`, over a
+  ring with `background-clip: border-area` (Newly available) goes inside `@supports`, over a
   fallback with a transparent border and two layers: `linear-gradient(var(--surface) 0 100%)` on
   `padding-box` on top of the gradient on `border-box`.
 - A meaningful `border-shape` (tag, arrow) needs a `clip-path` polygon fallback: an `evenodd`
   ring on a pseudo-element, or the polygon on the element for a filled shape. A `clip-path` on
-  the focusable element also clips its focus ring and `box-shadow`: show focus with color.
+  the focusable element also clips its focus ring and `box-shadow`: draw the ring on an unclipped
+  parent (`.wrap:has(> :focus-visible) { outline: 2px solid var(--focus); }`) or inside the shape
+  (a negative `outline-offset`). A color change alone disappears in forced colors.
 
 ## Teaser Fade
 

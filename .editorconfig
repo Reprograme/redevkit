@@ -13,3 +13,7 @@ indent_size = 4
 
 [*.md]
 trim_trailing_whitespace = false
+
+# Fixture that must keep CRLF line endings (see .gitattributes)
+[test/fixtures/kit/commands/redevkit-demo/SKILL.md]
+end_of_line = crlf

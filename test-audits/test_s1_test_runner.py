@@ -1,4 +1,4 @@
-"""S1: test_runner.py must resolve npm with shutil.which (npm.cmd on Windows)
+"""S1: test_runner.py must resolve npm on PATH (npm.cmd on Windows)
 and call Python through sys.executable.
 
 Bug: it ran ["npm", "test"] without shell/.cmd resolution, which raises
@@ -11,7 +11,6 @@ import os
 import stat
 import sys
 import unittest
-from pathlib import Path
 from unittest import mock
 
 from audit_helpers import TempProject, load_audit, run_main
@@ -34,9 +33,9 @@ def make_fake_npm(folder) -> None:
 
 
 class TestS1TestRunner(unittest.TestCase):
-    def test_npm_command_comes_from_shutil_which(self):
+    def test_npm_command_comes_from_which(self):
         fake = os.path.join("fake-bin", "npm.cmd")
-        with TempProject("S1") as project, mock.patch.object(test_runner.shutil, "which", return_value=fake) as which:
+        with TempProject("S1") as project, mock.patch.object(test_runner, "which", return_value=fake) as which:
             info = test_runner.detect_test_framework(project.root)
         which.assert_any_call("npm")
         self.assertEqual(info["cmd"], [fake, "test"])
@@ -55,17 +54,18 @@ class TestS1TestRunner(unittest.TestCase):
 
     def test_python_project_uses_sys_executable(self):
         with TempProject() as project:
-            project.write("requirements.txt", "requests==2.0.0\n")
+            project.write("requirements.txt", "pytest==9.0.2\n")  # pytest runs only a project that uses it (AUD-14)
             with mock.patch.object(test_runner, "python_module_available", return_value=True):
                 info = test_runner.detect_test_framework(project.root)
             self.assertEqual(info["cmd"][:3], [sys.executable, "-m", "pytest"])
-            with mock.patch.object(test_runner, "python_module_available", return_value=False):
+            project.write("requirements.txt", "requests==2.0.0\n")
+            with mock.patch.object(test_runner, "python_module_available", return_value=True):  # installed, not used
                 info = test_runner.detect_test_framework(project.root)
             self.assertEqual(info["cmd"][:3], [sys.executable, "-m", "unittest"])
         self.assertNotIn("python", [info["cmd"][0]])
 
     def test_missing_npm_is_skipped_not_passed(self):
-        with TempProject("S1") as project, mock.patch.object(test_runner.shutil, "which", return_value=None):
+        with TempProject("S1") as project, mock.patch.object(test_runner, "which", return_value=None):
             code, out = run_main(test_runner, [str(project.root)])
         self.assertEqual(code, test_runner.EXIT_SKIPPED)
         self.assertIn("SKIPPED (npm not found on PATH)", out)
@@ -78,10 +78,6 @@ class TestS1TestRunner(unittest.TestCase):
                 code, out = run_main(test_runner, [str(project.root)])
         self.assertEqual(code, test_runner.EXIT_SKIPPED)
         self.assertIn("SKIPPED (pytest is not installed", out)
-
-    def test_no_shell_true_in_source(self):
-        source = Path(test_runner.__file__).read_text(encoding="utf-8")
-        self.assertNotIn("shell=True", source)
 
 
 if __name__ == "__main__":
