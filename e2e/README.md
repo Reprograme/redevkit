@@ -219,6 +219,4 @@ conta.
 
 O resultado de cada run fica em `result.md`/`result.json`; o resumo consolidado, montado pelo
 [summarize.mjs](summarize.mjs), está em [RESULTS.md](RESULTS.md). O resumo pode juntar rodadas e
-versões do kit diferentes: cada linha traz a rodada, a versão do kit e a data do run. Um `RESULTS.md`
-gerado antes da 1.5.3, como o de 2026-12-14, não tem essas três colunas: elas entram na próxima
-execução do `summarize.mjs`.
+versões do kit diferentes: cada linha traz a rodada, a versão do kit e a data do run.

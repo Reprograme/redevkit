@@ -22,7 +22,7 @@ failed, PASS, FAIL, SKIPPED, clean, dirty.
 | Commit (HEAD) | `[SHA]` or `n/a (not a git repository)` |
 | Branch | `[BRANCH]` |
 | Working tree | clean / dirty |
-| Changed files | [none, or the `git status --porcelain` list] |
+| Changed files | [none, or the `git status --porcelain --untracked-files=normal` list] |
 | Tree fingerprint | `sha256:[HASH]` or `n/a (no Python interpreter)` |
 
 <!--

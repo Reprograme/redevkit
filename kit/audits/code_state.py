@@ -78,7 +78,7 @@ from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from audit_common import PathFilter, which  # noqa: E402
+from audit_common import PathFilter, git_env, which  # noqa: E402
 
 EXIT_SAME, EXIT_DIFFERENT, EXIT_USAGE = 0, 1, 2
 GIT_TIMEOUT = 60
@@ -117,8 +117,7 @@ def _git(project: Path, *args: str) -> Optional[bytes]:
         proc = subprocess.run(
             [git, "-c", "core.quotepath=off", *args],
             cwd=str(project),
-            # git status would otherwise refresh .git/index and take its lock (git before 2.15 ignores the variable)
-            env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"},
+            env=git_env(),
             stdin=subprocess.DEVNULL,
             capture_output=True,
             timeout=GIT_TIMEOUT,

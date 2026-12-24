@@ -36,7 +36,7 @@ classes de falha product-defect, not-implemented, test-defect, environment, base
 | Commit (HEAD) | `[SHA]` ou `n/a (não é um repositório git)` |
 | Branch | `[BRANCH]` |
 | Árvore de trabalho | clean / dirty |
-| Arquivos alterados | [nenhum, ou a lista do `git status --porcelain`] |
+| Arquivos alterados | [nenhum, ou a lista do `git status --porcelain --untracked-files=normal`] |
 | Tree fingerprint | `sha256:[HASH]` ou `n/a (no Python interpreter)` |
 
 <!--

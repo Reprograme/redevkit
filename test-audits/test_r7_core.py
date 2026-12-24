@@ -129,7 +129,7 @@ class Aud02ProjectReferences(unittest.TestCase):
             self.solution(project, "UNBUILT\n")
             lint_code, lint_out = run_main(lint, [str(project.root)])
             type_code, type_out = run_main(types, [str(project.root)])
-        self.assertEqual((lint_code, type_code), (0, 0), lint_out)  # lib/ was checked
+        self.assertEqual((lint_code, type_code), (3, 3), lint_out)  # lib/ was checked, but a real error may hide (NV-AUD-1)
         for out in (lint_out, type_out):
             self.assertIn("SKIPPED (tsc for tsconfig.app.json: not checked", out)
 

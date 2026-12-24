@@ -155,8 +155,9 @@ Domain checklists are informational: they never block implementation.
 ### 8. Plan approval (G2)
 
 Present: feature summary, stack and Project Type, Constitution Check result, design deltas,
-task count per phase, analysis result, assumptions taken. Ask for approval (approve, or
-request changes). On approval, set `active.md` › Active feature to phase `plan approved` and
+task count per phase, analysis result, assumptions taken. Ask for approval (approve,
+request changes or, for a change that waits, discard it: `{{SKILL:redevkit-specify}}` › Approval).
+On approval, set `active.md` › Active feature to phase `plan approved` and
 `- Plan approved: YYYY-MM-DD` (the label stays in English in every language), and
 `status: approved` in the front matter of `spec.md` and `plan.md`, removing `pending` when the spec
 has it (present what waited, too: a clarification, an enhancement). Later phases change the phase line but

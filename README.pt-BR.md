@@ -397,7 +397,8 @@ tinha alterado e sai com 1. Se algum arquivo não puder ser reposto, a mensagem 
 comando que o recupera. Se o próprio processo for morto, rode `redevkit rollback`: ele desfaz a
 operação interrompida (o `--list` a mostra como `pending`), mesmo depois de você repetir o
 comando; um `rollback` interrompido só precisa ser rodado de novo. Um comando morto enquanto ainda
-fazia o backup não tinha alterado nada (o `--list` mostra `preparing`): o `rollback` avisa e diz
+fazia o backup não tinha alterado nada (o `--list` mostra `preparing`, ou `unreadable` quando o registro do backup
+está danificado): o `rollback` avisa e diz
 qual backup desfaz a operação anterior. Uma execução interrompida sem
 backup (`--no-backup`, ou um primeiro `init` que não alterou nenhum arquivo seu) não tem o que
 restaurar: repita o comando.
@@ -420,9 +421,10 @@ sem alterar nada; uma trava órfã (processo encerrado, ou sem atividade há 5 m
 `--dry-run`, `status` e `doctor` não usam a trava. O campo `targets` do manifesto precisa
 listar `claude` e/ou `codex`. Com o bloco REDEVKIT do `AGENTS.md` malformado, o `uninstall`
 (inclusive em `--dry-run`) para antes de remover qualquer arquivo. O `init`, o `update`, o
-`target` e o `uninstall` também param, sem alterar nada, quando o `AGENTS.md`, o `CLAUDE.md`, o
-`.claude/settings.json` ou o `.codex/config.toml` não está em UTF-8 (Windows-1252 ou UTF-16, por
-exemplo): converta o arquivo e repita o comando.
+`target` e o `uninstall` também param, sem alterar nada, quando precisariam gravar o `AGENTS.md`, o
+`CLAUDE.md`, o `.claude/settings.json` ou o `.codex/config.toml` e o arquivo não está em UTF-8
+(Windows-1252 ou UTF-16, por exemplo): converta-o e repita o comando. Um arquivo que eles não
+precisam gravar só gera um aviso.
 
 ## Solução de problemas
 

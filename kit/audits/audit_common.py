@@ -101,10 +101,20 @@ PACKAGE_MANIFESTS: Tuple[str, ...] = (
 )
 ASSET_DIRS = frozenset({"public", "static", "assets", "wwwroot"})  # served files: public/vendor, wwwroot/lib/x/dist
 OUTPUT_INDEXES: Tuple[str, ...] = ("autoload.php", "modules.txt",  # Composer and Go vendor folders
-                                   "lcov.info", "lcov-report", "coverage-final.json")
+                                   # Coverage reports; block-navigation.js is in every Istanbul HTML report
+                                   "lcov.info", "lcov-report", "coverage-final.json", "coverage-summary.json",
+                                   "clover.xml", "cobertura-coverage.xml", "block-navigation.js",
+                                   # Sphinx: the HTML folder itself, or the build folder above it
+                                   "objects.inv", "searchindex.js", "html/objects.inv", "doctrees")
 # Installed dependencies: no .gitignore rule brings them back (.redevkit/audit-ignore can).
 THIRD_PARTY_DIRS = frozenset({"node_modules", ".git", ".venv", "venv", "site-packages"})
 GIT_TIMEOUT = 60
+# What a git hook sets for its own repository (see ``git rev-parse --local-env-vars``): with it, git would take the
+# current folder as the top of the working tree. The configuration (GIT_CONFIG_*, a safe.directory) stays.
+GIT_REPOSITORY_VARIABLES = frozenset({
+    "GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE",
+})
 USER_IGNORE_FILE = ".redevkit/audit-ignore"
 SERVER_TEMPLATE_SUFFIXES = frozenset({".php", ".phtml"})
 SERVER_CODE_MARKER = "{...}"
@@ -148,7 +158,8 @@ _POSIX_CLASS = re.compile(r"\[:([a-z]*):\]")
 def _class_to_regex(pattern: str, start: int) -> Tuple[Optional[str], int]:
     """Translate a ``[...]`` class starting at ``start``; (None, start) if unterminated.
 
-    An unknown POSIX class raises ``re.error``: git matches nothing with such a pattern.
+    A backslash makes the next character literal, as in git. An unknown POSIX class raises
+    ``re.error``: git matches nothing with such a pattern.
     """
     i = start + 1
     negate = False
@@ -166,7 +177,10 @@ def _class_to_regex(pattern: str, start: int) -> Tuple[Optional[str], int]:
             body += _POSIX_CLASSES[posix.group(1)]
             i = posix.end()
             continue
-        body += "\\" + pattern[i] if pattern[i] in "\\^[]" else pattern[i]
+        escaped = pattern[i] == "\\"
+        i += escaped
+        if i < len(pattern):  # an unescaped "-" is a range
+            body += "\\" + pattern[i] if pattern[i] in "\\^[]" or (escaped and pattern[i] == "-") else pattern[i]
         i += 1
     if i >= len(pattern):
         return None, start
@@ -275,6 +289,13 @@ def default_patterns(extra_dirs: Iterable[str] = ()) -> List[str]:
     return [f"{name}/" for name in dirs] + list(DEFAULT_EXCLUDED_FILES)
 
 
+def git_env() -> Dict[str, str]:
+    """The environment of a read-only git command that finds the repository from its working folder."""
+    env = {name: value for name, value in os.environ.items() if name.upper() not in GIT_REPOSITORY_VARIABLES}
+    # git status would otherwise refresh .git/index and take its lock (git before 2.15 ignores the variable)
+    return {**env, "GIT_OPTIONAL_LOCKS": "0"}
+
+
 def _tracked_files(root: Path) -> Optional[List[str]]:
     """Paths (posix, relative to ``root``) that git tracks below ``root``, submodules included; None when git
     is missing or fails, or outside a repository."""
@@ -286,7 +307,7 @@ def _tracked_files(root: Path) -> Optional[List[str]]:
             # fsmonitor off: reading the index must not start a program that the audited repository configures.
             proc = subprocess.run(
                 [git, "-c", "core.fsmonitor=false", "ls-files", "-z", "--cached", *options], cwd=str(root),
-                env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"}, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                env=git_env(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL, timeout=GIT_TIMEOUT, check=False,
             )
         except (OSError, subprocess.TimeoutExpired):

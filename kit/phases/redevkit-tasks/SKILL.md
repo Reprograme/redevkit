@@ -90,7 +90,8 @@ tasks: they are the record of the work. A kept blocked task is never renumbered;
 decides what replaces it, as [task-format](references/task-format.md) says. What is kept stays
 under its phase heading, and new tasks continue from the highest `T` number the file had. A
 `## Phase N: Convergence` heading (`## Fase N: Convergência` in pt-BR) always stays, even with no
-task left under it: `{{SKILL:redevkit-converge}}` counts the rounds by it.
+task left under it: `{{SKILL:redevkit-converge}}` counts the rounds by it. The tasks under it that
+cite or carry work of another feature always stay too: this plan does not replace them.
 
 {{ASK}}
 

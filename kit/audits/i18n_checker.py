@@ -318,7 +318,9 @@ def check_locale_completeness(locale_files: list[Path], root: Path) -> dict[str,
     languages = sorted(locales)
     if len(languages) >= 2:
         english = [lang for lang in languages if lang.lower().split("-")[0].split("_")[0] == "en"]
-        base = english[0] if english else max(languages, key=lambda lang: sum(len(k) for k in locales[lang].values()))
+        # ``en`` itself, else the English variant (or, without English, the language) with the most keys
+        base = next((lang for lang in english if lang.lower() == "en"), None) or max(
+            english or languages, key=lambda lang: sum(len(keys) for keys in locales[lang].values()))
         namespaces = set().union(*(set(locales[lang]) for lang in languages))
         parents = {lang: parent_locales(lang, languages) for lang in languages}
         inherited: Dict[str, int] = {}
@@ -334,7 +336,9 @@ def check_locale_completeness(locale_files: list[Path], root: Path) -> dict[str,
                 missing = [key for key in missing if key not in fallback]
                 extra = sorted(key for key in keys - base_keys if not is_own_plural(key, language, base_keys))
                 if missing:
-                    issues.append({"severity": "high", "file": f"{namespace} [{language}]", "issue": f"Missing {len(missing)} key(s) present in {base}: {', '.join(missing[:8])}"})
+                    # a variant of the base's own language (en-GB next to a base en-US) shows the base text: no blocker
+                    severity = "medium" if language in english and base in english else "high"
+                    issues.append({"severity": severity, "file": f"{namespace} [{language}]", "issue": f"Missing {len(missing)} key(s) present in {base}: {', '.join(missing[:8])}"})
                 if extra:
                     issues.append({"severity": "medium", "file": f"{namespace} [{language}]", "issue": f"Has {len(extra)} extra key(s) not in {base}"})
         notes += [f"{language}: {count} key(s) fall back to {' or '.join(parents[language])} (they are missing in a library "

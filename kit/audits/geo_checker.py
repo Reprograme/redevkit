@@ -11,7 +11,8 @@ PURPOSE:
 WHAT IT CHECKS:
     - HTML files (actual web pages). Not the template of a component (a fragment such as
       ``button.component.html``, or ``button.html`` next to ``button.ts``), nor the shell
-      of an app that JavaScript fills (``<div id="root"></div>``): the output names it
+      of an app that JavaScript fills (``<div id="root"></div>``, empty or with a logo or a
+      "Loading..." in it): the output names it
     - JSX/TSX files (React page components)
     - NOT markdown files (those are developer docs, not public content)
 
@@ -43,7 +44,7 @@ if str(Path(__file__).resolve().parent) not in sys.path:
 from audit_common import (  # noqa: E402
     PathFilter, add_exclusion_arguments, is_server_template_suffix, path_filter_from_args, read_markup_source, read_text,
 )
-from accessibility_checker import strip_comments  # noqa: E402
+from accessibility_checker import MARKUP_SUFFIXES, strip_comments  # noqa: E402
 from seo_checker import _php_as_expressions, h1_shown_together  # noqa: E402
 
 EXIT_PASS, EXIT_FAIL, EXIT_USAGE, EXIT_SKIPPED = 0, 1, 2, 3
@@ -70,7 +71,9 @@ PAGE_SUFFIXES = {".html", ".htm", ".jsx", ".tsx", ".php", ".phtml"}
 TEXT_IMPORT_SUFFIXES = {".tsx", ".ts", ".jsx", ".js", ".mdx", ".md"}  # imports read as page content
 ARTICLE_SEGMENTS = {"blog", "blogs", "article", "articles", "post", "posts", "news"}
 # Below one of the above, these hold lists of articles, not an article: ``blog/category/[slug]``, ``blog/page/2``.
-LISTING_SEGMENTS = {"page", "index", "category", "categories", "tag", "tags", "archive", "archives"}
+LISTING_SEGMENTS = {
+    "page", "index", "category", "categories", "tag", "tags", "archive", "archives", "author", "authors", "search",
+}
 _H1 = re.compile(r"<h1(?![\w-])", re.IGNORECASE)
 _IMPORT = re.compile(r"\b(?:from|import)\s*\(?\s*[\"']([^\"'\n]+)[\"']")  # also ``import("./hero")``
 _MARKDOWN_COMMENT = re.compile(r"<!--.*?-->|\{/\*.*?\*/\}", re.DOTALL)
@@ -143,12 +146,32 @@ _DOCUMENT = re.compile(r"<!doctype\s+html|<(?:html|body)(?![\w-])", re.IGNORECAS
 _BODY = re.compile(r"<body(?![\w-])[^<>]*>", re.IGNORECASE)
 _NOT_CONTENT = re.compile(r"<(script|noscript|style|template)\b[^<>]*>.*?</\1\s*>|%sveltekit\.[\w.]+%", re.IGNORECASE | re.DOTALL)
 _EMPTY_ELEMENT = re.compile(r"<([a-z][\w-]*)\b[^<>]*>\s*</\1\s*>", re.IGNORECASE)
+# The container that JavaScript fills, when the body holds nothing else. The Angular CLI adds the <script> of <app-root>.
+_APP_ROOT = re.compile(
+    r"\s*<(?:(?P<angular>app-root)\b[^<>]*|(?P<tag>div|main)\b[^<>]*?\bid\s*=\s*[\"']?(?:root|app|__next|__nuxt)(?![\w-])[^<>]*)>"
+    r"(?P<inside>.*)</(?:app-root|div|main)\s*>\s*", re.IGNORECASE | re.DOTALL)
+_PAGE_ELEMENT = re.compile(r"<(?:h[1-6]|a|article|section|form|table)(?![\w-])", re.IGNORECASE)
+_LOADING_TEXT = re.compile(
+    r"loading|please wait|starting|initiali[sz]ing|carregando|aguarde|iniciando|cargando|espere|chargement|patientez|wird geladen|l[äa]dt"
+    r"|caricamento|(?:\.\.\.|…)\s*\Z", re.IGNORECASE)
+MAX_LOADING_WORDS = 10
+
+
+def _is_loading_screen(body: str, content: str) -> bool:
+    """True when the body is one app root with only a logo or a short "Loading..." in it."""
+    root = _APP_ROOT.fullmatch(body)
+    if root is None or not (root.group("angular") or "<script" in content.lower()):
+        return False
+    inside = root.group("inside")
+    words = re.sub(r"<title\b[^<]*</title\s*>|<[^<>]*>", " ", inside, flags=re.IGNORECASE).split()  # <title>: of the svg
+    return not _PAGE_ELEMENT.search(inside) and (
+        not words or (len(words) <= MAX_LOADING_WORDS and _LOADING_TEXT.search(" ".join(words)) is not None))
 
 
 def _html_kind(file_path: Path) -> str:
     """``page``, ``template`` (of a component) or ``shell`` (a document whose content JavaScript writes)."""
     try:
-        content = strip_comments(read_text(file_path))
+        content = strip_comments(read_text(file_path), markup=True)
     except OSError:
         return "page"  # check_page reports it
     if not _DOCUMENT.search(content):
@@ -163,7 +186,9 @@ def _html_kind(file_path: Path) -> str:
         containers += count
         if not count:
             break
-    return "shell" if not rest.strip() and (containers or "<script" in content.lower()) else "page"
+    if not rest.strip():
+        return "shell" if containers or "<script" in content.lower() else "page"
+    return "shell" if _is_loading_screen(rest, content) else "page"
 
 
 def _scan(project_path: Path, path_filter: Optional[PathFilter] = None) -> Tuple[List[Path], List[Path]]:
@@ -244,10 +269,10 @@ def _read_route_content(file_path: Path, root: Optional[Path] = None) -> Tuple[L
     instead of the page, not with it.
     """
     if is_server_template_suffix(file_path):
-        return [strip_comments(read_markup_source(file_path) or "")], ""
+        return [strip_comments(read_markup_source(file_path) or "", markup=True)], ""
     file_path = file_path.resolve()
     root = root.resolve() if root else file_path.parent
-    content = strip_comments(file_path.read_text(encoding="utf-8", errors="ignore"))
+    content = strip_comments(file_path.read_text(encoding="utf-8", errors="ignore"), markup=file_path.suffix.lower() in MARKUP_SUFFIXES)
     extensions = ("", ".tsx", ".ts", ".jsx", ".js", ".mdx", ".md")
     seen = {file_path}
     resolved_imports = []
@@ -324,7 +349,7 @@ def check_page(file_path: Path, project_path: Path | None = None) -> dict:
     h1_count = len(_H1.findall(prose)) + len(re.findall(r"^#[ \t]+\S", prose, re.M))
     h2_count = len(re.findall(r"<h2\b", prose, re.I)) + len(re.findall(r"^##[ \t]+\S", prose, re.M))
     # The branches of a PHP view are read in the source with its code; the modules are shown together.
-    readable = [strip_comments(_php_as_expressions(read_text(file_path)))] if is_server_template_suffix(file_path) else modules
+    readable = [strip_comments(_php_as_expressions(read_text(file_path)), markup=True)] if is_server_template_suffix(file_path) else modules
     h1_count += sum(h1_shown_together(_without_quoted_code(source)) for source in readable)
     h2_count += sum(len(re.findall(r"<h2\b", _without_quoted_code(source), re.I)) for source in modules)
     required_total = 1 if is_root_landing else 2

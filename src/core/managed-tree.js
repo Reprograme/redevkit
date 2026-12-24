@@ -241,7 +241,6 @@ export const createBackup = ({
     if (err.code === "EEXIST") throw new Error(`Backup id already in use: ${runId}`);
     throw err;
   }
-  for (const root of [BACKUP_ROOT, CONFLICT_ROOT]) ignoreDir(projectDir, root);
   const meta = { schemaVersion: 1, createdAt: new Date().toISOString(), reason, version, files: existing.sort(), managedFiles: manifestFiles };
   if (recordAbsent) meta.absent = safe.filter((rel) => state.get(rel) === undefined).sort();
   if (Array.isArray(adopted) && adopted.length) meta.adopted = [...new Set(adopted)].filter((rel) => isSafeRelative(rel)).sort();
@@ -254,7 +253,8 @@ export const createBackup = ({
   if (Array.isArray(missingBefore)) meta.missingBefore = [...new Set(missingBefore)].sort();
   if (Array.isArray(restored)) meta.restored = restored;
   const writeMeta = (data) => writeInside(projectDir, `${backupRel}/${BACKUP_META}`, `${JSON.stringify(data, null, 2)}\n`);
-  writeMeta({ ...meta, status: "preparing" });
+  writeMeta({ ...meta, status: "preparing" }); // first of all: see cutBeforeMeta for a process that dies before it
+  for (const root of [BACKUP_ROOT, CONFLICT_ROOT]) ignoreDir(projectDir, root);
   for (const rel of existing) {
     // The copy keeps the original's mode (POSIX). Node cannot copy a Windows access list: there the
     // copy gets the one inherited from the backups directory.
@@ -338,12 +338,24 @@ export const listBackups = (projectDir) => {
     try {
       meta = JSON.parse(readText(metaPath));
     } catch {
-      continue; // not a REDEVKIT backup
+      // missing or damaged: see cutBeforeMeta
     }
-    if (!isPlainObject(meta)) continue;
+    if (!isPlainObject(meta)) meta = cutBeforeMeta(e.name, exists(metaPath) || fs.readdirSync(path.join(root, e.name)).some((f) => !(f.startsWith(`.${BACKUP_META}.`) && f.endsWith(".tmp"))));
+    if (!meta) continue; // not a REDEVKIT backup
     out.push({ id: e.name, path: path.join(root, e.name), createdAt: meta.createdAt ?? "", reason: meta.reason ?? "", meta });
   }
   return out.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
+};
+
+/**
+ * What is known of a backup directory without metadata, or null when its name is not a run id: its
+ * process died right after creating it (or, up to 1.5.2, while copying the files), so, like any backup
+ * cut short ("preparing"), its operation had changed nothing. The state it started from is unknown.
+ * `damaged`: it holds something, so its metadata may have been lost later, and its operation may have finished.
+ */
+const cutBeforeMeta = (name, damaged) => {
+  const m = /^(pre-rollback-)?(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)-(\d{3})(?:-[0-9a-z]{9,})?$/.exec(name);
+  return m && { createdAt: `${m[2]}-${m[3]}-${m[4]}T${m[5]}:${m[6]}:${m[7]}.${m[8]}Z`, reason: m[1] ? "pre-rollback" : "?", status: "preparing", noMeta: true, damaged };
 };
 
 const isPreRollback = (b) => b.id.startsWith(PRE_ROLLBACK);
@@ -413,8 +425,10 @@ const leaves = (b, id) => ["done", "unsure"].includes(b.status) && backupLink(b)
  * that it was cut short. When an unrecorded operation came next (one with --no-backup) neither shows:
  * "unsure", and planRollback does not guess.
  */
-export const readHistory = (projectDir, state, backups = listBackups(projectDir)) => {
+export const readHistory = (projectDir, state, all = listBackups(projectDir)) => {
   const current = state?.known ? state.runId : undefined;
+  for (const b of all) if (b.meta.noMeta) b.status = "preparing";
+  const backups = all.filter((b) => !b.meta.noMeta); // the others say nothing about the state between two operations
   for (let i = backups.length - 1; i >= 0; i -= 1) {
     const b = backups[i];
     const { previous, result } = backupLink(b);
@@ -433,7 +447,7 @@ export const readHistory = (projectDir, state, backups = listBackups(projectDir)
   }
   const last = backups.find((b) => b.status !== "preparing");
   if (last && isPreRollback(last) && !last.meta.status && last.status === "done" && leftUnrestored(projectDir, last, backups)) last.status = "unsure";
-  return backups;
+  return all;
 };
 
 /** The backups that a rollback made up to 1.5.2 restored, from the state it left and the one it reached. */
@@ -556,11 +570,15 @@ export const checkBackup = (b, { onlyCliPaths = false } = {}) => {
  * - With an unreadable manifest the chain cannot be checked: only the most recent backup is allowed.
  * - A backup cut short while it was made ("preparing") undoes nothing: its command had changed nothing.
  *   With no --backup it stops the rollback, which would otherwise undo the operation before that one.
+ *   One without readable metadata counts as the last operation unless the current state has a later run id.
  */
 export const planRollback = ({ projectDir, backupId = null, state = undefined, backups: all = listBackups(projectDir) }) => {
   readHistory(projectDir, state, all);
   const backups = all.filter((b) => b.status !== "preparing");
-  const preparing = (b, older = null) => new BackupError("rollbackPreparing", { id: b.id, older }, `Backup ${b.id} was cut short before its operation changed anything`);
+  const preparing = (b, older = null) =>
+    b.meta.damaged
+      ? new BackupError("rollbackDamaged", { id: b.id, older }, `The metadata of backup ${b.id} is missing or unreadable`)
+      : new BackupError("rollbackPreparing", { id: b.id, older }, `Backup ${b.id} was cut short before its operation changed anything`);
   let target = null;
   if (backupId) {
     target = all.find((b) => b.id === backupId);
@@ -597,7 +615,8 @@ export const planRollback = ({ projectDir, backupId = null, state = undefined, b
     const live = liveBackups(backups);
     const undoes = (b) => !isPreRollback(b) && ["done", "pending"].includes(b.status) && appliesAt(b, start);
     const direct = live.find(undoes);
-    if (cut.status === "preparing" && backupLink(cut).previous === start) throw preparing(cut, direct?.id);
+    const isLast = cut.meta.noMeta ? start === null || start < cut.id : backupLink(cut).previous === start;
+    if (cut.status === "preparing" && isLast) throw preparing(cut, direct?.id);
     const unsure = live.find((b) => b.status === "unsure" && appliesAt(b, start));
     if (unsure && (!direct || live.indexOf(unsure) < live.indexOf(direct))) {
       throw new BackupError("rollbackUnsure", { id: unsure.id, next: start === null ? "init" : "update", older: isPreRollback(unsure) ? null : (direct?.id ?? null) }, `Backup ${unsure.id} does not record whether its operation finished`);
@@ -742,7 +761,7 @@ export const restoreBackup = ({ projectDir, backupId = null, currentManaged = []
   // already missing now (the restore does not create or remove them); anything else is a defect.
   const missingNow = currentManaged.filter((f) => isSafeRelative(f) && !exists(resolveInside(projectDir, f)));
   const last = chain.at(-1);
-  const expectedMissing = Array.isArray(last.meta.missingBefore) ? [...new Set([...last.meta.missingBefore, ...missingNow])] : null;
+  const expectedMissing = Array.isArray(last.meta.missingBefore) ? [...new Set([...chain.flatMap((b) => listOf(b.meta.missingBefore)), ...missingNow])] : null;
   if (dryRun) return { selected, steps, restore, remove, safetyBackupDir: null, expectedMissing };
 
   const safetyId = `${PRE_ROLLBACK}${runId}`;

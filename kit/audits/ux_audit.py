@@ -57,7 +57,7 @@ Analyzes code for compliance with:
 
 8. COLOR SYSTEM (7 sections):
    - PURPLE BAN (default of the frontend-design skill; a color is purple by its hue, written as hex, rgb(),
-     hsl(), oklch(), oklab(), a CSS name or a Tailwind class. The source does not tell a primary or accent
+     hsl(), oklch(), oklab(), a CSS name, a Tailwind class or its color variable. The source does not tell a primary or accent
      color from a minor one, so every strong purple fails; a purple hex color declared in the project's
      DESIGN.md turns the finding into a warning)
    - 60-30-10 Rule (dominant, secondary, accent)
@@ -117,8 +117,8 @@ from audit_common import (  # noqa: E402
 )
 # JSX-aware tag reading (``onClick={() => go()}`` does not end the tag) and comment removal.
 from accessibility_checker import (  # noqa: E402
-    MAX_LISTED, SERVER_ATTRIBUTES, SPREAD, _has_any, _opening_tag_attributes, _word, field_needs_label, strip_comments,
-    tag_attributes,
+    MARKUP_SUFFIXES, MAX_LISTED, SERVER_ATTRIBUTES, SPREAD, _has_any, _opening_tag_attributes, _word, field_needs_label,
+    strip_comments, tag_attributes,
 )
 
 
@@ -129,6 +129,8 @@ COMPONENT_EXTENSIONS = {'.tsx', '.jsx', '.vue', '.svelte'}
 _PURPLE_CLASS = re.compile(
     r"\b(?:bg|text|from|via|to|border|ring|fill|stroke|outline|decoration|accent|caret|divide|shadow|placeholder)"
     r"-(?:purple|violet|fuchsia)-\d{2,3}\b", re.IGNORECASE)
+# Tailwind 4 has a CSS variable for each color: ``var(--color-violet-600)``, ``bg-(--color-violet-600)``.
+_PURPLE_VARIABLE = re.compile(r"(?:\bvar\(\s*|-[(\[])--(color-(?:purple|violet|fuchsia)-(?:50|[1-9]00|950))(?![\w-])")
 _PALE_PURPLE = re.compile(r"#(?:ddd6fe|ede9fe)|[a-z]+-(?:purple|violet|fuchsia)-(?:50|100|200)|lavender", re.IGNORECASE)
 _HEX_COLOR = re.compile(r"#([0-9a-fA-F]{6})(?:[0-9a-fA-F]{2})?\b")
 # CSS color names count only as the value of a color: "Color: purple" in the text of a page is copy, and the
@@ -146,8 +148,25 @@ _COLOR_STRING = re.compile(  # ``backgroundColor: "purple"``, ``<rect fill="purp
     r"|\b(?:style|sx|css)\s*=\s*\{\{[^{}]{0,600}?(?<![\w-])color\s*:)\s*([\"'`][a-zA-Z]+[\"'`])")
 _HEX_VALUE = re.compile(
     r"(?<![\w&/-])(?:(#[0-9a-f]{6})([0-9a-f]{2})?\b"
-    # three or four digits: only where a value ends, and "#808" (an order, an issue) only where one starts, too
-    r"|(#(?:(?=[0-9a-f]{0,3}[a-f])|(?<=[:\"'`\[]#)|(?<=: #))[0-9a-f]{3,4})(?=\s*(?:!important\s*)?[;,)}\"'`\]]))", re.IGNORECASE)
+    # three or four digits: only where a value ends, and only in the value of a color (see _is_color_value)
+    r"|(#[0-9a-f]{3,4})(?=\s*(?:!important\s*)?[;,)}\"'`\]]))", re.IGNORECASE)
+# What stands before the "#a0f" of a color; ``querySelector('#cafe')``, ``trigger: "#cafe"`` and ``:is(#dad, #mum)`` hold an id.
+_COLOR_WORD = (r"(?<![\w$-])[\"']?[\w$-]*(?:colou?r|palette|swatch|background|(?<![a-z])bg|fill|stroke|border|outline|shadow|gradient"
+               r"|primary|secondary|accent|brand|purple|violet)[\w$-]*[\"']?")
+_BEFORE_COLOR = re.compile(
+    r"(?:(?<![\w.#&-])(?:--[\w-]+|[$@][\w-]+|(?:[a-z]+-)?(?:color|background|fill|stroke|border|outline|shadow)(?:-[a-z]+)*"
+    r"|(?:-webkit-)?(?:filter|backdrop-filter|column-rule|text-decoration|text-emphasis|text-stroke|mask))"
+    r"\s*:[^;{}<>\"'`]*"  # a CSS declaration
+    r"|gradient\([^;{}<>\"'`]*"
+    r"|-\["  # bg-[#a0f]
+    # ``primary: "#a0f"``, ``fill='#a0f'``, ``color={on ? '#a0f' : '#fff'}``, ``border: '1px solid #a0f'``
+    r"|(?i:" + _COLOR_WORD + r"|(?<![\w$-])[\"']?(?:main|light|dark|default|hex|\d{2,3})[\"']?)\s*[:=]\s*\{?"
+    r"(?:[^:=,;(){}\[\]<>?]{0,100}\?[^:=,;(){}\[\]<>?]{0,100}:)?[^:=,;(){}\[\]<>]{0,100}[\"'`][^:=;{}\[\]<>\"'`]{0,100}"
+    # ``colors: ['#fff', '#a0f']``, ``new THREE.Color('#a0f')``, ``addColorStop(0, '#a0f')``
+    r"|(?i:" + _COLOR_WORD + r")(?:\s*:\s*\w+\[\])?\s*[:=]?\s*[\[(][^:=;(){}\[\]<>]*[\"'`]"
+    r"|Color\]\s*=\s*useState(?:<\w+>)?\(\s*[\"'`]"
+    r"|theme-color[\"']\s+content\s*=\s*[\"'])\Z")
+_URL = re.compile(r"\burl\(\s*[\"']?(?!data:)[^()\"'\s]{0,2000}[\"']?\s*\)", re.IGNORECASE)
 _COLOR_FUNCTION = re.compile(r"(?<![\w-])(rgb|hsl|oklch|oklab)a?\(([^()]{5,80})\)", re.IGNORECASE)
 _COLOR_NUMBER = re.compile(r"([-+]?(?:\d+\.?\d*|\.\d+))(%|deg|turn|rad)?")
 _ANCHOR = re.compile(r"\bhref\s*=\s*\{?\s*[\"'`]#[^\"'`\s]*")
@@ -234,13 +253,19 @@ def _color_function(name: str, arguments: str) -> Optional[tuple[tuple[float, ..
 
 def _purple_colors(content: str) -> tuple[list[str], list[str]]:
     """(strong purples, pale tints), as written, in the order of the source."""
-    content = _ANCHOR.sub("", content)
-    found = [(match.start(), match.group(), _PALE_PURPLE.fullmatch(match.group()) is not None)
-             for match in _PURPLE_CLASS.finditer(content)]
+    content = _URL.sub("url()", _ANCHOR.sub("", content))  # ``url(purple.png)`` and ``url(#a0f)`` name a file and an id
+    found = [(match.start(), match.group(), _PALE_PURPLE.fullmatch(match.group(match.lastindex or 0)) is not None)
+             for pattern in (_PURPLE_CLASS, _PURPLE_VARIABLE) for match in pattern.finditer(content)]
     for match in _HEX_VALUE.finditer(content):
         long, alpha, short = match.groups()
         digits = long[1:] if long else "".join(digit * 2 for digit in short[1:4])
         alpha = alpha or (short[4:] * 2 if short else "")
+        if short and not _is_purple_hex(digits):
+            continue
+        # No id starts with a digit: "#80f" is a color wherever it stands ("#808" may be the number of an issue).
+        if short and not (short[1].isdigit() and not short[1:].isdigit()) and not _BEFORE_COLOR.search(
+                content, max(0, match.start() - 300), match.start()):
+            continue
         if _PALE_PURPLE.fullmatch("#" + digits):
             found.append((match.start(), match.group(), True))
         elif _is_purple_hex(digits):
@@ -391,6 +416,10 @@ _NOT_A_FONT_CHOICE = frozenset({
 })
 
 
+# Material Icons and Symbols, Font Awesome, bootstrap-icons: they draw icons, not text.
+_ICON_FONT = re.compile(r'material symbols|font ?awesome|(?:.*[\s_-])?icons?\b')
+
+
 # JavaScript scroll code: a scroll listener or handler. A CSS selector (``.scroll-progress``) or copy is not.
 _JS_SCROLL_HANDLER = re.compile(r'addEventListener\(\s*["\']scroll["\']|\bon[Ss]croll\s*[=:({]')
 
@@ -465,6 +494,23 @@ _TRANSLUCENT_BACKGROUND = re.compile(
     r'|(?:rgb|hsl|hwb|lab|lch|oklab|oklch|color)\((?:[^()/]|\([^()]*\)){0,200}/'
     r'|#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{4})(?![0-9a-fA-F]))'
     r'|bg-opacity|bg-[a-z0-9-]+/(?:\d|\[)')
+_BACKDROP_BLUR = re.compile(r'backdrop-filter\s*:\s*(?!none|initial|unset|inherit|revert)[^\s;}]', re.IGNORECASE)
+# A background of the rule itself; a gradient or an image may let something through.
+_PLAIN_BACKGROUND = re.compile(
+    r'(?<![\w-])background(?:-color)?\s*:\s*(?!none|initial|unset|inherit|revert|url\(|[\w-]*gradient\()[^\s;}]', re.IGNORECASE)
+
+
+def blurs_an_opaque_background(source: str) -> bool:
+    """True when a rule with a ``backdrop-filter`` sets an opaque background, or when nothing in the file is translucent.
+
+    The background of the rule decides; one without any (a utility class, another rule of the same element) may
+    have it anywhere in the file.
+    """
+    bodies = [body for _, body in _CSS_RULE.findall(source) if _BACKDROP_BLUR.search(body)]
+    return (any(_PLAIN_BACKGROUND.search(body) and not _TRANSLUCENT_BACKGROUND.search(body) for body in bodies)
+            or not _TRANSLUCENT_BACKGROUND.search(source))
+
+
 # ``color-scheme``, ``prefers-color-scheme``, ``print-color-adjust`` and ``(color-gamut: p3)`` declare no color.
 _COLOR_VARIABLE = re.compile(r'--color-|color-(?!scheme|adjust|mix|gamut|index|interpolation|rendering)|primary-|secondary-')
 # Modern color functions are as good as hsl() for a palette (perceptual spaces, derived tokens).
@@ -502,7 +548,8 @@ class UXAuditor:
 
         self.files_checked += 1
         filename = Path(os.path.relpath(filepath, self.root)).as_posix() if self.root else os.path.basename(filepath)
-        source = strip_comments(content)  # for the tag checks: a tag inside a comment is not markup
+        # for the tag and color checks: a tag or a color inside a comment is not one of the page
+        source = strip_comments(content, markup=os.path.splitext(filepath)[1].lower() in MARKUP_SUFFIXES)
 
         # Pre-calculate common flags
         divs = _opening_tag_attributes(content, 'div')
@@ -647,7 +694,7 @@ class UXAuditor:
             first_font = re.sub(r'\s*!\s*important$', '', ''.join(names).strip().lower())
             if first_font not in _NOT_A_FONT_CHOICE and not first_font.startswith(('ui-', 'var(', '$', '{', '#{', '@')):
                 font_families.add(first_font)
-        font_families.discard('')
+        font_families = {family for family in font_families if family and not _ICON_FONT.match(family)}
 
         if len(font_families) > 3:
             self.issues.append(f"[Typography] {filename}: {len(font_families)} font families detected. Limit to 2-3 for cohesion.")
@@ -768,7 +815,7 @@ class UXAuditor:
 
         # Glassmorphism Check
         if 'backdrop-filter' in content or 'blur(' in content:
-            if not _TRANSLUCENT_BACKGROUND.search(content):
+            if blurs_an_opaque_background(source):
                 self.warnings.append(f"[Visual] {filename}: Blur used without semi-transparent background (Glassmorphism fail)")
 
         # GPU Acceleration / Performance
@@ -882,7 +929,7 @@ class UXAuditor:
         # 4.1 PURPLE BAN - the default of the frontend-design skill: no purple as primary or accent color, unless
         # DESIGN.md (where the brand is recorded) asks for it. The role of a color cannot be read in the source, so any
         # strong purple counts. A pale tint is neither: it never blocks.
-        strong, pale = _purple_colors(content)
+        strong, pale = _purple_colors(source)
         if strong and not self.purple_allowed:
             self.issues.append(
                 f"[Color] {filename}: PURPLE DETECTED ('{strong[0]}'). Off by default as a primary or accent color: use another"

@@ -192,4 +192,5 @@ When TDD is waived, the tests sub-section is optional, but every task still has 
   number + 1.
 - Progress per phase = `[X]` count / task count in that phase; report `[!]` tasks apart, as
   blocked, and the `MANUAL` and `SKIPPED` notes of done tasks as checks left.
-- Never reorder, renumber or delete existing tasks; append instead.
+- Never reorder, renumber or delete existing tasks; append instead. The one exception is a change
+  the user discards before approving it (`{{SKILL:redevkit-specify}}` › Approval).

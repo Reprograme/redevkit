@@ -17,9 +17,9 @@ paths: "**/*.tsx, **/*.jsx, **/*.vue, **/*.svelte, **/*.astro, **/*.html, **/*.c
 
 `DESIGN.md` at the project root is the design source of truth (`{{SKILL:design-spec}}`).
 
-- If it is missing, the DESIGN.md gate of `{{CMD:redevkit-plan}}` creates it with
-  `{{SKILL:design-spec}}`. As an implementer, do not create it: return the gap to the caller,
-  unless your brief asks you to create it.
+- If it is missing, the DESIGN.md gate of `{{CMD:redevkit-plan}}`, or `{{CMD:redevkit-enhance}}`
+  after its step 4, creates it with `{{SKILL:design-spec}}`. As an implementer, do not create it:
+  return the gap to the caller, unless your brief asks you to create it.
 - Build strictly with its tokens (colors, typography, spacing, radii, components). No ad-hoc
   hex values, font sizes or radii that are not tokens; a missing token is a gap to return (or
   to add, when your brief covers `DESIGN.md`).

@@ -297,16 +297,26 @@ HYBRID_BESIDE = {"commercial": _re(r"ML[-_]?KEM", I), "cnsa2": GROUP_OK["cnsa2"]
 # HMAC is no finding (post-quantum.md, section 2); LMS and XMSS are approved with SHA-256.
 SHA256_OK = _re(r"hmac|\bLMS|\bHSS\b|\bXMSS", I)
 
+# The call that makes an RSA key, up to the size: rsa.generateKeyPair(, $rsa->createKey(, rsa.GenerateMultiPrimeKey(rand.Reader, 2,
+# RSA.gen_key(. A nested call is skipped whole (its numbers are of another thing), except a conversion: int(1024). In an object the
+# option is named, because ``workLoad: 512`` is no size. The first argument only for a name that says no "key": rsa.create(buffer, 0, 1024).
+_KEY_VERB = r"(?:generate|create|new|gen)"
+_RSA_KEY_CALL = (r"\bRSA(?:Key)?(?:->|::|\.)(?:"
+                 r"(?:generate(?:_with_e(?:xp)?)?|create|new|gen)\s*\((?:[^(),{}\"']{0,60}(?<![\w.-]))?|"
+                 r"\w{0,20}" + _KEY_VERB + r"\w{0,20}(?:key|pair)\w{0,20}\s*\((?:[^(){}]|\((?:[^()]|\([^()]{0,100}\)){0,100}\)){0,200}(?<![\w.-])|"
+                 r"\w{0,20}" + _KEY_VERB + r"\w{0,20}\s*\(\s*\{[^{}]{0,200}\b(?:bits|size)[\"']?\s*:\s*)"
+                 r"(?:(?:\w{0,9}int|number)\(\s*)?[\"']?(?:512|1024)\b")
+
 # A gap between two words is at most 200 characters: farther apart (a minified bundle) they are not one
 # call, and an open gap makes the search quadratic on a long line.
 RULES: Tuple[Rule, ...] = (
     # --- Action 1: algorithm inventory ---
     Rule("PQ101", 1, "vulnerability", "RSA key of 512 or 1024 bits (broken without a quantum computer)",
          # The number must be the size of the key: 512 is also a hash and the bytes of an RSA-4096 signature,
-         # and 1024 the size of a buffer.
-         _re(r"\bRSA[-_ ]?(?:512|1024)\b|\bRSA[\"']?\s*,\s*(?:512|1024)\b|\bRSA\b[^;\n]{0,40}?\b1024[- ]?bits?\b|"
-             r"\bRSA(?:::|\.)(?:new|generate|create(?:Key)?)\s*[( ]\s*(?:512|1024)\b|"
-             r"\brsa\.(?:generate_private_key|newkeys)\([^()]{0,200}\b(?:512|1024)\b|\bRSA_generate_key(?:_ex)?\([^()]{0,200}\b(?:512|1024)\b|"
+         # and 1024 the size of a buffer. "RSA/512" and {rsa: 512} are as often a hash or a signature.
+         _re(r"\bRSA(?:[-_ ]?(?:512|1024)|/1024)\b|\bRSA[\"']?\s*(?:[,(]\s*[\"']?(?:512|1024)|(?::|=>?)\s*[\"']?1024)\b|\bRSA\b[^;\n]{0,40}?\b1024[- ]?bits?\b|"
+             r"\bRSA[-_ ](?:(?:public|private)[-_ ])?keys?(?:[-_ ]?pair)?\s*(?:[:=]\s*|of\s+|with\s+)?(?:512|1024)\b(?!\s*bytes)|"
+             + _RSA_KEY_CALL + r"|\bRSA(?:::|\.)(?:new|generate)\s+(?:512|1024)\b|\bRSA_generate_key(?:_ex)?\([^()]{0,200}\b(?:512|1024)\b|"
              r"\bRSA\b.{0,200}\.initialize\(\s*(?:512|1024)\b|rsa_keygen_bits\b[\"']?\s*[:=,(]?\s*(?:\w+\s*,\s*)?(?:512|1024)\b|"
              r"\bRSA\b.{0,200}\b(?:key[_ -]?(?:size|length|bits)|modulus(?:_?length|_?bits)?)\b[\"']?\s*[:=,(]?\s*(?:512|1024)\b(?!\s*/)|"
              r"\bRSA\b[^;\n]{0,40}?\b(?:size|bits)\b[\"']?\s*[:=]\s*(?:512|1024)\b|"
@@ -758,16 +768,41 @@ def _in_scope(rel: str, only: Sequence[str]) -> bool:
     return any(rel == prefix or rel.startswith(prefix.rstrip("/") + "/") for prefix in only)
 
 
-_SECRET_NAME = r"(?:passw(?:or)?d|pwd|passphrase|\w{0,40}pass|secret|token|api_?key)\w{0,40}"
-_QUOTED = r"(?:\"(?:\\.|[^\"\\])*(?:\"|$)|'(?:\\.|[^'\\])*(?:'|$)|`[^`]*(?:`|$))"
+_SECRET_NAME = r"(?:passw(?:or)?d|pwd?|senha|credential|passphrase|\w{0,40}pass|secret|token|api_?key)\w{0,40}"
+_QUOTED = r"(?:[bruf]{0,2}(?:\"(?:\\.|[^\"\\])*(?:\"|$)|'(?:\\.|[^'\\])*(?:'|$))|`[^`]*(?:`|$))"
 _SECRET_IN_MATCH = re.compile(
     r"(\b" + _SECRET_NAME + r"[\"']?\s*(?:=>|[:=,])\s*)(?:" + _QUOTED + r"|[^\s\"'`,;(){}\[\]]+)"  # password="v", passphrase: v
-    r"|((?:^|\s)(?:--?\w{0,40}pass(?:word|phrase|in|out)?|-[NP])[ =]\s*)(?:" + _QUOTED + r"|\S+)"  # -passout pass:v, -storepass v, ssh-keygen -N v
+    # -passout pass:v, -storepass v, ssh-keygen -N v, openssl -k v, npm --otp v
+    r"|((?:^|\s)(?:--?(?:\w{0,40}pass(?:word|phrase|in|out)?|[\w-]{0,40}(?:otp|pin|secret|token))|-[NPkK])(?:[ =]\s*))(?:" + _QUOTED + r"|\S+)"
     r"|(://[^\s:/@]{0,200}:)[^\s@]+(?=@)", re.IGNORECASE)
 
 
-def _matched_text(text: str) -> str:
-    """The evidence of a finding, cut at 120 characters. A gap of a rule may span a password: it never goes to a report."""
+# An apostrophe after a letter opens no string (don't), except after the prefix of a Python one: b'...', rb'...'.
+_STRING_IN_LINE = re.compile(
+    r"\"(?:\\.|[^\"\\])*(?:\"|$)|(?:(?<![A-Za-z])|(?<=\W[bBrRuUfF])|(?<=\W[bBrRfF][bBrRfF]))'(?:\\.|[^'\\])*(?:'|$)|`[^`]*(?:`|$)")
+# What a string between an algorithm and its size may say: another algorithm, a format, a size.
+_PLAIN_IN_MATCH = re.compile(
+    r"(?:\W?(?:RSA|DSA|EC|ECDSA|SHA|MD5|AES|3?DES|EDE|RC[24]|CBC|GCM|ECB|CTR|OAEP|PSS|PKCS|MGF|SPKI|PEM|DER|JWK|RS|PS|ssh|modp|ffdhe|group|curve"
+    r"|prime|secp|nist|X|P|v|[rk]1|KEM|ML|bits?|size|\d{1,5})){1,6}", re.IGNORECASE)
+
+
+def _matched_text(line: str, found: "re.Match[str]") -> str:
+    """The evidence of a finding, cut at 120 characters. A gap of a rule may span a password: it never goes to a report.
+
+    A string that stands between the algorithm and the number is masked, whatever its name.
+    """
+    start, end = found.span()
+    pieces, position = [], start
+    for string in _STRING_IN_LINE.finditer(line) if end - start > 8 else ():
+        first, last = string.start() + 1, string.end() - 1
+        if string.start() < start or first >= end:
+            continue  # the string of the algorithm
+        if last >= end:  # the string of the number: "...-2048"
+            last = start + len(line[start:end].rstrip("0123456789"))
+        if last - first > 3 and not _PLAIN_IN_MATCH.fullmatch(line, first, last):
+            pieces += [line[position:first], "<redacted>"]
+            position = last
+    text = "".join(pieces) + line[position:end]
     return _SECRET_IN_MATCH.sub(lambda match: (match.group(1) or match.group(2) or match.group(3)) + "<redacted>", text.strip())[:120]
 
 
@@ -785,7 +820,7 @@ def match_rules(text: str, profile: str) -> Iterable[Tuple[int, Rule, str]]:
             skip = rule.skip_if.get(profile) if rule.skip_if else None
             if skip is not None and any(skip.search(near) for near in lines[index:index + 1 + rule.skip_window]):
                 continue
-            hits.append((rule, _matched_text(match.group(0))))
+            hits.append((rule, _matched_text(line, match)))
         covered = any(rule.rule_id in CLASSICAL_RULES for rule, _ in hits)
         for rule, matched in hits:
             if not (covered and rule.rule_id == "PQ116"):

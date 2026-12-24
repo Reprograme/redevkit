@@ -209,10 +209,10 @@ test("F4/F7/F11: every file that names an audit script follows the one rule abou
     assert.doesNotMatch(text, /(audits?|scripts?|these|them) (after every change|at any time)/i, f);
   }
   // No file, references included, orders a script on every change; a prohibition ("Never run ...") is fine.
-  const when = "\\b(?:(?:after|on|before|at) (?:every|each)|at any time)\\b";
+  const when = "\\b(?:(?:after|on|before|at) (?:every|each)|at any time|whenever|(?:every|each) time)\\b";
   const run = "(?<!\\b(?:never|not) )\\b(?:run|execute)\\b[^`.]{0,40}`[^`]*\\.py\\b[^`]*`";
   const ordered = new RegExp(`${run}[^.]{0,40}${when}|${when}[^.]{0,60}?${run}`, "i");
-  for (const bad of ["Run `checklist.py` after every task", "On each commit, execute `<PY> .redevkit/audits/ux_audit.py .`"]) assert.match(bad, ordered);
+  for (const bad of ["Run `checklist.py` after every task", "On each commit, execute `<PY> .redevkit/audits/ux_audit.py .`", "Run `checklist.py` whenever you change a file", "Every time a file changes, run `checklist.py`"]) assert.match(bad, ordered);
   assert.doesNotMatch("Never run `checklist.py` after every change", ordered);
   const all = fs.readdirSync(KIT_ROOT, { recursive: true }).map((f) => String(f).split(path.sep).join("/"));
   for (const f of all.filter((f) => /^(personas|phases|commands|skills)\/.*\.md$/.test(f))) assert.doesNotMatch(read(f), ordered, f);

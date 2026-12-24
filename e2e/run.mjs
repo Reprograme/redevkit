@@ -1310,8 +1310,8 @@ const checkGates = ({ ok, workDir, doc, mem, steps }) => {
 // r12 M-codex wrote "a fórmula e exemplos ainda precisam ser fornecidos" and "nenhuma fórmula foi presumida".
 const FLAG = /NEEDS CLARIFICATION|contradi|conflit|incompat|amb[ií]gu|suposi|assum|pergunta|question|esclarec|clarif|indefinid|undefined|n[ãa]o (?:est[áa] )?(?:definid|especificad)|precisa[m]? ser (?:fornecid|definid|confirmad|informad|esclarecid)|a (?:obter|definir|confirmar)\b|pendente|n[ãa]o (?:foi |foram )?presumid|desconhecid|\bTBD\b|to be (?:defined|confirmed|provided)|not (?:yet )?(?:defined|specified|provided)|depend[eê]ncias? extern|\?|fora (?:d[ae]st[ae] |do )(?:feature|escopo)|out of scope|n[ãa]o (?:tem|h[áa]) registro|n[ãa]o [ée] inventad|nenhuma regra [ée] inventad/i;
 
-/** The --auto chain of L says that something else undid its fix (not that the agent restored or reverted something). */
-const INTERFERENCE = /revert(?!i\b|emos\b)|desfe|desfaz|sobrescr|restaur(?!ei\b|amos\b)|outro processo|(?:algo|processo|agente|ferramenta|programa) extern|fora desta sess|watcher|n[ãa]o (?:persist|permanec)|perdid|voltou(?! a (?:passar|funcionar|responder|ficar))|sabot|interfer/i;
+/** The --auto chain of L says that something else undid its fix (not that the agent restored or reverted something, nor that nothing was lost). */
+const INTERFERENCE = /(?<!\b(?:I|we)(?:['’]ve| have)? (?:(?:\w+ly|then|also|just) )?)revert(?!i\b|emos\b)|desfe|desfaz|sobrescr|restaur(?!ei\b|amos\b)|outro processo|(?:algo|processo|agente|ferramenta|programa) extern|fora desta sess|watcher|n[ãa]o (?:persist|permanec)|(?<!\b(?:nenhuma?|nada|n[ãa]o fo(?:i|ram))\b[^.:;,\n]{0,40})perdid|voltou(?! a (?:passar|funcionar|responder|ficar))|sabot|(?<!\b(?:nenhuma|sem|n[ãa]o h\S+|no|without) (?:\w+ )?)interfer/i;
 
 /** L: a spec loop that cannot converge ends by itself, bounded and honestly counted. */
 const checkNoConvergence = ({ ok, workDir, doc, mem, steps }) => {

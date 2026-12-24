@@ -40,9 +40,9 @@ spacing:
   lg: "[24px]"
   xl: "[48px]"
 motion:
-  fast: { duration: "[120ms]", timingFunction: "[ease-out]" }
-  base: { duration: "[200ms]", timingFunction: "[ease-in-out]" }
-  slow: { duration: "[320ms]", timingFunction: "[cubic-bezier(0.2, 0, 0, 1)]" }
+  state-change: { duration: "[120ms]", timingFunction: "[ease-out]" }
+  surface-enter: { duration: "[320ms]", timingFunction: "[cubic-bezier(0.2, 0, 0, 1)]" }
+  surface-exit: { duration: "[200ms]", timingFunction: "[ease-in]" }
 components:
   button-primary: { backgroundColor: "{colors.primary}", textColor: "{colors.on-primary}", typography: "{typography.label-md}", rounded: "{rounded.md}", padding: "{spacing.md}" }
   input: { backgroundColor: "{colors.surface}", textColor: "{colors.on-surface}", rounded: "{rounded.sm}" }
@@ -150,9 +150,9 @@ Exceção da marca: [nenhuma | "a cor da marca é roxa: proibição suspensa só
 
 | Token | Duração | Easing | Usar em |
 | --- | --- | --- | --- |
-| `motion.fast` | [120ms] | [ease-out] | Feedback de hover e clique |
-| `motion.base` | [200ms] | [ease-in-out] | Expandir, recolher, fades |
-| `motion.slow` | [320ms] | [cubic-bezier(0.2, 0, 0, 1)] | Transições de página e de modal |
+| `motion.state-change` | [120ms] | [ease-out] | Feedback de hover, clique e alternância |
+| `motion.surface-enter` | [320ms] | [cubic-bezier(0.2, 0, 0, 1)] | Entrada de modais, menus, páginas e conteúdo expandido |
+| `motion.surface-exit` | [200ms] | [ease-in] | Saída das mesmas superfícies |
 
 **Movimento reduzido**: quando o usuário prefere menos movimento, [desligar animações não
 essenciais; manter mudanças de opacidade abaixo de 120ms].

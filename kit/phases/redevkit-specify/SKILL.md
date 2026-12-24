@@ -144,7 +144,9 @@ The single rule about what an approval covers; the other commands and phases ref
 - **It belongs to one feature and to the text the user saw.** It is recorded as
   `status: approved` in the front matter of that feature's `spec.md` (and of its `plan.md`, when it
   exists) and as the date on `- Plan approved:` in `active.md`, a line that speaks only for the
-  feature on `- Feature:`. Make the feature active before recording its approval.
+  feature on `- Feature:`. Make the feature active before recording its approval. An approved
+  feature made active again with nothing waiting keeps its approval: `- Plan approved:` gets its
+  date back (from `changelog.md` or Recent events, else the `updated` value of its `spec.md`).
 - **A change the user has not approved withdraws it:** `status: draft`, `- Plan approved: no`, and
   one more front matter field in `spec.md`, which names the command that approves it:
   - `pending: enhance` — an enhancement or a lightweight spec, written with its tasks:
@@ -154,7 +156,21 @@ The single rule about what an approval covers; the other commands and phases ref
     `pending: enhance` when both apply.
 
   The field stays with the feature when another one becomes active, and only the approval removes
-  it, after that command showed the user everything that waits.
+  it, after that command showed the user everything that waits, or the discard below.
+- **Discarding what waits** is another answer to the approval question. Only the user gives it, never
+  a recommendation, and the command that approves the change does it, also when its input asks for it:
+  - `pending: enhance`: delete the change's sections of `spec.md` and its Enhancement phases with no
+    `[X]` task from `tasks.md`;
+  - `pending: plan`: restore each file the change touched as it was in git at the last commit whose
+    `spec.md` was approved, show the difference before writing, and keep the `[X]` and `[!]` marks,
+    notes and Convergence tasks added since. When git does not have that version, say so: the
+    change is undone as a plan revision, which needs its own approval.
+
+  Then set `status: approved`, remove `pending`, give `- Plan approved:` its date back as above and
+  record `discarded: specs/NNN-name — change — reason` in `changelog.md`; the next step is the one
+  `{{CMD:redevkit-status}}` gives. A feature never approved before (a first plan, a lightweight
+  spec with no `[X]` task) has nothing to go back to: it is abandoned
+  (`{{SKILLDIR:redevkit-test}}/references/loops.md` § Unverified) and `- Feature:` becomes `none`.
 - **What waits is not approved intent.** While the feature is not the active one, its change never
   becomes a task of another feature (`{{SKILL:redevkit-converge}}` step 3).
 - **Without the field**, a feature with no `[X]` task and no approval was never approved: the plan

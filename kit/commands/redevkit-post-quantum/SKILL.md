@@ -199,7 +199,7 @@ verify is not `converged+verified` on the current code.
   later (Recommended; the delta waits in `pqc-audit.md`) or now (the enhance, or the plan for an
   unplanned one, makes it active and the current feature goes to `- Unverified:` by the rules of
   `{{SKILLDIR:redevkit-test}}/references/loops.md` § Unverified). Non-interactive:
-  later. No new finding → no spec change.
+  later. No new or approved finding → no spec change.
 - **Finished PQC feature** (step 1): this run is a new wave. It follows the first two cases
   above (open now, or park), and its "Delta from the previous run" compares with the last run
   of the finished feature's `pqc-audit.md`.
@@ -252,9 +252,9 @@ static scan.
 - Spec opened → `{{CMD:redevkit-plan}}` (continues the active spec: plan, tasks, G2).
 - Parked → finish the active feature (its next step per `{{CMD:redevkit-status}}`), then
   `{{CMD:redevkit-plan}}` with the parked report path.
-- Re-audit with new `FIX` findings → `{{CMD:redevkit-enhance}}` with the delta and the report
-  path (after the active feature, when the user chose later); without new findings → the PQC
-  feature's own next step per `{{CMD:redevkit-status}}`. Re-audit of an unplanned feature →
+- Re-audit with new `FIX` or approved `FIX_WITH_APPROVAL` findings → `{{CMD:redevkit-enhance}}`
+  with the delta and the report path (after the active feature, when the user chose later);
+  with neither → the PQC feature's own next step per `{{CMD:redevkit-status}}`. Re-audit of an unplanned feature →
   `{{CMD:redevkit-plan}}` with its folder (`specs/NNN-short-name`).
 - Nothing to fix, not a re-audit → no command; the mitigation plan in the report is the user's to own.
 - Never chained by `--auto`, and never a handoff to itself: the user re-runs the audit when

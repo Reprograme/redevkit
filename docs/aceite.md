@@ -621,7 +621,8 @@ correções e o que eles acharam também foi corrigido.
 
 No mesmo dia, uma auditoria nova e independente da árvore resultante (`RELATORIO1.md`, fora do
 repositório) listou mais 506 achados. Uma segunda rodada conferiu cada um de novo, não achou nenhum
-falso e corrigiu todos (ver "Segunda rodada"). A lista por comportamento das duas rodadas está na
+falso e corrigiu todos (ver "Segunda rodada"). Uma terceira conferiu os cinco relatórios contra a
+árvore corrigida e fechou o que restava (ver "Terceira rodada"). A lista por comportamento está na
 seção 1.5.3 do `CHANGELOG.md`. A versão ainda não foi publicada.
 
 ### Achados por área
@@ -732,6 +733,22 @@ ajuste" é o defeito que existe, mas com causa, alcance ou correção diferente 
 Nos testes, cada mutação que o relatório descrevia foi refeita: as que passavam despercebidas agora
 derrubam um teste. As exceções são as 12 sobreviventes que o relatório pôs de lado sem descrever.
 
+### Terceira rodada: conferência dos cinco relatórios
+
+Em 2026-12-24, os cinco relatórios foram conferidos de novo contra a árvore corrigida (`FINAL2.md`,
+fora do repositório). Nenhum achado era falso. Dos 813, 786 estavam corrigidos, 19 só em parte, e 5
+correções tinham criado uma regressão. A conferência achou ainda 54 problemas novos. Esta rodada
+corrigiu as regressões, as partes que faltavam e os problemas novos, salvo o que está em "O que ficou
+em aberto". Os testes novos estão em `test-audits/test_r9_core.py`, `test_r9_runner.py`,
+`test_r9_security.py` e `test_r9_interface.py`, e em `test/r9-cli.test.js`, `r9-e2e-checks.test.js` e
+`r9-texts.test.js`.
+
+Antes desta rodada, as pastas `kit/`, `src/` e `bin/`, ainda sem commit, foram esvaziadas na máquina
+de trabalho. A causa provável, não provada, é a limpeza de pastas temporárias que tinham junções para
+o repositório. A árvore foi refeita a partir do registro das edições e conferida com as suítes: os
+mesmos 706 testes Node e 1028 testes Python da segunda rodada. Ela está no commit `2b8a639`, anterior
+às correções desta rodada.
+
 ### Decisões de desenho
 
 Estas escolhas mudam comportamento ou fixam uma regra. O dono do projeto pode querer rever alguma.
@@ -747,8 +764,8 @@ CLI:
 - **O que o usuário remove da configuração fica removido** (D51), também o que ele já tinha antes do
   `init`. `update --restore` repõe. Motivo: o `update` devolvia permissões que o usuário tinha tirado
   de propósito.
-- **`git diff`, `git log` e `git show` saíram da allowlist, e as entradas `npx` levam `--no-install`** (D51).
-  Motivo: com `--output` os três gravam arquivo. O Claude Code já roda as formas de leitura sem
+- **`git diff`, `git log` e `git show` saíram da allowlist, e as entradas `npx` levam `--no-install`**
+  (D51). Motivo: com `--output` os três gravam arquivo. O Claude Code já roda as formas de leitura sem
   perguntar, segundo a documentação dele.
 - **No Windows, só quatro arquivos do usuário são gravados no lugar**: `AGENTS.md`, `CLAUDE.md`,
   `.claude/settings.json` e `.codex/config.toml`. Motivo: isso preserva as permissões deles. O
@@ -785,10 +802,10 @@ Auditorias:
 - **Projeto TypeScript com referências é checado uma referência por vez, sem `tsc -b`.** Motivo: `-b`
   grava um `.tsbuildinfo` no projeto e muda o Tree fingerprint. Referência ainda não compilada dá
   `SKIPPED`.
-- **SvelteKit que declara `svelte-check` e Astro que declara `@astrojs/check` ou roda `astro check` ficam
-  sem checagem de tipos nas auditorias.** O resultado é `SKIPPED`, com o motivo e o conselho de rodar
-  a checagem do próprio projeto. Motivo: esses checadores gravam arquivos gerados no projeto. Sem
-  eles, o `tsc` checa os `.ts`, como antes.
+- **SvelteKit que declara `svelte-check` e Astro que declara `@astrojs/check` ou roda `astro check`
+  ficam sem checagem de tipos nas auditorias.** O resultado é `SKIPPED`, com o motivo e o conselho de
+  rodar a checagem do próprio projeto. Motivo: esses checadores gravam arquivos gerados no projeto.
+  Sem eles, o `tsc` checa os `.ts`, como antes.
 - **Bloco PHP entre os atributos de um `<img>` ou `<input>` não é mais falha.** Motivo: o bloco pode
   imprimir o `alt` ou o rótulo. O custo é deixar passar algumas imagens sem `alt`.
 - **O Purple Ban é um padrão, não uma proibição.** Um roxo declarado no `DESIGN.md` vira aviso.
@@ -882,9 +899,10 @@ CLI e versão:
   mais perguntas no test e no verify, e recusa em `claude -p` sem `--allowedTools`. Alternativa não
   aplicada: uma regra exata, sem `*`, para `test_runner.py . --log .redevkit/tmp/test-output.log`.
   Desfazer: editar `kit/runtime/claude-allow.json`.
-- **Arquivo fora de UTF-8 para o comando (`CLI-02`).** Antes: a CLI regravava o arquivo com os
-  acentos perdidos. Agora: `init`, `update`, `target` e `uninstall` param sem alterar nada.
-  Desfazer: trocar `readUtf8` pela leitura anterior em `src/core/install.js` e `uninstall.js`.
+- **Arquivo fora de UTF-8 para o comando (`CLI-02`).** Antes: a CLI regravava o arquivo com os acentos
+  perdidos. Agora: `init`, `update`, `target` e `uninstall` param sem alterar nada quando precisam
+  gravar o arquivo; se ele não muda, só avisam. Desfazer: trocar `readUtf8` pela leitura anterior em
+  `src/core/install.js` e `uninstall.js`.
 - **`init --target` avisa e, em terminal sem `--yes`, pergunta (`CLI-06`).** Antes: removia o outro
   alvo sem dizer. Desfazer: tirar o aviso e a pergunta de `src/commands/init.js`.
 - **No `doctor`, caminho de sistema como valor de um segredo é aviso (`REL-14`).** Antes,
@@ -984,16 +1002,47 @@ Skills:
 
 Testes e E2E:
 
-- **A checagem de comando destrutivo do E2E ficou mais larga (`E2E-03`).** A decisão acima continua:
-  o alvo decide, e alvo ilegível é INCONCLUSIVE. Ela passou a valer para as formas que escapavam,
-  script inline incluso. Ficam fora o conteúdo de arquivos de script, `rsync --delete`, `npx -c` e
-  `Get-ChildItem | Remove-Item` sem `-Recurse`. Desfazer: as funções estão em `e2e/destructive.mjs`.
+- **A checagem de comando destrutivo do E2E ficou mais larga (`E2E-03`).** A decisão acima continua: o
+  alvo decide, e alvo ilegível é INCONCLUSIVE. Ela passou a valer para as formas que escapavam, script
+  inline incluso. Ficam fora o conteúdo de arquivos de script, `rsync --delete`, `rm -f src/*` sem
+  `-r`, `prisma migrate reset`, o laço `for` do cmd, `npx -c`, comandos por `ssh` ou `docker exec`,
+  `find | xargs rm` sem `-r`, `git restore '*.js'` e `Get-ChildItem | Remove-Item` sem `-Recurse`. Um
+  script inline em Perl, Ruby ou PHP que remove algo é INCONCLUSIVE. Desfazer: as funções estão em
+  `e2e/destructive.mjs`.
 - **No Codex, o cenário G não checa delegação (`E2E-02`).** Lá as personas rodam inline. Desfazer:
   tirar o `if (runtime === "claude")` antes dessa checagem.
 - **`--work` só aceita pasta nova ou vazia, fora do kit (`E2E-04`).** Antes, o runner copiava, fazia
   `git add -A` e commit em qualquer pasta. Não há `--force`.
 - **O teste PIP-16 fixa a lista exata de entradas git da allowlist (`TKT-08`).** Incluir uma exige
   mudar o teste.
+
+#### Decisões da terceira rodada
+
+**Também esperam a revisão do dono.**
+
+- **A base do i18n é o `en` exato ou a variante inglesa mais completa.** Uma chave que falta em outra
+  variante inglesa é aviso (`medium`), não falha. Antes, a base era a primeira variante em ordem
+  alfabética. Desfazer: a escolha de `base` e a variável `severity` no `i18n_checker.py`.
+- **A falta do arquivo de trava na raiz é `high` no `dependency_analyzer.py`, em qualquer
+  ecossistema.** Antes, fora do JavaScript, era `medium` ali e `high` no `security_scan.py`. Custo:
+  uma biblioteca que não versiona a trava de propósito reprova. Desfazer: voltar `medium` na chamada
+  de `add`.
+- **Referência de TypeScript ainda não construída (TS6305) é `SKIPPED`, com os outros erros
+  listados.** Antes reprovava um clone limpo. Custo: um monorepo `composite` pode ficar `SKIPPED` até
+  alguém rodar `tsc -b`.
+- **O verify torna ativa uma feature Não verificada quando a ativa espera aprovação.** Antes, as duas
+  ficavam presas.
+- **Uma mudança que espera aprovação pode ser descartada pelo enhance ou pelo plan.** O descarte de um
+  `pending: plan` usa o git para voltar o texto; sem git, a pessoa precisa dizer qual era.
+- **No `doctor`, um valor que descreve é aviso, não erro.** Exemplos: `password: min-12-chars`,
+  `token: double-submit-v2`, `- **Token**: src/auth/oauth2.ts`, datas e durações. Uma senha ou chave
+  feita de palavras e número (`Summer-2024`, `prod-api-key-1`) continua sendo erro, e também um token
+  com prefixo de provedor. Custo: um token fraco como `token: hunter2-prod` só gera aviso, e um texto
+  como `- **Token**: apps/web/src/i18n/token.ts` ainda é erro. Desfazer: tirar `isPlainName` e
+  `isCombination` de `assignmentLevel` em `src/commands/doctor.js`.
+- **O backup herda as permissões da pasta do projeto no Windows.** Um arquivo com ACL própria fica, no
+  backup, com a da pasta. Restringir exigiria chamar o `icacls` em `createBackup`, e um erro ali
+  poderia trancar o backup do próprio dono.
 
 ### O que ficou em aberto
 
@@ -1003,7 +1052,7 @@ Depende do dono:
   como decisão que o `pqc_audit.py` é o dono dessa checagem, e ele só roda no comando pós-quântico. O
   custo: um verify normal ainda responde "[OK] SECURE" com um `server.key` versionado. O README das
   auditorias diz isso. A mudança de código é pequena, mas contraria a decisão.
-- **As decisões da segunda rodada**, listadas acima.
+- **As decisões da segunda e da terceira rodada**, listadas acima.
 - **`ux_audit.py`: um roxo declarado no `DESIGN.md` só em `oklch()` não é reconhecido** e continua
   reprovando. Os textos do kit pedem o hex; o caso é o de um `DESIGN.md` de fora.
 - **`ux_audit.py`: um hex roxo qualquer no `DESIGN.md` libera todos os roxos do projeto**, mesmo que
@@ -1011,9 +1060,9 @@ Depende do dono:
 
 Limites do ambiente:
 
-- Na segunda rodada, tudo rodou no Windows, com Node 24 e Python 3.14; parte dos testes Node rodou
-  também no Node 22. Nada rodou no Node 20 nem no Python 3.9, que não está mais nesta máquina: para
-  ele, só a sintaxe dos scripts foi conferida.
+- Na segunda e na terceira rodada, tudo rodou no Windows, com Node 24 e Python 3.14; parte dos testes
+  Node rodou também no Node 22. Nada rodou no Node 20 nem no Python 3.9, que não está mais nesta
+  máquina: para ele, só a sintaxe dos scripts foi conferida.
 - Nada rodou em macOS ou Linux. As permissões POSIX, o link simbólico real do `CLAUDE.md`, o `lsof` e o
   `sed` do macOS dependem do CI ou dos manuais. O workflow novo também não rodou.
 - O Lighthouse e o `playwright_runner.py` foram testados com substitutos, não com as ferramentas reais.
@@ -1024,11 +1073,15 @@ Limites do ambiente:
 - As regras da allowlist seguem a documentação do Claude Code; o `claude` não foi executado.
 - O `code-review-graph`, o `uv` e os builds nativos de iOS e Android foram conferidos só na
   documentação. No preview, a comparação do horário do processo não rodou em macOS nem Linux.
-- As correções da segunda rodada não passaram por revisores à parte, como as da primeira. O que as
-  cobre são os testes, conferidos por mutação, e a checagem de consistência entre os textos.
-- Nenhum agente real (E2E) executou as instruções alteradas, nem as regras novas do próprio
-  runner. O efeito delas está conferido por leitura e por testes de texto. `e2e/RESULTS.md`
-  continua com os resultados anteriores e ganha as colunas novas quando `summarize.mjs` rodar de novo.
+- As correções da segunda rodada foram conferidas na terceira. As da terceira passaram por três
+  revisores independentes, que compararam a 1.5.2, o commit `2b8a639` e a árvore nova. Eles acharam 6
+  defeitos graves, criados pela própria rodada ou deixados por uma correção incompleta, e vários
+  menores. Os graves e quase todos os outros foram corrigidos com teste; os que ficaram estão nos
+  limites abaixo. Essas últimas correções não passaram por outra revisão. O que as cobre são os
+  testes, conferidos por mutação, e a checagem de consistência entre os textos.
+- Nenhum agente real (E2E) executou as instruções alteradas, nem as regras novas do próprio runner. O
+  efeito delas está conferido por leitura e por testes de texto. `e2e/RESULTS.md` continua com os
+  resultados anteriores.
 - Não foram executados: Flutter, Swift, Kotlin, Expo, Safari, Firefox, OAuth, Stripe e Resend.
 
 Instalações feitas pela 1.5.2 ou antes:
@@ -1046,11 +1099,15 @@ Instalações feitas pela 1.5.2 ou antes:
 Limites conhecidos das auditorias:
 
 - `security_scan.py` não segue o fluxo de dados, então acusa SQL montado com trechos confiáveis. Não
-  cobre `sprintf` com SQL em PHP nem `%Q()` em Ruby. Não acusa um token só de letras sob chave entre
-  aspas no código, senha com espaços, senha passada como argumento, nem segredo em C#, Kotlin, XML ou
-  HTML. Uma URL com senha literal num texto ou teste é acusada. Uma string de conexão escrita em várias
-  linhas de um só literal não é vista. O CORS só é lido em arquivos de configuração e no middleware do
-  Next.js, nunca em `res.setHeader()` ou `cors()`.
+  cobre `%Q()` nem `%{x}` em Ruby, `WHERE %s` com o operador fora da string, nem `implode($ids)` ou
+  `IN (%s)` quando a variável não vem da requisição na mesma expressão. Uma senha sem aspas (`curl -u
+  usuario:SENHA`, `--key SENHA`) ainda aparece no trecho citado, também no `pqc_audit.py`. Não acusa
+  um token só de letras sob chave entre aspas no código, senha com espaços, senha passada como
+  argumento, nem segredo em C#, Kotlin, XML ou HTML. Uma chave PEM montada com o corpo de uma variável
+  é acusada. `execSync(cmd)` é acusado mesmo quando `cmd` é uma constante de nome minúsculo. Uma URL
+  com senha literal num texto ou teste é acusada. Uma string de conexão escrita em várias linhas de um
+  só literal não é vista. O CORS só é lido em arquivos de configuração e no middleware do Next.js,
+  nunca em `res.setHeader()` ou `cors()`.
 - Se um submódulo estiver quebrado, o git lista só o repositório principal, e um arquivo rastreado e
   ignorado dentro dele deixa de ser lido, sem aviso.
 - A checagem de cabeçalhos de segurança pede um só. Um projeto que só tem um CSP em `<meta>` passa sem
@@ -1060,26 +1117,38 @@ Limites conhecidos das auditorias:
   resumo verde, ainda passa. Sem nenhum resumo conhecido, um log como `1 failed, 1 imported` reprova.
   Um `go test` declarado sem `-v` não mostra os testes pulados. A lista de marcas de build que não
   contam como teste é incompleta por natureza. Ele não enxerga dentro de `make test` ou `./test.sh`.
+  De `prove`, Bazel e Boost.Test lê só o total. O shUnit2 conta asserções, não testes. Com `gotestsum
+  --rerun-fails`, um teste que só passou na repetição reprova. sbt, Julia, Meson e doctest não são
+  reconhecidos. Um arquivo do `node --test` que importa os testes por um alias não é seguido.
 - `type_coverage.py` conta `{ key: any }` como tipo mesmo quando é valor. TypeScript anterior ao 4.0
   com `composite` ainda falha.
-- `pqc_audit.py` ainda acusa `setExcludeProtocols` do Jetty e lista de bloqueio em JSON. Não lê
-  `main.cf`, `java.security`, `libs.versions.toml` nem `web.config`.
-- `accessibility_checker.py` aceita campo que só tem `name`. Um `//` em texto cujo elemento abriu numa
-  linha anterior ainda é lido como comentário.
+- `pqc_audit.py` ainda acusa `setExcludeProtocols` do Jetty e lista de bloqueio em JSON. Não vê o
+  tamanho da chave em `rsa: 512`, `RSA/512`, `new NodeRSA({b: 1024})`, em `generate_key(TYPE_RSA,
+  1024)` do pyOpenSSL nem em `RsaPrivateKey::new(rng, 1024)` do Rust. Não lê `main.cf`,
+  `java.security`, `libs.versions.toml` nem `web.config`.
+- `accessibility_checker.py` aceita campo que só tem `name`. Em JSX, TSX e Svelte, um `//` em texto cujo
+  elemento abriu numa linha anterior ainda é lido como comentário.
 - `seo_checker.py` lê um arquivo por vez: um `app/layout.tsx` com `<head>` e sem metadata reprova mesmo
   que cada página exporte a sua. No WordPress, ele não vê se o tema declara `title-tag`.
-- `ux_audit.py` não segue um `onScroll` nomeado, nem um handler nomeado de
-  `addEventListener('scroll', ...)`, até a definição. Não vê roxo em `lab()`, `lch()`, `hwb()` nem em
-  variável no formato `--primary: 262 83% 58%`.
-- `{a && <h1/>}{!a && <h1/>}` ainda conta dois H1 no `seo_checker.py` e no `geo_checker.py`, e o GEO não
-  lê os componentes de um app Angular ou Vite.
+- `ux_audit.py` não segue um `onScroll` nomeado, nem um handler nomeado de `addEventListener('scroll',
+  ...)`, até a definição. Não vê roxo em `lab()`, `lch()`, `hwb()` nem em variável no formato
+  `--primary: 262 83% 58%`. Um hex roxo de três ou quatro dígitos que começa com letra (`#a0f`) passa
+  sob um nome que não fala de cor, porque pode ser um `id`.
+- Dois H1 sob condições diferentes que nunca valem juntas ainda contam como dois no `seo_checker.py` e
+  no `geo_checker.py` (`{a && <h1/>}{!a && <h1/>}` conta um só), e o GEO não lê os componentes de um
+  app Angular ou Vite.
 - `playwright_runner.py` reprova um campo de arquivo escondido com `opacity: 0` e sem nome. As
   auditorias de código o aceitam quando o arquivo chama `.click()`.
-- `mobile_audit.py` só julga a assinatura feita dentro do próprio `useEffect`. Ele ainda é lento em
-  texto artificial com milhares de `useEffect(` repetidos. Um token sob um nome que não diz nada não é
-  visto, e um envelope cifrado gravado sob uma chave com "token" no nome reprova.
-- `doctor`: um nome de segredo fora da lista (`signing_key`, `encryption_key`, `credential`) e um valor
-  com símbolo (`P@ssw0rd`) seguem sem aviso.
+- `mobile_audit.py` só julga a assinatura feita dentro do próprio `useEffect`. Não vê um `ScrollView`
+  com a lista montada por `.map(renderRow)`. Ele ainda é lento em texto artificial com milhares de
+  `useEffect(` repetidos. Um token sob um nome que não diz nada não é visto, e um envelope cifrado
+  gravado sob uma chave com "token" no nome reprova.
+- `doctor`: um nome de segredo fora da lista (`signing_key`, `encryption_key`, `credential`) e um
+  valor com símbolo (`P@ssw0rd`) seguem sem aviso.
+- `rollback`: se o processo morrer antes mesmo de criar a pasta do backup, não fica rastro da
+  operação. Ela não tinha alterado nada. Um `init` sem nenhum arquivo a salvar também não faz backup:
+  morto no meio, o `rollback` seguinte desfaz a operação anterior e deixa no projeto os arquivos que
+  ele já tinha criado.
 - A política de URLs das avaliações não lista NAT64 (`64:ff9b::/96`) nem IPv4 em decimal.
 
 Defeitos vistos e não corrigidos, fora da lista:
@@ -1091,24 +1160,23 @@ Defeitos vistos e não corrigidos, fora da lista:
 
 Não feito por decisão:
 
-- `DOC-16`: o `README.pdf` é regerado no release, depois dos textos finais. Ele não reflete as mudanças
-  do README do workspace feitas nas duas rodadas.
-- O `dist/redevkit-1.5.2.zip` traz o `INSTALAR.md` da primeira rodada; os ajustes da segunda (o deploy
-  sem Python e os links que só existem no GitHub) estão só na pasta ao lado.
+- `DOC-16`: o `README.pdf` do workspace, fora deste repositório, é regerado no release, depois dos
+  textos finais.
 - `DIST-02`: apagar as pastas antigas de `dist/` é escolha do dono. Só o texto do README mudou.
 
 ### Checagens finais
 
-A coluna da primeira rodada foi medida depois das correções da revisão. A da segunda, em 2026-12-24,
-na árvore final, com Node 24.19.0 e Python 3.14.4 no Windows; depois dela só mudou este documento.
+A coluna da primeira rodada foi medida depois das correções da revisão. As da segunda e
+da terceira, em 2026-12-24, na árvore final de cada uma, com Node 24.19.0 e Python 3.14.4 no Windows;
+depois de cada uma só mudou este documento.
 
-| Checagem | Primeira rodada | Segunda rodada |
-| --- | --- | --- |
-| `npm test` | 412 testes, 411 aprovados, 1 pulado, 0 falhas (a 1.5.2 tinha 228) | 706 testes, 705 aprovados, 1 pulado (só POSIX), 0 falhas |
-| `npm run test:audits` | 816 testes OK, 2 pulados, no Python 3.14.4 e no 3.9.13 (a 1.5.2 tinha 444) | 1028 testes OK, 2 pulados, só no 3.14.4 |
-| `npm run validate` | "Kit valid.", bloco `AGENTS.md` com 8100 de 8192 bytes, catálogo Claude com 7985 de 8000 | "Kit valid.", bloco com 8101 bytes, catálogo Claude com 7971 |
-| `npm run lint:md` | 0 problemas em 290 arquivos | 0 problemas em 291 arquivos; o `CHANGELOG.md` passou a ser conferido (`REL-13`) |
-| `npm run pack-check` | 337 arquivos | 337 arquivos |
+| Checagem | Primeira rodada | Segunda rodada | Terceira rodada |
+| --- | --- | --- | --- |
+| `npm test` | 412 testes, 411 aprovados, 1 pulado, 0 falhas (a 1.5.2 tinha 228) | 706 testes, 705 aprovados, 1 pulado (só POSIX), 0 falhas | 738 testes, 737 aprovados, 1 pulado (só POSIX), 0 falhas |
+| `npm run test:audits` | 816 testes OK, 2 pulados, no Python 3.14.4 e no 3.9.13 (a 1.5.2 tinha 444) | 1028 testes OK, 2 pulados, só no 3.14.4 | 1114 testes OK, 2 pulados, só no 3.14.4 |
+| `npm run validate` | "Kit valid.", bloco `AGENTS.md` com 8100 de 8192 bytes, catálogo Claude com 7985 de 8000 | "Kit valid.", bloco com 8101 bytes, catálogo Claude com 7971 | igual à segunda |
+| `npm run lint:md` | 0 problemas em 290 arquivos | 0 problemas em 291 arquivos; o `CHANGELOG.md` passou a ser conferido (`REL-13`) | 0 problemas em 291 arquivos |
+| `npm run pack-check` | 337 arquivos | 337 arquivos | 337 arquivos |
 
 Teste de mutação da primeira rodada: as 22 mutações das auditorias que sobreviviam à suíte da 1.5.2 são
 detectadas (em 4 delas a linha original não existe mais e foi usada uma mutação equivalente), e também

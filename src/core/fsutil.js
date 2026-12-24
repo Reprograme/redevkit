@@ -337,6 +337,17 @@ export const hashFileIfExists = (abs, recorded = null) => {
   return hash;
 };
 
+/** True when another process with this id runs. */
+const isAlive = (pid) => {
+  if (pid === process.pid) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err.code === "EPERM";
+  }
+};
+
 /** Remove the temp files that atomicWrite left next to these files in a process that was killed. */
 export const removeStaleTemps = (root, rels) => {
   const names = new Map(); // directory -> base names
@@ -347,7 +358,10 @@ export const removeStaleTemps = (root, rels) => {
   }
   for (const [dir, bases] of names) {
     try {
-      const stale = fs.readdirSync(dir).filter((e) => bases.has(/^\.(.+)\.redevkit-\d+-[0-9a-f]{8}\.tmp$/.exec(e)?.[1]));
+      const stale = fs.readdirSync(dir).filter((e) => {
+        const [, base, pid] = /^\.(.+)\.redevkit-(\d+)-[0-9a-f]{8}\.tmp$/.exec(e) ?? [];
+        return bases.has(base) && !isAlive(Number(pid)); // a command whose lock was taken over may still be writing
+      });
       for (const e of stale) fs.rmSync(path.join(dir, e), { force: true });
       if (stale.length) pruneEmptyParents(root, dir);
     } catch {

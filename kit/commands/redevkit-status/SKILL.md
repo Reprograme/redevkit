@@ -54,7 +54,7 @@ Collect each fact from its source; show the source when it is not obvious.
 | Pending interview markers | Count of `<PENDING INTERVIEW` / `<PENDENTE DE ENTREVISTA` per file in `.redevkit/memory/` |
 | Latest deploy | The report in `.redevkit/deploys/` with the greatest **Started** value in its header (not the last file name): date, environment, outcome |
 | Branch | `git branch --show-current` |
-| Uncommitted changes | `git status --porcelain` (count of paths) |
+| Uncommitted changes | `git status --porcelain --untracked-files=normal` (count of paths) |
 
 Not a git repository → Branch and Uncommitted changes are `unknown (not a git repository)`.
 Preview state is not checked here; `{{CMD:redevkit-preview}}` `status` does that.
@@ -97,8 +97,8 @@ Suggest one next command from the facts, with the reason. The first row that mat
 | Open `[ ]` tasks that can run (any phase, including Enhancement and Convergence) | `{{CMD:redevkit-create}}` |
 | Only blocked `[!]` tasks and their dependents remain | Resolve what each blocked task needs, then `{{CMD:redevkit-create}}` `--retry-blocked`; or `{{CMD:redevkit-plan}}` |
 | Latest test on the current code is `FAIL` with `test-defect` left and no `environment` class (also after a `failed` verify) | Answer the question it names (a spec decision, or how to test a scenario still `MISSING`), then the command that runs that test again: `{{CMD:redevkit-verify}}` when the run's Scope is `global` (its step 1 never reuses a `FAIL`), otherwise `{{CMD:redevkit-test}}` |
-| The `assessment.md` of a bug has **Outcome** `test-defect` or `environment` and its **Test report** line names the latest test run, a `FAIL` (the debug handed it back without changing code) | `environment` → fix what it names first. Then the command that runs that test again: `{{CMD:redevkit-verify}}` when the run's Scope is `global`, otherwise `{{CMD:redevkit-test}}` |
-| Latest verify is `failed` and the code did not change after it | The next step that run recorded (usually `{{CMD:redevkit-debug}}`) |
+| The `assessment.md` of a bug has **Outcome** `test-defect` or `environment`, or `undetermined` (it did not reproduce), and its **Test report** line names the latest test run, a `FAIL` (the debug handed it back without changing code) | `environment` → fix what it names first. Then the command that runs that test again: `{{CMD:redevkit-verify}}` when the run's Scope is `global`, otherwise `{{CMD:redevkit-test}}` |
+| Latest verify is `failed` and the code did not change after it | The next step that run recorded (usually `{{CMD:redevkit-debug}}`; `{{CMD:redevkit-verify}}` when its debug ended `undetermined`) |
 | Latest test on the current code is `FAIL` | By its failure class: `environment` → fix it, then `{{CMD:redevkit-verify}}` when the run's Scope is `global`, otherwise `{{CMD:redevkit-test}}`; `not-implemented` → `{{CMD:redevkit-create}}`; `product-defect` → `{{CMD:redevkit-debug}}` |
 | Failing scope `spec` or `global` and the code changed after that run (a debug ran) | `{{CMD:redevkit-test}}` for `spec`, `{{CMD:redevkit-verify}}` for `global` |
 | No test on the current code | `{{CMD:redevkit-test}}` |

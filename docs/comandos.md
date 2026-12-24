@@ -116,7 +116,7 @@ Os gates G1–G7 estão descritos em [metodo.md](metodo.md#gates).
   8. **Aprovação do plano:** grava `- Plan approved: AAAA-MM-DD` no `active.md` e
      `status: approved` no front matter de `spec.md` e `plan.md`. Uma revisão de um plano já
      aprovado (depois do G5, por exemplo) volta antes para `- Plan approved: no` e
-     `status: draft`, e só o passo 8 aprova de novo.
+     `status: draft`, e só o passo 8 aprova de novo, ou descarta a revisão, se você pedir.
 - **Grava:** `specs/NNN-nome/` (`spec.md`, `checklists/requirements.md`, `plan.md`,
   `research.md`, `data-model.md`, `contracts/`, `quickstart.md`, `tasks.md`,
   `checklists/<domínio>.md`) e `DESIGN.md` na raiz quando há interface.
@@ -180,7 +180,8 @@ Os gates G1–G7 estão descritos em [metodo.md](metodo.md#gates).
      (uma data de aprovação anterior vira `no`), para o create nunca rodar tarefas que ninguém
      aprovou, e marca a spec com `status: draft` e `pending: enhance`; numa execução não
      interativa, grava o delta e as tarefas e não implementa nada. Aprovado, grava
-     `- Plan approved: AAAA-MM-DD` e `status: approved`, e tira o `pending`.
+     `- Plan approved: AAAA-MM-DD` e `status: approved`, e tira o `pending`. Você também pode
+     descartar a mudança.
   5. Implementa a fase anexada (persona por tarefa, testes primeiro) e faz a verificação
      leve.
 - **Grava:** `spec.md` (seção `## Melhorias`) e `tasks.md` (fase anexada), ou a spec leve;
@@ -303,9 +304,10 @@ Os gates G1–G7 estão descritos em [metodo.md](metodo.md#gates).
 - **Pré-condições:** memória inicializada; feature com `spec.md`, `plan.md` e `tasks.md` (uma
   spec leve do enhance não tem `plan.md`: o Tipo de projeto vem do `tech.md`). Sem feature, a
   convergência fica `SKIPPED (no feature spec)`, nada é gravado em relatório e o `--auto` não
-  continua. Quando nada da feature ativa foi aprovado, ela fica fora do escopo, em Não verificado
-  como `SKIPPED (waiting for approval)`; sem outra feature na lista Unverified, o verify para e
-  indica o comando que a aprova. G5 do laço global atingido e sem resposta → apresenta a pergunta de novo.
+  continua. Quando a feature ativa espera aprovação e a lista Unverified tem uma feature sem
+  `pending`, o verify torna essa a ativa, avisa qual saiu e diz o comando que a retoma. Quando nada
+  da ativa foi aprovado e a lista está vazia, ele para e indica o comando que a aprova. Uma parte da
+  feature que espera aprovação aparece em Não verificado como `SKIPPED (waiting for approval)`. G5 do laço global atingido e sem resposta → apresenta a pergunta de novo.
 - **Passos principais:**
   1. Suíte inteira: compara o Tree fingerprint do código atual com o da última execução da
      suíte inteira do `test-report.md` (escopo `global`, ou um `PASS` em `spec (full
@@ -495,7 +497,8 @@ Os gates G1–G7 estão descritos em [metodo.md](metodo.md#gates).
   6. Sem trabalho em andamento: a spec nasce pelo `redevkit-specify` e vira a feature ativa.
      Com outra feature em andamento: pergunta entre estacionar (recomendado; relatório em
      `.redevkit/post-quantum/`) e trocar agora (a atual vai para Unverified). Reauditoria:
-     nova execução no `pqc-audit.md` e os achados novos vão para o `redevkit-enhance`.
+     nova execução no `pqc-audit.md`, e os achados novos e os que você aprovou vão para o
+     `redevkit-enhance`.
 - **Grava:** `specs/NNN-nome/pqc-audit.md` (execuções datadas, somente acréscimo) e os
   arquivos da spec, ou `.redevkit/post-quantum/AAAA-MM-DD-audit.md` quando estacionado. O
   relatório lista fraquezas com arquivo e linha: num repositório público, trate-o como relatório

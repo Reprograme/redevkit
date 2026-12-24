@@ -126,7 +126,7 @@ project-name/
 
    ```ts
    import { PrismaPg } from "@prisma/adapter-pg";
-   import { PrismaClient } from "../generated/prisma/client"; // relative: the Better Auth CLI does not resolve it through @/
+   import { PrismaClient } from "../generated/prisma/client";
 
    const globalForPrisma = globalThis as unknown as { db?: PrismaClient };
    export const db =
@@ -141,7 +141,7 @@ project-name/
 
    ```bash
    npx --no-install prisma generate   # first: lib/auth.ts imports the generated client
-   npx auth@<version> generate        # adds the Better Auth models to schema.prisma
+   npx auth@<version> generate --yes  # adds the Better Auth models to schema.prisma
    # Add the app models to schema.prisma
    npx --no-install prisma db push
    npx --no-install prisma generate   # again after every schema change: db push does not run it

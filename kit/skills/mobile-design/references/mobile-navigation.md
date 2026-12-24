@@ -328,7 +328,32 @@ directly.
 
 ```javascript
 // React Navigation - State Persistence
-// `Linking` comes from react-native; `linking` is your deep link config (prefixes, screens)
+// `Linking` comes from react-native. Notifications here: @react-native-firebase/messaging; without
+// push, readInitialURL only returns Linking.getInitialURL().
+const readInitialURL = async () =>
+  (await Linking.getInitialURL()) ??
+  (await getInitialNotification(getMessaging()))?.data?.url;
+
+// Outside the component. loadState and the container both call getInitialURL, and Firebase hands the
+// notification over only once: keep the first answer.
+let firstURL;
+const linking = {
+  prefixes, // your deep link configuration
+  config,
+  getInitialURL: () => (firstURL ??= readInitialURL()),
+  subscribe: (listener) => {
+    const link = Linking.addEventListener('url', ({ url }) => listener(url));
+    const stopPush = onNotificationOpenedApp(getMessaging(), ({ data }) => {
+      if (data?.url) listener(data.url);
+    });
+    return () => {
+      link.remove();
+      stopPush();
+    };
+  },
+};
+
+// Inside the component
 const [isReady, setIsReady] = useState(false);
 const [initialState, setInitialState] = useState();
 
@@ -370,6 +395,7 @@ return (
 
 A tap on a push notification does not always arrive as a system URL. Return its URL from
 `linking.getInitialURL` (and `linking.subscribe` while the app runs), or the saved state wins over it.
+With another push library, change only how the two functions read the notification.
 
 ---
 

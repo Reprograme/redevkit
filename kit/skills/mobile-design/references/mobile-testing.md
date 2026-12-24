@@ -58,9 +58,9 @@ WHAT ARE YOU TESTING?
         │
         ├── Full user flows (login, checkout, etc.)
         │   ├── Detox (React Native): iOS simulator, Android emulator or device
-        │   ├── integration_test (Flutter); Patrol for native dialogs (permissions, notifications)
+        │   ├── integration_test (Flutter), also on a physical iPhone; Patrol for native dialogs (permissions, notifications)
         │   ├── Maestro (cross-platform, YAML): iOS simulator, Android emulator or device
-        │   └── Appium XCUITest driver / XCUITest: the option for physical iPhones (slower setup)
+        │   └── Appium XCUITest driver / XCUITest: physical iPhones outside Flutter (slower setup)
         │
         └── Performance, memory, battery
             ├── Flashlight (RN performance)
@@ -75,7 +75,7 @@ WHAT ARE YOU TESTING?
 | **Jest** | RN | ⚡⚡⚡ | ⚡⚡⚡ | Unit tests, logic |
 | **RNTL** | RN | ⚡⚡⚡ | ⚡⚡ | Component tests |
 | **flutter_test** | Flutter | ⚡⚡⚡ | ⚡⚡⚡ | Widget tests |
-| **integration_test** | Flutter | ⚡⚡ | ⚡⚡⚡ | E2E, critical flows (Patrol for native dialogs) |
+| **integration_test** | Flutter | ⚡⚡ | ⚡⚡⚡ | E2E, critical flows, also on a physical iPhone (Patrol for native dialogs) |
 | **Detox** | RN | ⚡⚡ | ⚡⚡⚡ | E2E, critical flows (no physical iPhone) |
 | **Maestro** | Both | ⚡⚡ | ⚡⚡ | E2E, cross-platform (no physical iPhone) |
 | **Appium** | Both | ⚡ | ⚡ | E2E on a physical iPhone |
@@ -209,7 +209,7 @@ FOR EACH PLATFORM:
 ├── Run unit tests (same on both)
 ├── Run component tests (same on both)
 ├── Run E2E, then confirm on a REAL DEVICE
-│   ├── iOS: E2E on the simulator + smoke test on a real iPhone (manual, or Appium/XCUITest)
+│   ├── iOS: E2E on the simulator + smoke test on a real iPhone (manual, integration_test or Appium/XCUITest)
 │   └── Android: E2E on a mid-range device (not flagship)
 └── Test platform-specific features separately
 ```
@@ -335,7 +335,7 @@ MANUAL:
 
 ### Before Release
 
-- [ ] E2E on iOS simulator + smoke test on a real iPhone (manual, or Appium/XCUITest)
+- [ ] E2E on iOS simulator + smoke test on a real iPhone (manual, `integration_test` or Appium/XCUITest)
 - [ ] E2E on real Android device
 - [ ] Tested on low-end device
 - [ ] Offline scenarios verified

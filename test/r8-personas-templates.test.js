@@ -216,7 +216,7 @@ test("SKW-08, SKW-17: the DESIGN.md templates use dimensions with a unit and the
     assert.doesNotMatch(md, /\| \[0\] \|/, lang);
     // Each motion token has the same values in the front matter and in its table.
     assert.ok(yaml.includes("\nmotion:\n"), `${lang}: no motion group`);
-    const motion = groups("motion").map((l) => /^ {2}(\w+): \{ duration: "\[(\d+ms)\]", timingFunction: "\[(.+)\]" \}$/.exec(l));
+    const motion = groups("motion").map((l) => /^ {2}([\w-]+): \{ duration: "\[(\d+ms)\]", timingFunction: "\[(.+)\]" \}$/.exec(l));
     assert.equal(motion.length, 3, lang);
     for (const [, name, duration, easing] of motion) assert.ok(md.includes(`| \`motion.${name}\` | [${duration}] | [${easing}] |`), `${lang}: motion.${name}`);
   }

@@ -245,10 +245,13 @@ def compile_tsconfigs(tsconfigs: Sequence[Path], project: Path, budget: float,
                 continue
             if proc.returncode != 0 and "error TS6305:" in output:
                 # The declarations of a referenced project were never built: its imports are ``any``, and
-                # that causes errors of many kinds (TS7006, TS2339, TS4112, ...) in correct code.
-                runs.append({"config": str(tsconfig), "status": "skipped", "tool": tool,
+                # that causes errors of many kinds (TS7006, TS2339, TS4112, ...) in correct code. The others
+                # cannot be told from real ones: they are named, and the type check is not a pass.
+                others = [line.strip() for line in output.splitlines() if "error TS" in line and "error TS6305:" not in line]
+                hidden = f". {len(others)} other error(s) may be real: {' | '.join(others[:3])}" if others else ""
+                runs.append({"config": str(tsconfig), "status": "skipped", "tool": tool, "unbuilt": True,
                              "reason": "not checked: it imports from referenced projects that are not built; "
-                                       f"run the project's own {tool} -b"})
+                                       f"run the project's own {tool} -b{hidden}"})
                 continue
             runs.append({"config": str(tsconfig), "status": "passed" if proc.returncode == 0 else "failed", "tool": tool,
                          "returncode": proc.returncode, "output": output[-4000:]})
@@ -518,7 +521,8 @@ def check_typescript_coverage(project_path: Path, path_filter: Optional[PathFilt
             issues.append(f"SKIPPED ({run.get('tool', 'tsc')} for {_display(run['config'], project_path)}: {run['reason']})")
 
     passed.append(f"[OK] Analyzed {len(files)} TypeScript files")
-    return {"type": "typescript", "files": len(files), "passed": passed, "issues": issues, "stats": stats}
+    unbuilt = any(run.get("unbuilt") for run in stats["compiler_runs"])
+    return {"type": "typescript", "files": len(files), "passed": passed, "issues": issues, "stats": stats, "unbuilt": unbuilt}
 
 
 def _annotation_complete(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
@@ -684,6 +688,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if critical_issues:
         print(f"[X] TYPE SAFETY: {critical_issues} blocking issue(s)")
         return EXIT_FAIL
+    if any(result.get("unbuilt") for result in results):
+        print("SKIPPED (type check incomplete: referenced TypeScript projects are not built; the configurations are above)")
+        return EXIT_SKIPPED
     print("[OK] TYPE SAFETY: ACCEPTABLE")
     return EXIT_PASS
 

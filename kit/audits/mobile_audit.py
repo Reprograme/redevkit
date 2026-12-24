@@ -335,6 +335,20 @@ def has_leaking_effect(code: str) -> bool:
     return False
 
 
+def without_ios_values(source: str, code: str) -> str:
+    """``source`` with what a ``Platform.select({ ios: {...}, android: {...} })`` gives to iOS blanked (``code``: masked)."""
+    end = 0
+    for select in re.finditer(r'\bPlatform\s*\.\s*select\s*(?:<[^<>()]*>\s*)?\(', code):
+        if select.start() < end:
+            continue  # inside the previous one
+        end = _closing_parenthesis(code, select.end())
+        ios = re.compile(r'\bios\s*:\s*(?=\{)').search(code, select.end(), end)
+        close = _balanced_tag_end(code, ios.end(), '}') if ios else -1
+        if close != -1:
+            source = source[:ios.end()] + re.sub(r'[^\n]', ' ', source[ios.end():close]) + source[close:]
+    return source
+
+
 # --- Lists: the index as a key, and .map() that renders ---
 
 # The head of a function with an index parameter: ``(item, i) =>``, ``({ id }: Item, i: number): string =>``,
@@ -375,25 +389,67 @@ def index_parameter_as_key(source: str, code: str) -> bool:
     return False
 
 
+_JSX_TAG = re.compile(r'(?<![\w$])<(?:[A-Za-z]|>)')
+_MAP_OR_BRACKET = re.compile(r'\.map\(|[(){}\[\]]')
+_NOT_A_CALL = re.compile(r'(?:^|[^\w$)\]]|(?<![\w$.])(?:return|case|in|of))\s*\Z')  # what stands before a "(" that only groups
+
+
+def _rendering_maps(text: str) -> list[int]:
+    """Where the ``.map()`` calls start whose result is shown: a child in the JSX, or one that returns a tag.
+
+    ``Math.max(...xs.map(f))`` and ``xs.map(f).join(', ')`` are values.
+    """
+    code, found = mask_source(text), []
+    opened: list[tuple[str, int, bool]] = []  # the open brackets: kind, end of the token, "is a child" (of a .map())
+    for token in _MAP_OR_BRACKET.finditer(code):
+        kind = token.group()
+        if kind == '.map(':
+            outer = next((entry[0] for entry in reversed(opened[-50:]) if entry[0] not in ('group', '[')), '')
+            opened.append((kind, token.end(), outer not in ('call', '.map(')))
+        elif kind == '(':
+            opened.append(('group' if _NOT_A_CALL.search(code, max(0, token.start() - 30), token.start()) else 'call', token.end(), False))
+        elif kind in '{[':
+            opened.append((kind, token.end(), False))
+        else:
+            kinds = {')': ('.map(', 'group', 'call'), '}': ('{',), ']': ('[',)}[kind]
+            back = next((i for i, entry in enumerate(reversed(opened[-50:]), 1) if entry[0] in kinds), 0)
+            if not back:
+                continue  # closes nothing: a ")" of the text
+            closed, start, child = opened[-back]
+            del opened[-back:]
+            if closed == '.map(' and not re.match(r'\s*\??\.\s*join\(', code[token.end():token.end() + 40]) and (
+                    child or _JSX_TAG.search(code, start, token.start())):
+                found.append(start)
+    return found + [start for kind, start, child in opened if kind == '.map(' and child]
+
+
 def maps_inside_scrollview(source: str) -> bool:
-    """True when a ``.map()`` renders inside a ``<ScrollView>``; one in an event handler (``onPress={...}``) does not."""
-    def without_handlers(text: str) -> str:
-        out, index = [], 0
-        for handler in re.finditer(r'\bon[A-Z]\w*\s*=\s*\{', text):
-            if handler.start() < index:
-                continue  # inside the previous handler
-            end = _balanced_tag_end(text, handler.end() - 1, '}')
+    """True when a ``.map()`` renders inside a ``<ScrollView>``; one in an event handler (``onPress={...}``) or in the
+    value of a prop without JSX (``data={xs.map(f)}``) does not."""
+    def without_values(text: str) -> str:
+        out, index, unbalanced = [], 0, 0
+        for prop in re.finditer(r'(?<![\w$.-])[A-Za-z][\w-]*\s*=\s*\{', text):
+            if prop.start() < index:
+                continue  # inside the previous one
+            end = _balanced_tag_end(text, prop.end() - 1, '}')
             if end == -1:
-                break
-            out.append(text[index:handler.start()])
-            index = end
+                unbalanced += 1
+                if unbalanced == 20:
+                    break  # a broken file: each one is read to its end
+                continue
+            if re.match(r'on[A-Z]', prop.group()) or not _JSX_TAG.search(text, prop.end(), end):
+                out.append(text[index:prop.start()])
+                index = end
         return ''.join(out) + text[index:]
 
     # The .map() is inside the element, on the same line or not (the usual JSX layout).
-    if any('.map(' in element.group() and '.map(' in without_handlers(element.group())
+    if any('.map(' in element.group() and _rendering_maps(without_values(element.group()))
            for element in re.finditer(r'<ScrollView\b.*?</ScrollView\s*>', source, re.DOTALL)):
         return True
-    return bool(re.search(r'ScrollView.*\.map\(', source)) and bool(re.search(r'ScrollView.*\.map\(', without_handlers(source)))
+    if not re.search(r'ScrollView.*\.map\(', source):
+        return False
+    text = without_values(source)
+    return any('ScrollView' in text[text.rfind('\n', 0, start) + 1:start] for start in _rendering_maps(text))
 
 
 # --- Tokens written to AsyncStorage ---
@@ -401,7 +457,7 @@ def maps_inside_scrollview(source: str) -> bool:
 _ASYNC_STORAGE_IMPORT = re.compile(
     r'\bimport\s+(\w+)[^;\'"]*?\bfrom\s*[\'"]@react-native-async-storage/async-storage[\'"]')
 _IMPORT = re.compile(r'^[ \t]*import\b[^;\'"]*?\bfrom\s*[\'"][^\'"\n]*[\'"]', re.MULTILINE)
-_TOKEN = re.compile(r'token|jwt', re.IGNORECASE)
+_TOKEN = re.compile(r'token(?!i[sz](?:e|ing|ation))|jwt', re.IGNORECASE)  # not a tokenizer
 # Tokens that are no credential: the address of a device for push messages, the design tokens of a theme.
 _OTHER_TOKEN = re.compile(
     r'(?:push(?:[ _-]?notifications?)?|device|fcm|apns?|registration|notifications?|design|theme|colou?rs?|spacing)[ _-]?tokens?'
@@ -451,6 +507,9 @@ def stores_token_in_async_storage(source: str, code: str) -> bool:
             continue  # among the arguments of the previous call, already read
         end = _closing_parenthesis(code, call.end())
         written = _without_ciphertext(source[call.end():end], code[call.end():end])
+        key = re.match(r'\s*([\'"`])([^\'"`\n]*)\1\s*,', written)
+        if key and _OTHER_TOKEN.search(key.group(2)):  # ``setItem('themeTokens', JSON.stringify(tokens))``: the same ones
+            written = re.sub(r'(?<![\w$.])tokens(?![\w$])', '', written)
         if is_credential(written):
             return True
         for member, name in set(re.findall(r'(\.\s*)?\b([A-Za-z_$][\w$]*)', written)):
@@ -489,8 +548,10 @@ def utf8_stdio() -> None:
             pass
 
 # What makes a file mobile: an import of React Native (or of a package made for it) or of Flutter, not the word.
+# A local file (``../react-native-compat``) and the plugin of a build tool (``vite-plugin-react-native-web``) do not.
 REACT_NATIVE_IMPORT = re.compile(
-    r'(?:\bfrom|\bimport|\brequire\s*\(|\bimport\s*\()\s*[\'"][^\'"\n]*(?:react-native|@react-navigation/)|React\.Native')
+    r'(?:\bfrom|\bimport|\brequire\s*\(|\bimport\s*\()\s*[\'"]'
+    r'(?:(?:@[\w.-]+/)?(?:(?!plugin|config|preset)[^\'"\n/~#])*react-native|@react-navigation/)|React\.Native')
 FLUTTER_SOURCE = re.compile(r'import [\'"]package:flutter|MaterialApp|Widget\.build')
 # "System" is the platform's own font in React Native.
 CUSTOM_FONT = re.compile(r'fontFamily:\s*["\'](?!System["\'])[^"\']+')
@@ -535,7 +596,7 @@ class MobileAuditor:
         for size in small:
             self.issues.append(f"[Touch Target] {filename}: Touch target size {size}px < {MIN_TARGET}px minimum (iOS: 44pt, Android: 48dp)")
         if not re.search(r'\.ios\.\w+$', filename):
-            for size in sorted(set(small_touch_targets(source, ANDROID_TARGET)) - set(small)):
+            for size in sorted(set(small_touch_targets(without_ios_values(source, code), ANDROID_TARGET)) - set(small)):
                 self.warnings.append(f"[Android] {filename}: Touchable size {size}px meets iOS's 44pt but is below Android's {ANDROID_TARGET}dp minimum.")
 
         # 1.2 Touch Target Spacing Check
@@ -613,7 +674,7 @@ class MobileAuditor:
             has_native_driver = bool(re.search(r'useNativeDriver:\s*true', content))
             has_native_driver_false = bool(re.search(r'useNativeDriver:\s*false', content))
             if has_animated and has_native_driver_false:
-                self.warnings.append(f"[Performance] {filename}: Animation with useNativeDriver: false. Use true for non-layout properties (transform, opacity, colors, borderRadius...); layout properties (width, height, margin...) are not supported in the default configuration.")
+                self.warnings.append(f"[Performance] {filename}: Animation with useNativeDriver: false. Use true for non-layout properties (transform, opacity, colors, borderRadius...); layout properties (width, height, margin...) need React Native 0.89 or later and cost a layout on each frame.")
             if has_animated and not has_native_driver:
                 self.warnings.append(f"[Performance] {filename}: Animated component without useNativeDriver. Add useNativeDriver: true for 60fps.")
 
@@ -926,7 +987,7 @@ class MobileAuditor:
         e2e_tests = len(re.findall(r'detox|maestro|e2e|spec\.e2e', content.lower()))
 
         if test_files > 0 and e2e_tests == 0:
-            self.warnings.append(f"[Testing] {filename}: Unit tests found but no E2E tests. Mobile needs E2E on real devices for complete coverage.")
+            self.warnings.append(f"[Testing] {filename}: Unit tests found but no E2E tests. Mobile needs E2E: a real Android device, the iOS simulator and a smoke test on a real iPhone.")
 
         # 13.3 Accessibility Label Check (Mobile-specific)
         if is_react_native:

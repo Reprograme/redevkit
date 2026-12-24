@@ -298,7 +298,7 @@ test("r8 SKO-29: the scanner findings dom-xss.md announces are the ones security
     "{@html}": ["c.svelte", "<p>{@html x}</p>", "<p>{@html sanitizeHtml(x)}</p>"],
   };
   const MEDIUM = Object.fromEntries(
-    [[".innerHTML =", "el.innerHTML = X"], [".outerHTML =", "el.outerHTML = X"], ["insertAdjacentHTML()", 'el.insertAdjacentHTML("beforeend", X)'], ["setHTMLUnsafe()", "el.setHTMLUnsafe(X)"], ["parseHTMLUnsafe()", "Document.parseHTMLUnsafe(X)"], ["document.write()", "document.write(X)"]]
+    [[".innerHTML =", "el.innerHTML = X"], [".outerHTML =", "el.outerHTML = X"], ["insertAdjacentHTML()", 'el.insertAdjacentHTML("beforeend", X)'], ["setHTMLUnsafe()", "el.setHTMLUnsafe(X)"], ["parseHTMLUnsafe()", "Document.parseHTMLUnsafe(X)"], ["createContextualFragment()", "range.createContextualFragment(X)"], ["document.write()", "document.write(X)"], ["document.writeln()", "document.writeln(X)"]]
       .map(([name, code], i) => [name, [`m${i}.js`, `${code.replace("X", "x")};`, `${code.replace("X", "DOMPurify.sanitize(x)")};`]]),
   );
   const UNSEEN = {
@@ -306,11 +306,16 @@ test("r8 SKO-29: the scanner findings dom-xss.md announces are the ones security
     "setTimeout()": ["u1.js", 'setTimeout("run(" + x + ")", 10);'],
     srcdoc: ["u2.js", "frame.srcdoc = x;"],
     ":innerHTML": ["u3.vue", '<template><p :innerHTML="x"></p></template>'],
+    "script.textContent": ["u4.js", "script.textContent = x;"],
+    'el["innerHTML"]': ["u5.js", 'el["innerHTML"] = x;'],
+    "[innerHTML]": ["u6.ts", "const template = '<p [innerHTML]=\"x\"></p>';"],
+    "set:html": ["u7.astro", "<p set:html={x} />"],
+    "v-html": ["u8.js", "const template = '<p v-html=\"x\"></p>';"],
   };
   const severities = (column) => {
     const dir = tmpProject("x");
     try {
-      for (const row of Object.values({ ...HIGH, ...MEDIUM, ...UNSEEN })) if (row[column]) write(dir, `src/${row[0]}`, `${row[column]}\n`);
+      for (const row of [HIGH, MEDIUM, UNSEEN].flatMap(Object.values)) if (row[column]) write(dir, `src/${row[0]}`, `${row[column]}\n`);
       const [command, args, options] = spawnArgs(which(PYTHON[0]), [...PYTHON.slice(1), "-B", path.join(KIT_ROOT, "audits", "security_scan.py"), dir, "--scan-type", "patterns", "--output", "json"]);
       const r = spawnSync(command, args, { encoding: "utf8", timeout: 60_000, ...options });
       const found = {};

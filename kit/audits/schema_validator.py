@@ -49,8 +49,11 @@ def walk_files(root: Path, path_filter: Optional[PathFilter] = None):
     yield from path_filter.walk(root)
 
 
-# pgTable(...), pgTableCreator(...) of a project that prefixes its tables, snakeCase.table(...)
-_DRIZZLE_TABLE = re.compile(r"\b(?:(?:pg|mysql|sqlite|singlestore|mssql|cockroach)Table(?:Creator)?|(?:snake|camel)Case\.table)\s*\(")
+# pgTable(...), pgTableCreator(...) of a project that prefixes its tables, snakeCase.table(...), and the tables of
+# a named schema: pgSchema("app"), then app.table("users", {...}), maybe in another file
+_DRIZZLE_TABLE = re.compile(r"\b(?:(?:pg|mysql|sqlite|singlestore|mssql|cockroach)Table(?:Creator)?|(?:snake|camel)Case\.table"
+                            r"|(?:pg|mysql|singlestore|mssql|cockroach)Schema)\s*\("
+                            r"|(?<!\bconsole)\.table\s*\(\s*([\"'`])[^\"'`\n]+\1\s*,")
 
 
 def defines_drizzle_table(path: Path) -> bool:

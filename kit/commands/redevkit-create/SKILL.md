@@ -33,7 +33,8 @@ first. Ends with a light verification (D25) and hands off to the test command.
   `{{SKILL:redevkit-specify}}` › Light mode): then the technical context comes from `tech.md`
   and `system.md`. Without the `plan.md` of a full spec, offer `{{CMD:redevkit-plan}}` and stop.
 - UI tasks: `DESIGN.md` exists at the project root. If not, return to the plan's DESIGN.md
-  gate.
+  gate; for an Enhancement phase, whose approval already covered its creation (step 4 of the
+  enhance command), write it now with `{{SKILL:design-spec}}`.
 
 ## Memory phase 1
 

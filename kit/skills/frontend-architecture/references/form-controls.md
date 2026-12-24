@@ -30,7 +30,8 @@ attributes, SSR guards, polyfills).
 
 ## accent-color
 
-- Tints checkbox, radio, range and progress only; pair it with `color-scheme: light dark`.
+- Tints checkbox, radio, range and progress only; pair it with the page's `color-scheme`
+  (one scheme on a single-mode page).
 - Limited, progressive enhancement: unsupported browsers keep default colors. A full custom
   fallback (`@supports not (accent-color: red)`) only when the brand requires it, covering
   checkbox and radio.

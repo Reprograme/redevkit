@@ -78,7 +78,7 @@ project-name/
 1. Initialize project:
 
    ```bash
-   npm create nuxt@<version> <project-name> -- --no-install --no-gitInit
+   npm create nuxt@<version> <project-name> -- --template minimal --packageManager npm --no-modules --no-install --no-gitInit
    ```
 
    Then move it to the project root and install there (`SKILL.md`, Application Root).

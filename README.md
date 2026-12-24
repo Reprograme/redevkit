@@ -393,7 +393,8 @@ changed and exits with 1. If a file cannot be put back, the message names it and
 recovers it. When the process itself is killed, run `redevkit rollback`: it undoes the interrupted
 operation (`--list` shows it as `pending`), also after you repeated the command; an interrupted
 `rollback` only has to be run again. A command killed while it was still making its backup had
-changed nothing (`--list` shows `preparing`): `rollback` says so and names the backup that undoes
+changed nothing (`--list` shows `preparing`, or `unreadable` when the record of the backup is
+damaged): `rollback` says so and names the backup that undoes
 the operation before it. An interrupted run without a backup (`--no-backup`, or a
 first `init` that changed no file of yours) has nothing to restore: repeat the command.
 
@@ -415,9 +416,10 @@ without changing anything; a stale lock (its process ended, or no activity for 5
 removed. `--dry-run`, `status` and `doctor` take no lock. The manifest's `targets` must list
 `claude` and/or `codex`. When the REDEVKIT block of `AGENTS.md` is malformed, `uninstall`
 (even with `--dry-run`) stops before removing anything. `init`, `update`, `target` and
-`uninstall` also stop, changing nothing, when `AGENTS.md`, `CLAUDE.md`, `.claude/settings.json` or
-`.codex/config.toml` is not in UTF-8 (Windows-1252 or UTF-16, for example): convert the file and
-repeat the command.
+`uninstall` also stop, changing nothing, when they would have to write `AGENTS.md`, `CLAUDE.md`,
+`.claude/settings.json` or `.codex/config.toml` and the file is not in UTF-8 (Windows-1252 or
+UTF-16, for example): convert it and repeat the command. A file they do not have to write only
+gives a warning.
 
 ## Troubleshooting
 

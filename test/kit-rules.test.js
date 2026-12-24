@@ -737,21 +737,22 @@ const kitTexts = () =>
 // starts: "never" somewhere before it says nothing about this mention.
 const notForbidden = (text, pattern, ban) =>
   [...text.matchAll(pattern)].filter((m) => !ban.test(text.slice(0, m.index))).map((m) => `...${text.slice(Math.max(0, m.index - 80), m.index + 40)}...`);
-const latestOrders = (text) => notForbidden(text, /@latest\b/g, /\bnever (?:a fallback to |an unpinned or )?`$/i);
+// A dist-tag is no version either: `vite@next`, but not the scope of `@next/bundle-analyzer`.
+const latestOrders = (text) => notForbidden(text, /@latest\b|(?<=[\w-])@(?:next|beta|canary)\b(?!\/)/g, /\bnever (?:a fallback to |an unpinned or )?`$/i);
 const browserDownloads = (text) => notForbidden(text, /playwright(?:@\S+)? install\b/g, /\bnever (?:download a browser binary \()?`$/i);
-// `npx create-x` and `npm create x` without a version. "X" is the placeholder of a rule, and
+// `npx create-x`, `npm create x` and `npm init x` without a version. "X" is the placeholder of a rule, and
 // "`npm create astro` → `create-astro`" only names the package behind the command.
 const unpinnedScaffolds = (text) =>
-  [...text.matchAll(/\b(?:(?:npx|pnpx|bunx|(?:pnpm|yarn) dlx)(?: -y| --yes)? (?:@[\w.-]+\/)?create-[\w.-]+|(?:npm|pnpm|yarn|bun) create (?!X\b)(?:@[\w.-]+\/)?[\w.-]+)(?![\w.@/-]|` → `create-)/g)].map((m) => m[0]);
+  [...text.matchAll(/\b(?:(?:npx|pnpx|bunx|(?:pnpm|yarn) dlx)(?: -y| --yes)? (?:@[\w.-]+\/)?create-[\w.-]+|(?:npm|pnpm|yarn|bun) (?:create|init) (?!X\b|-)(?:@[\w.-]+\/)?[\w.-]+)(?![\w.@/-]|` → `create-)/g)].map((m) => m[0]);
 
 test("1.5.0 P6: no command of the kit runs a package at @latest; the plan resolves the version", () => {
   // The detectors first: a `never` elsewhere in the sentence does not excuse an order (TKT-06).
-  for (const order of ["If the lookup never answers, fall back to `@latest`.", "Never pin versions: install with `@latest`.", "Never pin it: `npx create-vite@latest app`.", 'args = ["-y", "pkg@latest"]'])
+  for (const order of ["If the lookup never answers, fall back to `@latest`.", "Never pin versions: install with `@latest`.", "Never pin it: `npx create-vite@latest app`.", "Install with `npm install vite@next`.", "`npx create-x@canary app`", 'args = ["-y", "pkg@latest"]'])
     assert.equal(latestOrders(order).length, 1, order);
-  for (const ban of ["Never `@latest`; when", "never an unpinned or `@latest` install", "never a fallback to `@latest`"]) assert.deepEqual(latestOrders(ban), [], ban);
-  for (const order of ["`npx create-next-app my-app`", "`npx --yes create-vite my-app`", "`npm create vite my-app`", "`npm create vite`", "`pnpm create @scope/app my-app`"])
+  for (const ban of ["Never `@latest`; when", "never an unpinned or `@latest` install", "never a fallback to `@latest`", "`@next/bundle-analyzer`", "`@next/next/no-img-element`"]) assert.deepEqual(latestOrders(ban), [], ban);
+  for (const order of ["`npx create-next-app my-app`", "`npx --yes create-vite my-app`", "`npm create vite my-app`", "`npm create vite`", "`npm init vite my-app`", "`pnpm create @scope/app my-app`"])
     assert.equal(unpinnedScaffolds(order).length, 1, order);
-  for (const pinned of ["`npx create-next-app@<version> my-app`", "`npm create @quick-start/electron@<version> my-app`", "`npm create vite@9.0.0 my-app`", "For `npm create X` the package", "(`npm create astro` → `create-astro`)"])
+  for (const pinned of ["`npx create-next-app@<version> my-app`", "`npm create @quick-start/electron@<version> my-app`", "`npm create vite@9.0.0 my-app`", "`npm init vite@9.0.0 my-app`", "`npm init -y`", "`pnpm init`", "For `npm create X` the package", "(`npm create astro` → `create-astro`)"])
     assert.deepEqual(unpinnedScaffolds(pinned), [], pinned);
   const offenders = [];
   for (const file of kitTexts()) {

@@ -65,7 +65,7 @@ Changed files and Tree fingerprint (`sha256:…`).
 - No commit yet: Commit (HEAD) is `none`.
 - No Python interpreter: the Tree fingerprint is `n/a (no Python interpreter)`. Fill Commit
   (HEAD), Branch and Working tree from `git rev-parse HEAD`, `git branch --show-current` and
-  `git status --porcelain` when git exists.
+  `git status --porcelain --untracked-files=normal` when git exists.
 
 ## Compare (verify step 1, status, deploy and the Unverified list)
 

@@ -112,8 +112,8 @@ stays inside a violation the user already accepted in the feature's `plan.md`
 command never records a new one: that is a plan revision. Present: affected and new files,
 the tasks to append, risks and scope. If the change has UI and `DESIGN.md` is missing, say so and
 include its creation (`{{SKILL:design-spec}}`) in what is approved; after the approval, write it
-before step 5. Ask for approval (approve (Recommended) or request
-changes). This approval stands in for G2 (for an existing feature and for a lightweight spec),
+before step 5. Ask for approval (approve (Recommended), request changes or discard,
+`{{SKILL:redevkit-specify}}` › Approval). This approval stands in for G2 (for an existing feature and for a lightweight spec),
 so it is never adopted as an assumption: the run stops here even in `--auto`. Only the user
 approves: in the answer, or in this command's input when the user wrote it there ("I approve
 the change plan"). A delta written without that approval always leaves `- Plan approved: no`

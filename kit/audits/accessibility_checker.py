@@ -7,7 +7,8 @@ mistaken for native HTML elements.
 
 Comments (HTML ``<!-- -->``, JSX ``{/* */}``, JS ``/* */`` and ``//``) are
 removed before any check, so a tag mentioned in a comment is never a finding.
-``//`` in the text of an element (``<p>a // b</p>``) is not a comment.
+``//`` in the text of an element (``<p>a // b</p>``) is not a comment, and in an HTML file or a PHP view it is
+one only inside a <script> or a <style>.
 JSX expressions such as ``tabIndex={1}`` are recognised. In ``.php`` and
 ``.phtml`` views every PHP block is replaced by a dynamic-value marker first
 (see ``audit_common``); PHP files without markup (controllers, models) are not
@@ -43,10 +44,10 @@ SELF_LABELLED_INPUTS = {"submit", "reset", "button", "image"}
 # Comments and the strings that may hold a comment mark, read in one pass: ``accept="image/*"``,
 # ``import.meta.glob("./*.svg")`` and ``"see // here"`` open no comment, and a quote inside a comment opens
 # no string. A ``/*`` glued to a word, ``*``, ``.``, ``\`` or ``[`` is text or a regex (``accept=image/*``,
-# ``/\/*$/``). A // comment starts at line start or after a delimiter; "http://" never matches. A quote after
+# ``/\/*$/``). A // comment starts at line start or after a delimiter; "http://" and ``url(//cdn...)`` never match. A quote after
 # a word character is an apostrophe ("Don't"). Only an attribute value or a template literal spans lines.
 _COMMENT_OR_STRING = re.compile(
-    r"(?P<html><!--)|(?P<block>(?<![\w*.\\\[])(?<!:/)/\*)|(?P<line>(?:(?<=[\s;{}(),])|\A)//[^\n]*)"
+    r"(?P<html><!--)|(?P<block>(?<![\w*.\\\[])(?<!:/)/\*)|(?P<line>(?:(?<=[\s;{}(),])|\A)(?<!url\()//[^\n]*)"
     r"|(?P<template>(?<!\\)`(?:[^`\\]|\\.)*`)"
     r"|=\s*(?:\"(?:[^\"\\]|\\.)*\"|'(?:[^'\\]|\\.)*')"
     r"|(?<![\w\\>])(?:\"(?:[^\"\\\n]|\\.)*\"|'(?:[^'\\\n]|\\.)*')",
@@ -82,8 +83,10 @@ _EMPTY_VALUE = re.compile(r"(?:\{\s*)?([\"'`])\s*\1(?:\s*\})?")
 _LITERAL_WORD = re.compile(r"(?:\{\s*)?([\"'`])\s*([a-z]+)\s*\1(?:\s*\})?|([a-z]+)/?")
 _FALSE = re.compile(r"\{\s*false\s*\}")
 # A script fills an element that has one of these, or one of the attributes that set its content (Angular, Vue,
-# Alpine, Solid, Thymeleaf; ``th:text`` is read as ``text``).
-_FILLED_BY_SCRIPT = re.compile(r"(?<![\w-])(?:id|ref|data-[\w-]+|(?:x|v|ng)-[\w-]+|:[\w-]+)\s*=")
+# Alpine, Solid, Thymeleaf; ``th:text`` is read as ``text``). The ``data-`` attributes of an icon library (Lucide,
+# Feather, Iconify, Eva, Font Awesome) put an image there, and those of a test put nothing.
+_FILLED_BY_SCRIPT = re.compile(
+    r"(?<![\w-])(?:id|ref|data-(?!(?:lucide|feather|icon|eva|fa|test|testid|cy)(?![a-z]))[\w-]+|(?:x|v|ng)-[\w-]+|:[\w-]+)\s*=")
 _CONTENT_ATTRIBUTES = (
     "dangerouslysetinnerhtml", "innerhtml", "innertext", "textcontent", "x-text", "x-html", "v-text", "v-html", "text", "utext")
 _LABEL_END = re.compile(r"</[Ll]abel\b")
@@ -155,8 +158,19 @@ class _LineReader:
                 self.open.append("code" if re.match(r"<(?:script|style)\b", text, re.IGNORECASE) else "<")
 
 
-def strip_comments(content: str, tokens: "re.Pattern[str]" = _COMMENT_OR_STRING) -> str:
-    """Blank out comments while keeping line numbers stable; a comment mark inside a string is not a comment."""
+# The files whose text is markup, and the elements that hold code in them: elsewhere in them a ``//`` is text.
+# Svelte is not one: its markup holds code in braces (``onclick={() => { // ...``), as JSX does.
+MARKUP_SUFFIXES = {".html", ".htm", ".php", ".phtml", ".vue"}
+_CODE_ELEMENT = re.compile(  # Vue: ``<script setup generic="T extends Record<string, unknown>">``
+    r"<(script|style)(?![\w-])(?:[^<>\"']|\"[^\"]{0,2000}\"|'[^']{0,2000}')*>.*?(?:</\1\s*>|\Z)", re.IGNORECASE | re.DOTALL)
+
+
+def strip_comments(content: str, tokens: "re.Pattern[str]" = _COMMENT_OR_STRING, markup: bool = False) -> str:
+    """Blank out comments while keeping line numbers stable; a comment mark inside a string is not a comment.
+
+    ``markup``: the source is that of a file of MARKUP_SUFFIXES.
+    """
+    code = [match.span() for match in _CODE_ELEMENT.finditer(content)] if markup else []
     pieces, copied, position = [], 0, 0
     last_closer = {kind: content.rfind(closer) for kind, closer in _COMMENT_CLOSERS.items()}
     lines = _LineReader(content)
@@ -167,9 +181,12 @@ def strip_comments(content: str, tokens: "re.Pattern[str]" = _COMMENT_OR_STRING)
         kind, position = match.lastgroup, match.end()
         if kind is None:
             continue  # a string
-        if kind == "line" and lines.in_text(match.start()):
-            position = match.start() + 2
-            continue  # "a // b" in the text of an element
+        if kind == "line":
+            while code and code[0][1] <= match.start():
+                code.pop(0)
+            if (markup and not (code and code[0][0] < match.start())) or lines.in_text(match.start()):
+                position = match.start() + 2
+                continue  # "a // b" in the text of an element
         if kind == "template":
             clean = strip_comments(match.group(), _COMMENT_IN_TEMPLATE)
         else:
@@ -489,9 +506,10 @@ def _body_names_nothing(body: str) -> bool:
     return not re.sub(r"\{\s*(?:([\"'])\s*\1\s*)?\}", "", "".join(text)).strip()
 
 
-def check_content(content: str) -> list[str]:
+def check_content(content: str, markup: bool = False) -> list[str]:
+    """The issues of one source; ``markup``: see ``strip_comments``."""
     issues: list[str] = []
-    content = strip_comments(content)
+    content = strip_comments(content, markup=markup)
 
     # Positions of the <label> tags: +1 opens one, -1 closes it. A control inside a label is labelled by its text.
     label_tags = list(_tag_spans(content, "label|Label"))
@@ -595,7 +613,7 @@ def check_accessibility(file_path: Path) -> list[str]:
         content = read_markup_source(file_path)
     except OSError:
         return []
-    return check_content(content) if content is not None else []
+    return check_content(content, file_path.suffix.lower() in MARKUP_SUFFIXES) if content is not None else []
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:

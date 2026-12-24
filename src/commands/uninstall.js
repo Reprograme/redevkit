@@ -3,7 +3,7 @@
 // the AGENTS.md notes and the CLAUDE.md pointer. Locally modified managed files are kept too.
 import path from "node:path";
 import { isEmptyNotes, removeAgentsBlock } from "../core/context-files.js";
-import { assertRemovable, assertWritable, exists, hashFileIfExists, resolveInside } from "../core/fsutil.js";
+import { assertRemovable, assertWritable, exists, hashFileIfExists, removeStaleTemps, resolveInside, USER_FILES } from "../core/fsutil.js";
 import { isYes, t } from "../core/i18n.js";
 import { CONFIG_FILES, CONTEXT_FILES, readRel } from "../core/install.js";
 import { assertLockHeld, withWriteLock } from "../core/lock.js";
@@ -119,6 +119,7 @@ const uninstall = async (opts, log, projectDir) => {
     }
     change.remove(MANIFEST_REL, { pruneParents: false });
   });
+  removeStaleTemps(projectDir, [...Object.keys(manifest.files), ...USER_FILES, MANIFEST_REL]); // see applySync
   log(t("uninstallDone"));
   if (backupDir) log(t("backupAt", { v: path.relative(projectDir, backupDir) })); // relative, as init and update print it (B1)
   return { removed: remove, keptModified, backupDir };

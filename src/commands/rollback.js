@@ -28,8 +28,8 @@ const rollback = async (opts, log, projectDir) => {
     const backups = readHistory(projectDir, readStateId(projectDir));
     if (!backups.length) log(t("noBackups"));
     // The outcome only when it is not the usual one: "preparing" (cut short before it changed anything),
-    // "pending" (cut short) or "undone" (failed).
-    for (const b of backups) log(`${b.id}  ${b.createdAt}  ${b.reason}${["preparing", "pending", "undone"].includes(b.status) ? `  (${b.status})` : ""}`);
+    // "pending" (cut short), "undone" (failed) or "unreadable" (its metadata is missing or damaged).
+    for (const b of backups) log(`${b.id}  ${b.createdAt}  ${b.reason}${["preparing", "pending", "undone"].includes(b.status) ? `  (${b.meta.damaged ? "unreadable" : b.status})` : ""}`);
     return { backups };
   }
   if (!opts.backup && !listBackups(projectDir).length) throw new CliError(t("noBackups"), 1);
@@ -43,7 +43,7 @@ const rollback = async (opts, log, projectDir) => {
     if (!(err instanceof BackupError)) throw err;
     let text = t(err.code, err.vars);
     if (err.code === "rollbackNothingToUndo" && err.vars.redo) text += ` ${t("rollbackRedoHint", { v: err.vars.redo })}`;
-    if (err.code === "rollbackPreparing" && err.vars.older) text += ` ${t("rollbackPreparingOlder", { v: err.vars.older })}`;
+    if (["rollbackPreparing", "rollbackDamaged"].includes(err.code) && err.vars.older) text += ` ${t("rollbackPreparingOlder", { v: err.vars.older })}`;
     if (err.code === "rollbackUnsure" && err.vars.older) text += ` ${t("rollbackUnsureOlder", { v: err.vars.older })}`;
     throw new CliError(text, 1);
   }

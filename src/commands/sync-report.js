@@ -24,6 +24,7 @@ export const printPlan = (sync, { verbose = false, out = console.log, runId, dry
     out(t("preservedHeader"));
     for (const p of preserved) out(`  = ${p.file} (${reasonText(p.reason)})`);
   }
+  for (const file of sync.damaged) out(`! ${t("notUtf8Kept", { file })}`);
 };
 
 /** Messages printConfigPreview already showed before the run: printed once, not again after it (H13). */

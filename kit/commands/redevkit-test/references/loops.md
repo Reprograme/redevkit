@@ -89,7 +89,7 @@ a new active feature starts new lines.
 Features that left the active slot without a verify, so that no feature skips the
 convergence and the audits.
 
-- The specify phase (and the enhance command when it makes another feature active) appends
+- The specify phase (and any command that makes another feature active) appends
   the previous active feature when the active feature changes, unless it is **verified**: the
   latest run of its `verification.md` is `converged+verified`, its Tree fingerprint is the
   current one ([code-state](code-state.md) § Compare) and, while `active.md` holds a
@@ -113,7 +113,9 @@ convergence and the audits.
 - The verify command converges and audits the active feature and every listed feature, and
   writes `none` when it ends in `converged+verified`. A gap found in a listed feature becomes a
   Convergence task of the **active** feature's `tasks.md` (citing the listed feature's spec),
-  because the create and test commands work on the active feature only. An open or blocked
+  because the create and test commands work on the active feature only. An active feature that
+  waits for approval receives none, since the create refuses it: the verify makes a listed feature
+  active first (`redevkit-verify` › Preconditions). An open or blocked
   task in the listed feature's own `tasks.md` does not cover the gap: it is carried into the
   active feature's `tasks.md` once (`redevkit-converge` step 3), so each round has work the
   create command can run.

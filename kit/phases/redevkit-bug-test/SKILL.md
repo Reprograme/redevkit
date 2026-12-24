@@ -71,7 +71,7 @@ orchestrator instead of asking.
    A `fix.md` with the status `partial` or `not-applied` never ends `verified`, even with every
    check green: the result is `failed` when the symptom still reproduces or the fix breaks the
    suite, otherwise `partial`, naming what was not fixed.
-4. **Record the code state**: `git rev-parse HEAD` and `git status --porcelain`.
+4. **Record the code state**: `git rev-parse HEAD` and `git status --porcelain --untracked-files=normal`.
 5. **Write** `.redevkit/bugs/<slug>/test.md`. Template: use
    `.redevkit/templates/overrides/reports/bug-test.md` if it exists, otherwise
    `.redevkit/templates/reports/bug-test.md`.

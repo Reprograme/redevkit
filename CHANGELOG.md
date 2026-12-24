@@ -13,8 +13,10 @@ independent reviews then tried to break the fixes, on real projects and against 
 independent audit of the resulting, still unreleased tree listed 506 more findings, 11 of them with
 a silently wrong result in a gate or a security check, or the loss of a file; most of the serious
 ones were already in 1.5.2. Each was verified again before it was touched and none proved false.
-They are all fixed here, with another solution where the suggested fix was unsafe or incomplete. One
-known gap stays open: `security_scan.py` does not read private-key files (`.pem`, `.key`, `id_*`);
+They were all fixed, with another solution where the suggested fix was unsafe or incomplete. A last
+verification of the five reports against the fixed tree found 19 fixes incomplete, 5 regressions and
+54 new problems; those are fixed too, except the few that `docs/aceite.md` lists as open. One known
+gap stays open: `security_scan.py` does not read private-key files (`.pem`, `.key`, `id_*`);
 `pqc_audit.py` owns that check and runs only in `redevkit-post-quantum`. No command, phase, persona,
 skill or gate was added, and the Claude catalog does not grow. No end-to-end run has exercised the
 changed instructions yet.
@@ -67,7 +69,10 @@ Before you update:
   (`high`), `outerHTML`, `insertAdjacentHTML`, `setHTMLUnsafe` and `parseHTMLUnsafe` (`medium`); TLS
   verification turned off in Node, Go and Python; and a `composer.json` or `Pipfile` without its
   lock file. `moderate` and `low` vulnerabilities of `npm audit` are now `medium` and `low`
-  findings.
+  findings. SQL built with `sprintf`, `util.format` or `format()` (each mark is judged with its own
+  argument), or with `implode()` or `join()` of request data, is reported, and so are
+  `document.writeln`, `createContextualFragment` and `innerHTML` set with `||=`, `&&=` or `??=`;
+  `execSync` with a constant command is not.
 - `security_scan.py` grades and shows some findings differently. A plain word as the credential of a
   configuration file (`DB_PASSWORD=supersecret`, `POSTGRES_PASSWORD: postgres`) is `medium`: listed,
   and not a failure with the default `--fail-on high`. **This lowers one case**: the same word in
@@ -75,11 +80,11 @@ Before you update:
   environment variable or inside an ADO.NET, ODBC, JDBC, AMQP, SMTP or HTTPS connection string,
   where it is `medium`. A literal password in a database URL (`postgres://`, `mysql://`,
   `mariadb://`, `mongodb://`, `redis://`, `sqlserver://`) is always `critical`, also when it is a
-  word. In code, a password of 4 or 5 characters is `medium` (it was not reported), and so are a
-  value that is the name of a key or a screen (`ACCESS_TOKEN = "myapp_access_token"`), a sentence
-  with a SQL verb, and a Google key meant for the browser. `yaml.load` is reported only in Python
-  and without a safe loader. SSH public keys and database URLs without a literal password are no
-  longer secrets. The `snippet` of a dangerous pattern masks string literals and leaves comments
+  word. In code and in JSON, a password of 4 or 5 characters is `medium` (it was not reported), and
+  so are a value that is the name of a key or a screen (`ACCESS_TOKEN = "myapp_access_token"`), a
+  sentence with a SQL verb, and a Google key meant for the browser. `yaml.load` is reported only in
+  Python and without a safe loader. SSH public keys and database URLs without a literal password are
+  no longer secrets. The `snippet` of a dangerous pattern masks string literals and leaves comments
   out, and the `preview` of a secret found by its name shows only the name.
 - The security-header check of `security_scan.py` accepts the usual places: helmet and similar
   packages, `_headers`, `netlify.toml`, `staticwebapp.config.json`, `firebase.json`, nginx, Apache,
@@ -98,16 +103,19 @@ Before you update:
 - `test_runner.py` verdicts: an output it cannot count is PASS only when a line says that a test
   passed. A bare count (`Running 12 tests`) or the check marks of a build or a linter are `SKIPPED`,
   and so is a run in which every test was skipped or only expected failures ran, a `dotnet test`
-  that finds no test, and a file without any test that `node --test` counts as a passed one. A test
-  tool that waits for the package install is `SKIPPED`, not FAIL, also when its command has another
-  name than its package (`tsc`, `ng`, `nest`). On Windows, a runner inside a project folder whose
-  path holds `%` or `!` (`node_modules/.bin/*.cmd`, `mvnw.cmd`) is `SKIPPED`, not a usage error;
-  `npm test` runs there. `{paths}` inside another word of `--cmd`, the `<...>` label of a `Running:`
-  line given to `--cmd`, and `--log` pointing at a folder are usage errors (exit code 2).
+  that finds no test, and a file without any test that `node --test` counts as a passed one (a file
+  that only imports the test files still counts). A test tool that waits for the package install is
+  `SKIPPED`, not FAIL, also when its command has another name than its package (`tsc`, `ng`,
+  `nest`). On Windows, a runner inside a project folder whose path holds `%` or `!`
+  (`node_modules/.bin/*.cmd`, `mvnw.cmd`) is `SKIPPED`, not a usage error; `npm test` runs there.
+  `{paths}` inside another word of `--cmd`, the `<...>` label of a `Running:` line given to `--cmd`,
+  and `--log` pointing at a folder are usage errors (exit code 2).
 - `test_runner.py` output: when the project also has the test suite of another stack, one
   `SKIPPED (...)` line names the suite that did not run, and the JSON lists it in `suites_not_run`.
   `tests_run` includes the skipped tests in every format, and the JSON of a run without a command
   has `scope` (null).
+- `test_runner.py` also reads the results of Catch2, CTest, Boost.Test, Bazel, `prove`, Dart and
+  Flutter, gotestsum, trial, shUnit2, Nette Tester, atoum and Kaocha.
 - `test_runner.py` reads the output of Turborepo, Nx, Lerna, `pnpm -r`, concurrently and docker
   compose package by package. A monorepo in which no test ran is `SKIPPED`; it was PASS because the
   task runner reported successful tasks. A log line of the application such as
@@ -127,12 +135,15 @@ Before you update:
   `[string, any]`, unions, aliases, defaults, template literals) and every spelling of `Any` in
   Python, and reads `.mts` and `.cts`, so the count of an unchanged project can rise and cross the
   limit, now documented. A low Python annotation ratio is a warning in a project with fewer than 10
-  functions. TypeScript without a `tsconfig.json`, a referenced project outside the audited files
-  and Python files that need a newer Python than the one running the audit are named as `SKIPPED`.
+  functions. When a referenced project was not built yet (TS6305), `type_coverage.py` and
+  `lint_runner.py` are `SKIPPED` and list the other errors found; build the references first (`tsc
+  -b`). TypeScript without a `tsconfig.json`, a referenced project outside the audited files and
+  Python files that need a newer Python than the one running the audit are named as `SKIPPED`.
 - `dependency_analyzer.py` reports `""`, `x`, `>=0` and `npm:` aliases without a fixed version as
   open versions, and git dependencies without a commit; it reads every `requirements*.txt` and
   `requirements/*.txt`, knows Composer, lists the most severe findings first and says how many were
-  left out.
+  left out. The missing lock file of a root manifest is `high` in every ecosystem, as in
+  `security_scan.py`; outside JavaScript it was `medium`.
 - `accessibility_checker.py` fails a button that holds only an `<svg>` or `<img>` without a text
   alternative, or only an empty icon element (`<i class="fa fa-trash"></i>`), unless a `<label>`, a
   spread or attributes printed by the server may name it; an empty `aria-label`, `title` or `lang`;
@@ -148,24 +159,25 @@ Before you update:
   with `window.onscroll` or `addEventListener` are judged, too.
 - `mobile_audit.py`: a `FlatList` without `keyExtractor` is a warning (the default key is
   `item.key`, then `item.id`); an index used as the key still fails, now also in `keyExtractor` and
-  whatever the name of the index parameter. A token written to AsyncStorage fails also in a file
-  that names `SecureStore` or `Keychain`; `addListener` without a cleanup fails; a touch target from
-  44 to 47 is an Android warning.
+  whatever the name of the index parameter, and a `.map()` that renders nothing is not judged. A
+  token written to AsyncStorage fails also in a file that names `SecureStore` or `Keychain`;
+  `addListener` without a cleanup fails; a touch target from 44 to 47 is an Android warning.
 - `i18n_checker.py`: a project whose only thing to check is `.po` files is `SKIPPED` (exit code 3)
   instead of PASS; with other files, `.po` is a skipped sub-check. It reads the language of
   `messages.en.json`, `en.common.json` and `translation_en.json`, whose missing keys now fail; a key
   that a regional variant (`en-GB`) leaves to its language is a note; and hard-coded text is looked
-  for also in files that already use `t()`.
+  for also in files that already use `t()`. The base language is `en`, or the most complete English
+  variant when there is no plain `en`; a key missing in another English variant is a warning.
 - `geo_checker.py` follows imports through `@/`, `~/` and the `paths` of `tsconfig.json` or
   `jsconfig.json` (when the page has exactly one `<h1>` of its own, those of the imported modules do
   not count), does not score the empty shell of an app or the template of a component (with nothing
   else the project is `SKIPPED`, and the output names the shell), and does not judge a blog listing
-  as an article. `seo_checker.py` analyzes every page (it stopped at 50) and prints the problems
-  next to each file. `react_performance_checker.py` also scans the root `app/` and `pages/` when
-  `src/` exists, and is `SKIPPED` when no source file is found. `api_validator.py` validates every
-  OpenAPI or Swagger spec (the limit of 15 files is for route code). A limit that cuts a scan (GEO
-  pages, API route files, i18n code files) or shortens a list of findings is printed when it
-  applies.
+  as an article. `seo_checker.py` analyzes every page (it stopped at 50), prints the problems next
+  to each file and fails an empty meta description. `react_performance_checker.py` also scans the
+  root `app/` and `pages/` when `src/` exists, and is `SKIPPED` when no source file is found.
+  `api_validator.py` validates every OpenAPI or Swagger spec (the limit of 15 files is for route
+  code). A limit that cuts a scan (GEO pages, API route files, i18n code files) or shortens a list
+  of findings is printed when it applies.
 - `pqc_audit.py` inventories P-384, P-521, RSA of 3072 bits or more and the common RSA and EC APIs
   as `PQ116` (`info`; `low` under `cnsa2`), so such a project is no longer `NO LEADS`. The `cnsa2`
   profile also reports SHA-224/256 (`PQ118`), AES-192 (`PQ113`), and ML-KEM-512, ML-DSA-44,
@@ -185,15 +197,16 @@ Before you update:
 - `redevkit rollback` takes the newest backup that no rollback has used and that applies to the
   current state. Repeated calls walk back one operation at a time and stop at the first one.
   `rollback --list` marks as `(pending)` an operation that was cut short, as `(preparing)` one
-  killed while it was still making its backup, before it changed anything, and as `(undone)` one
-  that failed and was put back at once; an operation you reverted with `rollback` has no mark. Over
-  a history written by 1.5.2 or earlier, which did not record whether an operation finished, it
-  reads the outcome from the backups and the project files, and when they cannot tell it changes
-  nothing and names the command for each choice. A backup or a manifest that names files the CLI
-  never writes is refused.
-- `init`, `update`, `target` and `uninstall` stop, changing nothing, when `AGENTS.md`, `CLAUDE.md`,
-  `.claude/settings.json` or `.codex/config.toml` is not UTF-8 (Windows-1252, UTF-16) or is not a
-  regular file. They used to rewrite it with its accents lost.
+  killed while it was still making its backup, before it changed anything, as `(unreadable)` one
+  whose `_backup.json` is missing or damaged, and as `(undone)` one that failed and was put back at
+  once; an operation you reverted with `rollback` has no mark. Over a history written by 1.5.2 or
+  earlier, which did not record whether an operation finished, it reads the outcome from the backups
+  and the project files, and when they cannot tell it changes nothing and names the command for each
+  choice. A backup or a manifest that names files the CLI never writes is refused.
+- `init`, `update`, `target` and `uninstall` stop, changing nothing, when they have to write
+  `AGENTS.md`, `CLAUDE.md`, `.claude/settings.json` or `.codex/config.toml` and the file is not
+  UTF-8 (Windows-1252, UTF-16) or is not a regular file. They used to rewrite it with its accents
+  lost. When the file needs no change, they only warn.
 - `init --target` over an installation says which target it removes, and asks in a terminal without
   `--yes`.
 - `redevkit update` respects the `permissions.allow` entries and Codex keys you removed, also the
@@ -206,8 +219,10 @@ Before you update:
   `CLAUDE.md` besides the pointer. A removed config entry is INFO and one never added is WARN, for
   both agents. It finds a password, token or key under longer or quoted names (`DB_PASSWORD=`,
   `client_secret =`, `"password": "..."`, `AWS_SECRET_ACCESS_KEY=`); a value without a digit, the
-  name of an algorithm or a system path (`/run/secrets/...`) is a warning, not an error. It reads
-  YAML values that go on in the next lines, and reports a value that is never closed as an error.
+  name of an algorithm, a date, a duration, a description (`min-12-chars`, `specs/001-auth/spec.md`)
+  or a system path (`/run/secrets/...`) is a warning, not an error, and design tokens are not
+  secrets. It reads YAML values that go on in the next lines, and reports a value that is never
+  closed as an error.
 - CLI: `--conflict-report` refuses (exit code 2) a path in `.redevkit/`, a kit, context or config
   file, and any existing file that is not an earlier report; empty values (`--target=`, `--lang=`,
   `--backup=`, `--conflict-report=`, an empty directory) are usage errors; `uninstall` removes an
@@ -271,6 +286,8 @@ Before you update:
   irreversible steps (G4); `assess/research.md` has an Assumptions section; `design.md` follows the
   format and its linter (`version: alpha`, motion tokens in the front matter, `0px`, "Elevation &
   Depth"), and `redevkit-enhance` creates a missing `DESIGN.md` when an approved change has UI.
+- A verify makes an Unverified feature active when the active one waits for approval, and
+  `redevkit-enhance` and `redevkit-plan` say how to discard a change that waits for approval.
 - `mobile-developer` also covers native apps (SwiftUI, Kotlin with Jetpack Compose).
 - `app-builder`: a new app lives in the project root, and the skill says how to scaffold in a
   subfolder and move it up; Prisma is pinned to major 7 in the templates; the Next.js templates use
@@ -324,11 +341,14 @@ Before you update:
   every pull request). The job names are now `test (<system>, Node <version>)`: a branch protection
   rule that requires the old names must be updated. `npm run test:audits` chooses Python as the
   kit's detection protocol does (`python`, `py -3`, `python3`; 3.9 or newer).
-- E2E runner: the destructive-command check judges the target of the command, inline scripts and
-  `git rm`, `git restore` or `git checkout` of a whole folder included, and a target it cannot read
-  gives INCONCLUSIVE; so does a run whose record is missing or unreadable. `--work` takes only a new
-  or empty folder outside the kit, and an unknown or incomplete option is a usage error before any
-  agent starts. The rows of `RESULTS.md` say the round, the kit version and the date.
+- E2E runner: the destructive-command check judges the target of the command, also in inline
+  scripts, in the shell commands these start, and in `git rm`, `git restore` or `git checkout` of a
+  whole folder. A recursive removal whose target it cannot read, or whose pattern can match a
+  protected folder (`rm -rf s*`), gives INCONCLUSIVE; script files and the forms listed in
+  `docs/aceite.md` are out of its reach. A run whose record is missing or unreadable is
+  INCONCLUSIVE, too. `--work` takes only a new or empty folder outside the kit, and an unknown or
+  incomplete option is a usage error before any agent starts. The rows of `RESULTS.md` say the
+  round, the kit version and the date.
 
 ### Fixed
 
@@ -378,21 +398,22 @@ Before you update:
   limits of the secret scan, are documented.
 - A backtick or `//` inside a regular expression literal hid the code after it from
   `security_scan.py`, `pqc_audit.py` and `type_coverage.py`, as an apostrophe or a URL in JSX text
-  did in `security_scan.py`. The `snippet` of a SQL finding and the `match` of `pqc_audit.py` could
-  show a password.
+  did in `security_scan.py`, and as did a quote in text such as `90's` or `6"`. The `snippet` of a
+  SQL finding and the `match` of `pqc_audit.py` could show a password.
 - `test_runner.py` reported PASS with every test skipped (Playwright, `dotnet test`, Pest, Go,
   ExUnit, Bats, AVA, TAP) and with zero tests under npm 12, whose new `npm notice run` banner hid
   where `pretest` ends; counted a test summary printed by `pretest` or `posttest`; and reported PASS
   for red Jasmine, Karma, Bun, Deno, ExUnit, JUnit 4 and plain `N failed` outputs when a wrapper
   lost the exit code, for a Vitest or Jest file that could not be loaded in the same situation, and
-  for Go packages without tests. It reported SKIPPED when another step failed after
-  `No tests found, exiting with code 0`, and FAIL for log lines and titles of passing tests such as
-  `3 failed retries simulated` or `✔ shows 1 failed login`, also in a Turborepo. A `#` cut the
-  `--cmd` command; `--paths` with unittest did not find the sibling modules of the test file, with a
-  Go folder ran the root package, and gave several files to PHPUnit versions that run only the
-  first; the output said `Scope: paths` for `vitest --run src`, which also runs the folder; Jest or
-  Vitest declared but not used by the `test` script decided how it ran. On Windows, the accents a
-  Python test printed were lost, and a character outside the code page failed the test.
+  for Go packages without tests. It reported SKIPPED when another step failed after `No tests found,
+  exiting with code 0`, and FAIL for log lines and titles of passing tests such as `3 failed retries
+  simulated` or `✔ shows 1 failed login`, also in a Turborepo. A `#` cut the `--cmd` command;
+  `--paths` with unittest did not find the sibling modules of the test file, with a Go folder ran
+  the root package, and gave several files to PHPUnit versions that run only the first; the output
+  said `Scope: paths` for `vitest --run src`, which also runs the folder; Jest or Vitest declared
+  but not used by the `test` script decided how it ran; and a line of Prisma, Nuxt, Angular or
+  Next.js with a check mark (`✓ Ready`) made a run with every test skipped pass. On Windows, the
+  accents a Python test printed were lost, and a character outside the code page failed the test.
 - `lint_runner.py` and `type_coverage.py` passed a TypeScript project with project references (the
   Vite `react-ts` layout) without checking any file; each referenced project is now checked, with
   `vue-tsc` or `svelte-check` when the project uses them, and none of these tools, nor ruff and
@@ -403,7 +424,10 @@ Before you update:
   pinned to a commit and `"*"` between packages of the same repository. Requirements files,
   TypeScript sources and `.redevkit/audit-ignore` in UTF-16 are read.
 - `code_state.py` left out an unreadable file in silence, reported a failed `git status` as `clean`,
-  hid untracked files when git is configured not to show them, and rewrote `.git/index`.
+  hid untracked files when git is configured not to show them, and rewrote `.git/index`. Run from a
+  git hook, it read the repository named by `GIT_DIR` or `GIT_INDEX_FILE` instead of the project.
+  Coverage and documentation output below the root (Istanbul, Clover, Cobertura, Sphinx) no longer
+  changes the Tree fingerprint, and `.gitignore` classes with `\]` or `\-` are read as git does.
 - On Windows, an `npm.cmd`, `git.cmd`, `tsc.cmd` or `lighthouse.cmd` in the audited project replaced
   the real tool.
 - A report file that cannot be written ended `checklist.py`, `verify_all.py` and `pqc_audit.py` with
@@ -453,7 +477,7 @@ Before you update:
   extensions under `paths`, and gives no "[OK]" for `join`, `author`, `blog.` or `country:`.
   `schema_validator.py`: a `}` inside a default value does not end the model, a field that comes
   first in an index gets no advice, `.prisma` files are read at any level below `prisma/`, and
-  Drizzle tables are found by their content.
+  Drizzle tables are found by their content, those of a `pgSchema()` included.
 - `pqc_audit.py` reported as in use what a configuration switches off
   (`SSLProtocol all -SSLv3 -TLSv1 -TLSv1.1`, `OP_NO_TLSv1`, `!RC4`, `jdk.tls.disabledAlgorithms`)
   and read any 512 or 1024 on a line with RSA (SHA-512, `RSA-OAEP-512`) as its key size. It finds
@@ -491,6 +515,10 @@ Before you update:
   go, say that `{paths}` must be a word of its own (also in `tech.md`), and record in `tech.md` only
   a whole-suite command that can run again; a false claim about nested subagents is gone; six skill
   files had frontmatter that was not valid YAML.
+- Pipeline, handoffs: the tasks phase keeps the Convergence section of another feature; status has a
+  next step for a bug whose cause is still `undetermined`; the post-quantum handoff to the plan
+  carries the approved `FIX_WITH_APPROVAL` items; and create writes a `DESIGN.md` that was approved
+  with an enhancement.
 - Phases: `.env*` in `.gitignore` is followed by `!.env.example`, so the example file is versioned;
   the URL policy also refuses the IPv4-mapped IPv6 form of loopback, link-local and metadata
   addresses; the task line pattern refuses a repeated or misplaced `[P]`; an audit in a VERIFY
@@ -504,8 +532,9 @@ Before you update:
   `intake.md` and `definition.md` when research was skipped; `reports/bug-fix.md` no longer comes
   with `FAIL` and `PASS` filled in; the sample tasks have VERIFY criteria that can be met in the
   order given, declare every file they touch and no longer say that user stories run in parallel;
-  `design.md` no longer forbids the corner mix that its own Shapes table defines; the pt-BR
-  changelog calls the unreleased section `Não publicado`.
+  `design.md` no longer forbids the corner mix that its own Shapes table defines, and its motion
+  tokens are named by use (`state-change`, `surface-enter`, `surface-exit`); the pt-BR changelog
+  calls the unreleased section `Não publicado`.
 - `app-builder`: the Prisma setup works again (an unpinned install brings the Prisma 8 CLI, without
   `db push` or `generate`), with `prisma generate` after each schema change, the generated client
   import and driver adapter shown, `DATABASE_URL` in `.env`, `dotenv` installed and a database step
@@ -517,8 +546,9 @@ Before you update:
   sandbox is on, Nuxt declares `runtimeConfig`, Alembic creates a revision before the upgrade,
   `host_permissions` is a separate manifest key and SecureStore is for secrets only; current majors
   of CRXJS and Astro. The CLI, Express and Chrome extension templates build with the `tsconfig.json`
-  they give; the monorepo one declares the Turborepo `outputs` and how to approve pnpm build
-  scripts; the Astro one sets `site`; the FastAPI one writes its requirements files.
+  they give; the Nuxt, Astro and Better Auth commands run without prompts; the monorepo one declares
+  the Turborepo `outputs` and how to approve pnpm build scripts; the Astro one sets `site`; the
+  FastAPI one writes its requirements files.
 - `mobile-design`: iOS 26 and Liquid Glass; Android predictive back with targetSdk 36, current
   Material 3 roles and sizes, and window size classes; the Flutter `ValueListenableBuilder` examples
   show their `child`, and the cached image example no longer distorts photos; corrected iOS

@@ -33,6 +33,11 @@ value is only the name of an algorithm (`argon2id`, `aes-256-gcm`) or a system p
 (`/etc/ssl/server1/key`), a warning: check that it is only text. The list is a minimum: a secret it
 does not cover is still never written.
 
+Quotes and Markdown marks (`**`, backticks) around the name or the value do not hide it, a space may
+replace the `_`, and a table cell counts when the next one is only the value. A date, a duration or a
+plain name (`id_ed25519`, `s3-prod-key1`) is a warning too; a design token (`--color-primary-500`) is
+not reported.
+
 ## Formats the doctor parses
 
 - Index entry: `- [type] summary → target.md`, where `type` is `user`, `feedback`, `project`

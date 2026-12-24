@@ -7,8 +7,8 @@ WHAT IT CHECKS:
     - <title> element and meta description on layout/document files
     - Open Graph tags
     - No more than one H1 shown at a time: those of alternative branches (one ``return``
-      each, ``a ? b : c``, ``if``/``else`` of a PHP, Blade or ``{% %}`` template) count as
-      one. A page without an H1 is not reported: a template or an app shell has none.
+      each, ``a ? b : c``, ``{a && b}{!a && c}``, ``if``/``else`` of a PHP, Blade or ``{% %}``
+      template) count as one. A page without an H1 is not reported: a template or an app shell has none.
     - Image alt attributes (a missing alt fails; alt="" is valid for decorative
       images, except as the only content of a link)
 
@@ -26,7 +26,7 @@ of an Inertia page, whose defaults are in the root template or in a layout), nor
 ``<head>`` with an injection point (``<Meta />``, ``%sveltekit.head%``, ``wp_head()``;
 see ``head_is_injected``). The page title counts only when a real ``<title>`` element
 with content exists: a ``title=`` attribute or the ``<title>`` of an SVG is not a page
-title. The description and Open Graph count only in a ``<meta>``; one whose name comes
+title. The description (not an empty one) and Open Graph count only in a ``<meta>``; one whose name comes
 from an expression may be any of them. Every page is analyzed, and the ``findings`` of
 the JSON summary name the problems of each file. With no page files the audit is SKIPPED.
 
@@ -41,7 +41,7 @@ import re
 import sys
 from datetime import datetime
 from pathlib import Path
-from typing import List, Optional, Sequence
+from typing import Dict, List, Optional, Sequence
 
 sys.dont_write_bytecode = True  # importing the shared helper must not leave __pycache__ behind
 if str(Path(__file__).resolve().parent) not in sys.path:
@@ -51,8 +51,8 @@ from audit_common import (  # noqa: E402
 )
 # JSX-aware tag reading (``onLoad={() => ...}`` does not end the tag) and comment removal.
 from accessibility_checker import (  # noqa: E402
-    MAX_LISTED, SERVER_ATTRIBUTES, SPREAD, _CONTENT_ATTRIBUTES, _balanced_tag_end, _has_any, _has_text,
-    _opening_tag_attributes, _opening_tag_end, _tag_spans, strip_comments, tag_attributes,
+    MARKUP_SUFFIXES, MAX_LISTED, SERVER_ATTRIBUTES, SPREAD, _CONTENT_ATTRIBUTES, _EMPTY_VALUE, _balanced_tag_end,
+    _has_any, _has_text, _opening_tag_attributes, _opening_tag_end, _tag_spans, strip_comments, tag_attributes,
 )
 
 EXIT_PASS, EXIT_FAIL, EXIT_USAGE, EXIT_SKIPPED = 0, 1, 2, 3
@@ -128,9 +128,9 @@ def _php_as_expressions(source: str) -> str:
                           _BLADE_COMMENT.sub("", source))
 
 
-def head_is_injected(source: str) -> bool:
+def head_is_injected(source: str, markup: bool = False) -> bool:
     """True when a <head> (or <Head>) of the source has an injection point among its children."""
-    source = strip_comments(_HEAD_PLACEHOLDER.sub("{head}", source))
+    source = strip_comments(_HEAD_PLACEHOLDER.sub("{head}", source), markup=markup)
     position = 0
     for head in HEAD_ELEMENT.finditer(source):
         if head.start() < position:
@@ -172,7 +172,7 @@ def head_is_injected(source: str) -> bool:
 
 # --- Headings that are never shown together ---
 # Read from left to right with a stack of frames: the function a ``return`` belongs to, a ``condition ? a : b`` with
-# markup, and an ``if`` of a server template. The value of a frame is that of its fullest branch.
+# markup, a ``{condition && b}`` and an ``if`` of a server template. The value of a frame is that of its fullest branch.
 _SERVER_BLOCKS = frozenset({"if", "ifchanged", "unless", "isset", "auth", "guest", "for", "foreach", "forelse", "while", "switch"})
 _SERVER_WORD = r"(?:" + "|".join(sorted(_SERVER_BLOCKS)) + r"|else ?if|else|elif|case|default|end\w+)"
 _BRANCH_TOKEN = re.compile(
@@ -189,6 +189,8 @@ _BRANCH_TOKEN = re.compile(
     re.IGNORECASE)
 _NOT_A_FUNCTION = frozenset({"if", "for", "while", "switch", "catch", "with", "foreach", "elseif"})
 _BEFORE_STATEMENT = re.compile(r"(?:[{};:)\n]|\belse)\s*\Z")  # not the "return" of a sentence
+# ``{a && ...}`` and ``{!a && ...}``, whatever other conditions follow: at most one of the two is shown.
+_GUARD = re.compile(r"\{\s*((?:!\s*)*)([\w$]+(?:\??\.[\w$]+)*)\s*&&")
 _BEFORE_FUNCTION_BODY = re.compile(r"=>\s*\Z|\)\s*(?::\s*[\w.<>\[\]|&, ]{1,200})?\Z")
 
 
@@ -196,7 +198,9 @@ class _Frame:
     def __init__(self, kind: str, depth: int):
         self.kind, self.depth = kind, depth
         self.always = self.branch = self.fullest = 0  # H1s outside the branches, of this branch, of the fullest one
-        self.branches = kind != "function"  # a function has one from its first ``return`` on
+        self.branches = kind not in ("function", "guard")  # a function has one from its first ``return`` on
+        self.guard = ("", 0)  # of a ``guard``: its condition, and 1 when it is negated
+        self.guards: Dict[str, List[int]] = {}  # condition -> H1s of this branch when it is true, when it is not
 
     def add(self, count: int) -> None:
         if self.branches:
@@ -205,8 +209,15 @@ class _Frame:
         else:
             self.always += count
 
+    def add_guard(self, guard: "_Frame") -> None:
+        name, negated = guard.guard
+        counts = self.guards.setdefault(name, [0, 0])
+        before = max(counts)
+        counts[negated] += guard.always + guard.fullest
+        self.add(max(counts) - before)
+
     def next_branch(self) -> None:
-        self.branches, self.branch = True, 0
+        self.branches, self.branch, self.guards = True, 0, {}
 
 
 def h1_shown_together(source: str) -> int:
@@ -218,7 +229,10 @@ def h1_shown_together(source: str) -> int:
     def close_down_to(size: int) -> None:
         while len(frames) > max(size, 1):
             done = frames.pop()
-            frames[-1].add(done.always + done.fullest)
+            if done.kind == "guard":
+                frames[-1].add_guard(done)
+            else:
+                frames[-1].add(done.always + done.fullest)
 
     def innermost(*kinds: str) -> int:
         """Index of the innermost open frame of one of the kinds, or 0."""
@@ -237,10 +251,10 @@ def h1_shown_together(source: str) -> int:
                 frames.append(_Frame(word, depth))
             elif word.startswith("end"):
                 close_down_to(innermost(word[3:]) or len(frames))
-            elif frames[-1].kind not in ("function", "ternary"):
+            elif frames[-1].kind not in ("function", "ternary", "guard"):
                 frames[-1].next_branch()
         elif kind == "blank":  # the ``}`` of a PHP block
-            if frames[-1].kind not in ("function", "ternary"):
+            if frames[-1].kind not in ("function", "ternary", "guard"):
                 close_down_to(len(frames) - 1)
         elif kind == "bracket":
             if text == "(":
@@ -252,6 +266,11 @@ def h1_shown_together(source: str) -> int:
                 depth += 1
                 if before and (before.group()[0] == "=" or caller not in _NOT_A_FUNCTION):
                     frames.append(_Frame("function", depth))
+                else:
+                    guard = _GUARD.match(source, token.start())
+                    if guard:
+                        frames.append(_Frame("guard", depth))
+                        frames[-1].guard = (guard.group(2), guard.group(1).count("!") % 2)
             else:
                 if text == ")":
                     caller = callers.pop() if callers else ""
@@ -369,29 +388,35 @@ def _has_meta(metas: List[dict], pattern: "re.Pattern[str]", *names: str) -> boo
     return False
 
 
-def check_content(content: str, head_source: Optional[str] = None) -> List[str]:
+def _is_empty_description(meta: dict) -> bool:
+    """True for ``<meta name="description" content="">``, unless an ``id`` or a ``data-`` attribute lets a script fill it."""
+    return (meta.get("name", "").strip("\"'") == "description" and _EMPTY_VALUE.fullmatch(meta.get("content", "")) is not None
+            and not any(name == "id" or name.startswith("data-") for name in meta))
+
+
+def check_content(content: str, head_source: Optional[str] = None, markup: bool = False) -> List[str]:
     """Return SEO issues for one page source.
 
     ``head_source`` is the same page with its server code readable (``_php_as_expressions``): in ``content`` every
-    PHP block is masked.
+    PHP block is masked. ``markup``: see ``strip_comments``.
     """
     issues: List[str] = []
     source = head_source if head_source is not None else content
-    content = strip_comments(content)  # a tag inside a comment is not markup
+    content = strip_comments(content, markup=markup)  # a tag inside a comment is not markup
     is_layout = (HEAD_ELEMENT.search(content) is not None and not HEAD_WRITTEN_ELSEWHERE.search(content)
-                 and not head_is_injected(source))
+                 and not head_is_injected(source, markup))
 
     if is_layout:
         metas = [tag_attributes(attributes) for attributes in _opening_tag_attributes(content, "meta|Meta|META")]
         if not _has_title(content):
             issues.append("Missing <title> tag")
-        if not _has_meta(metas, DESCRIPTION, "name"):
+        if not _has_meta([meta for meta in metas if not _is_empty_description(meta)], DESCRIPTION, "name"):
             issues.append("Missing meta description")
         if not _has_meta(metas, OPEN_GRAPH, "property", "name"):
             issues.append("Missing Open Graph tags")
 
     if len(H1_ELEMENT.findall(content)) > 1:
-        h1_count = h1_shown_together(content if head_source is None else strip_comments(head_source))
+        h1_count = h1_shown_together(content if head_source is None else strip_comments(head_source, markup=markup))
         if h1_count > 1:
             issues.append(f"Multiple H1 tags ({h1_count})")
 
@@ -418,7 +443,8 @@ def check_page(file_path: Path, root: Optional[Path] = None) -> dict:
         head_source = _php_as_expressions(read_text(file_path)) if is_server_template_suffix(file_path) else None
     except OSError as exc:
         return {"file": display, "issues": [f"Error: {exc}"]}
-    return {"file": display, "issues": check_content(content, head_source) if content is not None else []}
+    markup = file_path.suffix.lower() in MARKUP_SUFFIXES
+    return {"file": display, "issues": check_content(content, head_source, markup) if content is not None else []}
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:

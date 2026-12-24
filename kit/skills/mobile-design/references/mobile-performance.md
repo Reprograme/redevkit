@@ -167,10 +167,10 @@ Animated.timing(value, {
 // ├── transform, opacity (cheapest: composited)
 // └── colors, borderRadius, elevation, shadowOpacity, zIndex (repaint each frame)
 //
-// Does NOT support layout properties (default configuration):
-// ├── width, height, flex
-// ├── top, left, right, bottom
-// └── margin, padding, borderWidth
+// Layout properties (width, height, flex, top, left, right, bottom, margin, padding, borderWidth):
+// ├── React Native 0.89+: supported by default
+// ├── older versions: not supported, they need `useNativeDriver: false`
+// └── every version: they recalculate layout on each frame, so prefer transform
 ```
 
 ### Reanimated for Complex Animations

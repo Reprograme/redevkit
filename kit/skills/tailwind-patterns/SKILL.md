@@ -20,7 +20,7 @@ paths: "**/*.css, **/*.html, **/*.jsx, **/*.tsx, **/*.vue, **/*.svelte"
 | v3 (Legacy) | v4 (Current) |
 |-------------|--------------|
 | `tailwind.config.js` | CSS-based `@theme` directive |
-| `tailwindcss` as the PostCSS plugin | `@tailwindcss/vite` or `@tailwindcss/postcss`, on the Oxide engine (full builds ~5x, incremental >100x) |
+| `tailwindcss` as the PostCSS plugin | `@tailwindcss/vite`, `@tailwindcss/turbopack` (Next.js with Turbopack) or `@tailwindcss/postcss`, on the Oxide engine (full builds ~5x, incremental >100x) |
 | JIT mode | Native, always-on |
 | Plugin system | CSS-native features |
 | `@apply` directive | Still works, discouraged; CSS Modules and Vue, Svelte or Astro `<style>` blocks need `@reference "<path to the main CSS file>";` first |

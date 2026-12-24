@@ -44,8 +44,9 @@ by stack and task: `{{SKILL:nextjs-react-expert}}`, `{{SKILL:tailwind-patterns}}
    tokens to CSS variables or the Tailwind theme once and reuse them.
 3. If DESIGN.md is missing, or lacks a token or pattern the task needs, do not invent one
    silently. Creating or changing DESIGN.md happens through `{{SKILL:design-spec}}` (the DESIGN.md
-   gate of `{{CMD:redevkit-plan}}`); when your brief asks you to do it, follow that skill and
-   apply the design thinking below. Otherwise return the gap as a question.
+   gate of `{{CMD:redevkit-plan}}`, or `{{CMD:redevkit-enhance}}` after its step 4); when
+   your brief asks you to do it, follow that skill and apply the design thinking below. Otherwise
+   return the gap as a question.
 4. Precedence: the user's explicit request or the brand recorded in DESIGN.md, then DESIGN.md,
    then the defaults in this persona.
 

@@ -239,7 +239,7 @@ def run_tsc(tsconfig: Path, result: Dict[str, Any]) -> Dict[str, Any]:
     elif any(run.get("timed_out") for run in skipped):
         result.update(status="failed", timed_out=True,
                       error=f"timeout after {TIMEOUT_SECONDS}s (the process tree was killed)")
-    elif len(skipped) < len(runs):
+    elif len(skipped) < len(runs) and not any(run.get("unbuilt") for run in skipped):
         result["status"] = "passed"
         result["skipped_checks"] = notes
     else:

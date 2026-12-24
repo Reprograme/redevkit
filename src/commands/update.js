@@ -1,6 +1,6 @@
 // redevkit update  (§10): three-way merge of managed files; never touches memory, specs or DESIGN.md.
 import path from "node:path";
-import { applySync, computeSync } from "../core/install.js";
+import { applySync, assertMigratable, computeSync } from "../core/install.js";
 import { setLang, t } from "../core/i18n.js";
 import { assertWritable, exists, readText, USER_FILES, writeInside } from "../core/fsutil.js";
 import { withWriteLock } from "../core/lock.js";
@@ -67,6 +67,7 @@ export const runSync = async (projectDir, manifest, targets, opts, log) => {
   assertNoDowngrade(manifest, opts);
   refuseEmpty({ "--conflict-report": opts.conflictReport });
   const sync = computeSync({ projectDir, targets, lang: manifest.lang, restore: Boolean(opts.restore), previousManifest: manifest });
+  if (opts.migrateClaude) assertMigratable(sync);
   const reportRel = opts.conflictReport ? conflictReportRel(projectDir, opts.conflictReport, [...Object.keys(manifest.files), ...sync.incoming.keys()]) : null;
   const runId = createRunId();
   printPlan(sync, { verbose: Boolean(opts.verbose), out: log, runId, dryRun: Boolean(opts.dryRun) });

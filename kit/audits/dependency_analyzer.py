@@ -167,7 +167,8 @@ def analyze(root: Path, path_filter: Optional[PathFilter] = None) -> dict[str, A
         for folder in sorted({p.parent for p in named if p.name in ecosystem.manifests}):
             manifest = unlocked_manifest(folder, ecosystem, root)  # a workspace member uses the root lock file
             if manifest:
-                add(findings, "medium", f"No recognized {ecosystem.label} lock/resolution file", (folder / manifest).relative_to(root),
+                # the project folder is the one security_scan.py judges, with the same severity
+                add(findings, "high" if folder == root else "medium", f"No recognized {ecosystem.label} lock/resolution file", (folder / manifest).relative_to(root),
                     f"Expected one of: {', '.join(ecosystem.locks)}")
 
     counts = {severity: sum(f["severity"] == severity for f in findings) for severity in ("critical", "high", "medium", "low")}

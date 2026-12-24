@@ -306,7 +306,9 @@ spec (e do plano) dessa feature, em `status: approved`, e na linha `- Plan appro
 deixa na spec o campo `pending`, com o comando que pode aprová-la: `pending: enhance` para uma
 melhoria (ou spec leve) já escrita com as tarefas, `pending: plan` para uma revisão do plano ou um
 esclarecimento que o altera. O campo continua na feature quando outra vira a ativa, e só a
-aprovação o tira. Enquanto ele existe, o create não roda e o verify de outra feature não
+aprovação ou o descarte o tira. O descarte é a sua outra resposta à pergunta de aprovação: o texto e
+as tarefas voltam ao que estava aprovado (o de um `pending: plan` vem do git), e o `changelog.md`
+guarda o motivo. Enquanto ele existe, o create não roda e o verify de outra feature não
 transforma a mudança em tarefa: ela aparece em Não verificado.
 
 Create, enhance e debug terminam com uma **verificação leve** nos arquivos alterados: build ou
@@ -454,7 +456,8 @@ aberta (um enhancement aprovado e não implementado conta), ou que o plano dela 
 tenha sido aprovado (`- Plan approved: no` e nenhuma tarefa `[X]` no `tasks.md`): essa fica fora
 da lista, para que o verify não transforme o escopo dela em tarefas sem o G2, e você é avisado
 numa linha. O próximo verify converge
-e audita a feature ativa e todas as da lista, e a esvazia (`none`) quando termina em
+e audita a feature ativa e todas as da lista (se a ativa espera aprovação, ele antes torna ativa uma
+da lista), e a esvazia (`none`) quando termina em
 `converged+verified`. Uma lacuna de uma feature da lista vira tarefa de Convergência no
 `tasks.md` da feature ativa (citando a spec de origem), porque o create e o test trabalham só
 na feature ativa. Enquanto a lista não está vazia, o deploy fica `BLOCKED`; uma feature

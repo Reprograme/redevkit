@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { appendMigratedNotes, hasNotes, importsAgents, isPointer, migratableContent, simpleDiff, upsertAgentsBlock } from "./context-files.js";
-import { assertRemovable, assertWritable, exists, readUtf8, resolveInside } from "./fsutil.js";
+import { assertRemovable, assertWritable, exists, readText, readUtf8, removeStaleTemps, resolveInside, USER_FILES } from "./fsutil.js";
 import { t } from "./i18n.js";
 import { assertLockHeld } from "./lock.js";
 import { applyPlan, CHANGED_LOCALLY, commitChanges, CONFLICT_ROOT, createBackup, createPlan, createRunId, interruptedOperation, nextManifestConflicts, nextManifestFiles } from "./managed-tree.js";
@@ -22,8 +22,14 @@ const isLink = (projectDir, rel) => {
 /** Links are never written through (Y3, Y9): say which file it is and what to do about it (CLI-08). */
 const linkRefused = (rel) => Object.assign(new Error(t(rel === "CLAUDE.md" ? "claudeLinkRefused" : "linkRefused", { file: rel })), { exitCode: 1 });
 
-/** Text of a context or config file of the user, or null when there is none; one the CLI cannot write back whole is refused. */
-export const readRel = (projectDir, rel) => {
+const notUtf8Refused = (rel) => Object.assign(new Error(t("notUtf8", { file: rel })), { exitCode: 1 });
+
+/**
+ * Text of a context or config file of the user, or null when there is none. One the CLI cannot write back
+ * whole (not UTF-8) is refused or, when the caller gives `damaged`, added to it and decoded leniently:
+ * that text only tells whether the file would change, and must never be written.
+ */
+export const readRel = (projectDir, rel, damaged = null) => {
   const abs = resolveInside(projectDir, rel);
   if (!exists(abs)) return null;
   if (!fs.statSync(abs, { throwIfNoEntry: false })?.isFile()) {
@@ -32,8 +38,16 @@ export const readRel = (projectDir, rel) => {
     throw Object.assign(new Error(t("notAFile", { file: rel })), { exitCode: 1 });
   }
   const text = readUtf8(abs);
-  if (text === null) throw Object.assign(new Error(t("notUtf8", { file: rel })), { exitCode: 1 });
-  return text;
+  if (text !== null) return text;
+  if (!damaged) throw notUtf8Refused(rel);
+  damaged.add(rel);
+  return readText(abs);
+};
+
+/** The CLAUDE.md migration writes this file, and AGENTS.md when there is content to bring: refused when not UTF-8. */
+export const assertMigratable = ({ damaged, claude }) => {
+  if (claude.action !== "migrate") return;
+  for (const rel of claude.migrated ? ["CLAUDE.md", "AGENTS.md"] : ["CLAUDE.md"]) if (damaged.has(rel)) throw notUtf8Refused(rel);
 };
 
 /** `CLAUDE.md` as a symbolic link to the project's AGENTS.md, a setup Claude Code documents (CLI-08). */
@@ -82,10 +96,11 @@ export const computeSync = ({ projectDir, targets, lang, force = false, restore 
   const previous = previousManifest?.files ?? {};
   const offered = previousManifest?.conflicts ?? {};
   const plan = createPlan({ projectDir, incoming, previous, hasManifest: Boolean(previousManifest), force, restore: restore || force, offered });
+  const damaged = new Set(); // files of the user that are not UTF-8: refused below when they would be written
 
   // AGENTS.md block
   const block = renderAgentsBlock({ targets, lang, version, kitRoot });
-  const agentsBefore = readRel(projectDir, "AGENTS.md");
+  const agentsBefore = readRel(projectDir, "AGENTS.md", damaged);
   let agentsAfter;
   try {
     agentsAfter = upsertAgentsBlock(agentsBefore, block, lang);
@@ -101,7 +116,7 @@ export const computeSync = ({ projectDir, targets, lang, force = false, restore 
   if (targets.includes("claude") && !claudeLinksToAgents(projectDir)) {
     const pointer = renderClaudePointer({ lang, kitRoot });
     const pointers = ["pt-BR", "en"].map((l) => renderClaudePointer({ lang: l, kitRoot }));
-    const before = readRel(projectDir, "CLAUDE.md");
+    const before = readRel(projectDir, "CLAUDE.md", damaged);
     if (before === null) claude = { action: "create", after: pointer };
     else if (isPointer(before, [pointer])) claude = { action: "none" };
     // Our pointer in the other language (init --lang): rewritten in the new one (review 6, B3).
@@ -124,26 +139,33 @@ export const computeSync = ({ projectDir, targets, lang, force = false, restore 
   const codexKeys = codexRecords(previousManifest?.config?.codexKeys);
   const seen = offeredEntries(previousManifest?.config);
   if (targets.includes("claude")) {
-    const before = readRel(projectDir, CONFIG_FILES.claude);
+    const before = readRel(projectDir, CONFIG_FILES.claude, damaged);
     config.claude = { before, ...mergeClaudeSettings(before, entries.claudeAllow, { managed: previousManifest?.config?.claudeAllow, offered: seen.claude, restore: restoreEntries("claude") }) };
   }
   if (targets.includes("codex")) {
-    const before = readRel(projectDir, CONFIG_FILES.codex);
+    const before = readRel(projectDir, CONFIG_FILES.codex, damaged);
     config.codex = { before, ...mergeCodexConfig(before, entries.codexEntries, { managed: codexKeys, offered: seen.codex, restore: restoreEntries("codex") }) };
   }
   // Targets being removed: unmerge their config.
   const removedTargets = (previousManifest?.targets ?? []).filter((t) => !targets.includes(t));
   const unconfig = {};
   if (removedTargets.includes("claude")) {
-    const before = readRel(projectDir, CONFIG_FILES.claude);
+    const before = readRel(projectDir, CONFIG_FILES.claude, damaged);
     unconfig.claude = { before, ...unmergeClaudeSettings(before, previousManifest.config?.claudeAllow ?? [], { deleteIfEmpty: Boolean(previousManifest.config?.claudeSettingsCreated) }) };
   }
   if (removedTargets.includes("codex")) {
-    const before = readRel(projectDir, CONFIG_FILES.codex);
+    const before = readRel(projectDir, CONFIG_FILES.codex, damaged);
     unconfig.codex = { before, ...unmergeCodexConfig(before, codexKeys) };
   }
 
-  return { incoming, plan, block, agentsBefore, agentsAfter, claude, config, unconfig, removedTargets, version, targets, lang };
+  // One whose entries cannot be read is refused too: the reason is the encoding, not "invalid JSON".
+  if (damaged.has("AGENTS.md") && agentsAfter !== agentsBefore) throw notUtf8Refused("AGENTS.md");
+  for (const [target, rel] of Object.entries(CONFIG_FILES)) {
+    const [c, u] = [config[target], unconfig[target]];
+    if (damaged.has(rel) && ((c && (!c.ok || c.changed)) || (u && (!u.ok || u.text !== undefined)))) throw notUtf8Refused(rel);
+  }
+
+  return { incoming, plan, block, agentsBefore, agentsAfter, claude, config, unconfig, removedTargets, version, targets, lang, damaged };
 };
 
 /** Summary counts for messages. */
@@ -209,6 +231,7 @@ export const applySync = (sync, { projectDir, previousManifest = null, migrateCl
   let migratedMessage = null;
   if (sync.claude.action === "migrate") {
     if (migrateClaude) {
+      assertMigratable(sync);
       if (sync.claude.malformed) throw Object.assign(new Error(t("claudeMalformed")), { exitCode: 1 });
       // Content AGENTS.md already has (CLAUDE.md was a copy of it) is not appended twice.
       const { migrated } = sync.claude;
@@ -355,5 +378,7 @@ export const applySync = (sync, { projectDir, previousManifest = null, migrateCl
     writeManifest(manifest, change.write);
     return copies;
   });
+  // Of an operation killed before, which may have left no backup for `rollback` to clean from.
+  removeStaleTemps(projectDir, [...incoming.keys(), ...previousFiles, ...USER_FILES, MANIFEST_REL]);
   return { backupDir, conflictCopies, messages, manifest };
 };

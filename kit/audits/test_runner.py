@@ -43,11 +43,11 @@ Verdict (the exit code follows the 0/1/2/3 contract of the audits):
 * PASS (0): the command exited 0 and its output shows that tests ran: a
   recognised summary (unittest, pytest, jest, vitest, node:test, mocha, bun, PHPUnit,
   Pest, RSpec, Jasmine, minitest, cargo, Maven Surefire, dotnet, Playwright, go test -v,
-  ExUnit, Bats, or a generic "N passed") with at least one passed test and no failed one, or,
+  ExUnit, Bats, the ones of ``_LINE_SUMMARIES``, or a generic "N passed") with at least one passed test and no failed one, or,
   for a format the runner does not parse, a line that says a test passed ("ok 1", a check
   mark, "PASS file"; never a bare count such as "12 tests") and none of a failed one. Both are read in what the test script
   itself printed (npm's pretest and posttest output, echoed command lines and build
-  lines such as "✓ 34 modules transformed" do not count; the names that Turborepo, Nx,
+  or server lines such as "✓ 34 modules transformed" do not count; the names that Turborepo, Nx,
   pnpm and others put before each line are removed first); see ``_read_output``.
 * SKIPPED (3): no test command, runner or declared framework not installed,
   the summary says zero tests ran (a file without any test that node --test counts as one
@@ -702,10 +702,11 @@ def _script_coverage_command(npm: str, call: Optional[Tuple[List[str], bool]]) -
     return [npm, "test", "--", "--coverage"] if options_pass else None
 
 
-# Packages whose command has another name (npm view <package> bin, 2026-12).
+# Packages whose commands have other names (npm view <package> bin, 2026-12).
 PACKAGE_COMMANDS = {
     "typescript": "tsc", "@angular/cli": "ng", "@nestjs/cli": "nest", "@playwright/test": "playwright",
-    "@babel/cli": "babel", "@cucumber/cucumber": "cucumber-js", "@web/test-runner": "wtr", "@wdio/cli": "wdio",
+    "@babel/cli": "babel", "@cucumber/cucumber": "cucumber-js", "@web/test-runner": "wtr web-test-runner",
+    "@wdio/cli": "wdio", "@vue/cli-service": "vue-cli-service", "@stencil/core": "stencil", "jest-cli": "jest",
 }
 
 
@@ -714,7 +715,7 @@ def tool_names(deps: Dict[str, Any]) -> set:
     "tsc" for "typescript". Types have no command: "@types/node" is not "node"."""
     packages = {name for name in deps if not name.startswith("@types/")}
     return (packages | {name.rsplit("/", 1)[-1] for name in packages}
-            | {PACKAGE_COMMANDS[name] for name in packages if name in PACKAGE_COMMANDS})
+            | {command for name in packages for command in PACKAGE_COMMANDS.get(name, "").split()})
 
 
 def _started_tool(command: Sequence[str], declared: set) -> str:
@@ -1306,8 +1307,10 @@ def resolve_paths(project_path: Path, paths: Sequence[str]) -> Tuple[List[str], 
 # Reading the test output
 # --------------------------------------------------------------------------
 
-_UNITTEST_RAN = re.compile(r"^Ran (\d+) tests? in ", re.MULTILINE)
-_UNITTEST_RESULT = re.compile(r"^(?:OK|FAILED)(?: \(([^)\n]*)\))?[ \t]*$", re.MULTILINE)
+# unittest; Twisted trial ("PASSED (skips=3)"); shUnit2 ("Ran 3 tests.", then "OK (skipped=3)", where it counts asserts)
+_UNITTEST_RAN = re.compile(r"^Ran (\d+) tests?(?: in |\.\n\n(?:JUnit XML file [^\n]*\n\n)?(?=OK|FAILED))", re.MULTILINE)
+_UNITTEST_RESULT = re.compile(r"^(?:OK|PASSED|FAILED)(?: \(([^)\n]*)\))?[ \t]*$", re.MULTILINE)
+_TRIAL_KEYS = {"skips": "skipped", "expectedFailures": "expected failures", "unexpectedSuccesses": "unexpected successes"}
 # Vitest and Jest print a file/suite summary ("Test Files  3 passed", "Test Suites: 3 passed")
 # before the test summary ("Tests  22 passed (22)", "Tests: 20 passed, 22 total"): count tests.
 _TESTS_LINE = re.compile(r"^[ \t]*Tests:?[ \t]+(\S[^\n]*)$", re.MULTILINE)
@@ -1322,8 +1325,17 @@ _NODE_FILE_LINE = re.compile(r"^(?:✔ (?P<spec>\S[^\n]*\.[cm]?[jt]s) \(\d[\d.]*
 # The files that node --test looks for: *.test.js, *-test.js, *_test.js, test-*.js, test.js, and any below test/.
 _NODE_TEST_FILE = re.compile(r"/test/|/(?:[^/]*[._-]test|test-[^/]*|test)\.[cm]?[jt]s$")
 _JS_COMMENT = re.compile(r"/\*.*?\*/|(?<![:\\\"'])//[^\n]*", re.DOTALL)
+# ``import { strictEqual as eq } from "node:assert"``: the names it gives check, whatever they are called.
+_JS_ASSERT = re.compile(r"\bimport\b[ \t]*([\w$\s{},*]{1,500}?)\bfrom\b[ \t]*[\"'](?:node:)?(?:assert|chai|expect)(?:/\w+)?[\"']"
+                        r"|\b(?:const|let|var)\s+([\w$\s{},:]{1,500}?)\s*=\s*require\(\s*[\"'](?:node:)?(?:assert|chai|expect)(?:/\w+)?[\"']\s*\)")
 _JS_CHECK = re.compile(r"\b(?:assert\w*(?:\.\w+)*|expect|ok|equal|\w+Equal|rejects|throws)\s*\("
                        r"|(?<![.\w])(?:match|test|it|describe|suite)\s*\(|\.should\b")
+# What ends a script that checks something by itself; execSync throws when the command fails.
+_JS_STOP = re.compile(r"\bthrow\b|\bprocess\.exit|\bexec(?:File)?Sync\s*\(")
+# A module of the project that a script loads: group 1 holds the names it gives, group 2 or 3 is its path.
+_JS_IMPORT = re.compile(r"\b(?:import|export)\b[ \t]*(?:([\w$\s{},*]{1,500}?)\bfrom\b[ \t]*)?[\"'](\.[^\"'\n]*)[\"']"
+                        r"|(?:\b(?:const|let|var)\s+([\w$\s{},:]{1,500}?)\s*=\s*(?:await\s+)?)?\b(?:require|import)\s*\(\s*[\"'](\.[^\"'\n]*)[\"']\s*\)")
+_JS_SUFFIXES = ("", ".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", "/index.js", "/index.mjs", "/index.cjs", "/index.ts")
 _PYTEST_SUMMARY = re.compile(  # pytest 9 adds "2 subtests passed"
     r"^(?:=+ )?((?:\d+ (?:subtests )?[a-z]+(?:, )?)+) in \d+(?:\.\d+)?s(?: \([\d:]+\))?(?: =+)?[ \t]*$", re.MULTILINE
 )
@@ -1355,6 +1367,33 @@ _GO_TEST = re.compile(r"^[ \t]*--- (PASS|SKIP|FAIL): (\S+) \(\d[\d.]*s\)", re.MU
 # test-unit "3 tests, 4 assertions, 0 failures, 0 errors, 1 pendings, 0 omissions, 0 notifications"
 _COUNT_LINE = re.compile(r"^(?=[^\n]{0,80}(?:tests?|property|properties), )((?:\d+ [\w-]+, )+)(\d+) failures?((?:, \d+ [a-z]+(?: run)?)*)"
                          r"(?: \(\d+ excluded\))?[ \t]*$", re.MULTILINE)
+# Runners that print one line per run, "total" being the number of tests in it. What did not pass is in the groups
+# "failed" and "skipped", else in the words of the line (_LINE_FAILED, _LINE_SKIPPED).
+_LINE_SUMMARIES = {
+    "catch2": re.compile(r"^All tests passed \(\d+ assertions? in (?P<total>\d+) test cases?\)$"
+                         r"|^test cases: +(?P<cases>\d+) \|[^\n]*$", re.MULTILINE),
+    # CTest 3 "100% tests passed, 0 tests failed out of 2", CTest 4 "100% tests passed out of 2": skipped tests included
+    "ctest": re.compile(r"^\d+% tests passed(?:, (?P<failed>\d+) tests? failed)? out of (?P<total>\d+)$", re.MULTILINE),
+    "prove": re.compile(r"^Files=\d+, Tests=(?P<total>\d+), [^\n]*\nResult: (?:PASS|NOTESTS)$", re.MULTILINE),
+    "nette": re.compile(r"^(?:OK|FAILURES!) \((?P<total>\d+) tests?, [^\n]*\bseconds\)$", re.MULTILINE),
+    "kaocha": re.compile(r"^(?P<total>\d+) tests, \d+ assertions, (?:\d+ errors, )?(?:\d+ pending, )?\d+ failures\.$", re.MULTILINE),
+    "atoum": re.compile(r"^(?:Success|Failure) \(\d+ tests?, \d+/(?P<total>\d+) methods?, \d+ void methods?, [^\n]*\)!$", re.MULTILINE),
+    # Bazel counts test targets; with --test_summary=detailed the line above counts the test cases
+    "bazel": re.compile(r"^(?:Test cases: finished with \d+ passing, (?P<skipped>\d+) skipped and (?P<failed>\d+) failing"
+                        r" out of (?P<cases>[1-9]\d*) test cases\n+)?Executed \d+ out of (?P<total>\d+) tests?: [^\n]*$", re.MULTILINE),
+    "gotestsum": re.compile(r"^DONE(?: \d+ runs,)? (?P<total>\d+) tests\b[^\n]* in \d[\d.]*s$", re.MULTILINE),
+    "dart": re.compile(r"^\d+:\d\d \+(?P<passed>\d+)(?: ~(?P<skipped>\d+))?(?: -(?P<failed>\d+))?: "  # dart test, flutter test
+                       r"(?:All (?:other )?tests passed!|All tests skipped\.|Some tests failed\.)", re.MULTILINE),
+}
+_LINE_FAILED = re.compile(r"\b(\d+) (?:failures?|failed(?! as expected)|fails?|errors?|exceptions?|uncompleted methods?)\b")
+_LINE_SKIPPED = re.compile(r"\b(\d+) (?:skipped|(?:was|were) skipped|pending|void methods?|not run)\b")
+# The tests that these runners count as passed, and name elsewhere as skipped.
+_LINE_NOT_RUN = {
+    "ctest": re.compile(r"^\t *\d+ - [^\n]* \(Skipped\)$", re.MULTILINE),
+    # prove -v; the subtests are indented, and are not in the total
+    "prove": re.compile(r"^(?:not )?ok\b[^\n]*(?<!\\)#[ \t]*(?i:skip|todo)", re.MULTILINE),
+}
+_GOTESTSUM_SKIPPED = re.compile(r"^=== SKIP: (\S+ \S+) \(", re.MULTILINE)
 _GENERIC = re.compile(r"\b(\d+)\s+(?:tests?\s+)?(passed|failed)\b")  # case-sensitive: "test_2 PASSED" is a test name
 # What the tests of a generic format are called next to a count.
 _TEST_NOUN = (r"(?:tests?|specs?|suites?|scenarios?|examples?|assertions?|expectations?|checks?|cases?"
@@ -1386,12 +1425,21 @@ _GO_NO_TESTS = re.compile(
 # npm prints the script it runs ("> node a.js"; npm 12: "npm notice run node a.js"), yarn and bun
 # "$ node a.js": the words of a command line are not a test result.
 _COMMAND_ECHO = re.compile(r"^(?:> |\$ |npm notice )[^\n]*$", re.MULTILINE)
+# What builds, linters and task runners count.
+_BUILD_NOUN = (r"files?|modules?|pages?|routes?|migrations?|packages?|tasks?|projects?|chunks?|assets?|images?|links?|rules?|builds?|jobs?"
+               r"|warnings?|not")
 # Each line says that a test passed. A bare count does not ("Running 3 tests", "Total tests: 3", "3 tests
 # skipped", "A total of 1 test files matched"): every test in it may have been skipped, or there is none.
 _TEST_EVIDENCE = (
-    re.compile(r"\b[1-9]\d*\s+(?:(?!not\b)[^\W\d][\w-]*\s+){0,2}(?:pass|passed|passing|succeeded|successful)\b", re.IGNORECASE),
+    # "5 passed", "5 unit tests passed"; not "3 migrations succeeded"
+    re.compile(rf"\b[1-9]\d*\s+(?:(?:(?!not\b)[^\W\d][\w-]*\s+)?(?:sub|doc)?(?:{_TEST_NOUN}|features?|stories|properties)\s+"
+               r"(?:(?:have|has|were|was|are|is|all|successfully)\s+)?)?(?:pass|passed|passing|succeeded|successful)\b", re.IGNORECASE),
+    # "8 snapshots passed", "3 smoke scripts passed": a script may name its tests as it likes; not "12 files passed"
+    re.compile(rf"^[ \t]*(?:[✓✔√][ \t]*)?[1-9]\d*[ \t]+(?:(?!not\b)[^\W\d][\w-]*[ \t]+)?(?!(?:{_BUILD_NOUN})\b)[^\W\d][\w-]*[ \t]+passed\b",
+               re.IGNORECASE | re.MULTILINE),
     re.compile(rf"\b[1-9]\d*[ \t]+{_TEST_NOUN}[ \t]+(?:completed?|ok)\b(?![^\n]{0,80}\bskipped\b)", re.IGNORECASE),
     re.compile(r"\b(?:passed|succeeded):\s*[1-9]\d*\b", re.IGNORECASE),  # dotnet, uvu
+    re.compile(r"^\*\*\* No errors detected$", re.MULTILINE),    # Boost.Test, which fails when it has no test to run
     re.compile(r"^OK \([1-9]\d* tests?\)", re.MULTILINE),       # JUnit 4
     re.compile(r"^\[  PASSED  \] [1-9]\d* tests?\b", re.MULTILINE),  # GoogleTest
     re.compile(r"^Ran [1-9]\d* tests containing \d+ assertions\.\s+0 failures, 0 errors\b", re.MULTILINE),  # clojure.test
@@ -1402,20 +1450,28 @@ _TEST_EVIDENCE = (
     # go test: "ok  pkg  0.012s", or "ok  pkg  (cached)" for a package whose passing result is cached
     re.compile(r"^ok\s+\S+\s+(?:\(?\d[\d.]*m?s\)?|\(cached\))", re.MULTILINE),
     re.compile(r"^[ \t]*(?:---[ \t]+)?PASS\b", re.MULTILINE),    # jest "PASS src/a.test.js", go "--- PASS:"
-    # Check marks of spec reporters. The steps of a build ("✓ 34 modules transformed", "✓ Compiled successfully",
-    # "✓ Generating static pages") and the verdict of a linter ("✔ No circular dependency found!") are no tests.
-    re.compile(r"^[ \t]*[✓✔√][ \t]+(?!(?i:\d+\s+modules?\b|built\b|compiled\b|done\b|finished\b|completed in\b|linting\b"
-               r"|collecting\b|generating\b|finali[sz]ing\b|no (?:eslint|circular|dependency violations)\b))\S", re.MULTILINE),
 )
+# Check marks of spec reporters. The steps of a build ("✓ 34 modules transformed", "✓ Compiled successfully", "✔ Generated
+# Prisma Client"), a server ("✓ Ready in 1200ms") and the verdict of a linter ("✔ No circular dependency found!") are no tests.
+_CHECK_MARK = re.compile(
+    r"^[ \t]*[✓✔√][ \t]+(?!(?i:\d+\s+(?:modules?|files?|pages?|routes?)\b|(?:(?:vite|client|server|nitro|nuxt)\s+)*(?:built|warmed up)\b"
+    r"|types generated\b|test run with 0 tests\b|building\b|compiled\b"
+    r"|done\b|finished\b|completed in\b|linting\b|collecting\b|generat(?:ing|ed)\b|finali[sz]ing\b|checking\b|starting\b|ready\b"
+    r"|you can preview\b|all good\b|browser application bundle\b|index html generation\b"
+    r"|no (?:eslint|circular|dependency violations|issues|problems|vulnerabilities)\b))\S", re.MULTILINE)
+# Next.js lists the experiments of its configuration with check marks.
+_NEXT_EXPERIMENTS = re.compile(r"^- Experiments \(use with caution\):\n(?:  \S [^\n]*\n?)+", re.MULTILINE)
 # Tests that the output of an uncounted runner reports as not run: AVA "2 tests skipped", TAP, VSTest "    Skipped: 3".
 _SKIPPED_TESTS = re.compile(r"^[ \t]*[1-9]\d* tests? (?:skipped|todo)[ \t]*$|^ok[ \t]+\d+\b[^\n]*#[ \t]*(?i:skip|todo)"
                             r"|^[ \t]+Skipped: [1-9]\d*[ \t]*$", re.MULTILINE)
-# dotnet test exits 0 for a project in which it finds no test, or none that the filter selects.
-_DOTNET_NO_TESTS = re.compile(r"^No test (?:is available in|matches the given testcase filter) ", re.MULTILINE)
+# dotnet test exits 0 for a project in which it finds no test, or none that the filter selects. CTest, Nette Tester,
+# Catch2 and dart test have their own line.
+_DOTNET_NO_TESTS = re.compile(r"^No test (?:is available in|matches the given testcase filter) "
+                              r"|^No tests (?:were found!!!|found|ran\.?)$", re.MULTILINE)
 # Failures reported in the output, whatever the summary the parser picked. A command that exits 0
 # while one of these lines is present (a wrapper that loses an exit code, two suites where the last
 # one is green) is FAIL: an observed failure always wins. Each has the shape one runner prints.
-_UNITTEST_FAILED = re.compile(r"^FAILED \((?:[a-z ]+=\d+(?:, )?)+\)[ \t]*$", re.MULTILINE)
+_UNITTEST_FAILED = re.compile(r"^FAILED \((?:[A-Za-z ]+=\d+(?:, )?)+\)[ \t]*$", re.MULTILINE)
 _PYTEST_FAILED = re.compile(r"^(?:=+ )?(?:\d+ (?:subtests )?[a-z]+, )*[1-9]\d* (?:failed|errors?)(?:, \d+ (?:subtests )?[a-z]+)*"
                             r" in \d+(?:\.\d+)?s\b", re.MULTILINE)
 # jest, vitest: a file that cannot be loaded fails only in the files line ("Test Files  1 failed | 2 passed")
@@ -1438,6 +1494,9 @@ _FAILURE_SIGNALS = (
     # Turborepo "Failed:    web#test", Nx " NX   3 tasks: 2 succeeded, 1 failed" and "✖ nx run web:test"
     re.compile(r"^(?:Failed:[ \t]+\S+#\S|[ \t]*(?:NX|Lerna \(powered by Nx\))[ \t]{2,}[^\n]*\bfailed[ \t]*$|[ \t]*[✖×][ \t]+nx run )",
                re.MULTILINE),
+    re.compile(r"^\*\*\* (?:[1-9]\d* failures? (?:is|are) detected|Errors were detected in the test|The test \w+ \"[^\n]*\" (?:was aborted|has timed out))",
+               re.MULTILINE),                                                                    # Boost.Test
+    re.compile(r"^Files=\d+, Tests=\d+, [^\n]*\nResult: FAIL$", re.MULTILINE),                  # prove
     re.compile(r"^FAILED \| \d+ passed\b", re.MULTILINE),                                        # deno test
     re.compile(r"\bExecuted \d+ of \d+\b[^\n]{0,40}(?:\([1-9]\d* FAILED\)| ERROR\b| DISCONNECTED\b)"),  # karma
     re.compile(r"^(?:FAILURES|ERRORS)!$", re.MULTILINE),                                         # PHPUnit
@@ -1551,8 +1610,9 @@ def _parse_counts(output: str, result: Dict[str, Any]) -> bool:
             run += int(ran.group(1))
             end = rans[index + 1].start() if index + 1 < len(rans) else len(output)
             outcome = next((m for m in outcomes if ran.end() <= m.start() < end), None)  # its OK/FAILED line
-            for key, value in re.findall(r"([a-z ]+)=(\d+)", outcome.group(1) if outcome and outcome.group(1) else ""):
-                numbers[key.strip()] = numbers.get(key.strip(), 0) + int(value)
+            for key, value in re.findall(r"([A-Za-z ]+)=(\d+)", outcome.group(1) if outcome and outcome.group(1) else ""):
+                key = _TRIAL_KEYS.get(key.strip(), key.strip())
+                numbers[key] = numbers.get(key, 0) + int(value)
         failed = numbers.get("failures", 0) + numbers.get("errors", 0) + numbers.get("unexpected successes", 0)
         skipped = numbers.get("skipped", 0)
         expected = numbers.get("expected failures", 0)
@@ -1678,6 +1738,22 @@ def _parse_counts(output: str, result: Dict[str, Any]) -> bool:
                 line_skipped = sum(_count(word, line.group(3)) for word in ("skipped", "skips", "pendings?", "omissions?", "not run"))
                 run, failed, skipped = run + line_run, failed + line_failed, skipped + line_skipped
                 passed += max(line_run - line_failed - line_skipped, 0)
+        elif any(pattern.search(output) for pattern in _LINE_SUMMARIES.values()):  # every one, added up
+            for name, pattern in _LINE_SUMMARIES.items():
+                for match in pattern.finditer(output):
+                    line_run, line_failed, line_skipped, line_expected = _line_counts(match)
+                    run, failed, skipped = run + line_run, failed + line_failed, skipped + line_skipped
+                    expected += line_expected
+                    passed += max(line_run - line_failed - line_skipped - line_expected, 0)
+                if name in _LINE_NOT_RUN and pattern.search(output):
+                    not_run = min(len(_LINE_NOT_RUN[name].findall(output)), passed)
+                    passed, skipped = passed - not_run, skipped + not_run
+            if _LINE_SUMMARIES["gotestsum"].search(output):
+                # go test counts a test besides its subtests: it passes when all of them are skipped.
+                names = [match.group(1) for match in _GOTESTSUM_SKIPPED.finditer(output)]
+                parents = {name[:end] for name in names for end, char in enumerate(name) if char == "/" and " " in name[:end]}
+                above = min(len(parents.difference(names)), passed)
+                run, passed = run - above, passed - above
         else:
             counts = _generic_counts(output)
             if counts is None:
@@ -1689,6 +1765,16 @@ def _parse_counts(output: str, result: Dict[str, Any]) -> bool:
     result["tests_run"], result["tests_passed"], result["tests_failed"] = run, passed, failed
     result["tests_skipped"], result["tests_expected_failures"] = skipped, expected
     return True
+
+
+def _line_counts(match: "re.Match[str]") -> Tuple[int, int, int, int]:
+    """(run, failed, skipped, expected failures) of one line of ``_LINE_SUMMARIES``."""
+    groups, line = match.groupdict(), match.group(0)
+    failed = int(groups["failed"]) if groups.get("failed") else sum(int(n) for n in _LINE_FAILED.findall(line))
+    skipped = int(groups["skipped"]) if groups.get("skipped") else sum(int(n) for n in _LINE_SKIPPED.findall(line))
+    if groups.get("passed"):
+        return int(groups["passed"]) + failed + skipped, failed, skipped, 0
+    return int(groups.get("cases") or groups["total"]), failed, skipped, _count("failed as expected", line)
 
 
 def _generic_counts(output: str) -> Optional[Tuple[int, int]]:
@@ -1795,13 +1881,13 @@ def _read_output(output: str) -> Tuple[Tuple[str, str], ...]:
     return tuple((name, _TASK_REPORT.sub("", _COMMAND_ECHO.sub("", "\n".join(lines)))) for name, lines in sections)
 
 
-def _shows_tests(section: str) -> bool:
-    """True when what one test script printed shows that tests ran. A runner that found no test file
-    ran none, whatever else the script printed."""
+def _shows_tests(section: str, marks: bool = True) -> bool:
+    """True when what one test script printed shows that tests ran (``marks`` False: by more than a check
+    mark). A runner that found no test file ran none, whatever else the script printed."""
     if _NO_TEST_FILES.search(section):
         return False
-    text = _GO_NO_TESTS.sub("", section)
-    return any(pattern.search(text) for pattern in _TEST_EVIDENCE)
+    text = _CUCUMBER_STEPS.sub(r"\1", _NEXT_EXPERIMENTS.sub("", _GO_NO_TESTS.sub("", section)))
+    return any(pattern.search(text) for pattern in _TEST_EVIDENCE) or (marks and _CHECK_MARK.search(text) is not None)
 
 
 def has_test_evidence(output: str) -> bool:
@@ -1864,10 +1950,46 @@ def _only_summary_counts(section: str, runner: str) -> str:
 _COUNT_KEYS = ("tests_run", "tests_passed", "tests_failed", "tests_skipped", "tests_expected_failures")
 
 
+def _js_module(folder: Path, name: str) -> Optional[Path]:
+    """The file that ``import "./name"`` loads (TypeScript sources import ``./a.js`` for ``a.ts``), or None."""
+    names = [name + suffix for suffix in _JS_SUFFIXES] + [re.sub(r"js$", "ts", name)]
+    return next((folder / found for found in names if (folder / found).is_file()), None)
+
+
+def _js_checks(path: Path, script: bool, depth: int = 0) -> bool:
+    """True when a JavaScript file checks something: by itself, or through a module of the project that it
+    only loads (``import "./suite.js"``) or whose names it uses (``check()``), up to two files away. An import
+    that nothing uses is no check. ``script``: a ``throw`` counts too, as in the code that a test calls; the
+    one in a module that is only loaded (a setup file) does not."""
+    try:
+        code = _JS_COMMENT.sub("", path.read_text("utf-8", errors="ignore"))
+    except (OSError, ValueError):
+        return False
+    if _JS_CHECK.search(code) or (script and _JS_STOP.search(code)):
+        return True
+
+    def names_of(given: str) -> List[str]:
+        return re.findall(r"[\w$]+", re.sub(r"[\w$*]+\s*(?:\bas\b|:)", "", given))
+
+    for match in _JS_ASSERT.finditer(code):
+        names = names_of(match.group(1) or match.group(2))
+        if any(re.search(rf"(?<![\w$.]){re.escape(name)}\s*[.(]", code[match.end():]) for name in names):
+            return True
+    rest = _JS_IMPORT.sub("", code)
+    for match in _JS_IMPORT.finditer(code) if depth < 2 else ():
+        names = names_of(match.group(1) or match.group(3) or "")
+        used = code[match.end():].lstrip().startswith("(") or any(  # require("./check")(), check()
+            re.search(rf"(?<![\w$.]){re.escape(name)}(?![\w$])", rest) for name in names)
+        module = _js_module(path.parent, match.group(2) or match.group(4))
+        if module and (used or not names) and _js_checks(module, used, depth + 1):
+            return True
+    return False
+
+
 def _node_files_without_tests(text: str, project_path: Path, cmd: Sequence[str]) -> int:
     """How many of the tests that ``node --test`` counted as passed are files that test nothing: Node
     reports a file that registers no test as one passed test with the name of the file. A script that
-    checks something by itself (``assert.equal(...)``) is a test.
+    checks something by itself (``assert.equal(...)``) or through another file is a test.
 
     A test may have the name of a file too: only the files that Node looks for, or that the command
     names, are read."""
@@ -1879,12 +2001,8 @@ def _node_files_without_tests(text: str, project_path: Path, cmd: Sequence[str])
         looked_for = bool(_NODE_TEST_FILE.search("/" + name.replace("\\", "/")))
         if not looked_for and os.path.normcase(str(path)) not in asked:
             continue
-        try:
-            code = _JS_COMMENT.sub("", path.read_text("utf-8", errors="ignore"))
-        except (OSError, ValueError):
-            continue
         # Any module may hold a "throw"; at the top of a test script it is the check.
-        files += not (_JS_CHECK.search(code) or (looked_for and re.search(r"\bthrow\b|\bprocess\.exit", code)))
+        files += path.is_file() and not _js_checks(path, looked_for)
     return files
 
 
@@ -1900,11 +2018,18 @@ def _judge_output(output: str, only_runner: Optional[str], result: Dict[str, Any
     that runs next to the tests. Anywhere else a line that may be a result is one.
     """
     evidence, signal = False, None
+    sections = []
     for role, text in _read_output(output):
         if role == "test" and only_runner in _PLAIN_SUMMARY_LINES:
             text = _only_summary_counts(text, str(only_runner))
         counts: Dict[str, Any] = {}
-        parsed = _parse_counts(text, counts)
+        sections.append((role, text, counts, _parse_counts(text, counts)))
+    # Next to the summary of a known runner, or to one that found no test, the check marks of a script without a name
+    # are those of a server.
+    summary = any((parsed and not counts["generic"]) or _NO_TEST_FILES.search(text)
+                  for role, text, counts, parsed in sections if role in ("test", "unknown"))
+    for role, text, counts, parsed in sections:
+        marks = role == "test" or not summary
         known = parsed and not counts["generic"]
         if known and project_path and _NODE_TEST.search(text):
             files = min(_node_files_without_tests(text, project_path, cmd), counts["tests_passed"])
@@ -1912,6 +2037,11 @@ def _judge_output(output: str, only_runner: Optional[str], result: Dict[str, Any
         if role == "unknown":
             role = "test" if known or _shows_tests(text) else "other"
         shapes = _FAILURE_SIGNALS + _PLAIN_FAILURES
+        # These summaries say nothing about another tool of the same script: a failure after the last one is not hidden.
+        ends = [match.end() for pattern in _LINE_SUMMARIES.values() for match in pattern.finditer(text)] if known else []
+        if ends and role == "test" and not signal:
+            after = text[max(ends):]
+            signal = _failure_line(after, shapes) or generic_failure(after, counted=False)
         if known and counts["tests_passed"] > 0:
             shapes = _OWN_FAILURES.get(str(only_runner), _FAILURE_SIGNALS) if role == "test" else _FAILURE_SIGNALS
         elif role == "other":
@@ -1921,7 +2051,7 @@ def _judge_output(output: str, only_runner: Optional[str], result: Dict[str, Any
             for key in _COUNT_KEYS:
                 result[key] += counts.get(key, 0)
             result["counts_parsed"] = result["counts_parsed"] or parsed
-            evidence = evidence or (not parsed and _shows_tests(text))
+            evidence = evidence or (not parsed and _shows_tests(text, marks))
             if not signal and not known:
                 signal = generic_failure(text, counted=parsed)
         elif role == "hook" and not signal and counts.get("tests_failed", 0) > 0:

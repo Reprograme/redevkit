@@ -92,7 +92,7 @@ subagent, return the question to the orchestrator instead of asking.
    that sent the failure (the test or the verify command), and the next debug opens a new bug
    folder linked to this one. Never start a new
    assessment inside the same debug run.
-8. **Record the code state**: `git rev-parse HEAD` and `git status --porcelain`.
+8. **Record the code state**: `git rev-parse HEAD` and `git status --porcelain --untracked-files=normal`.
 9. **Write** `.redevkit/bugs/<slug>/fix.md`. Template: use
    `.redevkit/templates/overrides/reports/bug-fix.md` if it exists, otherwise
    `.redevkit/templates/reports/bug-fix.md`. Status: `applied`, `partial` or `not-applied`.

@@ -175,16 +175,78 @@ export const codexTrust = (projectDir) => {
   return { known: true, trusted: false };
 };
 
-/**
- * The name of a secret and the sign before its value. The name may end a longer one (DB_PASSWORD,
- * client_secret, dbPassword, AWS_SECRET_ACCESS_KEY) and be quoted ("password": "...").
- */
-const SECRET_KEY = "(?:password|passwd|secret|(?:api|access|account|private|secret)[_-]?key|token)[\"']?\\s*[:=]\\s*[\"']?";
+/** The name of a secret. It may end a longer one (DB_PASSWORD, client_secret, dbPassword, AWS_SECRET_ACCESS_KEY). */
+const SECRET_NAME = "(password|passwd|secret|(?:api|access|account|private|secret)[ _-]?key|token)";
+/** Quotes and Markdown marks: "password", `DB_PASSWORD`, **Password**. */
+const MARKS = "[\"'`*_]*";
+const SECRET_VALUE = "[A-Za-z0-9_\\-+/=]{8,}";
+/** Name, sign, value and what is stuck to the value. The value is not consumed: it may be the name of the next one. */
+const ASSIGNMENT = new RegExp(`${SECRET_NAME}${MARKS}\\s*[:=](?:\\s*["']?|${MARKS}(?:[ \\t]+${MARKS})?)(?=(${SECRET_VALUE})(\\S*))`, "gi");
+/** The same in a table row: the name ends a cell and the value is the whole of the next one. */
+const TABLE_ROW = /^[ \t]*\|.*$/gm;
+const NAME_CELL = new RegExp(`${SECRET_NAME}$`, "i");
+const VALUE_CELL = new RegExp(`^${SECRET_VALUE}$`);
+/** `text` without the characters of `chars` at its end. */
+const trimEnd = (text, chars) => {
+  let n = text.length;
+  while (n && chars.includes(text[n - 1])) n -= 1;
+  return text.slice(0, n);
+};
+
 /** The name of an algorithm as the whole value ("Password: argon2id"): a design note, not a secret. */
-const ALGORITHM =
-  "(?:rsa-?\\d{4}|ecdsa-p-?\\d{3}|secp\\d{3}[kr]1|prime256v1|ml-(?:kem|dsa)-\\d{2,4}|hmac-sha-?(?:1|224|256|384|512)|argon2(?:id|i|d)?|bcrypt(?:\\d{2})?|pbkdf2(?:-(?:hmac|sha-?(?:1|224|256|384|512)))*|sha-?(?:1|224|256|384|512)(?:-[a-z]+)*|aes-?(?:128|192|256)(?:-[a-z]+)*|base64(?:url)?|oauth2(?:-[a-z]+|client)?|uuidv[1-8])(?![A-Za-z0-9_\\-+/=])";
+const ALGORITHM = new RegExp(
+  "^(?:rsa-?\\d{4}|ecdsa-p-?\\d{3}|secp\\d{3}[kr]1|prime256v1|ml-(?:kem|dsa)-\\d{2,4}|hmac-sha-?(?:1|224|256|384|512)|argon2(?:id|i|d)?|bcrypt(?:\\d{2})?|pbkdf2(?:-(?:hmac|sha-?(?:1|224|256|384|512)))*(?:-\\d{4,7})?|(?:n?var)?char\\d{1,4}|sha-?(?:1|224|256|384|512)(?:-[a-z]+)*|aes-?(?:128|192|256)(?:-[a-z]+)*|base64(?:url)?|oauth2(?:-[a-z]+|client)?|uuidv[1-8])(?![A-Za-z0-9_\\-+/=])",
+  "i",
+);
 /** Where the secret is ("private_key: /etc/ssl/..."). Known roots only: a base64 value may start with a slash too. */
-const SECRET_PATH = "/(?:etc|run|var|home|root|usr|opt|srv|mnt|app|Users)/";
+const SECRET_PATH = /^\/(?:etc|run|var|home|root|usr|opt|srv|mnt|app|Users)\//;
+/** "Token: --color-primary-500": the other meaning of the word. */
+const DESIGN_TOKEN = /^(?:--(?=[a-z])|(?:color|spacing|font|radius|shadow|motion)-)(?:[a-z]+|[a-z]*\d{1,4}|\d[a-z]{2})(?:-(?:[a-z]+|[a-z]*\d{1,4}|\d[a-z]{2}))*$/i;
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}(?:T[\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)?$/;
+const DATE = /^\d{1,2}[/-]\d{1,2}[/-]\d{4}$/; // a birthday is a common password
+const DURATION = /^\d+(?:ms|sec(?:ond)?s?|segundos?|min(?:ute|uto)?s?|h(?:ou)?rs?|horas?|days?|dias?|weeks?|semanas?|months?|m[eê]s(?:es)?|years?|anos?)$/i;
+
+/** Parts of a name such as double-submit-v2, id_ed25519 or jwt-rs256: words, small numbers, a word with a number. */
+const WORD = /^(?:[A-Z]?[a-z]+|[A-Z]+)$/;
+const ALGORITHM_PART = /^(?:argon2(?:id|i|d)|base64url|secp\d{3}[kr]1|prime256v1|EdDSA|Ed\d+|X25519)$/i;
+const NUMBERED = /^(?:[a-z]+|[A-Z]+)\d+$/;
+const SHORT_NUMBER = /^(?:\d{1,4}|\d{1,3}(?:d|h|m|min))$/;
+/**
+ * What makes a name describe a secret, and not be one ("min-12-chars", "argon2id-v19", "DB_PASSWORD_2"): a weak
+ * password is made of words and a number, too ("Summer-2024").
+ */
+const DESCRIBES = /(?:^|[-_])(?:min|max|\d+(?:d|h|m|min)|\d+[-_](?:c(?:har|haracter|aracter|aractere)s?|digits?|d[ií]gitos?|bytes?|bits?|days?|dias?|hours?|horas?|minutes?)|s3|rolling|rotat\w+|scrypt|argon2\w*|bcrypt|pbkdf2|hmac|sha\d*|aes|rsa|eddsa|ed\d+|x25519|(?:es|hs|ps|rs)\d{3})(?=[-_]|$)/i;
+const VARIABLE = /^[A-Z]+(?:_[A-Z0-9]+)+$/;
+/** Tasks and requirements of a spec ("T001-T004", "FR-001/FR-002") and standards ("RFC7519/JWT", "NIST-800-63B"). */
+const REFERENCE = /^(?:(?:T|US|FR|SC|NFR)-?\d{1,3}(?:[-/,](?:T|US|FR|SC|NFR)-?\d{1,3})*$|(?:RFC|NIST|OWASP|FIPS|ISO)-?[\dA-Z])/;
+/** The start of a token that a provider issued. */
+const ISSUED = /^(?:gl[a-z]{2,4}-|(?:npm|whsec|gh[a-z]|github_pat|hf|dop_v1|dckr_pat|shp[a-z]{2}|[sprx]k)_|(?:sk|xox[a-z]|pypi|hvs|GOCSPX)-|AIza|eyJ)/;
+/**
+ * True for a path, a list or a combination in words: "src/auth/oauth2.ts", "PKCS8/PEM", "Alt+Shift+F10",
+ * "FR-001/FR-002". Base64 has slashes too, but no words between them. `isToken`: "expires_in=3600", "100/min".
+ */
+const isCombination = (value, isToken) => {
+  const parts = value.split(isToken ? /[/+=]/ : /\//.test(value) ? /[/+]/ : /\+/).filter(Boolean);
+  const plain = (p) => /^(?:[A-Z]?[a-z]+|[A-Z]+|(?:[a-z]+|[A-Z]+|[A-Z]+[a-z]+|[A-Z][a-z]+)\d{1,3}|\d{1,7}|\d{1,3}(?:d|h|m|min)|base64url|[a-z]+[A-Z][a-z]+)$/.test(p);
+  return (
+    parts.length > (isToken || value.includes("/") ? 1 : 2) &&
+    (isToken || !/^\d+$/.test(parts.at(-1))) && // "admin/1234"
+    parts.every((p) => p.split(/[-_.]/).every(plain)) &&
+    parts.some((p) => /[A-Za-z]{2}/.test(p))
+  );
+};
+/** True for a value made of two or more of those parts, with few digits: a real secret mixes them. */
+const isPlainName = (value) => {
+  const parts = value.split(/[-_]/).filter(Boolean);
+  const numbered = parts.filter((p) => NUMBERED.test(p) && !ALGORITHM_PART.test(p));
+  return (
+    parts.length > 1 &&
+    numbered.length <= 2 &&
+    value.replace(/\D/g, "").length <= 7 &&
+    parts.some((p) => /^[A-Za-z]{2}/.test(p)) &&
+    parts.every((p) => [WORD, ALGORITHM_PART, NUMBERED, SHORT_NUMBER].some((re) => re.test(p)))
+  );
+};
 
 const SECRET_PATTERNS = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
@@ -192,11 +254,36 @@ const SECRET_PATTERNS = [
   /\b(ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,}|xox[bp]-[A-Za-z0-9-]{10,})/,
   /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/,
   /:\/\/[^\s/:@]+:[^\s/@]+@/,
-  // With a digit in the value; without one it is often prose ("password: required field", CLI-20).
-  new RegExp(`${SECRET_KEY}(?!${ALGORITHM}|${SECRET_PATH})(?=[A-Za-z0-9_\\-+/=]*\\d)[A-Za-z0-9_\\-+/=]{8,}`, "i"),
 ];
-/** The same assignment with any value: worth a look, not an error. */
-const MAYBE_SECRET = new RegExp(`${SECRET_KEY}[A-Za-z0-9_\\-+/=]{8,}`, "i");
+
+/**
+ * What an assignment to the name of a secret is: "error" for a value with a digit in it; "warn" (worth a
+ * look) for one that is prose ("password: required field", CLI-20), an algorithm, a path, a date, a
+ * duration or a name that describes; null for a design token. `sign`: what stands between name and value.
+ */
+const assignmentLevel = (name, value, rest, sign = ":") => {
+  const word = trimEnd(value + rest, "\"'`*_)]}>|.,;:!?");
+  if (/token$/i.test(name) && DESIGN_TOKEN.test(word)) return null;
+  const isToken = /token$/i.test(name) && !sign.includes("="); // in "API_TOKEN=prod-api-1234" it is a value, not a description
+  const isPassword = /^(?:password|passwd|secret)$/i.test(name);
+  const describes =
+    ALGORITHM.test(value + rest) || REFERENCE.test(word) || SECRET_PATH.test(value) || ISO_DATE.test(word) || DURATION.test(word) || (!isPassword && DATE.test(word)) ||
+    (!ISSUED.test(word) && ((isPlainName(word) && (isToken || DESCRIBES.test(word) || VARIABLE.test(word))) || isCombination(word, isToken)));
+  return !/\d/.test(value) || describes ? "warn" : "error";
+};
+
+/** The worst level among the assignments of `text`, or null. In a table only an error counts: its headers and cells describe. */
+const secretAssignment = (text) => {
+  const levels = [...text.matchAll(ASSIGNMENT)].map(([all, name, value, rest]) => assignmentLevel(name, value, rest, all.slice(name.length)));
+  for (const [row] of text.matchAll(TABLE_ROW)) {
+    const cells = row.split("|").map((c) => trimEnd(c, " \t\r\"'`*_").replace(/^[ \t"'`*_]+/, ""));
+    for (const [i, value] of cells.entries()) {
+      const name = i > 0 && VALUE_CELL.test(value) && NAME_CELL.exec(cells[i - 1])?.[1];
+      if (name) levels.push(assignmentLevel(name, value, "") === "error" ? "error" : null);
+    }
+  }
+  return levels.includes("error") ? "error" : levels.includes("warn") ? "warn" : null;
+};
 
 const CORE = { "MEMORY.md": "index", "constitution.md": "constitution", "project.md": "project", "system.md": "system", "tech.md": "tech", "active.md": "active", "changelog.md": "changelog", "user.md": "user" };
 const TOPIC_TYPES = new Set(["user", "feedback", "project", "reference"]);
@@ -254,7 +341,9 @@ export const checkMemory = (projectDir, lang) => {
     const text = readText(path.join(memDir, ...rel.split("/")));
     const secrets = SECRET_PATTERNS.filter((re) => re.test(text));
     for (const re of secrets) add("error", rel, `possible secret (${re.source.slice(0, 24)}…)`);
-    if (!secrets.length && MAYBE_SECRET.test(text)) add("warn", rel, "possible secret (a password, token or key followed by a value): check that it is only text");
+    const assigned = secretAssignment(text);
+    if (assigned === "error") add("error", rel, "possible secret (a password, token or key followed by a value with a digit)");
+    else if (assigned && !secrets.length) add("warn", rel, "possible secret (a password, token or key followed by a value): check that it is only text");
     if (rel.startsWith("archive/")) continue;
     // Size: archive/ grows by design; MEMORY.md has its own (error) limit below.
     const n = lineCount(text);

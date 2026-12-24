@@ -1,7 +1,7 @@
 // redevkit init [dir]  (§10)
 import fs from "node:fs";
 import path from "node:path";
-import { applySync, computeSync, detectProject } from "../core/install.js";
+import { applySync, assertMigratable, computeSync, detectProject } from "../core/install.js";
 import { isYes, setLang, t } from "../core/i18n.js";
 import { withWriteLock } from "../core/lock.js";
 import { createRunId } from "../core/managed-tree.js";
@@ -126,6 +126,7 @@ const installProject = async (projectDir, opts, log, { previous, targets, lang }
   if (legacy.length) log(t("legacyMemory", { v: legacy.join(", ") }));
 
   const sync = computeSync({ projectDir, targets, lang, force: Boolean(opts.force), previousManifest: previous });
+  if (opts.yes || opts.dryRun) assertMigratable(sync); // before the plan is shown; an answer is checked by applySync
   const runId = createRunId();
   printPlan(sync, { verbose: Boolean(opts.verbose), out: log, runId, dryRun: Boolean(opts.dryRun) });
   printConfigPreview(sync, { out: log });

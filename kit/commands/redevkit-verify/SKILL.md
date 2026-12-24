@@ -26,6 +26,14 @@ verdict opens the way to the deploy. The two loops (spec and global) are defined
 ## Preconditions
 
 - Memory initialized. If not, suggest `{{CMD:redevkit-new}}` and stop.
+- G5 not pending: if the Correction cycle line names the active feature and says G5 was
+  reached, present the G5 question again before anything else (`loops.md` § G5).
+- **The active feature waits for approval** (`- Plan approved: no`, or a `pending` field in its
+  `spec.md`), or there is none, and `- Unverified:` lists a feature with no `pending` (any listed
+  one, when nothing of the active feature was approved yet): the create command would refuse the
+  gaps of this run, so first make a listed feature active, one with no `pending` if possible, as
+  step 10 and › Approval of `{{SKILL:redevkit-specify}}` say. Tell the user which feature left and
+  the command that resumes it.
 - An active feature with `spec.md`, `tasks.md` and `plan.md`. A lightweight spec of the
   enhance command (D55; `mode: light`, rule in `{{SKILL:redevkit-specify}}` › Light mode) has no
   `plan.md`: converge against `spec.md` and `tasks.md`, and take the Project Type and the
@@ -34,17 +42,12 @@ verdict opens the way to the deploy. The two loops (spec and global) are defined
   suite (there is no `test-report.md` to reuse or append to: the suite result goes to the
   answer and `active.md` › Last results), then steps 3 and 4. No report file is written, step 6
   does not apply, and `--auto` never continues: stop and suggest `{{CMD:redevkit-plan}}`.
-- G5 not pending: if the Correction cycle line names the active feature and says G5 was
-  reached, present the G5 question again before anything else (`loops.md` § G5).
 - **Features in scope:** the active feature plus every feature listed on `active.md` › Last
   results › `- Unverified:`. Steps 2–4 cover all of them; their in-scope files are the union
   of each feature's files.
 - **Nothing approved yet in the active feature** (`- Plan approved: no` and no `[X]` task in its
-  `tasks.md`, or no `tasks.md`): it has nothing to verify and is not in scope. With
-  `- Unverified: none`, stop and hand off to the command that approves it
-  (`{{SKILL:redevkit-specify}}` › Approval). Otherwise verify the listed features: step 1 maps no
-  scenario, step 2 converges only them, and the report lists the active one under **Not
-  verified** as `SKIPPED (waiting for approval)`.
+  `tasks.md`, or no `tasks.md`): it has nothing to verify. With `- Unverified: none`, stop and
+  hand off to the command that approves it (`{{SKILL:redevkit-specify}}` › Approval).
 - Templates resolve per T10: `.redevkit/templates/overrides/reports/verification.md` if it
   exists, otherwise `.redevkit/templates/reports/verification.md`.
 
@@ -260,6 +263,9 @@ does not stop
 - `gaps` → `{{CMD:redevkit-create}}` to implement the Convergence tasks, or
   `{{CMD:redevkit-enhance}}` when a gap needs a spec change; then `{{CMD:redevkit-test}}` and
   back to this command.
+- A handoff to the create command while the active feature still waits for approval goes first to
+  the command that approves or discards what waits (`{{SKILL:redevkit-specify}}` › Approval), since
+  the create would refuse; `--auto` stops there.
 - `failed` → by what failed; the first that applies wins:
   - a `FAIL` test run whose failure class is `environment` → no command: name what must be
     fixed, then run `{{CMD:redevkit-verify}}` again (its step 1 never reuses a `FAIL`: the suite
