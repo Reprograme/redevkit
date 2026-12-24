@@ -5,7 +5,7 @@ All notable changes to REDEVKIT are documented in this file. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A patch release may still change what an
 audit reports, its JSON keys and the kit text; those changes are listed under Changed.
 
-## [1.5.3] - Unreleased
+## [1.5.3] - 2026-12-24
 
 A full audit of 1.5.2 and two verifications of its findings, one of them independent, left about 310
 confirmed defects in the CLI, the audits, the kit text, the tests and the documentation. Five

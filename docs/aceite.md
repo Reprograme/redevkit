@@ -623,7 +623,7 @@ No mesmo dia, uma auditoria nova e independente da árvore resultante (`RELATORI
 repositório) listou mais 506 achados. Uma segunda rodada conferiu cada um de novo, não achou nenhum
 falso e corrigiu todos (ver "Segunda rodada"). Uma terceira conferiu os cinco relatórios contra a
 árvore corrigida e fechou o que restava (ver "Terceira rodada"). A lista por comportamento está na
-seção 1.5.3 do `CHANGELOG.md`. A versão ainda não foi publicada.
+seção 1.5.3 do `CHANGELOG.md`.
 
 ### Achados por área
 
