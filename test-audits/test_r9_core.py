@@ -117,7 +117,8 @@ class TestEscapesInAClass(unittest.TestCase):
             git(project.root, "init", "-q")
             for pattern in self.PATTERNS:
                 project.write(".gitignore", pattern + "\n")
-                asked = subprocess.run(["git", "check-ignore", "--no-index", "-z", "--stdin"], cwd=project.root,
+                # the audits always ignore case (kit/audits/README.md), git only where the file system does
+                asked = subprocess.run(["git", "-c", "core.ignorecase=true", "check-ignore", "--no-index", "-z", "--stdin"], cwd=project.root,
                                        input="\0".join(names).encode() + b"\0", capture_output=True, check=False)
                 path_filter = common.PathFilter(project.root)
                 with self.subTest(pattern):

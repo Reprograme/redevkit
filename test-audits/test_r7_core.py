@@ -207,8 +207,8 @@ class Aud04LintNotInstalled(unittest.TestCase):
 
     def test_scripts_that_need_no_package_still_run(self):
         with TempProject() as project:
-            for script in ("exit 1", "node scripts/lint.js", "./lint.sh", "cd packages/a && node x.js",
-                           "node_modules\\.bin\\x .", "echo 'unbalanced", "\"$TOOL\" .", "node a.js > out.txt 2>&1"):
+            windows = ("node_modules\\.bin\\x .",) if os.name == "nt" else ()  # elsewhere the backslash is an escape
+            for script in (*windows, "exit 1", "node scripts/lint.js", "./lint.sh", "cd packages/a && node x.js", "echo 'unbalanced", "\"$TOOL\" .", "node a.js > out.txt 2>&1"):
                 with self.subTest(script):
                     self.assertEqual(self.linter(project, script, on_path=("npm", "node"))["cmd"], ["/bin/npm", "run", "lint"])
 
