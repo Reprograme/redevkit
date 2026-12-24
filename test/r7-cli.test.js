@@ -619,12 +619,15 @@ test("CLI-09: a restricted settings.json keeps its access list through init (Win
   try {
     write(dir, SETTINGS, '{"env":{"KEY":"secret"}}\n');
     const file = path.join(dir, ".claude", "settings.json");
-    const acl = () => spawnSync("icacls", [file], { encoding: "utf8" }).stdout.split(/\r?\n/).filter((l) => /:\(/.test(l)).length;
-    assert.equal(spawnSync("icacls", [file, "/inheritance:r", "/grant:r", `${os.userInfo().username}:F`]).status, 0);
-    assert.equal(acl(), 1);
+    const acl = (f) => spawnSync("icacls", [f], { encoding: "utf8" }).stdout.replace(f, "").match(/\S.*:\(.*/g);
+    assert.equal(spawnSync("icacls", [file, "/inheritance:r", "/grant:r", `${os.userInfo().username}:M`]).status, 0);
+    const restricted = acl(file);
+    // what a new file gets in the same folder: how many entries it has depends on the machine
+    write(dir, ".claude/new.json", "{}\n");
+    assert.notDeepEqual(acl(path.join(dir, ".claude", "new.json")), restricted);
     init(dir, "claude");
     assert.ok(allowOf(dir).length > 3, "written");
-    assert.equal(acl(), 1, "still only the user");
+    assert.deepEqual(acl(file), restricted, "the same access list");
   } finally {
     rm(dir);
   }
