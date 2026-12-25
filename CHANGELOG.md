@@ -11,6 +11,12 @@ The pipeline spends less time waiting and repeating, with the same commands, pha
 and gates. The changes come from the transcripts of round r25: where the minutes of a new game and of
 a new web app went. macOS and Node.js below 26 are no longer supported.
 
+On Claude Code, two runs of each against one run of 1.5.4: a new web app took 11% and 20% less time, and
+a new game 4% and 14% less. Small changes take the same time, and the cost did not fall. The 12
+end-to-end scenarios passed in round r27. The two repeats of the web app failed: one because the script
+of the scenario did not plan again, one with two tasks waiting for the user's answer, and it reached the
+deploy once they were answered (`docs/aceite.md`, section 16).
+
 ### Removed
 
 - **macOS.** The kit supports Linux and Windows. `package.json` declares it (`os`), the CLI stops with
@@ -29,6 +35,7 @@ a new web app went. macOS and Node.js below 26 are no longer supported.
   a rule that the runner finds in the installed file. Before, it only read their headers.
 - Scenario G of the E2E plans again when the clarification withdraws the approval of the plan. Its fixed
   script went on to a create that rightly refused to run (round r28).
+  Its check of the status command compares with the verdict the verify recorded.
 
 ### Changed
 

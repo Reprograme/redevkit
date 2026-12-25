@@ -1306,7 +1306,8 @@ const checkLifecycle = ({ ok, workDir, feature, doc, mem, steps, transcripts = [
   // status: facts only, writes nothing.
   const st = onlyWrote("status", [".redevkit/tmp/"]);
   ok("status wrote nothing", st.ok, st.detail);
-  ok("status reports the active feature and the last verify", /001/.test(final("status")) && /converged\+verified/.test(final("status")), final("status").slice(0, 160) || NOT_RUN);
+  // The verdict the verify recorded, whatever it is: "gaps" is the right answer after a gaps (r29).
+  ok("status reports the active feature and the last verify", /001/.test(final("status")) && final("status").includes(vr.at(-1) ?? "converged+verified"), final("status").slice(0, 160) || NOT_RUN);
   // memanager: save, then a read-only search.
   const memory = filesUnder(path.join(workDir, ".redevkit", "memory")).map((f) => readIf(path.join(workDir, ".redevkit", "memory", f))).join("\n");
   ok("memanager save: the preference is in the memory", /commit[^\n]*portugu|portugu[^\n]*commit/i.test(memory));

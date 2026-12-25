@@ -310,6 +310,10 @@ test("E2E-11, E2E-07: G, the lifecycle; an audit skipped before running is not a
   for (const id of ["preview-start", "preview-status", "preview-stop"]) wrote(id, "src/app.js", new RegExp(`^${id} wrote only`));
   without(".redevkit/tmp/harness-checklist.json", /^checklist\.py and code_state\.py ran/);
   says("status", "Tudo certo.", /^status reports the active feature/);
+  says("status", "Feature 001-health; último verify gaps", /^status reports the active feature/); // not the recorded verdict
+  const gaps = { files: { [`${FD}/verification.md`]: verification("gaps") } };
+  rejects(p, "the last verify left gaps, the status says converged+verified", gaps, /^verification\.md converged\+verified/, /^status reports the active feature/);
+  rejects(p, "the last verify left gaps, and the status says so", { ...gaps, step: { id: "status", final: "Feature 001-health; último verify gaps" } }, /^verification\.md converged\+verified/);
   rejects(p, "the preference was not saved", { files: { ".redevkit/memory/user.md": memoryFile("user", "- Dados em localStorage.") } }, /^memanager save: the preference/);
   wrote("memanager-save", "src/app.js", /^memanager save wrote only/);
   wrote("memanager-search", ".redevkit/memory/user.md", /^memanager search wrote nothing/);

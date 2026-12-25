@@ -1280,3 +1280,126 @@ As auditorias também rodaram, na 1.5.3 e na árvore nova, em sete conjuntos de 
 Next.js, Electron e extensão do Chrome, a biblioteca padrão do Python, o pacote `next` compilado e dois
 `node_modules` ou `site-packages`. As diferenças foram conferidas: chaves de teste da biblioteca do
 Python e SQL em várias linhas passam a aparecer, como decidido, e o tempo não mudou de ordem.
+
+## 16. Desempenho do pipeline, Linux e Windows, Node.js 26 (2.0.0, 2026-12-25)
+
+O pedido veio do `PERFORMANCE.md` (fora do repositório), com 14 sugestões para encurtar o pipeline sem
+perder escopo nem checagem. As mudanças por comportamento estão na seção 2.0.0 do `CHANGELOG.md`. Os
+testes novos estão em `test/r11-performance.test.js`, `r11-platform.test.js` e `r11-e2e-timing.test.js`.
+
+### Decisões do dono (2026-12-25)
+
+- **Um pacote só**, medido uma vez nos 12 cenários e com o A e o G repetidos. O ganho fica indicado, não
+  provado: são poucas execuções.
+- **Testes da próxima história adiantados** enquanto a atual é implementada, em arquivos separados. A
+  implementação das histórias continua uma de cada vez, e o vermelho é visto na árvore integrada.
+- **Só Linux e Windows, e Node.js 26 ou mais novo.** É a mudança incompatível que pede a versão 2.0.0.
+- **E2E só no Claude Code.** O Codex não estava disponível, e o dono aceita o resultado do Claude como
+  válido para os dois.
+
+### As 14 sugestões
+
+| Sugestão | Resultado | Motivo |
+| --- | --- | --- |
+| P0, medir antes | feita | O E2E grava o horário de cada evento, e `e2e/timing.mjs` mostra para onde foi o tempo |
+| S1, lotes por persona | feita | No G da `r25` foram 21 subagentes novos em série no `create` |
+| S2, histórias em paralelo | feita, só em pipeline | 6 a 9 min de sobreposição possível por projeto |
+| S3, menos repetição de testes | feita em texto | Execuções vermelhas no navegador custavam cerca de 220 s cada |
+| S4, `verify` com frentes simultâneas | descartada | O verify inteiro leva cerca de 3 min; subagentes custariam quase isso |
+| S5, planejamento em paralelo | feita | Um só planejador gerava de 34 a 44 mil tokens |
+| S6, trabalho mecânico em script | descartada | A parte mecânica da análise leva de 7 a 10 s |
+| S7, verificações incrementais no `plan` | descartada | A segunda rodada de análise levava cerca de 15 s |
+| S8, releitura só do que mudou | descartada | Quase não há releitura |
+| S9, pré-carga mínima por persona | descartada | O tempo dos subagentes é de escrita, não de leitura |
+| S10, interpretador Python sem o README | feita em texto | O ganho é de tokens |
+| S11, classes de tarefa para modelo e esforço | adiada | Precisa medir qualidade por tipo; o runtime já permite configurar |
+| S12, prefixo estável e texto mais curto | descartada | A leitura de cache já domina o consumo |
+| S13, auditorias em paralelo | descartada | Somam segundos |
+| S14, testes do próprio kit | feita | `npm run test:audits` caiu de cerca de 230 s para 40 s |
+
+### Revisão independente e ajustes do E2E
+
+Um revisor que não participou da mudança achou 13 problemas no texto novo, todos corrigidos com teste
+antes da rodada final. Os principais: um teste adiantado que não compila quebrava a verificação da
+história atual; um `PASS` antigo podia ser citado depois de uma mudança; e dois autores podiam escrever o
+mesmo `plan.md`. Os ajustes seguintes não passaram por outra revisão, só pelos testes e pelo E2E.
+
+A `r26`, com o kit anterior aos últimos ajustes, rodou A, M, P e R, todos aprovados. O A levou 71 min,
+quase o mesmo da 1.5.4, e mostrou dois desperdícios: os testes adiantados seguravam o grupo mais curto da
+história, e o polimento repetia a suíte do navegador. Os dois foram corrigidos antes da `r27`.
+
+### E2E com agentes reais
+
+Em 2026-12-25, no Claude Code, com Node 26.15.1 no Windows e o kit do commit `f5c453a`: **12 de 12 cenários
+aprovados** na `r27`, na primeira tentativa. As checagens estão em `e2e/RESULTS.md`.
+
+O A e o G rodaram mais uma vez. O A passou na `r28`. O G da `r28` **reprovou**: o `clarify` criou um requisito
+novo (FR-019) e retirou a aprovação do plano, como a regra manda desde antes da 2.0.0, e o `create` se
+recusou a implementar. O roteiro do cenário era fixo e não replanejava. Ele ganhou um passo `replan`, que só
+roda quando uma aprovação que existia foi retirada, e o G rodou de novo na `r29`.
+
+Na `r29` o passo `replan` foi usado e funcionou, mas o G **reprovou de novo**, no fim: 467 de 467 testes e 42 de 42
+conferências de fluxo passaram, e o `verify` terminou em `gaps` por duas tarefas bloqueadas. O deploy, por isso,
+foi recusado. As duas dependiam do usuário, que não existe no E2E, e as regras que as bloqueiam são as da 1.5.4:
+
+- A suíte no Edge (`PLAYWRIGHT_CANAL=msedge npx …`) foi recusada pela lista de permissões do harness.
+- O GEO Check reprovou por um achado LOW, que pede dois `h2` fixos num app de uso pessoal. Resolver mudaria o
+  contrato da página, e o agente não aceita sozinho um achado que reprova a auditoria.
+
+O mesmo projeto continuou com as respostas de um usuário: Edge liberado e achado do GEO aceito como não aplicável. O
+`create --retry-blocked`, o `test`, o `verify` e o `deploy` levaram 10 min e US$ 8,06. O Edge passou em 224 de
+224, o `verify` deu `converged+verified` e o deploy terminou em `succeeded`. Essa continuação foi um roteiro avulso,
+fora do cenário, e não muda o veredito da `r29`. Uma checagem do harness também estava errada: exigia que o `status`
+dissesse `converged+verified` mesmo depois de um `gaps`. Agora ela compara com o veredito registrado.
+
+| Medida | 1.5.4 (`r25`) | 2.0.0 (`r27`) | 2.0.0, repetição (A na `r28`, G na `r29`) |
+| --- | --- | --- | --- |
+| A, jogo novo | 72 min, US$ 31,27 | 63 min, US$ 26,88 | 70 min, US$ 33,32 |
+| A, só o `create` | 51 min | 43 min | 49 min |
+| G, app web completo | 101 min, US$ 45,60 | 81 min, US$ 47,55 | 90 min, US$ 49,68 (reprovado) |
+| G, só o `create` | 58 min | 35 min | 50 min |
+| Os 12 cenários | 279 min, US$ 148,40 | 249 min, US$ 147,65 | não se aplica |
+
+**O ganho é menor e menos estável do que a `r27` sugeria.** Em duas execuções de cada, o G ficou 20% e 11% mais
+rápido que na `r25`, e o A, 14% e 4%. A `r26`, com o kit anterior aos últimos ajustes, deu 71 min no A. O custo não
+caiu. Há uma só execução da 1.5.4 para comparar.
+
+Nos cenários de mudança pequena (B a F, H e L) a diferença ficou
+entre −8% e +12%, dentro do que varia de uma execução para outra. O R ficou mais longo porque ganhou um
+passo. A meta de 40% não foi atingida. As
+rodadas da 2.0.0 custaram US$ 300 no total, acima dos cerca de US$ 225 combinados, por causa do G repetido.
+
+**Cobertura da `r27`:** 13 de 13 comandos, 18 de 18 fases, 39 de 39 skills de conhecimento, 21 de 21 auditorias
+e 7 de 7 gates. As 18 personas especialistas foram delegadas. O `orchestrator` é a própria sessão principal
+e nunca é delegado, por isso aparece vazio na matriz do `coverage.mjs`; o cenário R confere o roteamento
+para ele e que ninguém o delegou. Antes da 2.0.0, 20 das 39 skills só tinham o cabeçalho lido no E2E.
+
+**Teste instável no CI.** `test_many_short_colors` passou de 5 s no Windows do CI (5,28 s) quando os módulos de
+auditoria passaram a rodar em paralelo. Agora ele compara o tempo de CPU em dois tamanhos.
+
+### O que ficou em aberto nesta rodada
+
+- **Teste de tempo instável.** No G da `r27`, um teste de desempenho falhou ao rodar junto com a suíte, e
+  isolá-lo custou cerca de 3 min. O kit ainda não diz que um teste que mede tempo roda sozinho.
+- **O `test` depois do `create` ainda gera testes novos**, de 4 a 7 min no A e no G. É o próximo lugar para
+  procurar ganho.
+- **Achado LOW que reprova uma auditoria e não cabe no produto.** Ele bloqueia a tarefa até o usuário responder, e
+  com isso segura o `converged+verified` e o deploy. Um aviso de auditoria aprovada não bloqueia. Mudar essa regra
+  afrouxa um gate, e a decisão é do dono.
+- **O harness não prevê todo comando com variável de ambiente** (`VAR=x npx …`). Um comando assim é recusado e pode
+  bloquear uma tarefa, como na `r29`.
+- **O Codex não rodou** de ponta a ponta. A última vez foi antes da 1.4.0.
+- **O E2E rodou só no Windows.** No Linux rodam os testes do CI.
+
+### Checagens finais desta rodada
+
+Com Node 26.15.1 e Python 3.14 no Windows. O CI roda Node 26 no Linux e no Windows, e as auditorias no
+Python 3.9.
+
+| Checagem | 1.5.4 | 2.0.0 |
+| --- | --- | --- |
+| `npm test` | 777 testes, 776 aprovados, 1 pulado | 806 testes, 805 aprovados, 1 pulado |
+| `npm run test:audits` | 1247 testes OK, 2 pulados | 1247 testes OK, 2 pulados |
+| `npm run validate` | "Kit valid.", bloco com 8101 bytes | "Kit valid.", bloco com 8101 bytes |
+| `npm run lint:md` | 0 problemas em 291 arquivos | 0 problemas em 291 arquivos |
+| `npm run pack-check` | 338 arquivos | 339 arquivos |
