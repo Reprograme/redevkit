@@ -131,6 +131,18 @@ export const injectSpecBugAtG5 = (workDir) => {
   return `${note}; active.md: "${line}"`;
 };
 
+/**
+ * The clarification may change the plan: the command then withdraws the approval (`Plan approved: no`),
+ * and the create rightly refuses to run until the plan is updated and approved again (r28 G-claude).
+ * True only for an approval seen after an earlier step (`ctx.approved`): a plan that never recorded
+ * one is a failure of that step, which no other step may repair.
+ */
+export const approvalWithdrawn = (workDir, ctx) => ctx.approved === true && !planApproved(workDir);
+const planApproved = (workDir) => {
+  const file = path.join(workDir, ".redevkit", "memory", "active.md");
+  return fs.existsSync(file) && /^- Plan approved:\s*\d{4}-\d{2}-\d{2}/m.test(fs.readFileSync(file, "utf8"));
+};
+
 /** Where scenario H keeps the G5 state (next to the project folder, out of the agent's view). */
 export const g5SnapshotDir = (workDir) => path.join(path.dirname(workDir), "g5-snapshot");
 
@@ -466,6 +478,8 @@ export const SCENARIOS = {
       { id: "brainstorm-assess", cmd: "redevkit-brainstorm", text: `--idea lista de compras com categorias, preço estimado por item e total estimado, salva no navegador (localStorage). Na pesquisa use só o que você já sabe, sem acessar a internet. ${NONINTERACTIVE}` },
       { id: "plan", cmd: "redevkit-plan", text: `--auto lista de compras: adicionar item com categoria e preço estimado, marcar como comprado, total estimado dos itens não comprados, persistência em localStorage. Gere também o checklist de domínio ux. ${NONINTERACTIVE} Eu aprovo o plano (gate G2); pare depois da aprovação, sem implementar.` },
       { id: "brainstorm-clarify", cmd: "redevkit-brainstorm", text: `esclareça a feature ativa antes da implementação. ${NONINTERACTIVE} Pare depois do esclarecimento.` },
+      // Only when the clarification withdrew the approval: what a user does next, per the handoff.
+      { id: "replan", when: approvalWithdrawn, cmd: "redevkit-plan", text: `aplique à feature ativa os esclarecimentos que mudaram a spec: atualize o plano, os contratos e as tarefas. ${NONINTERACTIVE} Eu aprovo o plano atualizado (gate G2); pare depois da aprovação, sem implementar.` },
       // r12: a 38-task create ran past 45 min on Claude Code while still progressing (no loop).
       // r15: a 49-task create had 27 tasks done at 63 min, still progressing (the session waits for
       // each subagent, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS).
@@ -1241,6 +1255,10 @@ const checkLifecycle = ({ ok, workDir, feature, doc, mem, steps, transcripts = [
   ok("brainstorm clarify: dated session in the spec's Clarifications", /^##\s+(Esclarecimentos|Clarifications)\s*$[\s\S]*?^###\s+(Sessão|Session)\s+\d{4}-\d{2}-\d{2}/m.test(doc("spec.md")));
   const clar = onlyWrote("brainstorm-clarify", [`specs/${feature}/`, ".redevkit/memory/", ".redevkit/tmp/"]);
   ok("clarify wrote only the feature's specs and memory (no code)", clar.ok, clar.detail);
+  if (byId.replan) {
+    const again = onlyWrote("replan", ["specs/", ".redevkit/", "DESIGN.md"]);
+    ok("the plan updated after the clarification wrote no code", again.ok, again.detail);
+  }
   // create → test (spec) → verify (global), through the --auto chain.
   const runs = testRuns(doc("test-report.md"));
   const trail = runs.map((r) => `${r.verdict}/${r.scope || "?"}/${r.by || "?"}`).join(" → ");
@@ -1572,6 +1590,7 @@ export const STEPS_CHECK = "every step of the script ran and exited 0 without a 
  * have run, and every attempt must have exited 0 without a timeout, unless a later attempt of the
  * same step succeeded: the `retest` after a failed `test`, or a `--resume` of its command. Another step
  * that happens to use the same command is another task (`preview status` does not start the preview).
+ * A step with a condition (`when`) may be absent: it runs only when the project needs it.
  * Harness steps (mutate) and the raw prompts of R count by id. Without steps the outcome cannot be judged: the
  * criterion is SKIPPED (ok: null), so the verdict is INCONCLUSIVE, never PASS and not a FAIL either.
  */
@@ -1580,7 +1599,7 @@ export const stepsCriterion = (scenario, steps = []) => {
   const cmdOf = (s) => s.cmd ?? script.find((x) => x.id === s.id)?.cmd ?? EXTRA_STEPS[s.id]?.cmd ?? s.id;
   if (!steps.length) return { ok: null, detail: "SKIPPED: no steps recorded (steps.json missing: pass the run's --out to --check)" };
   const retries = (t, s) => t.id === s.id || t.resumed === true || (s.id === B_TEST.id && t.id === B_RETEST.id);
-  const missing = script.filter((x) => !steps.some((s) => s.id === x.id)).map((x) => x.id);
+  const missing = script.filter((x) => !x.when && !steps.some((s) => s.id === x.id)).map((x) => x.id);
   const describe = (s) => `${s.id}${s.resumed ? " (resume)" : ""}: ${s.timedOut ? "timeout" : s.error ? `error ${s.error}` : `exit=${s.code}`}`;
   const failed = [];
   const recovered = [];
@@ -1982,6 +2001,11 @@ const main = async () => {
         console.log(`[${id}] ${step.id}: ${note}`);
         // The next steps test what this one was to prepare: do not pay for them.
         if (entry.error) break;
+        continue;
+      }
+      if (planApproved(workDir)) ctx.approved = true;
+      if (step.when && !step.when(workDir, ctx)) {
+        console.log(`[${id}] ${step.id}: not needed`);
         continue;
       }
       transcripts.push(log);

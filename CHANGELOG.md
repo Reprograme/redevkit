@@ -27,6 +27,8 @@ a new web app went. macOS and Node.js below 26 are no longer supported.
   command, path or output), and `e2e/timing.mjs` shows where the time of a round went.
 - Scenario R of the E2E loads each of the 39 knowledge skills by name and applies it to a small case, with
   a rule that the runner finds in the installed file. Before, it only read their headers.
+- Scenario G of the E2E plans again when the clarification withdraws the approval of the plan. Its fixed
+  script went on to a create that rightly refused to run (round r28).
 
 ### Changed
 

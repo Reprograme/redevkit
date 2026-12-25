@@ -303,6 +303,7 @@ test("E2E-11, E2E-07: G, the lifecycle; an audit skipped before running is not a
   without(`${FD}/checklists/ux.md`, /^checklists/);
   rejects(p, "no clarify session", { files: { [`${FD}/spec.md`]: "# Spec\n" } }, /^brainstorm clarify/);
   wrote("brainstorm-clarify", "src/app.js", /^clarify wrote only/);
+  wrote("replan", "src/app.js", /^the plan updated after the clarification wrote no code/);
   rejects(p, "the verify ran first", { files: { [`${FD}/test-report.md`]: report(GLOBAL_GREEN) } }, /^first test run/);
   rejects(p, "the template's Runner line, left as it is", { files: { [`${FD}/verification.md`]: verification("converged+verified").replace("`verify_all.py`", "`verify_all.py` / `checklist.py` / comandos do projeto (sem Python disponível)") } }, /^verify ran the audits/);
   says("preview-start", "No ar.", /^preview start reports a local URL/);
