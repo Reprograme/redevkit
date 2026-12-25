@@ -29,8 +29,8 @@ A subagent never delegates, so the parallel work belongs to the plan command (th
    at them. In that same message, after the two delegations, the coordinator writes `DESIGN.md`
    (with UI) and the draft of `tasks.md` (step 5 of the command) from the same decisions, so that
    the writers are already working.
-3. **One source.** Both briefs carry the same block of decisions: stack and versions, commands,
-   entity and field names, interfaces, source layout, FR and SC IDs. A writer never changes a
+3. **One source.** Both briefs carry the same block of decisions: Project Type, stack and versions,
+   commands, the routing of step 2 with its reference paths, entity and field names, interfaces, source layout, FR and SC IDs. A writer never changes a
    decision: it returns the conflict to the coordinator.
 4. **One integrator.** The coordinator checks that the files, the draft of `tasks.md` included, agree
    on that block, completes the draft from them, runs the second Constitution Check (§ 6) and is

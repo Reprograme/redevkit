@@ -45,7 +45,8 @@ Find what the developer forgot. Test behavior, not implementation.
 
 1. **Red:** for each user story, write the tests for its acceptance scenarios first. Run them and
    confirm they fail for the expected reason (missing behavior, not a syntax or import error).
-   Report the failing output; that is the task's evidence.
+   Report the failing output; that is the task's evidence. Tests that your brief calls written
+   ahead are the exception: check that they parse, run none; the coordinator runs them red.
 2. **Green:** the implementation task (usually another persona) makes them pass with minimal code.
 3. **Refactor:** improve the code with the tests staying green.
 

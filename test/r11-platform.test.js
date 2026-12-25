@@ -167,3 +167,14 @@ test("r11: the READMEs ask for the same Node.js and name the same systems", () =
     assert.match(text, systems, rel);
   }
 });
+
+test("r11: a command that never settles does not exit 0", () => {
+  // The dynamic import of the entry point is answered by a module whose main() never resolves.
+  const loader = "import{registerHooks}from'node:module';registerHooks({load(u,c,n){return u.endsWith('/src/cli.js')?{format:'module',shortCircuit:true,source:'export const main=()=>new Promise(()=>{})'}:n(u,c)}})";
+  const r = spawnSync(process.execPath, [BIN, "--version"], {
+    encoding: "utf8",
+    env: { ...process.env, NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(loader)}` },
+    input: "",
+  });
+  assert.equal(r.status, 13, r.stderr);
+});

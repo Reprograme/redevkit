@@ -25,7 +25,16 @@ if (invokedDirectly) {
   if (reason) {
     process.stderr.write(`${reason}\n`);
     process.exitCode = 1;
-  } else main();
+  } else {
+    // A command that never settles exits 13, as it did with a top-level await.
+    let settled = false;
+    process.on("exit", (code) => {
+      if (!settled && code === 0) process.exitCode = 13;
+    });
+    main().then(() => {
+      settled = true;
+    });
+  }
 }
 
 export { main };

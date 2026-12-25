@@ -88,7 +88,7 @@ does not replace them:
   Convergence) in file order. A phase starts when every task of the previous one is `[X]`,
   blocked `[!]`, or skipped because it depends on a blocked task (a skipped task stays `[ ]`). Only
   the tests of the next user story may be written before that, while the current story is implemented
-  (orchestrate step 4); stories are implemented one at a time.
+  and inside the requested range (orchestrate step 4); stories are implemented one at a time.
 - Each task goes to the persona in its `@persona` field, for example
   {{DELEGATE:backend-specialist}} for a `@backend-specialist` task. The orchestrator passes
   the task line, the relevant spec and plan excerpts, the reference files the plan's Domain
@@ -123,11 +123,13 @@ does not replace them:
 
 ### 4. Light verification (D25)
 
-On the files changed in this run, with evidence (once: cite the implement phase's run when it was on
-these same files):
+On the files changed in this run, with evidence (once: cite the implement phase's run
+only when no file changed after it):
 
 1. Build (or type check) with the command from `tech.md`.
-2. The tests touched or added in this run.
+2. The tests touched or added in this run, by path. Tests written ahead for a story whose
+   implementation did not start are left out and reported as waiting for their story: they are never
+   a failure of this run.
 3. Lint on the changed files.
 
 A failure caused by this run's work is fixed now (same task, same persona), within the retry

@@ -88,8 +88,8 @@ Process phases in order: Setup, Foundational, US1..n, Polish (and any appended E
 Convergence phases). Inside a phase, keep the listed task order and:
 
 - **One brief per group.** Consecutive open tasks of the same persona in the same phase go in one
-  brief, up to six, in order. In a user story the tests and the implementation are separate groups,
-  with the red run between them. Every task of a group keeps its own ID, VERIFY, evidence and mark.
+  brief, up to six, in order. In every phase, not only a user story, the tests and the implementation
+  are separate groups, with the red run between them. Every task of a group keeps its own ID, VERIFY, evidence and mark.
   `[P]` tasks of different personas are groups that run in parallel; split the `[P]` tasks of one
   persona between subagents only when each part is long by itself.
 - **Test first.** In each user story, the test tasks run before the implementation tasks. After a
@@ -100,13 +100,24 @@ Convergence phases). Inside a phase, keep the listed task order and:
   Overlap or a hidden dependency (schema before types, API before client) means sequential, and
   you note why.
 - **Next story's tests ahead.** While the implementation of a user story runs, delegate the test
-  tasks of the next one in the same message, when their paths (tests and test helpers) are disjoint
-  from every running task and nothing they need is blocked. Only tests go ahead: one story is
-  implemented at a time, in priority order. The writer checks syntax only (type check, test
-  listing) and runs no test, because the tree is moving and a dev server port, a browser or a
-  database may be in use. The red still comes first: when the current story is green, run the new
-  tests yourself on the integrated tree and see them fail for the expected reason. Only then are
-  their tasks `[X]` and does the implementation of that story start.
+  tasks of the next one in the same message, when all of this holds (otherwise they wait until the
+  current story is green):
+  - they are in the scope the caller asked for (a task range ends there), and nothing they need is
+    blocked;
+  - their paths are disjoint from every running task and from the test files and helpers of the
+    current story;
+  - a new test file cannot stop the tests of the current story from running: where all tests compile
+    together (Java, C#, Go, Rust), one that uses code that does not exist yet does. Where only a
+    separate type check sees it (TypeScript, Python), go ahead: errors that are only in the files
+    written ahead, about names that do not exist yet, are not the current story's. Say so in both
+    briefs.
+
+  Only tests go ahead: one story is implemented at a time, in priority order. The writer runs no
+  test, because the tree is moving and a dev server port, a browser or a database may be in use. The
+  red still comes first: when the current story is green, run the new tests yourself on the
+  integrated tree and see them fail for the expected reason. Only then are their tasks `[X]` and does
+  the implementation of that story start. A current story that ends with blocked tasks counts as
+  finished here: run them then.
 - **Read-only work** (discovery, review) writes nothing and may run alongside other read-only
   work.
 - At most the budgeted number of subagents per batch; split larger batches.
@@ -136,7 +147,7 @@ tests beside an implementation) always uses new delegations, all in one message:
 {{#claude}}SendMessage calls run one at a time and hold back the calls beside them, so a continued
 subagent would undo the parallelism.{{/claude}}{{#codex}}a continued subagent may have to wait for its
 turn.{{/codex}} The follow-up message still carries what changes: task lines,
-context, allowed paths, VERIFY, and the reference paths of a part it has not read. Start a new one
+context, allowed paths, VERIFY, and the reference paths of its part (say which ones it already read). Start a new one
 for an independent check, or when a failure needs a different approach
 ([patterns](references/patterns.md) › Continue or start fresh).
 
@@ -194,8 +205,9 @@ For each returned result:
 so a story of missing screens can take minutes to turn red. Give a run that is expected to fail short
 limits on the command line, never in the configuration file (Playwright: `--timeout=5000`, plus
 `--workers=4` when the tests share no state). It is a valid red only when each failure names the
-missing behavior (the element it waited for, the value it expected). A timeout that names nothing is
-run again alone with the normal limits. A run that must pass always uses the project's own limits.
+missing behavior this story adds (the element it waited for, the value it expected), on a page that
+loaded. A timeout that names nothing, a failure on navigation or on something an earlier story built
+is run again alone with the normal limits. A run that must pass always uses the project's own limits.
 
 After each parallel batch, run the affected tests once on the integrated tree, by path when tests
 of the next story are already there: separate green results do not prove the combination works. A conflict between outputs is resolved with the order

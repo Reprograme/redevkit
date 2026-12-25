@@ -60,7 +60,8 @@ Verify: <test command with short limits, e.g. Playwright `--timeout=5000`> → t
 Write failing tests for <acceptance scenario(s) from spec.md US<n+1>> in <test path>.
 US<n> is being implemented right now by <persona> in <paths>: do not read those files as final, do
 not touch them, and run no test, server or browser. Take names and texts from <spec, contract,
-DESIGN.md>. Verify: <type check or test listing> → no error. Report what each test expects to see
+DESIGN.md>. Verify: <syntax check of the new files only> → they parse. An import of something that
+does not exist yet is expected: never create or stub it. Report what each test expects to see
 missing: the coordinator runs them red once US<n> is green.
 ```
 

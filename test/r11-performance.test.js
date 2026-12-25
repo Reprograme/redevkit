@@ -13,11 +13,11 @@ const STAGE = read("commands/redevkit-plan/references/plan-stage.md");
 
 test("S1: a group of tasks shares one brief, but never its evidence, nor tests with implementation", () => {
   assert.match(ORCHESTRATE, /Consecutive open tasks of the same persona in the same phase go in one brief, up to six, in order/);
-  assert.match(ORCHESTRATE, /the tests and the implementation are separate groups, with the red run between them/);
+  assert.match(ORCHESTRATE, /In every phase, not only a user story, the tests and the implementation are separate groups, with the red run between them/);
   assert.match(ORCHESTRATE, /Every task of a group keeps its own ID, VERIFY, evidence and mark/);
   assert.match(BRIEFS, /VERIFY result of each task/);
   // The r21 defect: a brief without the routed references. A continued subagent is no exception.
-  assert.match(ORCHESTRATE, /The follow-up message still carries what changes: .*? and the reference paths of a part it has not read/);
+  assert.match(ORCHESTRATE, /The follow-up message still carries what changes: .*? and the reference paths of its part/);
   assert.match(ORCHESTRATE, /Start a new one for an independent check/);
   // Measured on Claude Code (r25 and earlier): concurrent SendMessage calls never overlapped.
   assert.match(ORCHESTRATE, /Work that runs in parallel .*? always uses new delegations, all in one message/);
@@ -26,9 +26,22 @@ test("S1: a group of tasks shares one brief, but never its evidence, nor tests w
 test("S2: only the next story's tests go ahead, and their red is still seen before the implementation", () => {
   assert.match(ORCHESTRATE, /Only tests go ahead: one story is implemented at a time, in priority order/);
   assert.match(ORCHESTRATE, /when the current story is green, run the new tests yourself on the integrated tree and see them fail for the expected reason\. Only then are their tasks `\[X\]` and does the implementation of that story start/);
-  assert.match(read("phases/redevkit-implement/SKILL.md"), /Tests written ahead are confirmed here too, once the previous story is green/);
+  assert.match(read("phases/redevkit-implement/SKILL.md"), /Tests written ahead are confirmed here too, once the previous story is green, or its remaining tasks are blocked or skipped/);
   assert.match(BRIEFS, /Tests of the next story \(written ahead\).*?run no test, server or browser/);
   assert.match(read("phases/redevkit-tasks/SKILL.md"), /Give each story its own test files \(one file per story and kind of test\)/);
+});
+
+test("S2: tests written ahead respect the range, the current story and the light verification", () => {
+  assert.match(ORCHESTRATE, /they are in the scope the caller asked for \(a task range ends there\)/);
+  assert.match(ORCHESTRATE, /disjoint from every running task and from the test files and helpers of the current story/);
+  assert.match(ORCHESTRATE, /where all tests compile together \(Java, C#, Go, Rust\)/);
+  assert.match(ORCHESTRATE, /A current story that ends with blocked tasks counts as finished here/);
+  assert.match(BRIEFS, /never create or stub it/);
+  for (const f of ["phases/redevkit-implement/SKILL.md", "commands/redevkit-create/SKILL.md"]) {
+    assert.match(read(f), /Tests written ahead for a story whose implementation did not start are left out/, f);
+  }
+  assert.match(read("commands/redevkit-create/SKILL.md"), /cite the implement phase's run only when no file changed after it/);
+  assert.match(read("personas/test-engineer.md"), /written ahead are the exception: check that they parse, run none/);
 });
 
 test("S3: one run may answer for several checks, only on an unchanged tree and never a failure", () => {
@@ -39,7 +52,8 @@ test("S3: one run may answer for several checks, only on an unchanged tree and n
 
 test("S3: the short limits are for the red run only, on the command line, and a mute timeout is no red", () => {
   assert.match(ORCHESTRATE, /short limits on the command line, never in the configuration file/);
-  assert.match(ORCHESTRATE, /valid red only when each failure names the missing behavior/);
+  assert.match(ORCHESTRATE, /valid red only when each failure names the missing behavior this story adds .*?, on a page that loaded/);
+  assert.match(ORCHESTRATE, /a failure on navigation or on something an earlier story built is run again alone with the normal limits/);
   assert.match(ORCHESTRATE, /A run that must pass always uses the project's own limits/);
 });
 
@@ -61,6 +75,10 @@ test("S5: the plan decides once, writes in parallel, and one writer integrates",
   assert.match(STAGE, /runs the second Constitution Check \(§ 6\) and is the only one that edits them from then on/);
   assert.match(STAGE, /the files, the draft of `tasks\.md` included, agree on that block, completes the draft from them/);
   assert.match(STAGE, /or when no delegation is available/);
+  assert.match(STAGE, /the routing of step 2 with its reference paths/);
+  assert.match(read("commands/redevkit-plan/SKILL.md"), /Item 3 and the no-UI status are written in `plan\.md` only after those files are back/);
+  assert.match(read("phases/redevkit-tasks/SKILL.md"), /is completed from `plan\.md` before step 10/);
+  assert.match(read("personas/project-planner.md"), /When your brief names some of these files, write only those/);
 });
 
 test("the speed rules name no model, vendor or effort level", () => {

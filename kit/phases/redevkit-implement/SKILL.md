@@ -87,7 +87,8 @@ When TDD is required:
 1. Run the tests sub-section tasks: the persona writes the tests.
 2. Run the story's tests, with the short limits of a red run (orchestrate step 7), and confirm they
    **fail** for the expected reason (missing behavior, not a syntax or import error). Tests written
-   ahead are confirmed here too, once the previous story is green. Keep the command and the failure summary as
+   ahead are confirmed here too, once the previous story is green, or its remaining tasks are
+   blocked or skipped. Keep the command and the failure summary as
    evidence. A test that already passes does not test the new behavior: fix the test
    before continuing.
 3. Run the implementation tasks.
@@ -122,7 +123,9 @@ the user first. Never commit.
 After the last task in scope, check with evidence:
 
 - build (the build command in `tech.md` or the plan);
-- the tests touched by this run;
+- the tests touched by this run, by path. Tests written ahead for a story whose implementation did
+  not start are left out: report those files as waiting for their story, never as a failure of this
+  run;
 - lint on the changed files.
 
 This is the caller's light verification, done once: a check that already ran on these same files,

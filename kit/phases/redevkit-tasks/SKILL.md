@@ -30,7 +30,9 @@ TDD rule are in [task-format](references/task-format.md): follow it exactly.
 | `DESIGN.md` (project root) | Required when the feature has UI: the plan creates it at its DESIGN.md gate, `{{CMD:redevkit-enhance}}` after the change is approved. The enhance command drafts the tasks before that: when it is missing there, write the tasks and report it |
 
 If `spec.md` is missing, or `plan.md` is missing and the spec is not lightweight, stop and tell
-the caller which step is missing.
+the caller which step is missing. The exception is the draft that the plan command writes beside the
+planner (`{{SKILLDIR:redevkit-plan}}/references/plan-stage.md` § Writing in parallel): it starts from
+that block of decisions, and is completed from `plan.md` before step 10.
 
 ## Steps
 

@@ -121,8 +121,9 @@ Write the plan with the project planner: {{DELEGATE:project-planner}}. Follow
 
 If the feature has a UI (screens, components, pages, HUD, mobile views):
 
-Write it while the planner writes the plan: `DESIGN.md` depends on the spec and the routing, not on
-the planner's files.
+Items 1 and 2 run while the planner writes the plan: `DESIGN.md` depends on the spec and the
+routing, not on the planner's files. Item 3 and the no-UI status are written in `plan.md` only after
+those files are back.
 
 1. Follow `{{SKILL:design-spec}}`; read `{{SKILLDIR:design-spec}}/references/collection.md`
    first.
