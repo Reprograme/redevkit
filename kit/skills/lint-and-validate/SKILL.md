@@ -40,8 +40,12 @@ commands recorded in `.redevkit/memory/tech.md`. The commands below are the usua
 ### Node.js / TypeScript
 
 1. **Lint/Fix:** `npm run lint` or `npx --no-install eslint "path" --fix`
-2. **Types:** `npx --no-install tsc --noEmit`
+2. **Types:** `npx --no-install tsc --noEmit`. Next.js App Router without a build yet: run
+   `npx --no-install next typegen` first, or `LayoutProps` and `PageProps` are unknown names
 3. **Security:** `npm audit --audit-level=high`
+
+In a pnpm project, run them with `pnpm exec <tool>`: npm and its runner refuse a project whose
+`devEngines` asks for pnpm (`EBADDEVENGINES`).
 
 Run a Node tool only when the project has it (`node_modules/.bin/<tool>`, its own or a parent
 folder's), and always with `--no-install`: without a terminal, plain `npx` downloads a missing

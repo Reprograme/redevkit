@@ -58,7 +58,7 @@ class TestS20NothingScannedIsSkipped(unittest.TestCase):
     def test_files_only_of_kinds_the_scanner_does_not_read_are_skipped_too(self):
         with TempProject() as project:
             project.write("notes.txt", "hello\n")
-            project.write("Main.kt", "fun main() {}\n")
+            project.write("Main.scala", "object Main\n")
             code, out = run_main(security_scan, [str(project.root), "--output", "summary"])
         self.assertEqual(code, 3, out)
 

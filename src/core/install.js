@@ -2,14 +2,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { appendMigratedNotes, hasNotes, importsAgents, isPointer, migratableContent, simpleDiff, upsertAgentsBlock } from "./context-files.js";
+import { appendMigratedNotes, hasNotes, importsAgents, isLinkText, isPointer, migratableContent, simpleDiff, upsertAgentsBlock } from "./context-files.js";
 import { assertRemovable, assertWritable, exists, readText, readUtf8, removeStaleTemps, resolveInside, USER_FILES } from "./fsutil.js";
 import { t } from "./i18n.js";
 import { assertLockHeld } from "./lock.js";
-import { applyPlan, CHANGED_LOCALLY, commitChanges, CONFLICT_ROOT, createBackup, createPlan, createRunId, interruptedOperation, nextManifestConflicts, nextManifestFiles } from "./managed-tree.js";
+import { applyPlan, CHANGED_LOCALLY, commitChanges, CONFLICT_ROOT, createBackup, createPlan, createRunId, interruptedConfig, interruptedOperation, nextManifestConflicts, nextManifestFiles } from "./managed-tree.js";
 import { MANIFEST_REL, manifestDataError, newManifest, SCHEMA_VERSION, writeManifest } from "./manifest.js";
 import { KIT_ROOT, loadRuntimeEntries, packageVersion, renderAgentsBlock, renderAll, renderClaudePointer } from "./render.js";
-import { codexRecords, mergeClaudeSettings, mergeCodexConfig, offeredEntries, unmergeClaudeSettings, unmergeCodexConfig } from "./runtime-config.js";
+import { codexRecords, mergeClaudeSettings, mergeCodexConfig, offeredEntries, unmergeClaudeSettings, unmergeCodexConfig, withCutCodex } from "./runtime-config.js";
 
 export const CONTEXT_FILES = ["AGENTS.md", "CLAUDE.md"];
 export const CONFIG_FILES = { claude: ".claude/settings.json", codex: ".codex/config.toml" };
@@ -119,6 +119,8 @@ export const computeSync = ({ projectDir, targets, lang, force = false, restore 
     const before = readRel(projectDir, "CLAUDE.md", damaged);
     if (before === null) claude = { action: "create", after: pointer };
     else if (isPointer(before, [pointer])) claude = { action: "none" };
+    // Writing it would commit a link whose target is the text of the pointer.
+    else if (isLinkText(before)) claude = { action: "linkText" };
     // Our pointer in the other language (init --lang): rewritten in the new one (review 6, B3).
     else if (isPointer(before, pointers)) claude = { action: "relang", before, after: pointer };
     else {
@@ -138,13 +140,17 @@ export const computeSync = ({ projectDir, targets, lang, force = false, restore 
   const restoreEntries = (target) => restore || force || !previousManifest?.targets?.includes(target);
   const codexKeys = codexRecords(previousManifest?.config?.codexKeys);
   const seen = offeredEntries(previousManifest?.config);
+  // An operation cut short may have written its entries without recording them in the manifest.
+  const cut = interruptedConfig(projectDir, { known: true, runId: previousManifest ? previousManifest.lastRunId : null });
   if (targets.includes("claude")) {
     const before = readRel(projectDir, CONFIG_FILES.claude, damaged);
-    config.claude = { before, ...mergeClaudeSettings(before, entries.claudeAllow, { managed: previousManifest?.config?.claudeAllow, offered: seen.claude, restore: restoreEntries("claude") }) };
+    const managed = [...new Set([...(previousManifest?.config?.claudeAllow ?? []), ...(cut?.claudeAllow ?? [])])];
+    config.claude = { before, ...mergeClaudeSettings(before, entries.claudeAllow, { managed, offered: seen.claude, restore: restoreEntries("claude") }) };
+    if (before !== null && cut?.claudeSettingsCreated === true) config.claude.createdByCut = true;
   }
   if (targets.includes("codex")) {
     const before = readRel(projectDir, CONFIG_FILES.codex, damaged);
-    config.codex = { before, ...mergeCodexConfig(before, entries.codexEntries, { managed: codexKeys, offered: seen.codex, restore: restoreEntries("codex") }) };
+    config.codex = { before, ...mergeCodexConfig(before, entries.codexEntries, { managed: withCutCodex(before, codexKeys, codexRecords(cut?.codexKeys)), offered: seen.codex, restore: restoreEntries("codex") }) };
   }
   // Targets being removed: unmerge their config.
   const removedTargets = (previousManifest?.targets ?? []).filter((t) => !targets.includes(t));
@@ -165,7 +171,7 @@ export const computeSync = ({ projectDir, targets, lang, force = false, restore 
     if (damaged.has(rel) && ((c && (!c.ok || c.changed)) || (u && (!u.ok || u.text !== undefined)))) throw notUtf8Refused(rel);
   }
 
-  return { incoming, plan, block, agentsBefore, agentsAfter, claude, config, unconfig, removedTargets, version, targets, lang, damaged };
+  return { incoming, plan, block, agentsBefore, agentsAfter, claude, config, unconfig, removedTargets, version, targets, lang, damaged, cut: Boolean(cut) };
 };
 
 /** Summary counts for messages. */
@@ -192,6 +198,8 @@ export const isNoop = (sync, previousManifest, { migrateClaude = false } = {}) =
   if (Object.values(sync.config).some((c) => c && c.ok && c.changed)) return false;
   // The entries offered are recorded even when none had to be written: removed later, they stay out.
   if (Object.entries(sync.config).some(([target, c]) => c.ok && !isDeepStrictEqual(c.offered, previousManifest.config?.[`${target}Offered`]))) return false;
+  // An operation cut short wrote entries that the manifest does not list yet.
+  if (sync.cut && Object.entries(sync.config).some(([target, c]) => c.ok && !isDeepStrictEqual(c.owned, previousManifest.config?.[target === "claude" ? "claudeAllow" : "codexKeys"]))) return false;
   if (Object.keys(sync.unconfig).length) return false;
   if (previousManifest.version !== sync.version || previousManifest.lang !== sync.lang) return false;
   if ([...previousManifest.targets].sort().join() !== [...sync.targets].sort().join()) return false;
@@ -236,16 +244,15 @@ export const applySync = (sync, { projectDir, previousManifest = null, migrateCl
       // Content AGENTS.md already has (CLAUDE.md was a copy of it) is not appended twice.
       const { migrated } = sync.claude;
       if (migrated && !hasNotes(agentsText, migrated)) agentsText = appendMigratedNotes(agentsText, migrated, sync.lang, today());
-      write("CLAUDE.md", sync.claude.after);
       migratedMessage = { key: "claudeMigrated", vars: { v: "-" } };
       messages.push(migratedMessage);
     } else {
       messages.push({ key: sync.claude.imports ? "claudeImportKept" : "claudeMigrateSkipped" });
     }
-  } else if (sync.claude.action === "create" || sync.claude.action === "relang") {
-    write("CLAUDE.md", sync.claude.after);
-  }
+  } else if (sync.claude.action === "linkText") messages.push({ key: "claudeLinkText", level: "warn" });
+  // AGENTS.md first: cut between the two, a repeat still finds in CLAUDE.md the notes to migrate.
   if (agentsText !== sync.agentsBefore) write("AGENTS.md", agentsText);
+  if (["create", "relang"].includes(sync.claude.action) || (sync.claude.action === "migrate" && migrateClaude)) write("CLAUDE.md", sync.claude.after);
 
   // Runtime config.
   const config = { ...(previousManifest?.config ?? {}) };
@@ -256,7 +263,7 @@ export const applySync = (sync, { projectDir, previousManifest = null, migrateCl
       if (c.changed) write(CONFIG_FILES.claude, c.text);
       config.claudeAllow = c.owned;
       config.claudeOffered = c.offered;
-      if (c.created) config.claudeSettingsCreated = true;
+      if (c.created || c.createdByCut) config.claudeSettingsCreated = true;
     }
   }
   if (sync.config.codex) {
@@ -364,6 +371,7 @@ export const applySync = (sync, { projectDir, previousManifest = null, migrateCl
         link: { runId, previousRunId, resultRunId: runId },
         missingBefore: previousFiles.filter((f) => !exists(resolveInside(projectDir, f))),
         allowEmpty: interrupted,
+        config,
       })
     : null;
   if (migratedMessage) migratedMessage.vars.v = backupDir ? path.relative(projectDir, backupDir) : "-";

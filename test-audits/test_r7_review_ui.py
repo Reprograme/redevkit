@@ -111,7 +111,7 @@ class TestAttributesPrintedByTheServer(unittest.TestCase):
 FAKE_PAGE = """
 const elements = JSON.parse(process.argv[1]).map(spec => ({
   tagName: spec.tag.toUpperCase(), type: spec.type || '', id: (spec.attrs || {}).id || '', innerText: spec.text || '',
-  labels: (spec.labels || []).map(text => ({ innerText: text })),
+  labels: (spec.labels || []).map(text => ({ innerText: text, getAttribute: () => null, querySelectorAll: () => [], closest: () => null })),
   getAttribute(name) { const v = (spec.attrs || {})[name]; return v === undefined ? null : v; },
   closest(selector) { return (spec.inside || []).includes(selector) ? {} : null; },
   querySelectorAll() { return []; },
@@ -158,13 +158,21 @@ class TestPlaywrightAgrees(unittest.TestCase):
         return result["status"], [found[key] for key in ("inputs_without_label", "buttons_without_name", "links_without_name")]
 
     @unittest.skipUnless(NODE, "Node.js is not on PATH")
+    def test_an_empty_label_gives_no_name(self):
+        """RF-27: ``<label><input type="checkbox"></label>`` has no name."""
+        for labels, count in (([""], 1), (["", "Name"], 0), (["Name"], 0)):
+            field = {"tag": "input", "type": "checkbox", "inside": ["label"], "labels": labels}
+            with self.subTest(labels):
+                self.assertEqual(self.run_page(field)[1], [count, 0, 0])
+
+    @unittest.skipUnless(NODE, "Node.js is not on PATH")
     def test_names_and_visibility(self):
         upload = {"tag": "button", "text": "Upload"}
         ok = [
             (upload, {"tag": "input", "type": "file", "shown": False}), ({"tag": "button", "shown": False},),
             ({"tag": "a", "attrs": {"href": "/"}, "shown": False},),
             ({"tag": "input", "type": "checkbox", "inside": ['[aria-hidden="true"]']},),
-            ({"tag": "input", "type": "text", "attrs": {"placeholder": "Title"}},), ({"tag": "input", "type": "text", "inside": ["label"]},),
+            ({"tag": "input", "type": "text", "attrs": {"placeholder": "Title"}},), ({"tag": "input", "type": "text", "inside": ["label"], "labels": ["Name"]},),
             ({"tag": "input", "type": "hidden"},), ({"tag": "button", "labels": ["Dark mode"]},),
         ]
         for elements in ok:

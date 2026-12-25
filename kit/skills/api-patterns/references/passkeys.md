@@ -150,7 +150,13 @@ async function startConditionalUI() {
 async function finishSignIn(publicKey, credential) {
   if (!credential) return; // get() may resolve null: no passkey was chosen
   const encoded = credential.toJSON();
-  const response = await postAssertion(encoded);
+  let response;
+  try {
+    response = await postAssertion(encoded);
+  } catch (err) { // network failure after the user chose a passkey: never silent
+    reportError(err);
+    return showSignInError(0);
+  }
   if (response.ok) return completeSignIn(await response.json());
   if (response.status === 404 && "signalUnknownCredential" in PublicKeyCredential) {
     try {

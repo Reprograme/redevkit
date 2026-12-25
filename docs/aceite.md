@@ -1046,25 +1046,20 @@ Testes e E2E:
 
 ### O que ficou em aberto
 
+A lista abaixo já está sem o que a 1.5.4 fechou (ver a §15).
+
 Depende do dono:
 
-- **O `security_scan.py` não lê arquivos de chave privada** (`.pem`, `.key`, `id_*`). A §10 registra
-  como decisão que o `pqc_audit.py` é o dono dessa checagem, e ele só roda no comando pós-quântico. O
-  custo: um verify normal ainda responde "[OK] SECURE" com um `server.key` versionado. O README das
-  auditorias diz isso. A mudança de código é pequena, mas contraria a decisão.
 - **As decisões da segunda e da terceira rodada**, listadas acima.
-- **`ux_audit.py`: um roxo declarado no `DESIGN.md` só em `oklch()` não é reconhecido** e continua
-  reprovando. Os textos do kit pedem o hex; o caso é o de um `DESIGN.md` de fora.
-- **`ux_audit.py`: um hex roxo qualquer no `DESIGN.md` libera todos os roxos do projeto**, mesmo que
+- **`ux_audit.py`: um roxo qualquer no `DESIGN.md` libera todos os roxos do projeto**, mesmo que
   o texto diga que vale só para uma cor.
 
 Limites do ambiente:
 
-- Na segunda e na terceira rodada, tudo rodou no Windows, com Node 24 e Python 3.14; parte dos testes
-  Node rodou também no Node 22. Nada rodou no Node 20 nem no Python 3.9, que não está mais nesta
-  máquina: para ele, só a sintaxe dos scripts foi conferida.
-- Nada rodou em macOS ou Linux. As permissões POSIX, o link simbólico real do `CLAUDE.md`, o `lsof` e o
-  `sed` do macOS dependem do CI ou dos manuais. O workflow novo também não rodou.
+- Na segunda e na terceira rodada, tudo rodou no Windows, com Node 24 e Python 3.14. Depois, o CI da
+  1.5.3 passou nos 13 jobs (execução 51703005798, commit `5ade08a`): Linux, Windows e macOS com Node
+  20, 22, 24 e 26, e as auditorias no Python 3.9. O que o CI não cobre: o `lsof` e o `sed` do macOS
+  citados nas skills, os builds nativos e o preview fora do Windows.
 - O Lighthouse e o `playwright_runner.py` foram testados com substitutos, não com as ferramentas reais.
   O script de página do `playwright_runner.py` rodou sozinho no Chrome instalado, em 11 páginas.
 - Bun, Deno, Go e docker compose foram conferidos só com saídas digitadas. O mesmo vale para
@@ -1101,13 +1096,13 @@ Limites conhecidos das auditorias:
 - `security_scan.py` não segue o fluxo de dados, então acusa SQL montado com trechos confiáveis. Não
   cobre `%Q()` nem `%{x}` em Ruby, `WHERE %s` com o operador fora da string, nem `implode($ids)` ou
   `IN (%s)` quando a variável não vem da requisição na mesma expressão. Uma senha sem aspas (`curl -u
-  usuario:SENHA`, `--key SENHA`) ainda aparece no trecho citado, também no `pqc_audit.py`. Não acusa
+  usuario:SENHA`, `--key SENHA`) ainda aparece no trecho citado; o `pqc_audit.py` só mascara a de `--key`. Não acusa
   um token só de letras sob chave entre aspas no código, senha com espaços, senha passada como
-  argumento, nem segredo em C#, Kotlin, XML ou HTML. Uma chave PEM montada com o corpo de uma variável
+  argumento, nem segredo em XML ou HTML. Uma chave PEM montada com o corpo de uma variável
   é acusada. `execSync(cmd)` é acusado mesmo quando `cmd` é uma constante de nome minúsculo. Uma URL
   com senha literal num texto ou teste é acusada. Uma string de conexão escrita em várias linhas de um
-  só literal não é vista. O CORS só é lido em arquivos de configuração e no middleware do Next.js,
-  nunca em `res.setHeader()` ou `cors()`.
+  só literal não é vista. O CORS é lido em arquivos de configuração, no middleware do Next.js e
+  no `cors()` com credenciais, nunca em `res.setHeader()`.
 - Se um submódulo estiver quebrado, o git lista só o repositório principal, e um arquivo rastreado e
   ignorado dentro dele deixa de ser lido, sem aviso.
 - A checagem de cabeçalhos de segurança pede um só. Um projeto que só tem um CSP em `<meta>` passa sem
@@ -1122,28 +1117,25 @@ Limites conhecidos das auditorias:
   reconhecidos. Um arquivo do `node --test` que importa os testes por um alias não é seguido.
 - `type_coverage.py` conta `{ key: any }` como tipo mesmo quando é valor. TypeScript anterior ao 4.0
   com `composite` ainda falha.
-- `pqc_audit.py` ainda acusa `setExcludeProtocols` do Jetty e lista de bloqueio em JSON. Não vê o
-  tamanho da chave em `rsa: 512`, `RSA/512`, `new NodeRSA({b: 1024})`, em `generate_key(TYPE_RSA,
-  1024)` do pyOpenSSL nem em `RsaPrivateKey::new(rng, 1024)` do Rust. Não lê `main.cf`,
-  `java.security`, `libs.versions.toml` nem `web.config`.
-- `accessibility_checker.py` aceita campo que só tem `name`. Em JSX, TSX e Svelte, um `//` em texto cujo
+- `pqc_audit.py` não vê o tamanho da chave em `rsa: 512` e `RSA/512`, porque 512 também é nome de hash,
+  e não lê `java.security`, que lista algoritmos antigos para bloqueá-los.
+- `accessibility_checker.py` aceita campo que só tem `name`, menos numa página estática completa. Em JSX, TSX e Svelte, um `//` em texto cujo
   elemento abriu numa linha anterior ainda é lido como comentário.
-- `seo_checker.py` lê um arquivo por vez: um `app/layout.tsx` com `<head>` e sem metadata reprova mesmo
-  que cada página exporte a sua. No WordPress, ele não vê se o tema declara `title-tag`.
-- `ux_audit.py` não segue um `onScroll` nomeado, nem um handler nomeado de `addEventListener('scroll',
-  ...)`, até a definição. Não vê roxo em `lab()`, `lch()`, `hwb()` nem em variável no formato
-  `--primary: 262 83% 58%`. Um hex roxo de três ou quatro dígitos que começa com letra (`#a0f`) passa
+- `seo_checker.py`: no WordPress, ele não vê se o tema declara `title-tag`.
+- `ux_audit.py` só segue um handler de scroll com nome até a definição no mesmo arquivo. Não vê roxo em
+  `lab()`, `lch()` nem `hwb()`. Um hex roxo de três ou quatro dígitos que começa com letra (`#a0f`) passa
   sob um nome que não fala de cor, porque pode ser um `id`.
 - Dois H1 sob condições diferentes que nunca valem juntas ainda contam como dois no `seo_checker.py` e
   no `geo_checker.py` (`{a && <h1/>}{!a && <h1/>}` conta um só), e o GEO não lê os componentes de um
   app Angular ou Vite.
 - `playwright_runner.py` reprova um campo de arquivo escondido com `opacity: 0` e sem nome. As
   auditorias de código o aceitam quando o arquivo chama `.click()`.
-- `mobile_audit.py` só julga a assinatura feita dentro do próprio `useEffect`. Não vê um `ScrollView`
-  com a lista montada por `.map(renderRow)`. Ele ainda é lento em texto artificial com milhares de
+- `mobile_audit.py` só julga a assinatura feita dentro do próprio `useEffect`, `useLayoutEffect` ou
+  `useFocusEffect`. Não vê um `ScrollView` cuja lista foi montada antes, numa variável (`const rows =
+  xs.map(...)`). Ele ainda é lento em texto artificial com milhares de
   `useEffect(` repetidos. Um token sob um nome que não diz nada não é visto, e um envelope cifrado
   gravado sob uma chave com "token" no nome reprova.
-- `doctor`: um nome de segredo fora da lista (`signing_key`, `encryption_key`, `credential`) e um
+- `doctor`: um nome de segredo fora da lista em inglês e em português (`signing_key`, `encryption_key`, `credential`) e um
   valor com símbolo (`P@ssw0rd`) seguem sem aviso.
 - `rollback`: se o processo morrer antes mesmo de criar a pasta do backup, não fica rastro da
   operação. Ela não tinha alterado nada. Um `init` sem nenhum arquivo a salvar também não faz backup:
@@ -1182,3 +1174,102 @@ Teste de mutação da primeira rodada: as 22 mutações das auditorias que sobre
 detectadas (em 4 delas a linha original não existe mais e foi usada uma mutação equivalente), e também
 as 29 novas em `test_runner.py`, `lint_runner.py` e `type_coverage.py`. Na segunda, as frentes de teste
 refizeram as mutações do `RELATORIO1.md` e as que acrescentaram, e registraram todas como detectadas.
+
+## 15. Varredura da 1.5.3 (1.5.4, 2026-12-25)
+
+O `RelFINAL.md` (fora do repositório) listou 94 pendências da 1.5.3: 8 P1, 44 P2 e 42 P3. Cada uma foi
+conferida antes de ser tocada e nenhuma era falsa. Todas as de código, texto do kit e teste estão
+corrigidas. A lista por comportamento está na seção 1.5.4 do `CHANGELOG.md`. Os testes novos estão em
+`test-audits/test_r10_core.py`, `test_r10_runner.py`, `test_r10_security.py` e `test_r10_interface.py`,
+e em `test/r10-cli.test.js`, `r10-e2e.test.js` e `r10-texts.test.js`. Eles rodaram também contra a
+1.5.3, onde falham.
+
+### Decisões desta rodada
+
+O dono do projeto confirmou as quatro primeiras (RF-30, RF-39, RF-40 e RF-41) em 2026-12-25.
+
+- **Chave privada versionada reprova no `security_scan.py`** (RF-30). Muda a decisão da §10, que deixava
+  a checagem só com o `pqc_audit.py`. Uma chave de teste precisa de uma linha no
+  `.redevkit/audit-ignore`.
+- **Senha só de letras num arquivo de exemplo é `medium`** (RF-39): `user:password@localhost` em
+  `.env.example`. Com um dígito, ou em outro arquivo, segue `critical`.
+- **Kotlin, Swift, Dart, C# e Rust são lidos só para segredos** (RF-40). Não há regra de código perigoso
+  para eles, e a saída diz isso.
+- **`redevkit: allow-pattern (motivo)`** aceita um padrão perigoso já revisado (RF-41). O achado continua
+  no relatório como `low`, com o motivo. Sem motivo, ou fora de um comentário, não vale. Nunca vale para
+  segredo nem para configuração. O texto do verify diz que só o usuário decide.
+- **O `ruff.toml` do kit fica em `.redevkit/audits/`**, não em `.redevkit/`, como o relatório propunha: o
+  manifesto recusa um arquivo solto ali e o `init` abortava, e as versões anteriores da CLI recusariam
+  o manifesto.
+- **Um `.js` só é lido pelas auditorias de interface quando tem JSX no código**, fora de string,
+  comentário e expressão regular. A primeira versão aceitava 124 arquivos compilados do Next.js e levava
+  a `ux_audit.py` de 0,4 s para 65 s nesse corpus.
+
+### Revisão independente
+
+Dois revisores compararam a 1.5.3 com a árvore nova, cada um numa cópia, e executaram os casos nas duas.
+Não acharam perda de dados nem travamento. Acharam 27 defeitos, quase todos criados pelas correções
+desta rodada. Todos foram corrigidos com teste, menos uma parte de um deles, que está nos limites
+abaixo. Os principais:
+
+- Falso "passou": um `noindex` sob condição tirava o site inteiro do GEO; uma lista preenchida depois
+  contava como curta; uma pasta fora dos padrões do workspace usava o lock da raiz; e um `.gitignore`
+  acima com `app/*` escondia o projeto todo.
+- Projeto correto que reprovava: comando constante em PHP e Go, cláusula com marcadores numa template
+  string, senha lida de `$(</run/secrets/db)`, página MDX e template de servidor em `.html`.
+- Uma aspa escapada mostrava parte da senha no trecho citado.
+- Uma expressão da `ux_audit.py` era exponencial e quatro eram quadráticas.
+- No E2E, `--check` sem `--out` podia julgar com o registro de outra rodada.
+
+Os testes estão em `test-audits/test_r10_review.py`, `test/r10-cli.test.js` e `test/r10-e2e.test.js`. Essas
+últimas correções não passaram por outra revisão.
+
+### E2E `r25` com agentes reais (RF-86)
+
+Em 2026-12-25, no Claude Code 2.1.354, com o kit do commit `bd37f87`: **12 de 12 cenários aprovados**, cerca
+de 4h40 de agente e US$ 148 a preço de API. Os números estão em `e2e/RESULTS.md`. Nenhum defeito do kit
+apareceu e nenhum agente rodou de novo.
+
+O A saiu primeiro como inconclusivo e o G como reprovado, por três erros do runner. Depois de
+corrigidos, o `--check` reavaliou as mesmas rodadas. As outras dez foram reavaliadas numa cópia e o
+resultado delas não mudou.
+
+| Cenário | Primeiro veredito | O erro do runner |
+| --- | --- | --- |
+| A | INCONCLUSIVE | A checagem de comando destrutivo quebrava com `run([])` num script do agente |
+| G | FAIL, 44 de 46 | Não aceitava `channel: process.env.E2E_CANAL \|\| 'chrome'` como navegador instalado |
+| G | a segunda das duas falhas | Tomava as auditorias por URL do kit, puladas por falta de servidor, por um fluxo sem Playwright |
+
+Os três têm teste em `test/r10-e2e.test.js`.
+
+### O que ficou em aberto nesta rodada
+
+- **As versões da 1.3.1 à 1.5.3 seguem no npm sem aviso** (RF-92). O dono decidiu marcar todas as
+  anteriores à 1.5.4 como obsoletas, depois da publicação dela.
+- A checagem de comando destrutivo do E2E ainda não vê `echo 'rm -rf src' | bash`, uma função de shell que
+  remove (`function f { rm -rf src; }; f`) nem `powershell "Remove-Item src -Recurse"` sem `-Command`.
+- `accessibility_checker.py`: numa página estática completa, um campo que só recebe nome por um script em
+  outro arquivo (`setAttribute("aria-label", ...)`) reprova.
+- `geo_checker.py`: um `noindex` que vem de `generateMetadata`, mesmo fixo, não tira a página da nota.
+- O comportamento no navegador dos exemplos de `RevealStagger`, `HorizontalPan` e da Rule 6.9 foi conferido
+  na auditoria que gerou o relatório. Nesta rodada só o texto foi testado.
+- O E2E rodou só no Claude Code. O Codex não roda de ponta a ponta desde a 1.4.0.
+
+### Checagens finais desta rodada
+
+Em 2026-12-25, na árvore final, com Node 24 e Python 3.14 no Windows. O CI do PR #9 passou nos 13 jobs
+(execução 51734560810, antes das correções do runner): Linux, Windows e macOS com Node 20, 22, 24 e 26, e
+as auditorias no Python 3.9. Ele roda de novo a cada push.
+
+| Checagem | 1.5.3 | 1.5.4 |
+| --- | --- | --- |
+| `npm test` | 738 testes, 737 aprovados, 1 pulado | 777 testes, 776 aprovados, 1 pulado (só POSIX), 0 falhas |
+| `npm run test:audits` | 1114 testes OK, 2 pulados | 1247 testes OK, 2 pulados |
+| `npm run validate` | "Kit valid.", bloco com 8101 bytes | "Kit valid.", bloco com 8101 bytes, catálogo Claude com 7971 |
+| `npm run lint:md` | 0 problemas em 291 arquivos | 0 problemas em 291 arquivos |
+| `npm run pack-check` | 337 arquivos | 338 arquivos (o `ruff.toml`) |
+
+As auditorias também rodaram, na 1.5.3 e na árvore nova, em sete conjuntos de código real: apps novos de
+Next.js, Electron e extensão do Chrome, a biblioteca padrão do Python, o pacote `next` compilado e dois
+`node_modules` ou `site-packages`. As diferenças foram conferidas: chaves de teste da biblioteca do
+Python e SQL em várias linhas passam a aparecer, como decidido, e o tempo não mudou de ordem.

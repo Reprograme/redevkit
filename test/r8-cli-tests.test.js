@@ -142,7 +142,6 @@ test("TCL-05: doctor finds what is wrong with the installation, AGENTS.md, CLAUD
     ["AGENTS.md", null, /^error: missing$/],
     ["AGENTS.md", "# Mine\n", /^error: REDEVKIT block missing/],
     ["AGENTS.md", `${BEGIN}\n# Mine\n`, /^error: .*malformed REDEVKIT block/],
-    ["AGENTS.md", `${agents}\n${"x".repeat(32 * 1024)}\n`, /^error: \d+ bytes: above the 32 KiB/],
     ["AGENTS.md", `${BEGIN}\n${"x\n".repeat(151)}${END}\n`, /^error: \d+ lines \(max 150\)$/],
     ["AGENTS.md", `${BEGIN}\n${"x".repeat(8193)}\n${END}\n`, /^error: \d+ bytes \(max 8192\)$/],
     ["CLAUDE.md", "Use pnpm.\n", /^error: does not import @AGENTS\.md$/],

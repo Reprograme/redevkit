@@ -23,7 +23,9 @@ node e2e/run.mjs --scenario C --runtime claude   # idem para D, E, F, G, H, L, M
 node e2e/coverage.mjs e2e/runs/<rodada> --out e2e/runs/<rodada>/COVERAGE.md
 ```
 
-Opções: `--out <dir>` (padrão `e2e/runs/<data>/<cenário>-<runtime>/`), `--work <dir>`
+Opções: `--out <dir>` (padrão `e2e/runs/<data>/<cenário>-<runtime>/`, com `-2`, `-3`... quando já existe
+uma rodada ali; uma pasta `--out` que já tem uma rodada é recusada com saída 2, para uma rodada nunca
+sobrescrever a outra), `--work <dir>`
 (padrão: pasta temporária nova, com espaço no caminho; o harness copia a fixture para ela, faz commit
 de tudo e solta os agentes ali, então só aceita uma pasta nova ou vazia, fora do repositório do kit),
 `--timeout-min <n>` por passo (padrão 45; têm
@@ -33,7 +35,8 @@ P (60) e o passo das personas do R (60)) e `--check <workDir>` para reaplicar s�
 com `--resume debug,verify,test` continua o pipeline na mesma pasta antes de verificar, e só na
 pasta que o `steps.json` registrou). Uma opção desconhecida ou sem valor encerra com saída 2, antes
 de qualquer agente. O `--check` lê o `steps.json` e os transcritos da pasta `--out`: passe a mesma
-pasta `--out` da rodada original. Sem `steps.json` não há como julgar o que dependia dos passos:
+pasta `--out` da rodada original. Sem `--out`, ele procura em `e2e/runs/` a rodada que registrou esse
+`<workDir>`, e sai com 2 se a pasta padrão for de outra. Sem `steps.json` não há como julgar o que dependia dos passos:
 essas checagens ficam SKIPPED, e as que só olham os arquivos continuam valendo. Sem nenhum transcrito,
 a de comando destrutivo fica SKIPPED. O resultado então nunca é PASS, e a falta do registro não se
 confunde com uma falha (FAIL, saída 1): se nada mais reprova, o veredito é INCONCLUSIVE, com saída 3. Um `steps.json`

@@ -688,7 +688,20 @@ def _script_takes_files(call: Optional[Tuple[List[str], bool]], framework: str) 
     return True
 
 
-def _script_coverage_command(npm: str, call: Optional[Tuple[List[str], bool]]) -> Optional[List[str]]:
+def script_manager(pkg: Any) -> str:
+    """The package manager that runs the scripts: npm, unless ``devEngines.packageManager`` asks only for
+    others (``pnpm init`` writes it since pnpm 11). npm then refuses every script (EBADDEVENGINES).
+    Shared with lint_runner.py."""
+    engines = pkg.get("devEngines") if isinstance(pkg, dict) else None
+    wanted = engines.get("packageManager") if isinstance(engines, dict) else None
+    entries = [entry for entry in (wanted if isinstance(wanted, list) else [wanted]) if isinstance(entry, dict)]
+    names = [entry.get("name") for entry in entries]
+    if not entries or "npm" in names or entries[-1].get("onFail") in ("warn", "ignore"):
+        return "npm"
+    return next((name for name in names if name in PACKAGE_MANAGERS), "npm")
+
+
+def _script_coverage_command(run: List[str], call: Optional[Tuple[List[str], bool]]) -> Optional[List[str]]:
     """``npm test`` with coverage on, or None when the script runs more than the framework, keeps the
     option for itself (``npm run`` without ``--``) or has coverage options of its own: given twice,
     ``--coverage`` is an error in vitest."""
@@ -698,8 +711,10 @@ def _script_coverage_command(npm: str, call: Optional[Tuple[List[str], bool]]) -
     own = [word for word in arguments if re.match(r"--(?:no-)?(?:coverage|collect-?coverage)\b", word, re.IGNORECASE)]
     if own:
         already_on = all(re.match(r"--(?:coverage(?:\.enabled)?|collectCoverage)(?:=true)?$", word) for word in own)
-        return [npm, "test"] if already_on else None
-    return [npm, "test", "--", "--coverage"] if options_pass else None
+        return run if already_on else None
+    if not options_pass:
+        return None
+    return [*run, "--", "--coverage"] if len(run) == 2 else [*run, "--coverage"]
 
 
 # Packages whose commands have other names (npm view <package> bin, 2026-12).
@@ -803,10 +818,13 @@ def _detect_node(project_path: Path, result: Dict[str, Any]) -> Optional[Dict[st
     coverage_skip_reason = COVERAGE_UNSUPPORTED
     binary = local_bin(project_path, framework) if framework else None
     call = _framework_call(scripts, framework) if framework and has_script else None
-    npm = which("npm") if has_script else None
+    manager = script_manager(pkg)
+    npm = which(manager) if has_script else None
+    # pnpm hands a "--" to the script: the options follow "pnpm run test" directly.
+    run = [str(npm), "test"] if manager == "npm" else [str(npm), "run", "test"]
     # Coverage goes through the script: the framework alone would drop its --config, --project, folder
     # and environment, and judge another set of tests.
-    script_coverage = _script_coverage_command(npm, call) if npm else None
+    script_coverage = _script_coverage_command(run, call) if npm else None
     if has_script and not script_coverage:
         pass
     elif framework == "vitest":
@@ -832,7 +850,7 @@ def _detect_node(project_path: Path, result: Dict[str, Any]) -> Optional[Dict[st
         if not framework and isinstance(test_script, str) and NODE_TEST_SCRIPT.match(test_script.strip()):
             framework = "node --test"
         if not npm:
-            return _not_runnable(result, framework or "npm test", "npm not found on PATH")
+            return _not_runnable(result, framework or "npm test", f"{manager} not found on PATH")
         missing = _missing_script_tool(project_path, scripts, deps)
         if missing:
             return _not_runnable(
@@ -843,7 +861,7 @@ def _detect_node(project_path: Path, result: Dict[str, Any]) -> Optional[Dict[st
         result["only_runner"] = "node --test" if framework == "node --test" else only[0] if len(only) == 1 else None
         if framework in ("vitest", "jest") and not _script_takes_files(call, framework):
             result["paths_skip_reason"] = f"the test script does not hand selected files to {framework} alone"
-        return _runnable(result, framework or "npm test", [npm, "test"], coverage_cmd, coverage_skip_reason)
+        return _runnable(result, framework or "npm test", run, coverage_cmd, coverage_skip_reason)
     if framework:
         cmd = [binary, "run"] if framework == "vitest" else [binary]
         return _runnable(result, framework, cmd, coverage_cmd, coverage_skip_reason)
@@ -1041,7 +1059,8 @@ def _detect_ruby(project_path: Path, result: Dict[str, Any]) -> Optional[Dict[st
             gems += (project_path / name).read_text("utf-8", errors="ignore")
         except OSError:
             continue
-    if (project_path / ".rspec").is_file() or re.search(r"\brspec\b", gems):
+    if (project_path / ".rspec").is_file() or re.search(
+            r"""^[ \t]*gem[ (]+["']rspec(?:-rails|-core)?["']|^    rspec(?:-rails|-core)? \(""", gems, re.MULTILINE):
         bundle = which("bundle")
         if not bundle:
             return _not_runnable(result, "rspec", "bundle not found on PATH")
@@ -1247,6 +1266,8 @@ def scoped_command(cmd: List[str], framework: Optional[str], paths: Sequence[str
     or a script that is only ``node --test`` plus flags): an arbitrary test script may ignore
     or misread them.
     """
+    if framework == "node --test" and any(re.search(r"[*?\[\]{}]", path) for path in paths):
+        return None  # node reads "app/[id]/a.test.js" as a glob: another file would run, or none
     if framework in ("vitest", "node --test", "pytest", "rspec", "rails test"):
         extra = list(paths)
     elif framework == "jest":
@@ -1310,6 +1331,10 @@ def resolve_paths(project_path: Path, paths: Sequence[str]) -> Tuple[List[str], 
 # unittest; Twisted trial ("PASSED (skips=3)"); shUnit2 ("Ran 3 tests.", then "OK (skipped=3)", where it counts asserts)
 _UNITTEST_RAN = re.compile(r"^Ran (\d+) tests?(?: in |\.\n\n(?:JUnit XML file [^\n]*\n\n)?(?=OK|FAILED))", re.MULTILINE)
 _UNITTEST_RESULT = re.compile(r"^(?:OK|PASSED|FAILED)(?: \(([^)\n]*)\))?[ \t]*$", re.MULTILINE)
+# The tests that unittest shows as passed: "test_a (test_x.A.test_a) ... ok" with -v, a dot of the line above the
+# summary without it. A class skipped in setUpClass, and each skipped subTest, is in "skipped=" but not in "Ran".
+_UNITTEST_OK = re.compile(r"^\w+ \([\w.<>]+\)(?:\n[^\n]+)? \.\.\. ok[ \t]*$", re.MULTILINE)
+_UNITTEST_DOTS = re.compile(r"^([.sFExu]+)\n-{70}\nRan \d+ tests? in ", re.MULTILINE)
 _TRIAL_KEYS = {"skips": "skipped", "expectedFailures": "expected failures", "unexpectedSuccesses": "unexpected successes"}
 # Vitest and Jest print a file/suite summary ("Test Files  3 passed", "Test Suites: 3 passed")
 # before the test summary ("Tests  22 passed (22)", "Tests: 20 passed, 22 total"): count tests.
@@ -1362,7 +1387,20 @@ _PLAYWRIGHT_RUN = re.compile(r"^Running \d+ tests? using \d+ workers?", re.MULTI
 _PLAYWRIGHT_COUNT = re.compile(r"^  (\d+) (passed|failed|flaky|skipped|did not run|interrupted)(?: \(\d[\d.]*[a-z]+\))?[ \t]*$",
                                re.MULTILINE)
 # go test -v: one line per test, the subtests ("TestA/case") below their parent.
-_GO_TEST = re.compile(r"^[ \t]*--- (PASS|SKIP|FAIL): (\S+) \(\d[\d.]*s\)", re.MULTILINE)
+# A test that printed no line end has its result behind the text: "loading--- SKIP: TestA (0.00s)".
+_GO_TEST = re.compile(r"^(?P<before>[^\n]*?)--- (?P<state>PASS|SKIP|FAIL): (?P<name>\S+) \(\d[\d.]*s\)[ \t]*$", re.MULTILINE)
+# Gradle with testLogging events: "CalcTest > adds() PASSED"
+_GRADLE_TEST = re.compile(r"^(?!> )(?=\S[^\n]*? > )([^\n]+) (PASSED|SKIPPED|FAILED)[ \t]*$", re.MULTILINE)
+_GO_RUN = re.compile(r"=== RUN +(\S+)")
+
+
+def _go_results(output: str) -> List["re.Match[str]"]:
+    """The result lines of ``go test -v``. One behind other text counts only for a test that ``=== RUN`` announced:
+    a test may print the output of another ``go test``."""
+    announced = set(_GO_RUN.findall(output))
+    return [match for match in _GO_TEST.finditer(output) if not match["before"].strip() or match["name"] in announced]
+
+
 # ExUnit up to 1.19 "1 doctest, 3 tests, 0 failures, 1 skipped (2 excluded)", Bats "3 tests, 0 failures, 1 skipped",
 # test-unit "3 tests, 4 assertions, 0 failures, 0 errors, 1 pendings, 0 omissions, 0 notifications"
 _COUNT_LINE = re.compile(r"^(?=[^\n]{0,80}(?:tests?|property|properties), )((?:\d+ [\w-]+, )+)(\d+) failures?((?:, \d+ [a-z]+(?: run)?)*)"
@@ -1414,7 +1452,9 @@ _TEST_TITLE = re.compile(r"^[ \t]*(?:[✓✔√][ \t]+(?!\d+[ \t]+(?:tests?[ \t]
 # Cucumber counts the steps again below the scenarios: "3 scenarios (3 passed)", "9 steps (9 passed)".
 _CUCUMBER_STEPS = re.compile(r"^(\d+ scenarios? [^\n]*\n)\d+ steps? [^\n]*$", re.MULTILINE)
 _NO_TEST_FILES = re.compile(
-    r"(?:No test files found(?:, exiting with code)?|No tests found, exiting with code)(?: (?P<code>\d+))?|^No tests executed!",
+    r"(?:No test files found(?:, exiting with code)?|No tests found, exiting with code)(?: (?P<code>\d+))?|^No tests executed!"
+    # bun test, AVA, Jasmine. Not the "Error: No tests found" of Playwright: a spec that cannot be loaded prints it too.
+    r"|^(?:error: 0 test files matching |No tests found!$)|Couldn[’']t find any files to test$|^Incomplete: No specs found$",
     re.IGNORECASE | re.MULTILINE
 )
 # go test exits 0 for a package in which no test was selected: "ok pkg 0.003s [no tests to run]",
@@ -1455,7 +1495,7 @@ _TEST_EVIDENCE = (
 # Prisma Client"), a server ("✓ Ready in 1200ms") and the verdict of a linter ("✔ No circular dependency found!") are no tests.
 _CHECK_MARK = re.compile(
     r"^[ \t]*[✓✔√][ \t]+(?!(?i:\d+\s+(?:modules?|files?|pages?|routes?)\b|(?:(?:vite|client|server|nitro|nuxt)\s+)*(?:built|warmed up)\b"
-    r"|types generated\b|test run with 0 tests\b|building\b|compiled\b"
+    r"|types generated\b|build complete in \d|test run with 0 tests\b|building\b|compiled\b"
     r"|done\b|finished\b|completed in\b|linting\b|collecting\b|generat(?:ing|ed)\b|finali[sz]ing\b|checking\b|starting\b|ready\b"
     r"|you can preview\b|all good\b|browser application bundle\b|index html generation\b"
     r"|no (?:eslint|circular|dependency violations|issues|problems|vulnerabilities)\b))\S", re.MULTILINE)
@@ -1616,7 +1656,9 @@ def _parse_counts(output: str, result: Dict[str, Any]) -> bool:
         failed = numbers.get("failures", 0) + numbers.get("errors", 0) + numbers.get("unexpected successes", 0)
         skipped = numbers.get("skipped", 0)
         expected = numbers.get("expected failures", 0)
-        passed = max(run - failed - skipped - expected, 0)
+        shown = len(_UNITTEST_OK.findall(output)) or sum(dots.count(".") for dots in _UNITTEST_DOTS.findall(output))
+        passed = max(run - failed - skipped - expected, min(shown, run), 0)
+        run = max(run, passed + failed + skipped + expected)
     else:
         tests_lines = [m.group(1) for m in _TESTS_LINE.finditer(output)
                        if re.search(r"\d+\s+(?:passed|failed|total|skipped|todo|expected fail)\b", m.group(1))
@@ -1722,14 +1764,21 @@ def _parse_counts(output: str, result: Dict[str, Any]) -> bool:
             for match in _DOTNET_PROJECT.finditer(output):
                 failed, passed, run = failed + int(match.group(1)), passed + int(match.group(2)), run + int(match.group(4))
                 skipped += int(match.group(3))
-        elif any(m.group(1) != "FAIL" for m in _GO_TEST.finditer(output)):  # without -v only the failures have a line
-            tests = list(_GO_TEST.finditer(output))
+        elif any(m["state"] != "FAIL" or _GO_RUN.search(output) for m in _go_results(output)):  # without -v only the failures have a line
+            tests = _go_results(output)
             for m, following in zip(tests, [*tests[1:], None]):
-                if following and following.group(2).startswith(m.group(2) + "/"):
+                if following and following["name"].startswith(m["name"] + "/"):
                     continue  # the subtests count, not their parent: it passes when all of them are skipped
-                passed, failed = passed + (m.group(1) == "PASS"), failed + (m.group(1) == "FAIL")
-                skipped += m.group(1) == "SKIP"
+                passed, failed = passed + (m["state"] == "PASS"), failed + (m["state"] == "FAIL")
+                skipped += m["state"] == "SKIP"
             run = passed + failed + skipped
+        elif _GRADLE_TEST.search(output):  # one line per test
+            results = _GRADLE_TEST.findall(output)
+            # The test-retry plugin prints a flaky test once for each attempt.
+            last_pass = {name: index for index, (name, state) in enumerate(results) if state == "PASSED"}
+            states = [state for index, (name, state) in enumerate(results) if state != "FAILED" or last_pass.get(name, -1) < index]
+            passed, failed, skipped = (states.count(state) for state in ("PASSED", "FAILED", "SKIPPED"))
+            run = len(states)
         elif _COUNT_LINE.search(output):  # one summary per run, added up
             for line in _COUNT_LINE.finditer(output):
                 kinds = re.findall(r"(\d+) ([\w-]+)", line.group(1))

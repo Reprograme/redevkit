@@ -82,7 +82,7 @@ class Aus01TrackedFileThatMatchesGitignore(Base):
             code, out = run_main(security, [str(project.root), "--scan-type", "secrets"])
             found = [f["file"] for f in json.loads(out)["scans"]["secrets"]["findings"]]
             keys = [f["file"] for f in pqc.scan(str(project.root))["findings"] if f["rule"] == "PQ115"]
-        self.assertEqual((code, found, keys), (1, [".env"], ["server.pem"]))
+        self.assertEqual((code, found, keys), (1, [".env", "server.pem"], ["server.pem"]))
 
 
 class Aus02ConnectionStrings(Base):

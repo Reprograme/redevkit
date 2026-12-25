@@ -65,6 +65,9 @@ export const removedByUser = (entry, allow, offered) => offered.includes(entry) 
 export const mergeClaudeSettings = (existing, entries, { managed = [], offered = managed, restore = false } = {}) => {
   let data = {};
   const missing = existing === null || existing === undefined;
+  const fresh = () => `${JSON.stringify({ permissions: { allow: [...entries] } }, null, 2)}\n`;
+  // The file a first init cut short created (no manifest, no backup): ours, as in the first run.
+  if (!managed.length && !offered.length && !missing && String(existing).replace(/\r\n/g, "\n") === fresh()) return { ok: true, text: String(existing), added: [], retired: [], owned: [...entries], offered: [...entries], created: true, changed: false };
   const ours = managed.filter((e) => entries.includes(e));
   // The whole file was removed: the same decision for every entry.
   if (missing && offered.length && !restore) return { ok: true, text: null, added: [], retired: [], owned: ours, offered: [...entries], created: false, changed: false };
@@ -541,4 +544,17 @@ export const codexEntriesPresent = (existing, entries) => {
     return entries.map((e) => ({ ...e, present: false, invalid: true }));
   }
   return entries.map((e) => ({ ...e, present: getPath(parsed, e.table, e.key) !== undefined }));
+};
+
+/** `managed` with the values an operation cut short (`cut`, its records) had already written in config.toml. */
+export const withCutCodex = (existing, managed, cut) => {
+  let data;
+  try {
+    data = tomlParse(stripBom(String(existing ?? "")));
+  } catch {
+    return managed; // mergeCodexConfig reports it
+  }
+  const written = cut.filter((c) => { try { return asJson(getPath(data, c.table, c.key)) === asJson(tomlParse(`v = ${c.value}`).v); } catch { return false; } });
+  const ids = new Set(written.map(keyId));
+  return [...managed.filter((m) => !ids.has(keyId(m))), ...written];
 };

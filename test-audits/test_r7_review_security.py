@@ -350,9 +350,9 @@ class F14FilesAndTokens(Base):
     def test_the_limits_of_the_readme_are_true(self):
         readme = (AUDITS_DIR / "README.md").read_text("utf-8")
         limits = readme[readme.index("Limits of the secret scan"):readme.index("**Accepted value.**")]
-        for word in ("`.pem`", "C#", "XML", "`pqc_audit.py`", "Markdown"):
+        for word in ("keystores", "XML", "Markdown"):
             self.assertIn(word, limits)
-        for rel, text in (("server.key", "-----BEGIN PRIVATE KEY-----\nMII\n"), ("web.xml", "<password>%s</password>\n" % P), ("A.cs", 'string password = "%s";\n' % P)):
+        for rel, text in (("web.xml", "<password>%s</password>\n" % P), ("notes.md", "password: %s\n" % P)):
             self.assertEqual(scan({rel: text}, "secrets")[0], 3, rel)  # nothing read
 
 

@@ -210,12 +210,17 @@ test("CLI-07, REL-14, CLI-15: the doctor contract lists the headings and the sec
     assert.doesNotMatch(row, /when `lang`/);
 
     // Every token the contract names is one the doctor reports.
-    const value = "Zx9".repeat(8);
+    const value = "Zx9".repeat(14);
     const list = flat(between(contract, "Basic secret patterns", "## Formats the doctor parses"));
     const prefixes = tokens(between(list, "provider tokens (", ")"));
-    assert.deepEqual(prefixes, ["ghp_", "github_pat_", "sk-", "xoxb-", "xoxp-"]);
-    for (const p of prefixes) assert.deepEqual(secret(`${p}${value}`), ["error"], p);
-    const names = tokens(between(list, "Assignments:", "in any case"));
+    assert.deepEqual(prefixes, ["ghp_", "gh?_", "github_pat_", "glpat-", "npm_", "sk_live_", "rk_live_", "AIza", "xoxb-", "xox?-", "sk-"]);
+    for (const p of [...prefixes.filter((x) => !x.includes("?")), "gho_", "xoxp-"]) assert.deepEqual(secret(`${p}${value}`), ["error"], p);
+    const names = tokens(between(list, "Assignments:", "and in Portuguese"));
+    const portuguese = tokens(between(list, "and in Portuguese", "in any case"));
+    assert.deepEqual(portuguese, ["senha", "segredo", "chave de API", "chave de acesso", "chave secreta", "chave privada"]);
+    for (const n of [...portuguese, "senha do banco", "SENHA_BANCO"]) assert.deepEqual(secret(`${n}: ${value}`), ["error"], n);
+    assert.match(list, /44 digits of an invoice access key/);
+    assert.deepEqual(secret(`chave de acesso: ${"1234".repeat(11)}`), []);
     assert.deepEqual(names, ["password", "passwd", "secret", "token", "api_key", "access_key", "account_key", "private_key", "secret_key", "-", "_"]);
     assert.match(list, /also with `-` or nothing for the `_`/);
     for (const n of names.slice(0, -2).flatMap((x) => [x, x.replace("_", "-"), x.replace("_", "")])) {

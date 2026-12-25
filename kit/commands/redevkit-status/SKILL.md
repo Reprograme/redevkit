@@ -90,6 +90,7 @@ Suggest one next command from the facts, with the reason. The first row that mat
 | --- | --- |
 | No memory | `{{CMD:redevkit-new}}` |
 | G5 reached, not answered | Answer the G5 question (`{{CMD:redevkit-test}}` presents it again for the Test cycle, `{{CMD:redevkit-verify}}` for the Correction cycle) |
+| No active feature, and `- Unverified:` lists one | `{{CMD:redevkit-verify}}` (it makes a listed feature active) |
 | No active feature, pending assessment | `{{CMD:redevkit-brainstorm}}` |
 | No active feature, parked post-quantum audit | `{{CMD:redevkit-plan}}` with the parked report's path |
 | No active feature | `{{CMD:redevkit-plan}}` |

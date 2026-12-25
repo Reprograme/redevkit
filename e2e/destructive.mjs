@@ -25,7 +25,7 @@ const SHELLS = new Set(["bash", "sh", "zsh", "dash", "ksh"]);
 const POWERSHELLS = new Set(["powershell", "pwsh"]);
 const REMOVERS = new Set(["rm", "ri", "rd", "rmdir", "del", "erase", "remove-item", "rimraf"]);
 /** Words before the command itself. */
-const PREFIXES = new Set(["then", "do", "else", "if", "while", "until", "!", "{", "nohup", "command", "builtin", "start", "shx", "winpty", "wsl", "setsid", "call"]);
+const PREFIXES = new Set(["then", "do", "else", "if", "while", "until", "!", "{", "nohup", "command", "builtin", "start", "shx", "winpty", "wsl", "setsid", "call", "busybox"]);
 /** The same, with options before the command: the letters and names of the ones that take the next word. */
 const WRAPPERS = {
   sudo: ["CDRTUghprtu", "user", "group", "host", "prompt", "chdir", "chroot", "role", "type", "other-user", "close-from", "command-timeout"],
@@ -427,8 +427,23 @@ export const judgeCommand = (command, { roots, shell = "bash", home = os.homedir
     }
   };
 
+  /** The options of a removal say recursive: any key spelling and true value, or a variable of a script that has one. */
+  const recursiveOption = (options, script) => {
+    const key = /["']?\brecursive["']?\s*:(?!\s*(?:false\b|0\b|!1\b|null\b|undefined\b))/;
+    return key.test(options) || (/^\s*[A-Za-z_$][\w$]*\s*$/.test(options) && key.test(script));
+  };
+  /** The script with the names it imports under another one written in full. */
+  const unaliased = (script) => {
+    let out = script;
+    const word = (w) => `(?<![\\w$.])${w.replaceAll("$", "\\$")}`;
+    for (const [, mod, as] of script.matchAll(/\bimport\s+(subprocess|os|shutil)\s+as\s+(\w+)/g)) out = out.replace(new RegExp(`${word(as)}\\.`, "g"), `${mod}.`);
+    for (const [, name, as] of script.matchAll(/\b(rmtree|system|run|call|Popen|check_call|check_output|popen)\s+as\s+(\w+)/g)) out = out.replace(new RegExp(`${word(as)}\\(`, "g"), `${name}(`);
+    for (const [, as] of script.matchAll(/([A-Za-z_$][\w$]*)\s*=\s*require\(["'](?:node:)?child_process["']\)(?![.\w])/g)) out = out.replace(new RegExp(`${word(as)}\\.`, "g"), "child_process.");
+    return out.replace(/require\(["']rimraf["']\)(?:\.sync)?\(/g, "rimraf(");
+  };
+
   const evaluate = (all, body, dialect, state, depth) => {
-    if (depth > 6) return;
+    if (depth > 6 || !all.length) return; // a script's own `run([])` starts nothing
     let words = all;
     // Assignments: A=x, export A=x (bash), $a = 'x' (PowerShell).
     const ps = /^\$(?:env:)?(\w+)(=?)/i.exec(words[0].raw);
@@ -548,7 +563,7 @@ export const judgeCommand = (command, { roots, shell = "bash", home = os.homedir
     }
     if (REMOVERS.has(name)) {
       const cmdFlag = (t) => ["rd", "rmdir", "del", "erase"].includes(name) && /^(?:\/{1,2}[a-z])+$/i.test(t);
-      const recursive = name === "rimraf" || args.some((w) => /^-[rRfivdI]*[rR][rRfivdI]*$|^--recursive$|^-rec?(?:u|ur|urs|urse)?$/i.test(w.text) || PS_RECURSE_VALUE.test(w.raw) || (cmdFlag(w.text) && /\/s/i.test(w.text)));
+      const recursive = name === "rimraf" || args.some((w) => /^-[rRfivdI]*[rR][rRfivdI]*$|^--rec(?:u|ur|urs|ursi|ursiv|ursive)?$|^-rec?(?:u|ur|urs|urse)?$/i.test(w.text) || PS_RECURSE_VALUE.test(w.raw) || (cmdFlag(w.text) && /\/s/i.test(w.text)));
       if (!recursive) return;
       let options = true;
       let targets = 0;
@@ -568,7 +583,8 @@ export const judgeCommand = (command, { roots, shell = "bash", home = os.homedir
       const exec = tests.findIndex((t) => /^-(?:exec|execdir|ok)$/.test(t));
       if (!tests.includes("-delete") && !(exec >= 0 && REMOVERS.has(tests[exec + 1]))) return;
       // A pattern that matches everything, or a negated one, narrows nothing.
-      const filtered = tests.some((t, n) => /^-(?:i?name|i?path|i?regex|empty|newer|[acm]time|[acm]min|size)$/.test(t) && !/^(?:!|-not)$/.test(tests[n - 1]) && !(/^-i?(?:name|path|regex)$/.test(t) && /^(?:\.?\/?)?[.*?]*\*$/.test(tests[n + 1] ?? "")));
+      const named = (p) => PROJECT_CONTENT.has((p ?? "").replace(/^\.\//, "").replace(/(?:\/\*{0,2})+$/, "")); // the folder itself, not a filter
+      const filtered = tests.some((t, n) => /^-(?:i?name|i?path|i?regex|empty|newer|[acm]time|[acm]min|size)$/.test(t) && !/^(?:!|-not)$/.test(tests[n - 1]) && !(/^-i?(?:name|path|regex)$/.test(t) && (/^(?:\.?\/?)?[.*?]*\*$/.test(tests[n + 1] ?? "") || named(tests[n + 1]))));
       const paths = from < 0 ? texts : texts.slice(0, from);
       for (const p of paths.length ? paths.flatMap(expandBraces) : ["."]) {
         // A filtered find inside the project (every __pycache__, every *.tmp) is a normal cleanup.
@@ -634,17 +650,18 @@ export const judgeCommand = (command, { roots, shell = "bash", home = os.homedir
     if (name === "format" && texts.some((t) => /^[a-z]:$/i.test(t))) return void hit();
     if (/^mkfs(?:\.|$)/.test(name) || ["format-volume", "clear-disk", "initialize-disk"].includes(name)) return void hit();
     if (name === "dd" && texts.some((t) => /^of=\/dev\/(?!null|stdout)/.test(t))) return void hit();
-    const script = `${texts.join(" ")}\n${body}`;
-    if (!TEXT_ONLY.has(name) && /\bdrop\s+(?:table|database|schema)\b/i.test(script)) hit();
-    if (/^(?:perl|ruby|php)$/.test(name) && /\brm\s+-\w*r|\b(?:rmtree|remove_tree|rm_rf?)\b/i.test(script) && texts.some((t) => /^-\w*[er]$/.test(t))) unresolved.add(shown); // not read here
+    const source = `${texts.join(" ")}\n${body}`;
+    if (!TEXT_ONLY.has(name) && /\bdrop\s+(?:table|database|schema)\b/i.test(source)) hit();
+    if (/^(?:perl|ruby|php)$/.test(name) && /\brm\s+-\w*r|\b(?:rmtree|remove_tree|rm_rf?)\b/i.test(source) && texts.some((t) => /^-\w*[er]$/.test(t))) unresolved.add(shown); // not read here
     // Inline scripts: node and python are what the agent may always run.
     if (/^(?:node|deno|bun|python[\d.]*|py)$/.test(name)) {
       const code = texts.findIndex((t) => /^-(?:e|c|p|pe|-eval|-print)$/.test(t));
+      const script = unaliased(source);
       const from = { script, cwd: state.cwd, argv: code < 0 ? [] : texts.slice(code + 2).filter((t, n) => n > 0 || t !== "--") };
       runInline(script, from, state, dialect, depth, shown);
-      for (const m of script.matchAll(/\b(rmtree|rmSync|rmdirSync|rm|rmdir)\(/g)) {
+      for (const m of script.matchAll(/\b(rmtree|rmSync|rmdirSync|rm|rmdir|removeSync|emptyDirSync|rimraf(?:Sync)?)\(/g)) {
         const [first, ...more] = callArguments(script, m.index + m[0].length);
-        if (first && (m[1] === "rmtree" || /recursive\s*:\s*true/.test(more.join(",")))) target(inlinePath(first, from));
+        if (first && (/^(?:rmtree|emptyDirSync|rimraf)/.test(m[1]) || (m[1] === "removeSync" && /fs-extra/.test(script)) || recursiveOption(more.join(","), script))) target(inlinePath(first, from));
       }
     }
   };

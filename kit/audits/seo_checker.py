@@ -47,11 +47,12 @@ sys.dont_write_bytecode = True  # importing the shared helper must not leave __p
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 from audit_common import (  # noqa: E402
-    PathFilter, add_exclusion_arguments, is_server_template_suffix, path_filter_from_args, read_markup_source, read_text,
+    PathFilter, add_exclusion_arguments, holds_jsx, is_server_template_suffix, path_filter_from_args, read_markup_source, read_text,
 )
 # JSX-aware tag reading (``onLoad={() => ...}`` does not end the tag) and comment removal.
 from accessibility_checker import (  # noqa: E402
     MARKUP_SUFFIXES, MAX_LISTED, SERVER_ATTRIBUTES, SPREAD, _CONTENT_ATTRIBUTES, _EMPTY_VALUE, _balanced_tag_end,
+    is_never_seen,
     _has_any, _has_text, _opening_tag_attributes, _opening_tag_end, _tag_spans, strip_comments, tag_attributes,
 )
 
@@ -79,7 +80,7 @@ PAGE_WORDS = {
     "page", "index", "home", "about", "contact", "blog", "post", "article", "product",
     "landing", "layout", "document",
 }
-PAGE_SUFFIXES = {".html", ".htm", ".jsx", ".tsx", ".php", ".phtml"}
+PAGE_SUFFIXES = {".html", ".htm", ".jsx", ".tsx", ".js", ".vue", ".svelte", ".astro", ".php", ".phtml"}
 
 # <head> or the Next.js <Head> component; never <header>, <Header> or a custom element (<head-banner>).
 HEAD_ELEMENT = re.compile(r"<head(?![\w-])", re.IGNORECASE)
@@ -220,7 +221,48 @@ class _Frame:
         self.branches, self.branch, self.guards = True, 0, {}
 
 
+_LOCAL_COMPONENT = re.compile(
+    r"\bfunction\s+([A-Z]\w*)\s*(?:<[^<>()]*>\s*)?\(|\bconst\s+([A-Z]\w*)\s*(?::[^=\n]+)?=\s*(?:(?:React\.)?(?:memo|forwardRef)\(\s*)?\(")
+
+
+def _inline_components(source: str) -> str:
+    """The source with the H1 of each component of the file moved to where the file uses it (``return <Empty />``)."""
+    for match in list(_LOCAL_COMPONENT.finditer(source))[::-1]:
+        name = match.group(1) or match.group(2)
+        uses = re.compile(rf"<{name}(?![\w.-])")
+        arguments = _close(source, match.end())
+        body = re.compile(r"\s*(?::\s*[\w.<>\[\]|]+\s*)?(?:=>\s*)?\(?\s*\{?").match(source, arguments)
+        opener = source.find("{", arguments, body.end())
+        if opener == -1 or not uses.search(source):
+            continue
+        end = _balanced_tag_end(source, opener, "}")
+        if end == -1:
+            continue
+        inside = source[opener:end]
+        count = _count_h1(inside)
+        if not count:
+            continue
+        blank = H1_ELEMENT.sub("<xx", inside)
+        source = source[:opener] + blank + source[end:]
+        source = uses.sub("<h1 " * count + "/", source)
+    return source
+
+
+def _close(source: str, start: int) -> int:
+    depth = 1
+    for token in re.compile(r"[()]").finditer(source, start):
+        depth += 1 if token.group() == "(" else -1
+        if not depth:
+            return token.end()
+    return len(source)
+
+
 def h1_shown_together(source: str) -> int:
+    """As _count_h1, with the components that the file defines and uses."""
+    return _count_h1(_inline_components(source))
+
+
+def _count_h1(source: str) -> int:
     """How many H1s of the source one page shows at most. Where the branches cannot be read, all of them count."""
     frames, depth = [_Frame("function", 0)], 0
     callers: List[str] = []  # the word before each open parenthesis
@@ -347,6 +389,8 @@ def find_pages(project_path: Path, path_filter: Optional[PathFilter] = None) -> 
     for path in path_filter.walk(project_path):
         if path.suffix.lower() not in PAGE_SUFFIXES or not is_page_file(path, project_path):
             continue
+        if path.suffix.lower() == ".js" and not holds_jsx(path):
+            continue
         if is_server_template_suffix(path):
             try:
                 if read_markup_source(path) is None:
@@ -371,6 +415,46 @@ def _has_title(content: str) -> bool:
                 tag_attributes(content[name_end:end].lower()), *_CONTENT_ATTRIBUTES, "children", SPREAD, SERVER_ATTRIBUTES):
             return True
     return False
+
+
+_IMAGE_RESPONSE = re.compile(r"\bfrom\s*[\"'](?:next/og|@vercel/og|satori)[\"']")
+
+
+def draws_an_image(content: str) -> bool:
+    """True for ``opengraph-image.tsx``: its JSX becomes a picture (``ImageResponse``), not a page."""
+    return _IMAGE_RESPONSE.search(content) is not None
+
+
+# --- Next.js App Router: the metadata of a site may be in the root layout or in the pages below it ---
+_ROOT_LAYOUT = re.compile(r"layout\.(?:tsx|jsx|js)\Z")
+_HEAD_ISSUES = {"Missing <title> tag", "Missing meta description", "Missing Open Graph tags"}
+_WRITES_TITLE = re.compile(r"\bexport\s+(?:const|let|var|function|async\s+function)\s+(?:metadata|generateMetadata)\b"
+                           r"|\bexport\s*\{[^{}]*\b(?:metadata|generateMetadata)\b[^{}]*\}|<title\b|<(?:\w*Seo|SEO)\b"
+                           r"|\bexport\s*\*\s*from\b")  # what that file exports is not known here
+
+
+def judge_root_layouts(project_path: Path, results: List[dict], path_filter: PathFilter) -> None:
+    """Judge the head of each App Router root layout (one with ``<html>``) with the files of its folder."""
+    sources = None
+    for result in results:
+        path = project_path / result["file"]
+        if not _ROOT_LAYOUT.fullmatch(path.name) or "app" not in Path(result["file"]).parts:
+            continue
+        source = strip_comments(read_text(path))
+        if not re.search(r"<html(?![\w-])", source) or _WRITES_TITLE.search(source):
+            continue
+        if sources is None:
+            sources = {item: strip_comments(read_text(item)) for item in path_filter.walk(project_path)
+                       if item.suffix.lower() in {".tsx", ".jsx", ".ts", ".js", ".mdx", ".md"} and "app" in item.relative_to(project_path).parts}
+        below = {item: text for item, text in sources.items() if path.parent in item.parents and item != path}
+        writers = [item for item, text in below.items() if _WRITES_TITLE.search(text)]
+        pages = [item for item in below if item.stem == "page"]
+        covered = [page for page in pages if any(
+            writer.parent == page.parent or (writer.stem == "layout" and writer.parent in page.parents) for writer in writers)]  # a page's metadata is its own
+        if pages and len(covered) == len(pages):
+            result["issues"] = [issue for issue in result["issues"] if issue not in _HEAD_ISSUES]
+        elif not writers and not _HEAD_ISSUES.intersection(result["issues"]):
+            result["issues"].append("No page metadata: neither this root layout nor a file below it exports metadata or writes a <title>")
 
 
 _LITERAL_NAME = re.compile(r"(?:\{\s*)?([\"'`])([^{}]*)\1(?:\s*\})?|([^{}\"'`]+)")
@@ -421,7 +505,9 @@ def check_content(content: str, head_source: Optional[str] = None, markup: bool 
             issues.append(f"Multiple H1 tags ({h1_count})")
 
     # An empty alt is how a decorative image is marked (WCAG H67), so it is not an issue; a missing alt is.
-    for attributes in _opening_tag_attributes(content, "img|IMG"):
+    for attributes in () if draws_an_image(content) else _opening_tag_attributes(content, "img|IMG"):
+        if is_never_seen(tag_attributes(attributes)):
+            continue  # the pixel of an ad network: ``<noscript><img ... style="display:none"></noscript>``
         # ``alt`` without a value is ``alt=""``; a spread or a PHP block may carry the alt: cannot tell.
         if not {"alt", SPREAD, SERVER_ATTRIBUTES} & tag_attributes(attributes).keys():
             issues.append("Image missing alt attribute")
@@ -474,7 +560,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return EXIT_SKIPPED
 
     print(f"Found {len(pages)} page files to analyze\n")
-    all_issues = [result for result in (check_page(f, project_path) for f in pages) if result["issues"]]
+    results = [check_page(f, project_path) for f in pages]
+    judge_root_layouts(project_path, results, path_filter)
+    all_issues = [result for result in results if result["issues"]]
 
     print("=" * 60)
     print("SEO ANALYSIS RESULTS")

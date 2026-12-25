@@ -40,7 +40,9 @@ available before relying on it:
 4. If not installed and the project is large, propose installing it
    (`pipx install code-review-graph==<version>`, version resolved and recorded as
    [installation](references/installation.md) Step 1 says) and building a local map.
-   Installing packages is the user's call: never install or build without confirmation.
+   Installing packages is the user's call: never install or build without confirmation. Say in the
+   request that the MCP registration changes a configuration: the project's, or for Codex the user's
+   (`~/.codex/config.toml`).
 5. If the user declines, or Python/pip is unavailable, continue without the graph and say so.
 
 For steps 3–4 follow the shared question protocol; as a subagent, return the question to the

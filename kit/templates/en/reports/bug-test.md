@@ -27,12 +27,12 @@ reproduces or the fix breaks the suite, otherwise partial.
 
 ## Checks
 
-| Check | Command or action | Result | Notes |
-| --- | --- | --- | --- |
-| Original reproduction (after the fix) | `[COMMAND OR STEPS]` | PASS / FAIL / SKIPPED ([REASON]) | [PASS = the symptom no longer occurs] |
-| Regression test | `[COMMAND]` | PASS / FAIL / SKIPPED ([REASON]) | [NOTE] |
-| Relevant suite | `[COMMAND]` | PASS / FAIL / SKIPPED ([REASON]) | [N passed, N failed, N skipped] |
-| Lint / type-check | `[COMMAND]` | PASS / FAIL / SKIPPED ([REASON]) | [NOTE] |
+| Check | Command or action | Exit code | Result | Notes |
+| --- | --- | --- | --- | --- |
+| Original reproduction (after the fix) | `[COMMAND OR STEPS]` | [EXIT CODE] | PASS / FAIL / SKIPPED ([REASON]) | [PASS = the symptom no longer occurs] |
+| Regression test | `[COMMAND]` | [EXIT CODE] | PASS / FAIL / SKIPPED ([REASON]) | [NOTE] |
+| Relevant suite | `[COMMAND]` | [EXIT CODE] | PASS / FAIL / SKIPPED ([REASON]) | [N passed, N failed, N skipped] |
+| Lint / type-check | `[COMMAND]` | [EXIT CODE] | PASS / FAIL / SKIPPED ([REASON]) | [NOTE] |
 
 ## Output excerpts
 

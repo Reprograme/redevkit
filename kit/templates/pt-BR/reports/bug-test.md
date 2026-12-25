@@ -27,12 +27,12 @@ reproduz ou a correção quebra a suíte; senão, partial.
 
 ## Verificações
 
-| Verificação | Comando ou ação | Resultado | Observações |
-| --- | --- | --- | --- |
-| Reprodução original (após a correção) | `[COMANDO OU PASSOS]` | PASS / FAIL / SKIPPED ([MOTIVO]) | [PASS = o sintoma não ocorre mais] |
-| Teste de regressão | `[COMANDO]` | PASS / FAIL / SKIPPED ([MOTIVO]) | [OBSERVAÇÃO] |
-| Suíte relevante | `[COMANDO]` | PASS / FAIL / SKIPPED ([MOTIVO]) | [N aprovados, N falharam, N pulados] |
-| Lint / checagem de tipos | `[COMANDO]` | PASS / FAIL / SKIPPED ([MOTIVO]) | [OBSERVAÇÃO] |
+| Verificação | Comando ou ação | Código de saída | Resultado | Observações |
+| --- | --- | --- | --- | --- |
+| Reprodução original (após a correção) | `[COMANDO OU PASSOS]` | [CÓDIGO DE SAÍDA] | PASS / FAIL / SKIPPED ([MOTIVO]) | [PASS = o sintoma não ocorre mais] |
+| Teste de regressão | `[COMANDO]` | [CÓDIGO DE SAÍDA] | PASS / FAIL / SKIPPED ([MOTIVO]) | [OBSERVAÇÃO] |
+| Suíte relevante | `[COMANDO]` | [CÓDIGO DE SAÍDA] | PASS / FAIL / SKIPPED ([MOTIVO]) | [N aprovados, N falharam, N pulados] |
+| Lint / checagem de tipos | `[COMANDO]` | [CÓDIGO DE SAÍDA] | PASS / FAIL / SKIPPED ([MOTIVO]) | [OBSERVAÇÃO] |
 
 ## Trechos de saída
 

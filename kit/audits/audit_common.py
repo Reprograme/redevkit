@@ -118,6 +118,61 @@ GIT_REPOSITORY_VARIABLES = frozenset({
 USER_IGNORE_FILE = ".redevkit/audit-ignore"
 SERVER_TEMPLATE_SUFFIXES = frozenset({".php", ".phtml"})
 SERVER_CODE_MARKER = "{...}"
+_TEST_FILE = re.compile(r"\.(?:test|spec|cy|e2e)\.[cm]?[jt]sx?\Z|_test\.dart\Z", re.IGNORECASE)
+_TEST_DIRS = frozenset({"__tests__", "__mocks__", "cypress"})
+_JSX = re.compile(r"(?:\breturn\b|=>|&&|\|\||\?\?|[(:]|(?<!\()\?)\s*\(?\s*<(?:>|[A-Za-z][\w.]*(?:\s+[\w-]+\s*=|\s*/?>))")
+# JSX always closes a tag somewhere in the file.
+_JSX_CLOSE = re.compile(r"</(?:[A-Za-z]|>)|/>")
+# How a comment, a string and a regular expression of JavaScript start, and what each goes on with.
+_JS_TEXT = re.compile(r"//[^\n]*|/\*|['\"`]|(?<=[=(,:!&|?;\[])\s?/(?![/*])")
+_JS_REST = {
+    "'": re.compile(r"(?:[^'\\\n]|\\.)*", re.DOTALL), '"': re.compile(r"(?:[^\"\\\n]|\\.)*", re.DOTALL),
+    "`": re.compile(r"(?:[^`\\]|\\.)*", re.DOTALL), "/": re.compile(r"(?:[^/\\\[\n]|\\.|\[(?:[^\]\\\n]|\\.)*(?:\]|(?=\n|\Z)))*", re.DOTALL),
+}
+
+
+def _without_js_text(text: str) -> str:
+    """``text`` without its comments, strings and regular expressions: "at new Promise (<anonymous>)" and /[&<>]/ are no JSX."""
+    kept: List[str] = []
+    position, written = 0, 0
+    unclosed = dict.fromkeys(_JS_REST, 0)  # up to here a quote of this kind closes nowhere: each text is read once
+    while True:
+        match = _JS_TEXT.search(text, position)
+        if match is None:
+            return "".join(kept) + text[written:]
+        kind, end = match.group().strip(), match.end()
+        if kind == "/*":
+            close = text.find("*/", end)
+            end = len(text) if close == -1 else close + 2
+        elif kind in _JS_REST:
+            position = end
+            if end <= unclosed[kind]:
+                continue
+            end = _JS_REST[kind].match(text, end).end()  # type: ignore[union-attr]
+            if text[end:end + 1] != kind:
+                unclosed[kind] = end  # the apostrophe of a text (Don't)
+                continue
+            end += 1
+        kept += [text[written:match.start()], '""']
+        position = written = end
+
+
+def is_test_file(path: Path) -> bool:
+    """A test renders fragments (``render(<button />)``) that no user sees. ``path`` is relative to the project:
+    a folder above it may be called ``cypress``."""
+    return _TEST_FILE.search(path.name) is not None or not _TEST_DIRS.isdisjoint(path.parts)
+
+
+def holds_jsx(path: Path) -> bool:
+    """A ``.js`` file with JSX (``app/layout.js`` of create-next-app without TypeScript)."""
+    try:
+        text = read_text(path)
+        if _JSX.search(text) is None or _JSX_CLOSE.search(text) is None:
+            return False
+        code = _without_js_text(text)
+        return _JSX.search(code) is not None and _JSX_CLOSE.search(code) is not None
+    except OSError:
+        return False
 
 
 # --------------------------------------------------------------------------
@@ -352,12 +407,63 @@ class PathFilter:
         self.user_patterns = [rule.pattern for rule in self._user_rules]
         self.gitignore = gitignore
         self._gitignore_rules: Dict[str, List[Rule]] = {}
+        self._outer_rules = self._repository_rules() if gitignore else []
         self._dir_cache: Dict[str, bool] = {}
         self._opened_cache: Dict[str, bool] = {"": False}
         self._tracked: Optional[Tuple[Set[str], Set[str]]] = None
         self.tracked_unknown = False  # a repository whose tracked files git did not list
 
     # -- rules ----------------------------------------------------------
+    def _repository_rules(self) -> List[Tuple[str, List[Rule]]]:
+        """(path of the project below it, rules) of each folder between the top of the repository and a
+        project kept in a subfolder. Empty when those rules ignore the project itself: git tracks none of
+        it then, and they would hide every file."""
+        if (self.root / ".git").exists():
+            return []
+        top = next((folder for folder in self.root.parents if (folder / ".git").exists()), None)
+        if top is None:
+            return []
+        layers = []
+        for folder in reversed([parent for parent in self.root.parents if parent == top or top in parent.parents]):
+            lines = _read_lines(folder / ".git" / "info" / "exclude") if folder == top else []
+            rules = compile_patterns(lines + _read_lines(folder / ".gitignore"))
+            if rules:
+                layers.append((self.root.relative_to(folder).as_posix(), rules))
+        for depth in range(1, len(self.root.relative_to(top).parts) + 1):
+            part = top.joinpath(*self.root.relative_to(top).parts[:depth])
+            ignored = False
+            for inner, rules in layers:
+                folder = self.root.parents[len(inner.split("/")) - 1]
+                if folder in part.parents:
+                    for rule in rules:
+                        if rule.matches(part.relative_to(folder).as_posix(), True):
+                            ignored = not rule.negate
+            if ignored:
+                return []
+        return [] if layers and self._hide_everything(layers) else layers
+
+    def _hide_everything(self, layers: List[Tuple[str, List[Rule]]]) -> bool:
+        """True when the rules above the project match all of its files (``app/*``, ``*.*``), as if it were ignored."""
+        def ignored(path: str, is_dir: bool) -> bool:
+            result = False
+            for inner, rules in layers:
+                for rule in rules:
+                    if rule.matches(f"{inner}/{path}", is_dir):
+                        result = not rule.negate
+            return result
+
+        seen = 0
+        for folder, folders, files in os.walk(self.root):
+            base = Path(folder).relative_to(self.root).as_posix()
+            prefix = "" if base == "." else f"{base}/"
+            folders[:] = [name for name in folders if name not in (".git", "node_modules") and not ignored(prefix + name, True)]
+            if any(not ignored(prefix + name, False) for name in files):
+                return False
+            seen += 1
+            if seen > 2000:
+                return False
+        return True
+
     def _rules_for_base(self, base: str) -> List[Rule]:
         """Rules of the .gitignore in directory ``base`` (relative, '' = root)."""
         if not self.gitignore:
@@ -390,12 +496,9 @@ class PathFilter:
         if gitignore:
             name = rel.rpartition("/")[2].lower()
             parts = rel.split("/")
-            for depth in range(len(parts)):
-                base = "/".join(parts[:depth])
-                rules = self._rules_for_base(base)
-                if not rules:
-                    continue
-                sub = "/".join(parts[depth:])
+            layers = [(f"{inner}/{rel}", rules) for inner, rules in self._outer_rules]
+            layers += [("/".join(parts[depth:]), self._rules_for_base("/".join(parts[:depth]))) for depth in range(len(parts))]
+            for sub, rules in layers:
                 for rule in rules:
                     if not rule.matches(sub, is_dir):
                         continue
@@ -647,6 +750,9 @@ def has_markup(text: str) -> bool:
     return _MARKUP_TAG.search(text) is not None
 
 
+_ASTRO_CODE = re.compile(r"\A\ufeff?\s*---[ \t]*\n.*?\n---[ \t]*(?=\n|\Z)", re.DOTALL)
+
+
 def read_markup_source(path: Path | str) -> Optional[str]:
     """Source of a page-like file, with server code masked.
 
@@ -655,7 +761,8 @@ def read_markup_source(path: Path | str) -> Optional[str]:
     """
     text = read_text(path)
     if not is_server_template_suffix(path):
-        return text
+        # The code block that opens an Astro file is no markup.
+        return _ASTRO_CODE.sub(lambda code: re.sub(r"[^\n]", " ", code.group()), text) if Path(path).suffix.lower() == ".astro" else text
     masked = mask_server_code(text)
     return masked if has_markup(masked) else None
 
@@ -678,7 +785,9 @@ DEPENDENCY_ECOSYSTEMS: Tuple[Ecosystem, ...] = (
     Ecosystem("node", "JavaScript", ("package.json",),
               ("package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock", "bun.lockb")),
     Ecosystem("python", "Python", ("pyproject.toml", "setup.py", "setup.cfg", "requirements.in"),
-              ("poetry.lock", "uv.lock", "pdm.lock", "pylock.toml", "Pipfile.lock", "requirements.txt")),
+              ("poetry.lock", "uv.lock", "pdm.lock", "pylock.toml", "Pipfile.lock", "requirements.txt",
+               "requirements.lock", "requirements-lock.txt", "requirements/base.txt", "requirements/main.txt",
+               "requirements/prod.txt", "requirements/production.txt")),
     Ecosystem("pipenv", "Python/Pipenv", ("Pipfile",), ("Pipfile.lock",)),
     Ecosystem("php", "PHP", ("composer.json",), ("composer.lock",)),
     Ecosystem("ruby", "Ruby", ("Gemfile",), ("Gemfile.lock",)),
@@ -842,8 +951,53 @@ def declares_dependencies(manifest: Path | str) -> bool:
         return True
 
 
+def _workspace_root(folder: Path) -> Path:
+    """The npm, Yarn or pnpm workspace that holds ``folder``, inside the same repository; else ``folder``."""
+    for inner, parent in zip((folder, *folder.parents), folder.parents):
+        if (inner / ".git").exists():
+            break
+        try:
+            package = json.loads(read_text(parent / "package.json"))
+        except (OSError, ValueError):
+            package = None
+        workspaces = package.get("workspaces") if isinstance(package, dict) else None
+        patterns = workspaces.get("packages") if isinstance(workspaces, dict) else workspaces
+        if _is_member(folder.relative_to(parent).as_posix(), patterns) or _is_member(folder.relative_to(parent).as_posix(), _pnpm_packages(parent)):
+            return parent
+    return folder
+
+
+def _pnpm_packages(folder: Path) -> Optional[List[str]]:
+    """The ``packages`` of ``pnpm-workspace.yaml``; every folder when it lists none, None without the file."""
+    try:
+        text = read_text(folder / "pnpm-workspace.yaml")
+    except (OSError, ValueError):
+        return None
+    block = re.search(r"^packages:[ \t]*(?:\[([^\]]*)\]|(?:#[^\n]*)?\n((?:[ \t]*(?:-[^\n]*|#[^\n]*)?(?:\n|\Z))*))", text, re.MULTILINE)
+    if block is None:
+        return ["**"]
+    if block.group(1) is not None:
+        items = block.group(1).split(",")
+    else:
+        items = [re.sub(r"\s#.*", "", line.strip()[1:]) for line in block.group(2).split("\n") if line.strip().startswith("-")]
+    return [item.strip().strip("\"'") for item in items if item.strip()]
+
+
+def _is_member(path: str, patterns: object) -> bool:
+    """True when the workspace patterns take the folder ``path`` (relative to the workspace) and none leaves it out."""
+    if not isinstance(patterns, list):
+        return False
+    globs = [pattern for pattern in patterns if isinstance(pattern, str)]
+    def matches(items: List[str]) -> bool:
+        return any(rule.matches(path, True) for rule in compile_patterns("/" + re.sub(r"^(?:\./|/)", "", item) for item in items))
+    return matches([item for item in globs if not item.startswith("!")]) and not matches([item[1:] for item in globs if item.startswith("!")])
+
+
 def lock_files(folder: Path, root: Path, names: Sequence[str]) -> List[str]:
-    """Names of the lock files in ``folder``, else in the nearest parent inside ``root`` (workspaces)."""
+    """Names of the lock files in ``folder``, else in the nearest parent inside ``root`` (workspaces) or, for
+    a project that is a package of a JavaScript workspace, inside that workspace."""
+    if "package-lock.json" in names:
+        root = _workspace_root(root)
     while True:
         locks = [name for name in names if (folder / name).exists()]
         if locks or folder == root or root not in folder.parents:

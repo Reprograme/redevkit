@@ -113,17 +113,19 @@ sys.dont_write_bytecode = True  # importing the shared helper must not leave __p
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 from audit_common import (  # noqa: E402
-    PathFilter, add_exclusion_arguments, path_filter_from_args, read_markup_source, read_text,
+    PathFilter, add_exclusion_arguments, holds_jsx, is_test_file, path_filter_from_args, read_markup_source, read_text,
 )
 # JSX-aware tag reading (``onClick={() => go()}`` does not end the tag) and comment removal.
 from accessibility_checker import (  # noqa: E402
     MARKUP_SUFFIXES, MAX_LISTED, SERVER_ATTRIBUTES, SPREAD, _has_any, _opening_tag_attributes, _word, field_needs_label,
+    is_never_seen,
     strip_comments, tag_attributes,
 )
 
 
 EXIT_PASS, EXIT_FAIL, EXIT_USAGE, EXIT_SKIPPED = 0, 1, 2, 3
-EXTENSIONS = {'.tsx', '.jsx', '.html', '.vue', '.svelte', '.css', '.php', '.phtml'}
+EXTENSIONS = {'.tsx', '.jsx', '.js', '.html', '.htm', '.vue', '.svelte', '.astro', '.css', '.scss', '.sass', '.less', '.php', '.phtml'}
+THEME_FILE = re.compile(r'tailwind\.config\.[cm]?[jt]s\Z')
 COMPONENT_EXTENSIONS = {'.tsx', '.jsx', '.vue', '.svelte'}
 # Banned purple family, as Tailwind classes; the other notations are read by _purple_colors.
 _PURPLE_CLASS = re.compile(
@@ -168,6 +170,8 @@ _BEFORE_COLOR = re.compile(
     r"|theme-color[\"']\s+content\s*=\s*[\"'])\Z")
 _URL = re.compile(r"\burl\(\s*[\"']?(?!data:)[^()\"'\s]{0,2000}[\"']?\s*\)", re.IGNORECASE)
 _COLOR_FUNCTION = re.compile(r"(?<![\w-])(rgb|hsl|oklch|oklab)a?\(([^()]{5,80})\)", re.IGNORECASE)
+# ``--primary: 262.1 83.3% 57.8%``, read as ``hsl(var(--primary))`` (shadcn/ui on Tailwind 3); a chart series is not an accent.
+_HSL_CHANNELS = re.compile(r"(?<![\w-])--(?!chart)[\w-]+\s*:\s*([\d.]+(?:deg)?\s+[\d.]+%\s+[\d.]+%)\s*(?=[;}])")
 _COLOR_NUMBER = re.compile(r"([-+]?(?:\d+\.?\d*|\.\d+))(%|deg|turn|rad)?")
 _ANCHOR = re.compile(r"\bhref\s*=\s*\{?\s*[\"'`]#[^\"'`\s]*")
 FAINT = 0.2  # alpha below which a color is a tint
@@ -274,12 +278,25 @@ def _purple_colors(content: str) -> tuple[list[str], list[str]]:
         color = _color_function(match.group(1).lower(), match.group(2))
         if color and _is_purple(*color[0]):
             found.append((match.start(), match.group(), color[1] < FAINT))
+    for match in _HSL_CHANNELS.finditer(content):
+        color = _color_function("hsl", match.group(1))
+        if color and _is_purple(*color[0]):
+            found.append((match.start(1), match.group(1), False))
     for pattern in (_COLOR_DECLARATION, _COLOR_STRING):
         for value in pattern.finditer(content):
             found += [(value.start(1) + name.start(), name.group(), _PALE_PURPLE.fullmatch(name.group()) is not None)
                       for name in _PURPLE_NAME.finditer(value.group(1))]
     found.sort()
     return [text for _, text, pale in found if not pale], [text for _, text, pale in found if pale]
+
+
+def _declared(line: str) -> Iterator[tuple[int, bool]]:
+    """(position, whether it is purple) of each hex color and each ``rgb()``, ``hsl()``, ``oklch()`` or ``oklab()`` of the line."""
+    for match in _HEX_COLOR.finditer(line):
+        yield match.start(), _is_purple_hex(match.group(1))
+    for match in _COLOR_FUNCTION.finditer(line):
+        color = _color_function(match.group(1).lower(), match.group(2))
+        yield match.start(), color is not None and _is_purple(*color[0])
 
 
 def design_allows_purple(folder: Path) -> bool:
@@ -295,8 +312,7 @@ def design_allows_purple(folder: Path) -> bool:
                 text = re.sub(r"<!--.*?-->", "", read_text(design), flags=re.DOTALL)
             except OSError:
                 return False
-            return any(_is_purple_hex(color.group(1)) and not _NEGATION.search(line[:color.start()])
-                       for line in _design_lines(text) for color in _HEX_COLOR.finditer(line))
+            return any(purple and not _NEGATION.search(line[:start]) for line in _design_lines(text) for start, purple in _declared(line))
         if (parent / ".git").exists() or (parent / ".redevkit").exists():
             return False
     return False
@@ -326,6 +342,9 @@ _LOTTIE_FALLBACK = (_line_pattern('prefers-reduced-motion', 'lottie'), _line_pat
 _CANVAS_PARTICLES = (_line_pattern('canvas', 'loop'), _line_pattern('requestAnimationFrame', 'draw'))
 _SCROLL_PROGRESS = _line_pattern('scroll', 'progress')
 _GSAP_EFFECT_CLEANUP = _line_pattern('useEffect', 'return', 'gsap')
+
+
+_GSAP_SETUP = re.compile(r'(?:^|;)[ \t]*import\b(?:(?!\bimport\b)[^;\'"])*[\'"][^\'"\n]*[\'"]|\bgsap\s*\.\s*(?:registerPlugin|config|defaults)\([^()]*\)', re.MULTILINE)
 
 
 def _any(patterns: Sequence["re.Pattern[str]"], content: str) -> bool:
@@ -396,9 +415,15 @@ def needs_form_labels(source: str) -> bool:
     return _WHOLE_PAGE.search(source) is not None or not all(_has_any(attributes, 'id') for attributes in fields)
 
 
+_IMAGE_RESPONSE = re.compile(r'\bfrom\s*["\'](?:next/og|@vercel/og|satori)["\']')
+
+
 def has_img_without_alt(source: str) -> bool:
     """True when a native <img> has no alt attribute; ``{...props}`` or a PHP block may carry one: cannot tell."""
-    return any(not {'alt', SPREAD, SERVER_ATTRIBUTES} & tag_attributes(text).keys() for text in _opening_tag_attributes(source, 'img'))
+    if _IMAGE_RESPONSE.search(source):
+        return False  # opengraph-image.tsx: its JSX becomes a picture
+    return any(not {'alt', SPREAD, SERVER_ATTRIBUTES} & tag_attributes(text).keys() and not is_never_seen(tag_attributes(text))
+               for text in _opening_tag_attributes(source, 'img'))
 
 
 # The first font of a font-family declaration, quoted or not: the value ends at ``;``, at the ``}`` of a block
@@ -414,6 +439,19 @@ _NOT_A_FONT_CHOICE = frozenset({
     'math', 'emoji', 'fangsong', 'system-ui', '-apple-system', 'blinkmacsystemfont', 'arial', 'georgia',
     'times new roman', 'courier new', 'verdana', 'helvetica', 'tahoma',
 })
+
+
+# ``@font-face`` that only adjusts a system font (``src: local(...)``, no ``url()``): the fallback of the swap, not a family.
+_FONT_FACE = re.compile(r'@font-face\s*\{([^{}]*)\}', re.IGNORECASE)
+
+
+def _fallback_faces(content):
+    """Names of the metric-adjusted fallbacks a file declares (``next/font`` style)."""
+    names = set()
+    for body in _FONT_FACE.findall(content):
+        if re.search(r'\blocal\(', body, re.IGNORECASE) and not re.search(r'\burl\(', body, re.IGNORECASE):
+            names.update(''.join(groups).strip().lower() for groups in _FIRST_FONT.findall(body))
+    return names
 
 
 # Material Icons and Symbols, Font Awesome, bootstrap-icons: they draw icons, not text.
@@ -447,6 +485,22 @@ def _block_end(text: str, start: int, pair: str = '{}') -> int:
         if depth == 0:
             return match.end()
     return len(text)
+
+
+_NAMED_HANDLER = re.compile(
+    r'\baddEventListener\(\s*["\']scroll["\']\s*,\s*([A-Za-z_$][\w$]*)\s*[,)]|\bonScroll\s*=\s*\{\s*([A-Za-z_$][\w$]*)\s*\}|\.onscroll\s*=\s*([A-Za-z_$][\w$]*)\s*[;\n]')
+
+
+def named_scroll_handlers(source: str) -> list[str]:
+    """The code of the scroll handlers that the file passes by name and defines (``const onMove = () => {``, ``function onMove() {``)."""
+    handlers = []
+    for name in {''.join(groups) for groups in _NAMED_HANDLER.findall(source)}:
+        definition = re.compile(rf'\b(?:function\s+{re.escape(name)}\s*\(|(?:const|let|var)\s+{re.escape(name)}\s*(?::[^=\n]+)?=(?!=))')
+        for match in definition.finditer(source):
+            brace = re.compile(r'(?:=>|[^\n;{}=]|=(?!>)){0,200}\{').match(source, match.end())
+            if brace:
+                handlers.append(source[brace.start():_block_end(source, brace.end())])
+    return handlers
 
 
 def scroll_handlers(source: str) -> list[str]:
@@ -694,7 +748,7 @@ class UXAuditor:
             first_font = re.sub(r'\s*!\s*important$', '', ''.join(names).strip().lower())
             if first_font not in _NOT_A_FONT_CHOICE and not first_font.startswith(('ui-', 'var(', '$', '{', '#{', '@')):
                 font_families.add(first_font)
-        font_families = {family for family in font_families if family and not _ICON_FONT.match(family)}
+        font_families = {family for family in font_families - _fallback_faces(content) if family and not _ICON_FONT.match(family)}
 
         if len(font_families) > 3:
             self.issues.append(f"[Typography] {filename}: {len(font_families)} font families detected. Limit to 2-3 for cohesion.")
@@ -929,15 +983,7 @@ class UXAuditor:
         # 4.1 PURPLE BAN - the default of the frontend-design skill: no purple as primary or accent color, unless
         # DESIGN.md (where the brand is recorded) asks for it. The role of a color cannot be read in the source, so any
         # strong purple counts. A pale tint is neither: it never blocks.
-        strong, pale = _purple_colors(source)
-        if strong and not self.purple_allowed:
-            self.issues.append(
-                f"[Color] {filename}: PURPLE DETECTED ('{strong[0]}'). Off by default as a primary or accent color: use another"
-                " accent or, when the brand is purple or the use is intended (a chart series), record its hex color in DESIGN.md.")
-        elif strong:
-            self.warnings.append(f"[Color] {filename}: Purple ('{strong[0]}'), which DESIGN.md allows. Keep to its tokens.")
-        elif pale:
-            self.warnings.append(f"[Color] {filename}: Pale purple tint ('{pale[0]}'). Keep purple out of the primary and accent colors unless DESIGN.md asks for it.")
+        self._check_purple(filename, source)
 
         # 4.2 60-30-10 Rule check
         # Count color usage to estimate ratio
@@ -1036,7 +1082,7 @@ class UXAuditor:
         # 5.6 Scroll Animation Performance
         # Only what the handler does counts: a class such as ``left-0`` next to it, or a state object with a
         # ``top`` key, writes no layout property.
-        if any(_LAYOUT_WRITE.search(handler) for handler in scroll_handlers(source)):
+        if any(_LAYOUT_WRITE.search(handler) for handler in scroll_handlers(source) + named_scroll_handlers(source)):
             self.issues.append(f"[Animation] {filename}: Scroll handler animating layout properties. Use transform/opacity for 60fps.")
 
         # --- 6. MOTION GRAPHICS ---
@@ -1049,7 +1095,8 @@ class UXAuditor:
                 self.warnings.append(f"[Motion] {filename}: Lottie animation without reduced-motion fallback. Add pause/stop for accessibility.")
 
         # 6.2 GSAP Memory Leak Risks
-        has_gsap = bool(re.search(r'\b(?:gsap|ScrollTrigger)\b', source))  # not useScrollTrigger, a hook of Material UI
+        # not useScrollTrigger, a hook of Material UI, nor an import and a registerPlugin(), which animate nothing
+        has_gsap = bool(re.search(r'\b(?:gsap|ScrollTrigger)\b', _GSAP_SETUP.sub('', source)))
         # Only a component unmounts: a page that loads GSAP from a <script> has nothing to clean up.
         if has_gsap and os.path.splitext(filepath)[1].lower() in COMPONENT_EXTENSIONS:
             # The useGSAP() hook of @gsap/react reverts what it created when the component unmounts.
@@ -1108,11 +1155,30 @@ class UXAuditor:
         if has_img_without_alt(source):
             self.issues.append(f"[Accessibility] {filename}: Missing img alt text")
 
+    def _check_purple(self, filename: str, source: str) -> None:
+        strong, pale = _purple_colors(source)
+        if strong and not self.purple_allowed:
+            self.issues.append(
+                f"[Color] {filename}: PURPLE DETECTED ('{strong[0]}'). Off by default as a primary or accent color: use another"
+                " accent or, when the brand is purple or the use is intended (a chart series), record its hex color in DESIGN.md.")
+        elif strong:
+            self.warnings.append(f"[Color] {filename}: Purple ('{strong[0]}'), which DESIGN.md allows. Keep to its tokens.")
+        elif pale:
+            self.warnings.append(f"[Color] {filename}: Pale purple tint ('{pale[0]}'). Keep purple out of the primary and accent colors unless DESIGN.md asks for it.")
+
+    def audit_colors(self, filepath: str) -> None:
+        """The colors of a Tailwind 3 theme (``primary: '#7c3aed'``): ``bg-primary`` does not say that it is purple."""
+        self.files_checked += 1
+        self._check_purple(Path(os.path.relpath(filepath, self.root)).as_posix(), strip_comments(read_text(Path(filepath))))
+
     def audit_directory(self, directory: str, path_filter: Optional[PathFilter] = None) -> None:
         if path_filter is None:
             path_filter = PathFilter(directory, extra_dirs=SKIP_DIRS)
         for path in path_filter.walk(Path(directory).resolve()):
-            if path.suffix.lower() in EXTENSIONS:
+            if THEME_FILE.search(path.name):
+                self.audit_colors(str(path))
+            elif path.suffix.lower() in EXTENSIONS and not is_test_file(path.relative_to(Path(directory).resolve())) and (
+                    path.suffix.lower() != '.js' or holds_jsx(path)):
                 self.audit_file(str(path))
 
     def get_report(self):

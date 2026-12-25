@@ -73,7 +73,18 @@ whose values are URL match patterns (`"https://*.example.com/*"`). Ask for the f
    alone leaves `chrome` undefined and `npm run build` fails
 4. Add Tailwind v4: `npm install tailwindcss @tailwindcss/vite`, add `tailwindcss()` to `plugins` in
    `vite.config.ts`, and start the CSS of each page with `@import "tailwindcss";`
-5. Create `manifest.config.ts` with `defineManifest`, wire `crx({ manifest })` in `vite.config.ts`
+5. Create `manifest.config.ts` with `defineManifest`, wire `crx({ manifest })` in `vite.config.ts`:
+
+   ```ts
+   // manifest.config.ts: <string> lets TypeScript 7 accept the file paths
+   export default defineManifest<string>({ /* manifest_version, name, version, ... */ })
+   ```
+
+   ```ts
+   // vite.config.ts: the .ts extension is required (tsconfig.node.json resolves as nodenext)
+   import manifest from './manifest.config.ts'
+   ```
+
 6. `npm run dev` (HMR for popup/options/content)
 7. Load in Chrome: `chrome://extensions` → Load unpacked → select `dist/`
 

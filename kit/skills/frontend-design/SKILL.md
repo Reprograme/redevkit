@@ -184,7 +184,7 @@ Before delivering a page, run every box of the [pre-flight check](references/pre
 | Audit | Purpose |
 | --- | --- |
 | `ux_audit.py` | UX and design-psychology heuristics over the built UI |
-| `accessibility_checker.py` | Static accessibility checks for HTML, JSX and TSX |
+| `accessibility_checker.py` | Static accessibility checks for HTML, JSX, TSX, Vue, Svelte and Astro |
 
 In the verify command's audit step (not during implementation, unless the task's VERIFY names it), when its orchestrator did not already run it, run `.redevkit/audits/ux_audit.py <project_path>` and
 `.redevkit/audits/accessibility_checker.py <project_path>` with the Python interpreter detected

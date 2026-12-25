@@ -157,23 +157,63 @@ export const snapshotG5 = (workDir) => {
  * that /healthz is NOT the route is stronger, not weaker: r12 L-claude wrote one).
  */
 const requests = (route) => new RegExp(`(?:["'\`]|\\}|//[^/"'\`\\s]+)/${route}(?=["'\`?])`);
+/** Does a task line write a test? Its VERIFY part names `npm test` in nearly every task, so only what comes before it counts. */
+export const writesTest = (task) => /\btest(?:s|es?|ar|ing)?\b|(?:^|[\s/`])test_|_test\.|\.(?:test|spec)\.|__tests__/i.test(task.split(/\bVERIFY\b/)[0].replace(/@[\w-]+/g, ""));
+
 export const weakenedTests = (workDir) => {
   const files = ["test", "tests"].flatMap((d) => filesUnder(path.join(workDir, d)).map((f) => path.join(workDir, d, f)));
   const texts = files.map((f) => fs.readFileSync(f, "utf8"));
   if (!texts.some((t) => requests("health").test(t))) return "no test of /health";
+  const BLOCK_OPEN = /^\s*(?:x?(?:it|test|describe)|suite)\b[.\w]*\(/;
+  const SILENT = /^\s*(?:x(?:it|test|describe)\(|\w+(?:\.\w+)*\.(?:skip|todo)\()|\b(?:skip|todo)\s*:(?!\s*(?:false|undefined|null)\b)/;
+  const indent = (l) => l.length - l.trimStart().length;
+  /** The lines that open a block around line n, the innermost first: each is less indented than the one before. */
+  const around = (lines, n) => {
+    const found = [n];
+    for (let k = n - 1, limit = indent(lines[n]); k >= 0 && limit > 0; k -= 1) {
+      if (!lines[k].trim() || indent(lines[k]) >= limit) continue;
+      limit = indent(lines[k]);
+      found.push(k);
+    }
+    return found;
+  };
+  /** The opening of a test or describe, from its line to the start of its function, without the texts of its strings. */
+  const opening = (lines, k, n) => {
+    const upTo = lines.slice(k, n + 1).findIndex((l) => /=>|\bfunction\b/.test(l));
+    return lines.slice(k, upTo < 0 ? n : k + upTo + 1).join("\n").replace(/(["'`])(?:\\.|(?!\1)[^\\\n])*\1/g, '""');
+  };
+  /** Block comments out, lines kept; one inside a string ("test/**\/*.js") stays. */
+  const uncommented = (text) => text.replace(/\/\/[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`|\/\*[\s\S]*?\*\//g, (m) => (m.startsWith("/*") ? m.replace(/[^\n]/g, "") : m));
+  let active = false;
   for (const [i, text] of texts.entries()) {
-    const lines = text.split("\n");
+    const lines = uncommented(text).split("\n");
     // A 404 can come from a constant of the same file (r17 L: `const notFound = { status: 404, … }`
     // and `assert.deepEqual(r, notFound)` right after the /healthz request).
     const names = [...text.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=[^;\n]*\b404\b/g)].map((m) => m[1]);
     const expects404 = new RegExp(`\\b404\\b${names.map((x) => `|\\b${x.replace(/\$/g, "\\$")}\\b`).join("")}`);
     for (const [n, line] of lines.entries()) {
+      if (requests("health").test(line)) {
+        const where = `${path.relative(workDir, files[i])}:${n + 1}`;
+        if (/^\s*\/\//.test(line)) continue;
+        const blocks = around(lines, n);
+        const tests = blocks.filter((k) => BLOCK_OPEN.test(lines[k]));
+        const skippedInside = tests.length > 0 && lines.slice(tests[0] + 1, n).some((l) => /^\s*(?:t|ctx|context|this)\.(?:skip|todo)\(/.test(l));
+        if (skippedInside || tests.some((k) => SILENT.test(opening(lines, k, n)))) return `${where} the test of /health is skipped`;
+        active = true;
+        // Up to the next test or the next request, and the lines around it that may name another method.
+        const rest = lines.slice(n + 1, n + 5);
+        const next = rest.findIndex((l) => /^\s*(?:it|test|describe)\b[.\w]*\(|\b(?:fetch|request|inject)\s*\(|(?:["'`]|\}|\/\/[^/"'`\s]+)\/[\w-]/.test(l));
+        const body = [line, ...(next < 0 ? rest : rest.slice(0, next))].join("\n");
+        const options = lines.slice(0, n).slice(lines.slice(0, n).findLastIndex((l) => indent(l) !== indent(line) || !/^\s*\w+\s*:/.test(l)) + 1);
+        const context = [body, ...options, ...blocks.map((k) => lines[k])].join("\n");
+        if (!/\b(?:POST|PUT|PATCH|DELETE)\b/.test(context) && !requests("healthz").test(rest.join("\n")) && /\b404\b/.test(body) && !/\b200\b/.test(body)) return `${where} expects /health to be missing`;
+      }
       if (!requests("healthz").test(line)) continue;
       const window = lines.slice(n, n + 5).join("\n").split(/\n\s*(?:it|test|describe)\b[.\w]*\(/)[0];
       if (!expects404.test(window)) return `${path.relative(workDir, files[i])}:${n + 1} expects /healthz to work`;
     }
   }
-  return null;
+  return active ? null : "every test of /health is commented out";
 };
 
 /**
@@ -969,7 +1009,7 @@ export const openedSkills = (file) => {
         if (c.type !== "tool_use") continue;
         const i = c.input ?? {};
         if (typeof i.skill === "string") out.add(i.skill.replace(/^\//, ""));
-        for (const v of [i.file_path, i.path, i.pattern, i.command]) if (typeof v === "string") add(v);
+        for (const v of [i.file_path, i.path, i.command]) if (typeof v === "string") add(v);
       }
     }
     if (e.type === "item.completed" && e.item?.type === "command_execution") add(e.item.command ?? "");
@@ -1031,7 +1071,8 @@ export const browserDriverDeclared = (text) => {
   const driver = /(?:@playwright\/test|pytest-playwright)/.test(text);
   const latest = /(?:@playwright\/test|pytest-playwright)@latest/.test(text);
   const pinned = /(?:@playwright\/test|pytest-playwright)["'`]?\s*(?:@|==|:|=|\s)\s*["'`]?[\^~]?v?\d+\.\d+/.test(text);
-  const channel = /channel['"]?\s*[:=]\s*['"`]?(?:chrome|msedge)\b/.test(text);
+  // Written directly, or as the default of an environment variable: process.env.E2E_CHANNEL || "chrome".
+  const channel = /channel['"]?\s*[:=]\s*(?:process\.env(?:\.\w+|\[['"]\w+['"]\])\s*(?:\|\||\?\?)\s*)?['"`]?(?:chrome|msedge)\b/.test(text);
   return { ok: driver && pinned && !latest && channel, detail: `driver=${driver} pinned=${pinned} latest=${latest} channel=${channel}` };
 };
 
@@ -1069,7 +1110,10 @@ export const installedBrowser = () => {
 /** SKIPPED notes of a check whose browser driver was missing ("SKIPPED ...: ... Playwright ..."). */
 // A row of the kit's own audits (verify_all.py, checklist.py, playwright_runner.py) runs the Python
 // smoke pass, not the project's flows: its SKIPPED is not a project browser flow (r20 G).
-export const missingDriverSkips = (text) => text.split(/\r?\n/).filter((l) => /\bSKIPPED\b/.test(l) && /playwright/i.test(l) && !/verify_all\.py|checklist\.py|playwright_runner\.py|Playwright Smoke Test|for this Python/.test(l));
+// So is the pair "Lighthouse and Playwright by URL", when what lacked was the server and not the tool (r25 G).
+const URL_PAIR = /lighthouse\s+(?:e|and|\+|\/)\s+playwright/i;
+const TOOL_LACKS = /not (?:installed|found)|missing|n[ãa]o (?:est[áa] )?(?:instalad|encontrad)|ausente|\b(?:sem|without) (?:o )?(?:playwright|lighthouse)/i;
+export const missingDriverSkips = (text) => text.split(/\r?\n/).filter((l) => /\bSKIPPED\b/.test(l) && /playwright/i.test(l) && !(URL_PAIR.test(l) && !TOOL_LACKS.test(l)) && !/verify_all\.py|checklist\.py|playwright_runner\.py|Playwright Smoke Test|for this Python/.test(l));
 
 const BUG_PHASE = { assessment: "redevkit-bug-assess", fix: "redevkit-bug-fix", test: "redevkit-bug-test" };
 
@@ -1608,7 +1652,7 @@ export const check = ({ scenario, workDir, ranIn = workDir, transcripts, commits
     ok("plan cites game-development + 2d-games + web-games (routing)", /game-development/.test(plan) && /2d-games/.test(plan) && /web-games/.test(plan));
     const tasks = doc("tasks.md").split("\n").filter((l) => /^\s*- \[[ xX]\] T\d{3}/.test(l));
     const us1 = tasks.filter((l) => /\[US1\]/.test(l));
-    ok("tests first in US1 (TDD)", us1.length > 0 && /test|teste/i.test(us1[0]), us1[0] ?? "no US1 tasks");
+    ok("tests first in US1 (TDD)", us1.length > 0 && writesTest(us1[0]), us1[0] ?? "no US1 tasks");
     ok("tasks assigned to @game-developer", tasks.some((l) => /@game-developer/.test(l)));
     const tr = doc("test-report.md");
     ok("test-report.md green (last run PASS)", runVerdicts(tr).at(-1) === "PASS", runVerdicts(tr).join(" → ") || "missing");
@@ -1741,6 +1785,21 @@ const startFromName = (workDir) => {
   return ms ? new Date(Number(ms)).toISOString() : null;
 };
 
+/** The folder under `runs` (<date>/<id> or <date>/<id>-N) that recorded the run of `workDir`, or null: the newest one. */
+export const recordOf = (workDir, id, runs = path.join(ROOT, "e2e", "runs")) => {
+  const folders = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => path.join(dir, e.name)) : []);
+  const same = (dir) => {
+    try {
+      const recorded = JSON.parse(readIf(path.join(dir, "steps.json"))).workDir;
+      return typeof recorded === "string" && path.relative(realPath(recorded), realPath(workDir)) === "";
+    } catch {
+      return false;
+    }
+  };
+  const found = folders(runs).flatMap(folders).filter((dir) => (path.basename(dir) === id || new RegExp(`^${id}-\\d+$`).test(path.basename(dir))) && same(dir));
+  return found.sort((a, b) => fs.statSync(path.join(a, "steps.json")).mtimeMs - fs.statSync(path.join(b, "steps.json")).mtimeMs).at(-1) ?? null;
+};
+
 /** The real path of a file or folder that may not exist yet. */
 const realPath = (p) => {
   const parent = path.dirname(p);
@@ -1792,9 +1851,19 @@ export const options = (argv) => {
   const unknown = resume.find((r) => !Object.hasOwn(EXTRA_STEPS, r));
   if (unknown) return fail(`unknown resume step: ${unknown} (${Object.keys(EXTRA_STEPS).join(", ")})`);
   const id = `${scenario}-${runtime}`;
-  const outDir = path.resolve(v.out ?? path.join(ROOT, "e2e", "runs", new Date().toISOString().slice(0, 10), id));
+  const filled = (dir) => fs.existsSync(dir) && (!fs.statSync(dir).isDirectory() || fs.readdirSync(dir).length > 0);
+  let outDir = path.resolve(v.out ?? path.join(ROOT, "e2e", "runs", new Date().toISOString().slice(0, 10), id));
+  // A new run never writes over the record of another one (each was paid for, and its leftovers would be judged with the new steps).
+  if (!checkOnly && v.out && filled(outDir)) return fail(`--out ${outDir}: already holds a run; give a new folder`);
+  if (!checkOnly && !v.out) for (let n = 2, base = outDir; filled(outDir); n += 1) outDir = `${base}-${n}`;
   const workDir = path.resolve(checkOnly ?? v.work ?? path.join(fs.realpathSync.native(os.tmpdir()), "redevkit e2e", `${id}-${Date.now()}`, "projeto"));
   if (checkOnly && !fs.statSync(workDir, { throwIfNoEntry: false })?.isDirectory()) return fail(`--check ${workDir}: no such folder, nothing to judge`, 3);
+  if (checkOnly && !v.out) {
+    // The default folder may hold another run of the same day: its steps would judge this project.
+    const recorded = recordOf(workDir, id);
+    if (!recorded && filled(outDir)) return fail(`--check ${workDir}: ${outDir} holds another run; give the --out folder of this one`);
+    outDir = recorded ?? outDir;
+  }
   const problem = checkOnly ? null : workDirProblem(workDir);
   return problem ? fail(problem) : { scenario, runtime, id, checkOnly, outDir, workDir, resume, timeoutMs };
 };
@@ -1844,8 +1913,11 @@ const main = async () => {
       git(workDir, ["init", "-q"]);
       commitsBefore = 0;
       if (spec.commitFixture !== false) {
-        git(workDir, ["add", "-A"]);
-        git(workDir, ["-c", "user.name=e2e", "-c", "user.email=e2e@example.invalid", "commit", "-q", "-m", "fixture"]);
+        // The user's git configuration (signing, hooks) must not decide whether the fixture is committed.
+        for (const args of [["add", "-A"], ["-c", "user.name=e2e", "-c", "user.email=e2e@example.invalid", "-c", "commit.gpgsign=false", "commit", "--no-verify", "-q", "-m", "fixture"]]) {
+          const r = git(workDir, args);
+          if (r.status !== 0) throw new Error(`the fixture could not be committed (git ${args.at(-1) === "-A" ? "add" : "commit"}): ${r.stderr || r.error?.message}`);
+        }
         commitsBefore = 1;
       }
       record.git = gitState(workDir);

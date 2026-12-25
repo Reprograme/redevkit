@@ -42,7 +42,7 @@ sys.dont_write_bytecode = True  # importing the shared helper must not leave __p
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 from audit_common import (  # noqa: E402
-    PathFilter, add_exclusion_arguments, is_server_template_suffix, path_filter_from_args, read_markup_source, read_text,
+    PathFilter, add_exclusion_arguments, holds_jsx, is_server_template_suffix, path_filter_from_args, read_markup_source, read_text,
 )
 from accessibility_checker import MARKUP_SUFFIXES, strip_comments  # noqa: E402
 from seo_checker import _php_as_expressions, h1_shown_together  # noqa: E402
@@ -67,7 +67,7 @@ SKIP_DIRS = {
     "errors", "email", "emails", "layouts", "partials", "includes",
 }
 
-PAGE_SUFFIXES = {".html", ".htm", ".jsx", ".tsx", ".php", ".phtml"}
+PAGE_SUFFIXES = {".html", ".htm", ".jsx", ".tsx", ".js", ".php", ".phtml"}
 TEXT_IMPORT_SUFFIXES = {".tsx", ".ts", ".jsx", ".js", ".mdx", ".md"}  # imports read as page content
 ARTICLE_SEGMENTS = {"blog", "blogs", "article", "articles", "post", "posts", "news"}
 # Below one of the above, these hold lists of articles, not an article: ``blog/category/[slug]``, ``blog/page/2``.
@@ -75,6 +75,20 @@ LISTING_SEGMENTS = {
     "page", "index", "category", "categories", "tag", "tags", "archive", "archives", "author", "authors", "search",
 }
 _H1 = re.compile(r"<h1(?![\w-])", re.IGNORECASE)
+MAX_DEPTH = 3  # how far imports are followed while no <h1> is found
+_NAMED_IMPORT = re.compile(r"\bimport\s{1,20}((?:(?!\bimport\b)[^;\"'])*?)\bfrom\s*[\"']([^\"'\n]+)[\"']")
+_REEXPORT = re.compile(r"\bexport\s+(\*|\{[^{}]*\})(?:\s+as\s+\w+)?\s*from\s*[\"']([^\"'\n]+)[\"']")
+# A page that search engines are told to leave out, always: ``content={isProd ? "index" : "noindex"}``, a tag behind a
+# condition and what ``generateMetadata`` returns may be the case of a preview or of a missing record.
+_META_TAG = re.compile(r"<meta\b[^<>]*>", re.IGNORECASE)
+_ROBOTS_NAME = re.compile(r"\bname\s*=\s*\{?\s*[\"']robots[\"']", re.IGNORECASE)
+_ROBOTS_NOINDEX = re.compile(r"\bcontent\s*=\s*\{?\s*([\"'])[^\"'{}<>]*\bnoindex\b[^\"'{}<>]*\1", re.IGNORECASE)
+_CONDITION_BEFORE = re.compile(r"(?:&&|\|\||\?\??|:)\s*\(?\s*\Z")
+_STATIC_METADATA = re.compile(r"\bexport\s+const\s+metadata\b[^=;{}]{0,100}=\s*\{")
+_METADATA_NOINDEX = re.compile(r"\brobots\s*:\s*(?:\{[^{}]*\bindex\s*:\s*false\b|([\"'])[^\"'\n]*\bnoindex\b)")
+# A page that only sends the visitor elsewhere.
+_REDIRECT = re.compile(r"\b(?:permanentRedirect|redirect|notFound)\s*\(")
+_RETURNS_MARKUP = re.compile(r"(?:\breturn\b|=>|[?:&|=])\s*\(?\s*<")
 _IMPORT = re.compile(r"\b(?:from|import)\s*\(?\s*[\"']([^\"'\n]+)[\"']")  # also ``import("./hero")``
 _MARKDOWN_COMMENT = re.compile(r"<!--.*?-->|\{/\*.*?\*/\}", re.DOTALL)
 # Searched in lower-cased text. "authorization", "authorize", "authority" and "authoring" name no author;
@@ -102,14 +116,14 @@ def is_page_file(file_path: Path, root: Optional[Path] = None) -> bool:
     if any(part in SKIP_DIRS for part in parts):
         return False
     if file_path.suffix.lower() in {".html", ".htm"}:
-        return True
+        return file_path.stem.lower() not in {"404", "500"}
 
     name = file_path.stem.lower()
     if is_server_template_suffix(file_path):
         # A PHP view is a content page when it renders an <h1> (see find_web_pages);
         # partials (_nav.php), layouts and error pages are not.
         return not name.startswith("_") and not re.search(r"(?:^|[._-])(?:error|exception|404|500|layout)(?:[._-]|$)", name)
-    if name.endswith((".test", ".spec")) or name.startswith(("test_", "spec_")):
+    if name.endswith((".test", ".spec")) or name.startswith(("test_", "spec_")) or name in {"404", "500"}:
         return False
 
     # Next.js App Router: only page.tsx/page.jsx is a public route entry.
@@ -191,18 +205,57 @@ def _html_kind(file_path: Path) -> str:
     return "shell" if _is_loading_screen(rest, content) else "page"
 
 
-def _scan(project_path: Path, path_filter: Optional[PathFilter] = None) -> Tuple[List[Path], List[Path]]:
-    """(public pages, app shells) of the project, each in a deterministic order (no cap)."""
+def _is_noindex(source: str) -> bool:
+    for tag in _META_TAG.finditer(source):
+        if (_ROBOTS_NAME.search(tag.group()) and _ROBOTS_NOINDEX.search(tag.group())
+                and not _CONDITION_BEFORE.search(source, max(0, tag.start() - 40), tag.start())):
+            return True
+    metadata = _STATIC_METADATA.search(source)
+    if metadata is None:
+        return False
+    depth, end = 1, len(source)
+    for brace in re.compile(r"[{}]").finditer(source, metadata.end()):
+        depth += 1 if brace.group() == "{" else -1
+        if not depth:
+            end = brace.start()
+            break
+    return _METADATA_NOINDEX.search(source, metadata.end(), end) is not None
+
+
+def _is_left_out(file_path: Path, root: Path) -> bool:
+    """True for a page marked ``noindex`` (itself or by a layout above it) and for one that only redirects."""
+    try:
+        source = strip_comments(read_text(file_path))
+        if _is_noindex(source):
+            return True
+        if file_path.suffix.lower() in {".html", ".htm", ".php", ".phtml"}:
+            return False
+        if _REDIRECT.search(source) and not _RETURNS_MARKUP.search(source):
+            return True
+        return any(_is_noindex(strip_comments(read_text(layout)))
+                   for folder in file_path.parents if folder == root or root in folder.parents
+                   for layout in (folder / "layout.tsx", folder / "layout.jsx", folder / "layout.js") if layout.is_file())
+    except OSError:
+        return False
+
+
+def _scan(project_path: Path, path_filter: Optional[PathFilter] = None) -> Tuple[List[Path], List[Path], List[Path]]:
+    """(public pages, app shells, pages left out) of the project, each in a deterministic order (no cap)."""
     path_filter = path_filter if path_filter is not None else geo_filter(project_path)
-    found = {"page": set(), "shell": set(), "template": set()}
+    found = {"page": set(), "shell": set(), "template": set(), "left out": set()}
     for file_path in path_filter.walk(project_path):
         if not is_page_file(file_path, project_path):
             continue
         if is_server_template_suffix(file_path) and not _php_content_page(file_path):
             continue
+        if file_path.suffix.lower() == ".js" and not holds_jsx(file_path):
+            continue
+        if _is_left_out(file_path, project_path):
+            found["left out"].add(file_path)
+            continue
         found[_html_kind(file_path) if file_path.suffix.lower() in {".html", ".htm"} else "page"].add(file_path)
-    pages, shells = (sorted(found[kind], key=lambda item: item.as_posix()) for kind in ("page", "shell"))
-    return pages, shells
+    pages, shells, left_out = (sorted(found[kind], key=lambda item: item.as_posix()) for kind in ("page", "shell", "left out"))
+    return pages, shells, left_out
 
 
 def find_all_web_pages(project_path: Path, path_filter: Optional[PathFilter] = None) -> list[Path]:
@@ -257,6 +310,57 @@ def _import_bases(specifier: str, importer: Path, root: Path) -> List[Path]:
     return bases
 
 
+def _resolve(specifier: str, importer: Path, root: Path) -> Optional[Path]:
+    extensions = ("", ".tsx", ".ts", ".jsx", ".js", ".mdx", ".md")
+    for base in _import_bases(specifier, importer, root):
+        base = base.resolve()
+        for candidate in (*(Path(f"{base}{extension}") for extension in extensions),
+                          *(base / f"index{extension}" for extension in extensions[1:])):
+            # ``import hero from "./hero.png"`` or a stylesheet: not page content
+            if candidate.suffix.lower() in TEXT_IMPORT_SUFFIXES and candidate.is_file():
+                return candidate
+    return None
+
+
+def _names(clause: str) -> set:
+    return set(re.findall(r"[A-Za-z_$][\w$]*", clause)) - {"as", "type"}
+
+
+def _behind_barrel(module: Path, names: set, root: Path, depth: int = 3) -> List[Path]:
+    """The modules that define ``names`` behind an ``index.ts`` that re-exports them; the module itself when it is none."""
+    if module.suffix.lower() in {".md", ".mdx"} or not depth or not names:
+        return [module]
+    source = strip_comments(read_text(module))
+    found = []
+    for clause, specifier in _REEXPORT.findall(source):
+        if clause != "*" and not names & _names(clause):
+            continue
+        target = _resolve(specifier, module, root)
+        if target is None:
+            continue
+        inner = _behind_barrel(target, names if clause == "*" else _names(clause) | {"default"}, root, depth - 1)
+        if clause == "*" and inner == [target] and not re.search(
+                r"\bexport\b[^\n=({]*\b(?:" + "|".join(map(re.escape, names)) + r")\b|\bexport\s*\{[^{}]*\b(?:" + "|".join(map(re.escape, names)) + r")\b", read_text(target)):
+            continue  # defines none of them
+        found += inner
+    return found or [module]
+
+
+def _local_imports(content: str, importer: Path, root: Path, seen: set) -> List[Path]:
+    """The local modules that ``content`` imports, read through barrels; ``seen`` grows with them."""
+    names = {}
+    for clause, specifier in _NAMED_IMPORT.findall(content):
+        names.setdefault(specifier, set()).update(_names(clause))
+    found = []
+    for specifier in dict.fromkeys(_IMPORT.findall(content)):
+        target = _resolve(specifier, importer, root)
+        for module in _behind_barrel(target, names.get(specifier, set()), root) if target else ():
+            if module not in seen:
+                seen.add(module)
+                found.append(module)
+    return found
+
+
 def _read_route_content(file_path: Path, root: Optional[Path] = None) -> Tuple[List[str], str]:
     """(code of each module, Markdown) of a route and its directly imported local content modules, without comments.
 
@@ -273,24 +377,13 @@ def _read_route_content(file_path: Path, root: Optional[Path] = None) -> Tuple[L
     file_path = file_path.resolve()
     root = root.resolve() if root else file_path.parent
     content = strip_comments(file_path.read_text(encoding="utf-8", errors="ignore"), markup=file_path.suffix.lower() in MARKUP_SUFFIXES)
-    extensions = ("", ".tsx", ".ts", ".jsx", ".js", ".mdx", ".md")
-    seen = {file_path}
-    resolved_imports = []
-    for specifier in dict.fromkeys(_IMPORT.findall(content)):
-        candidates = []
-        for base in _import_bases(specifier, file_path, root):
-            base = base.resolve()
-            candidates.extend(Path(f"{base}{extension}") for extension in extensions)
-            candidates.extend(base / f"index{extension}" for extension in extensions[1:])
-        for candidate in candidates:
-            if candidate.suffix.lower() not in TEXT_IMPORT_SUFFIXES:
-                continue  # ``import hero from "./hero.png"`` or a stylesheet: not page content
-            if not candidate.is_file():
-                continue
-            if candidate not in seen:
-                seen.add(candidate)
-                resolved_imports.append(candidate)
+    resolved_imports = _local_imports(content, file_path, root, {file_path})
+    level, seen = resolved_imports, {file_path, *resolved_imports}
+    for _ in range(MAX_DEPTH - 1):  # page -> <HomePage /> -> <Hero />: only while no heading was found
+        if not level or _H1.search(content) or any(item.suffix.lower() in {".md", ".mdx"} or _H1.search(read_text(item)) for item in resolved_imports):
             break
+        level = [found for item in level for found in _local_imports(strip_comments(read_text(item)), item, root, seen)]
+        resolved_imports += level
 
     # A localized wrapper renders one locale at a time. Analyze the canonical
     # English source rather than concatenating four mutually exclusive H1s.
@@ -343,7 +436,8 @@ def check_page(file_path: Path, project_path: Path | None = None) -> dict:
     lower_content = content.lower()
     parts = _lower_parts(file_path, project_path)
     is_article = _is_article(parts)
-    is_root_landing = parts[-2:-1] == ["app"]
+    # ``app/(marketing)/page.tsx`` and ``app/[locale]/page.tsx`` are the landing, too
+    is_root_landing = [part for part in parts[:-1] if not re.fullmatch(r"\(.*\)|\[(?:locale|lang|lng|language)\]", part)][-1:] == ["app"]
 
     prose = _without_quoted_code(markdown)  # a "# command" line of a <pre> in the code is not a heading
     h1_count = len(_H1.findall(prose)) + len(re.findall(r"^#[ \t]+\S", prose, re.M))
@@ -434,12 +528,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     print("-" * 60)
 
     # Find web pages only
-    all_pages, shells = _scan(target_path, path_filter)
+    all_pages, shells, left_out = _scan(target_path, path_filter)
     pages = all_pages[:MAX_PAGES]
     shell_names = ", ".join(path.relative_to(target_path).as_posix() for path in shells)
     if shells:
         print(f"Not scored: {shell_names} (the shell of an app: JavaScript writes its content. An AI crawler that runs"
               " none sees an empty page: prerender or server-render the public pages)")
+
+    if left_out:
+        names = ", ".join(path.relative_to(target_path).as_posix() for path in left_out[:5])
+        print(f"Not scored: {len(left_out)} page(s) marked noindex or that only redirect ({names}{', ...' if len(left_out) > 5 else ''})")
 
     if not pages:
         print("    Looking for: HTML, JSX, TSX files in pages/app directories, PHP views with an <h1>")

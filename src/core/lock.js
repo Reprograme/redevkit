@@ -118,12 +118,14 @@ export const acquireLock = async (projectDir, { command = "", waitMs = lockWaitM
       break;
     } catch (err) {
       // EPERM/EACCES/EBUSY: Windows, the previous lock is being deleted. Retry like EEXIST.
-      if (!["EEXIST", "EPERM", "EACCES", "EBUSY"].includes(err.code)) {
+      if (!["EEXIST", "ENOENT", "EPERM", "EACCES", "EBUSY"].includes(err.code)) {
         if (createdDir) pruneDir(dir);
         throw err;
       }
       openError = err;
     }
+    // The command that held the lock removed .redevkit/ when it left it empty: create it again.
+    if (openError.code === "ENOENT") fs.mkdirSync(dir, { recursive: true });
     const current = readLock(abs);
     if (current && isStaleLock(current) && removeStale(abs, current)) continue;
     if (Date.now() >= deadline) {

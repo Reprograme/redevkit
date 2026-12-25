@@ -40,13 +40,14 @@ sys.dont_write_bytecode = True  # importing the shared helper must not leave __p
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 from audit_common import is_requirements_file, local_bin, read_text, run_external, which, which_in  # noqa: E402
-from test_runner import script_tools, tool_names  # noqa: E402  (package.json scripts are read in one way)
+from test_runner import _script_commands, _script_steps, script_manager, script_tools, tool_names  # noqa: E402  (package.json scripts are read in one way)
 from type_coverage import compile_tsconfigs  # noqa: E402  (the same tsc runs as the type audit)
 
 EXIT_PASS, EXIT_FAIL, EXIT_USAGE, EXIT_SKIPPED = 0, 1, 2, 3
 TIMEOUT_SECONDS = 120  # per linter
 OUTPUT_CHARS = 4000  # end of a linter's output kept in the JSON
 OUTPUT_LINES = 30  # last lines of a failed linter shown on the console
+KIT_DIRS = (".redevkit", ".claude", ".agents", ".codex")  # installed by the kit: never the project's code (mypy skips dot folders by itself)
 MAX_LINTERS = 4  # npm lint or eslint, tsc, ruff, mypy: the orchestrators allow MAX_LINTERS * TIMEOUT_SECONDS
 
 
@@ -104,6 +105,16 @@ def missing_lint_command(project_path: Path, scripts: Dict[str, Any], deps: Dict
         if not local_bin(project_path, tool) and (tool in declared or not which(tool)):
             return f"{tool} is not installed (run the package install first)"
     return None
+
+
+def checks_nothing(scripts: Dict[str, Any]) -> bool:
+    """True for a placeholder (``echo "no lint yet"``, ``exit 0``): npm exits 0 and nothing was linted."""
+    names = [name for name in ("prelint", "lint", "postlint") if name in scripts]
+    seen: set = set()  # also the scripts that they run (npm run lint:js)
+    commands = [command for name in names for command in _script_commands(scripts, name, seen)]
+    if any(_script_steps(scripts.get(name)) is None for name in seen):
+        return False  # an unbalanced quote: what it runs cannot be read
+    return all(command[0].lower() in ("echo", "true", ":") or command in (["exit"], ["exit", "0"]) for command in commands)
 
 
 def _read(path: Path) -> str:
@@ -186,10 +197,13 @@ def detect_project_type(project_path: Path) -> Dict[str, Any]:
                     deps.update(pkg[section])
 
         if isinstance(scripts, dict) and "lint" in scripts:
-            npm = which("npm")
+            manager = script_manager(pkg)
+            npm = which(manager)
             optional = pkg.get("optionalDependencies")
             packages = {**deps, **(optional if isinstance(optional, dict) else {})}
-            missing = missing_lint_command(project_path, scripts, packages) if npm else "npm not found on PATH"
+            missing = missing_lint_command(project_path, scripts, packages) if npm else f"{manager} not found on PATH"
+            if not missing and checks_nothing(scripts):
+                missing = "the lint script only prints a message or exits: it runs no linter"
             result["linters"].append(
                 _linter("npm lint", None if missing else [str(npm)], ["run", "lint"], missing or "")
             )
@@ -215,7 +229,7 @@ def detect_project_type(project_path: Path) -> Dict[str, Any]:
     if any((project_path / name).exists() for name in python_markers) or any(
             venv_tool(project_path, name) or uses_python_tool(project_path, name) for name in ("ruff", "mypy")):
         result["type"] = "python" if result["type"] == "unknown" else f"{result['type']}+python"
-        result["linters"].append(_python_linter(project_path, "ruff", ["check", "--no-cache", "."]))
+        result["linters"].append(_python_linter(project_path, "ruff", ["check", "--no-cache", "--extend-exclude", ",".join(KIT_DIRS), "."]))
         # An existing cache is used, none is created: the audit writes nothing in the project.
         no_cache = [] if (project_path / ".mypy_cache").is_dir() else [f"--cache-dir={os.devnull}"]
         target = [] if mypy_names_its_files(project_path) else ["."]

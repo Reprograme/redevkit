@@ -31,7 +31,8 @@ chain and never triggered by another command's handoff.
    `converged+verified`, have the Tree fingerprint of the current code, no run of the active
    feature's `test-report.md` after the test run it used may be `FAIL` (a later red test
    invalidates it, even on the same code), and no feature may be listed on `active.md` ›
-   `- Unverified:`. A test run is never enough: it covers the active spec only.
+   `- Unverified:`. A test run is never enough: it covers the active spec only. With no active
+   feature, or one nothing was built for, that section names the feature to look at.
    - All true → precondition status `OK`.
    - Anything else → `BLOCKED`: refuse and require `{{CMD:redevkit-verify}}`; when the code
      state cannot be computed, say so instead of asking for another verify. The only way past

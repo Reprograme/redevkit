@@ -87,7 +87,9 @@ project-name/
    # Any flag skips the prompts and takes the defaults for the rest, so every choice is a flag
    ```
 
-   Then move it to the project root and install there (`SKILL.md`, Application Root).
+   Then move it to the project root and install there (`SKILL.md`, Application Root). Add the script
+   `"typecheck": "next typegen && tsc --noEmit"`: before the first build, `tsc` alone fails on the global
+   `LayoutProps` that the scaffold uses, and the code is right.
 
 2. Install DB, Auth & Validation:
 

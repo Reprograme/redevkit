@@ -35,7 +35,7 @@ failed, rolled-back, aborted, clean, dirty.
 
 <!--
 Reference run and comparison: redevkit-test/references/code-state.md (the single
-definition). The reference is the latest verify of the active feature, never a test run.
+definition). The reference is the latest verify of the active feature (or of the feature that section names), never a test run.
 BLOCKED when there is no verify run, when it is not converged+verified, when a test run after
 the one it used is FAIL (even on the same code), when a feature is still Unverified, when the Tree fingerprint differs (the code changed after it) or when the
 code state cannot be computed. Commit and working tree are context only.
