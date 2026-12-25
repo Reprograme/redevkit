@@ -26,4 +26,4 @@ Important:
 ## Passkeys
 
 Hand-written WebAuthn flows (registration, sign-in, step-up, management): [passkeys](passkeys.md).
-Scaffolding with Auth.js passkeys (the Next SaaS template) stays valid.
+Passkeys from an auth library (the Better Auth plugin of the Next SaaS template) stay valid.

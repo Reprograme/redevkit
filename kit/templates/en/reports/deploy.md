@@ -43,6 +43,19 @@ A `--rollback` run restores an earlier artifact, not the current code: it skips 
 writes `n/a (rollback)` as the status and leaves the rows above as `—`; G6 and G4 still apply.
 -->
 
+## Pre-flight
+
+| Check | Command | Result | Notes |
+| --- | --- | --- | --- |
+| Build | `[COMMAND]` | PASS / FAIL / SKIPPED ([REASON]) | [NOTE] |
+| Type check | `[COMMAND]` | PASS / FAIL / SKIPPED ([REASON]) | [NOTE] |
+| Lint | `[COMMAND]` | PASS / FAIL / SKIPPED ([REASON]) | [NOTE] |
+| No hard-coded secrets | `[COMMAND]` | PASS / FAIL / SKIPPED ([REASON]) | [NOTE] |
+| Environment variables documented | `[COMMAND OR FILE]` | PASS / FAIL / SKIPPED ([REASON]) | [NOTE] |
+| Dependency audit | `[COMMAND]` | PASS / FAIL / SKIPPED ([REASON]) | [NOTE] |
+
+<!-- A `--rollback` run has no pre-flight: replace the table with `n/a (rollback)`. -->
+
 ## Deploy plan
 
 | # | Step | Command or action | Expected result |
@@ -52,6 +65,7 @@ writes `n/a (rollback)` as the status and leaves the rows above as `—`; G6 and
 - **Version or artifact**: [TAG, IMAGE, BUILD ID]
 - **Migrations**: [none, or list with reversibility]
 - **Configuration and secrets**: [where they come from, never their values]
+- **Expected duration**: [estimate]
 - **Expected downtime**: [none, or estimate]
 
 ## Rollback plan
@@ -67,6 +81,7 @@ writes `n/a (rollback)` as the status and leaves the rows above as `—`; G6 and
 
 - **Required**: yes / no
 - **Confirmation**: [the user's explicit confirmation, quoted, with time] / not applicable
+- **Irreversible steps (gate G4, any environment)**: [each step, with the user's second confirmation, quoted, with time] / none
 - **Rollback plan reviewed by the user**: yes / no / not applicable
 
 ## Execution log

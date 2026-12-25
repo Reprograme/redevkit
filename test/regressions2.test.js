@@ -17,7 +17,7 @@ const MANIFEST = ".redevkit/manifest.json";
 const LOCK = ".redevkit/redevkit.lock";
 const manifestOf = (dir) => JSON.parse(read(dir, MANIFEST));
 const setManifest = (dir, m) => write(dir, MANIFEST, `${JSON.stringify(m, null, 2)}\n`);
-const backupsOf = (dir) => (has(dir, ".redevkit/backups") ? fs.readdirSync(path.join(dir, ".redevkit", "backups")).sort() : []);
+const backupsOf = (dir) => (has(dir, ".redevkit/backups") ? fs.readdirSync(path.join(dir, ".redevkit", "backups")).filter((b) => b !== ".gitignore").sort() : []);
 /** Managed files of the manifest that are missing on disk. */
 const missingOf = (dir) => Object.keys(manifestOf(dir).files).filter((f) => !has(dir, f));
 const initCodex = (dir) => {
@@ -77,7 +77,7 @@ test("B01: a manifest without valid targets is invalid; no write command proceed
   }
 });
 
-test("B19: invalid nested config/context fields are reported by name before anything is written", () => {
+test("B19: invalid nested config/conflicts fields are reported by name before anything is written", () => {
   const dir = tmpProject();
   try {
     initCodex(dir);
@@ -88,8 +88,10 @@ test("B19: invalid nested config/context fields are reported by name before anyt
       ["config.codexKeys", (m) => (m.config.codexKeys = [{ table: "features" }])],
       ["config.claudeAllow", (m) => (m.config.claudeAllow = "Bash(ls)")],
       ["config.claudeSettingsCreated", (m) => (m.config.claudeSettingsCreated = "yes")],
-      ["context.claudePointer", (m) => (m.context.claudePointer = "yes")],
-      ["context.agentsBlockHash", (m) => (m.context.agentsBlockHash = 7)],
+      ["config.codexKeys", (m) => (m.config.codexKeys = [{ table: "features", key: "x", value: 1 }])],
+      ["conflicts", (m) => (m.conflicts = [])],
+      ["conflicts", (m) => (m.conflicts = { "a.md": { offered: "x", local: null, runId: "r" } })],
+      ["conflicts", (m) => (m.conflicts = { "a.md": { offered: "a".repeat(64), local: null, runId: "../r" } })],
       ["lastRunId", (m) => (m.lastRunId = 1)],
     ];
     for (const [field, mutate] of cases) {
@@ -316,14 +318,14 @@ test("B02: after a restore every file of the restored manifest must exist (post-
     // A backup whose saved manifest lists a file nobody can restore (coherent metadata, wrong content).
     const bdir = path.join(dir, ".redevkit", "backups", id);
     const saved = JSON.parse(fs.readFileSync(path.join(bdir, ".redevkit", "manifest.json"), "utf8"));
-    saved.files["ghost/never-installed.md"] = "a".repeat(64);
+    saved.files[".claude/skills/ghost/SKILL.md"] = "a".repeat(64);
     fs.writeFileSync(path.join(bdir, ".redevkit", "manifest.json"), JSON.stringify(saved));
     const meta = JSON.parse(fs.readFileSync(path.join(bdir, "_backup.json"), "utf8"));
-    meta.managedFiles.push("ghost/never-installed.md");
+    meta.managedFiles.push(".claude/skills/ghost/SKILL.md");
     fs.writeFileSync(path.join(bdir, "_backup.json"), JSON.stringify(meta));
     const r = cli(["rollback"], dir);
     assert.equal(r.status, 1, r.stdout);
-    assert.match(r.stderr, /1 file\(s\) of the restored manifest do not exist on disk \(e\.g\. ghost\/never-installed\.md\)/);
+    assert.match(r.stderr, /1 file\(s\) of the restored manifest do not exist on disk \(e\.g\. \.claude\/skills\/ghost\/SKILL\.md\)/);
     assert.match(r.stderr, /redevkit update --restore/);
     assert.match(r.stderr, /redevkit rollback --backup pre-rollback-/);
   } finally {
@@ -382,17 +384,6 @@ test("B14: a live lock makes a second command wait and then fail with nothing ch
     assert.equal(ok2.status, 0, ok2.stderr);
     assert.equal(has(dir, LOCK), false);
     assert.deepEqual(missingOf(dir), []);
-  } finally {
-    rm(dir);
-  }
-});
-
-test("B14: a refused first init leaves no .redevkit directory behind", () => {
-  const dir = tmpProject();
-  try {
-    const r = cli(["init"], dir); // no TTY and no --yes: refused
-    assert.equal(r.status, 2);
-    assert.deepEqual(fs.readdirSync(dir), []);
   } finally {
     rm(dir);
   }

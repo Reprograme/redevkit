@@ -9,7 +9,7 @@ Usage:
 
 The runner is agnostic of the test suite: ``--cmd`` runs any test command (the project's
 declared one, ``tech.md`` > Dev environment > Test) with the same time limit, log and
-verdict. A ``{paths}`` token in it marks where test files go. The command runs without a
+verdict. A ``{paths}`` word in it marks where test files go. The command runs without a
 shell: leading ``NAME=value`` words set environment variables, and shell operators
 (``&&``, ``|``, ``;``, redirections) are a usage error (exit 2): put chained steps in a
 project script. Without ``--cmd`` the command is detected:
@@ -17,66 +17,73 @@ project script. Without ``--cmd`` the command is detected:
     - Node.js: npm test, jest, vitest (project-local binaries only, no downloads)
     - PHP: Pest or PHPUnit from vendor/bin (``composer.json`` ``config.bin-dir``), else the
       ``composer test`` script, else a global ``phpunit`` next to a phpunit.xml
-    - Python: pytest, unittest (the project's .venv/venv interpreter when it exists,
+    - Python: pytest when the project declares or needs it, else ``manage.py test`` in a
+      Django project, else unittest (the project's .venv/venv interpreter when it exists,
       otherwise the current interpreter)
-    - Go (go test ./...), Rust (cargo test), .NET (dotnet test), Ruby (rspec, rails test),
+    - Go (go test -v ./...), Rust (cargo test), .NET (dotnet test), Ruby (rspec, rails test),
       Java with Maven (mvnw or mvn -B test). Gradle prints no test result by default, so
       it needs a declared command whose output shows the results.
 
 ``--paths`` runs only the given test files (relative to the project). vitest, jest
-(directly or through ``npm test --``), a ``node --test`` script without positional
-arguments, pytest, unittest, Pest, PHPUnit (several files from PHPUnit 10), rspec, rails
-test, go test (the packages of the files) and a declared command with ``{paths}`` take test
-files; any other test command cannot, so the whole suite runs and the output says so
-(``Scope: full suite (...)``, JSON ``"scope": "full suite"`` with ``"paths_ignored"``). A
-path that does not exist or lies outside the project is a usage error (exit 2).
+(directly, or through ``npm test --`` when the script is that one command), a
+``node --test`` script without positional arguments, pytest, unittest, Django, Pest, PHPUnit
+(several files from PHPUnit 10.4), rspec, rails test, go test (the packages of the files) and
+a declared command with ``{paths}`` take test files; any other test command cannot, so the
+whole suite runs and the output says so (``Scope: full suite (...)``, JSON
+``"scope": "full suite"`` with ``"paths_ignored"``). A path that does not exist or lies
+outside the project is a usage error (exit 2).
 
-Executables are resolved with shutil.which (npm resolves to npm.cmd on
-Windows). The test command runs through audit_common.run_external: it cannot
+Executables are resolved on PATH (npm resolves to npm.cmd on Windows, never
+to one in the current directory). The test command runs through audit_common.run_external: it cannot
 read the terminal (no watch mode, no prompt) and the whole process tree is
 killed when the time limit expires.
 
 Verdict (the exit code follows the 0/1/2/3 contract of the audits):
 
 * PASS (0): the command exited 0 and its output shows that tests ran: a
-  recognised summary (unittest, pytest, jest, vitest, node:test, mocha, PHPUnit,
-  Pest, RSpec, minitest, cargo, Maven Surefire, dotnet, or a generic "N passed")
-  with at least one test and no failed one, or, for a format the runner does
-  not parse, any evidence of executed tests ("12 specs", "ok 1", a check mark,
-  "PASS file") printed by the test script itself (npm's pretest and posttest output
-  and build lines such as "✓ 34 modules transformed" do not count); see
-  ``has_test_evidence``.
+  recognised summary (unittest, pytest, jest, vitest, node:test, mocha, bun, PHPUnit,
+  Pest, RSpec, Jasmine, minitest, cargo, Maven Surefire, dotnet, Playwright, go test -v,
+  ExUnit, Bats, the ones of ``_LINE_SUMMARIES``, or a generic "N passed") with at least one passed test and no failed one, or,
+  for a format the runner does not parse, a line that says a test passed ("ok 1", a check
+  mark, "PASS file"; never a bare count such as "12 tests") and none of a failed one. Both are read in what the test script
+  itself printed (npm's pretest and posttest output, echoed command lines and build
+  or server lines such as "✓ 34 modules transformed" do not count; the names that Turborepo, Nx,
+  pnpm and others put before each line are removed first); see ``_read_output``.
 * SKIPPED (3): no test command, runner or declared framework not installed,
-  the summary says zero tests ran or that every test was skipped (0 passed,
-  0 failed, skipped/pending/ignored > 0), the runner reported that it found no
+  the summary says zero tests ran (a file without any test that node --test counts as one
+  is not a test), that every test was skipped (0 passed, 0 failed,
+  skipped/pending/ignored > 0) or that only xfail tests ran, the runner reported that it found no
   test file, or the command exited 0 without any test result in its output (for
   example ``"test": "echo ok"``). Nothing was verified: never PASS.
 * FAIL (1): any other non-zero exit code, a recognised summary with failed tests
   even when the command exited 0 (observed failures take precedence; every summary
   of the output is added up), a failure line of any known runner in an output that
-  exited 0 (``failure_signal``), and a timeout. A timeout prints a ``[TIMEOUT]`` line and the JSON carries
-  ``"status": "timeout"`` and ``"timed_out": true``.
+  exited 0, npm's hooks included (``_FAILURE_SIGNALS``), and a timeout. When a line may be
+  a failure or a log line ("2 failed"), it is a failure, unless a known runner printed its
+  own summary with passed tests and no failed one. A timeout prints a ``[TIMEOUT]`` line and
+  the JSON carries ``"status": "timeout"`` and ``"timed_out": true``.
 """
 from __future__ import annotations
 
 import argparse
+import ast
+import functools
 import importlib.util
 import json
 import math
 import os
 import re
 import shlex
-import shutil
 import sys
 import time
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
 
 sys.dont_write_bytecode = True  # importing the shared helper must not leave __pycache__ behind
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-from audit_common import run_external, strip_ansi, unsafe_batch_argument  # noqa: E402
+from audit_common import local_bin, run_external, strip_ansi, unsafe_batch_argument, which, which_in  # noqa: E402
 
 tomllib: Any
 try:
@@ -101,11 +108,29 @@ SHELL_OPERATOR = re.compile(r"^[;&|<>()]+$|^\d+>")  # a whole word made of opera
 ENV_ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 DOTNET_PROJECTS = ("*.sln", "*.slnx", "*.csproj", "*.fsproj", "*.vbproj")
 # dotnet prints its summary in the OS language ("Aprovado! – Com falha: 0, ..."): English keeps it parseable.
-# A NAME=value word of --cmd overrides these.
-RUNNER_ENV = {"DOTNET_CLI_UI_LANGUAGE": "en", "VSLANG": "1033"}
+# npm announces its scripts at the log level "notice" (npm 12): a "loglevel=warn" in .npmrc would hide
+# where pretest ends and test begins. Nx may print only "3 tasks: 3 succeeded": the static style shows
+# what the tasks printed. Python writes to a pipe in the ANSI code page on Windows: accents were lost, and
+# a print("✓") failed the test. A NAME=value word of --cmd overrides these.
+RUNNER_ENV = {"DOTNET_CLI_UI_LANGUAGE": "en", "VSLANG": "1033", "npm_config_loglevel": "notice",
+              "NX_DEFAULT_OUTPUT_STYLE": "static", "PYTHONIOENCODING": "utf-8"}
 # A test script that is only `node --test` plus flags takes test files after `npm test --`;
 # with a positional argument (a folder, a glob) the files would run in addition to it.
 NODE_TEST_SCRIPT = re.compile(r"^node --test(?: --[A-Za-z][\w-]*(?:=\S+)?)*$")
+# Vitest options that take the next word as their value. After any other one ("--run", "--coverage",
+# an option this list lacks) a word is read as a test filter: the whole suite runs and the output says so.
+VITEST_VALUE_OPTIONS = {
+    "-c", "--config", "-r", "--root", "--dir", "-p", "--project", "--environment", "--pool", "--reporter", "--outputFile",
+    "--mode", "-t", "--testNamePattern", "--shard", "--testTimeout", "--hookTimeout", "--teardownTimeout",
+    "--maxWorkers", "--maxConcurrency", "--retry", "--bail", "--exclude", "--configLoader", "--tagsFilter",
+}
+PACKAGE_MANAGERS = ("npm", "pnpm", "yarn", "bun")
+# Words of a package.json script that the shell itself runs: never a tool to install.
+SHELL_COMMANDS = {
+    "break", "call", "command", "copy", "cp", "del", "do", "done", "echo", "elif", "else", "eval", "exec", "exit",
+    "export", "fi", "for", "if", "mkdir", "move", "mv", "popd", "rem", "rm", "rmdir", "set", "sleep", "source",
+    "start", "test", "then", "trap", "true", "false", "type", "unset", "wait", "while",
+}
 
 
 def utf8_stdio() -> None:
@@ -114,23 +139,6 @@ def utf8_stdio() -> None:
             stream.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)  # type: ignore[union-attr]
         except (AttributeError, ValueError, OSError):
             pass
-
-
-def which(name: str) -> Optional[str]:
-    """Resolve an executable on PATH (``npm`` -> ``npm.cmd`` on Windows)."""
-    return shutil.which(name)
-
-
-def local_bin(project_path: Path, name: str) -> Optional[str]:
-    """node_modules/.bin executable of the project or of a parent folder (workspaces hoist
-    dependencies, and npm itself looks there); never downloads with npx."""
-    for parent in (project_path, *project_path.parents):
-        folder = parent / "node_modules" / ".bin"
-        if folder.is_dir():
-            found = shutil.which(name, path=str(folder))
-            if found:
-                return found
-    return None
 
 
 def node_package_installed(project_path: Path, package: str) -> bool:
@@ -167,7 +175,7 @@ def python_module_available(module: str, python: Optional[str] = None) -> bool:
 
 
 def _python_project(project_path: Path) -> bool:
-    markers = ("pyproject.toml", "requirements.txt", "setup.py", "setup.cfg", "pytest.ini", "tox.ini")
+    markers = ("pyproject.toml", "requirements.txt", "setup.py", "setup.cfg", "pytest.ini", "tox.ini", "Pipfile")
     return any((project_path / name).exists() for name in markers)
 
 
@@ -342,11 +350,26 @@ def _pyproject_declares_pytest(text: str) -> bool:
     return _toml_scan_declares_pytest(text)
 
 
+def _pipfile_declares_pytest(text: str) -> bool:
+    """A ``pytest`` key in a package table of a Pipfile (``[packages]``, ``[dev-packages]``)."""
+    table = ""
+    for raw in text.splitlines():
+        line = _toml_strip_comment(raw)
+        header = _TOML_TABLE.match(line)
+        if header:
+            table = header.group(1)
+            continue
+        pair = _TOML_KEY.match(line)
+        if pair and table in ("packages", "dev-packages") and _names_pytest(pair.group(1).strip("\"'")):
+            return True
+    return False
+
+
 def _pytest_configured(project_path: Path) -> bool:
     """True when the project declares pytest: ``pytest.ini`` or ``conftest.py``, a pytest
     section (``[tool.pytest.ini_options]``, ``[tool:pytest]`` in setup.cfg, ``[pytest]`` in
     tox.ini), or pytest (or a ``pytest-*`` plugin) in a requirement of ``requirements*.txt``,
-    the pyproject.toml dependency lists, setup.cfg options or tox.ini ``deps``. The word in a
+    the pyproject.toml dependency lists, setup.cfg options, tox.ini ``deps`` or a Pipfile. The word in a
     comment or in another tool's name (``flake8-pytest-style``) is not a declaration."""
     if (project_path / "pytest.ini").exists() or (project_path / "conftest.py").exists():
         return True
@@ -357,6 +380,7 @@ def _pytest_configured(project_path: Path) -> bool:
         (project_path / "setup.cfg", lambda text: _ini_declares_pytest(
             text, ("tool:pytest",), ("install_requires", "tests_require", "setup_requires"))),
         (project_path / "tox.ini", lambda text: _ini_declares_pytest(text, ("pytest",), ("deps",))),
+        (project_path / "Pipfile", _pipfile_declares_pytest),
     ]
     for path, declares in checks:
         try:
@@ -414,6 +438,7 @@ def _unittest_start_dirs(project_path: Path) -> List[str]:
 
 
 _SKIPPED_TEST_DIRS = {"__pycache__", "node_modules", "fixtures", "site-packages"}
+_NOT_PROJECT_CODE = {"venv", "env", "vendor", "build", "dist"}  # not entered from the project root
 
 
 def _test_folders(top: Path) -> List[Path]:
@@ -473,6 +498,41 @@ def _unittest_command(python: str, project_path: Path) -> List[str]:
     return [python, "-m", "unittest", "discover", "-v", *extra]
 
 
+# ``--paths`` with unittest: each argument is a start folder and the modules to run from it,
+# joined with "::". One process per start, for the same reason as above. As in discovery, the
+# start comes first in sys.path, so ``import helpers`` finds the sibling of the test module.
+UNITTEST_PATHS = (
+    "import subprocess, sys\n"
+    "run = ('import os, sys, unittest; sys.path.insert(0, os.path.abspath(sys.argv[1])); '\n"
+    "       'unittest.main(module=None, argv=[\"python -m unittest\", \"-v\", *sys.argv[2:]])')\n"
+    "codes = []\n"
+    "for group in sys.argv[1:]:\n"
+    "    start, *modules = group.split('::')\n"
+    "    print('[unittest] ' + start + ': ' + ' '.join(modules), flush=True)\n"
+    "    codes.append(subprocess.call([sys.executable, '-c', run, start, *modules]))\n"
+    "sys.exit(1 if any(code not in (0, 5) for code in codes) else 5 if all(code == 5 for code in codes) else 0)\n"
+)
+UNITTEST_PATHS_LABEL = '"<unittest of the given modules, one process per START::MODULE>"'
+_LABELS = {UNITTEST_MULTI: UNITTEST_MULTI_LABEL, UNITTEST_PATHS: UNITTEST_PATHS_LABEL}
+
+
+def _unittest_paths_command(python: str, project_path: Path, paths: Sequence[str]) -> List[str]:
+    """The unittest command of selected test files, each imported from the folder discovery
+    imports it from: the closest one above the file that is not a package."""
+    if any(not path.endswith(".py") for path in paths):
+        return [python, "-m", "unittest", "-v", *paths]  # a folder: unittest reports what it cannot load
+    groups: Dict[str, List[str]] = {}
+    for path in paths:
+        parts = Path(path).with_suffix("").parts
+        top = len(parts) - 1
+        while top > 0 and project_path.joinpath(*parts[:top], "__init__.py").is_file():
+            top -= 1
+        groups.setdefault("/".join(parts[:top]) or ".", []).append(".".join(parts[top:]))
+    if list(groups) == ["."]:
+        return [python, "-m", "unittest", "-v", *paths]
+    return [python, "-c", UNITTEST_PATHS, *("::".join([start, *modules]) for start, modules in groups.items())]
+
+
 def _empty_result() -> Dict[str, Any]:
     return {
         "type": "unknown",
@@ -480,7 +540,10 @@ def _empty_result() -> Dict[str, Any]:
         "cmd": None,
         "coverage_cmd": None,
         "coverage_skip_reason": COVERAGE_UNSUPPORTED,
+        "paths_skip_reason": None,  # why --paths files cannot be handed to a framework that takes files
+        "only_runner": None,  # the test runner, when the command runs nothing else (see _judge_output)
         "skip_reason": "no test framework detected",
+        "other_suites": [],  # suites of other stacks that the command does not run
     }
 
 
@@ -508,6 +571,202 @@ def _read_json(path: Path) -> Dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
+def _shell_words(text: str) -> List[str]:
+    """The words of a command line, shell operators as words of their own. ValueError on
+    unbalanced quotes. Quotes group words; on Windows a backslash is a path separator, not an
+    escape; ``#`` is an ordinary character (``mvn -Dtest=Class#method``)."""
+    lexer = shlex.shlex(text, posix=True, punctuation_chars=";&|<>()")
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    if os.name == "nt":
+        lexer.escape = ""
+    return list(lexer)
+
+
+def _script_steps(script: Any) -> Optional[List[List[str]]]:
+    """The commands of one package.json script as word lists: steps joined with ``&&``, ``||``,
+    ``|`` or ``;`` are split, redirections and leading NAME=value words are dropped. None when
+    the script cannot be read."""
+    if not isinstance(script, str):
+        return None
+    try:
+        words = _shell_words(script)
+    except ValueError:
+        return None
+    steps: List[List[str]] = [[]]
+    redirected = False
+    for word in words:
+        if SHELL_OPERATOR.match(word):
+            redirected = "<" in word or ">" in word
+            if not redirected:
+                steps.append([])
+        elif redirected:
+            redirected = False  # the file of the redirection
+        elif steps[-1] or not ENV_ASSIGNMENT.match(word):
+            steps[-1].append(word)
+    return [step for step in steps if step]
+
+
+def _delegated_script(step: Sequence[str], scripts: Dict[str, Any]) -> Optional[str]:
+    """The script of the same package.json that a step such as ``npm run test:unit`` runs."""
+    if len(step) < 2 or step[0] not in PACKAGE_MANAGERS:
+        return None
+    own = list(step[1: step.index("--")] if "--" in step else step[1:])
+    names = [word for word in own if word not in ("-s", "--silent")]
+    if names and names[0] in ("run", "run-script"):
+        names = names[1:]
+    elif step[0] == "npm" and names[:1] != ["test"]:
+        return None
+    # Another option (--workspace, --prefix) may run the script of another package.
+    if not names or any(word.startswith("-") for word in names) or names[0] not in scripts:
+        return None
+    return names[0]
+
+
+def _script_commands(scripts: Dict[str, Any], name: str, seen: Optional[set] = None) -> List[List[str]]:
+    """Every command the script ``name`` runs, ``npm run other`` replaced by the commands of
+    ``other``. Empty when the script cannot be read."""
+    seen = set() if seen is None else seen
+    seen.add(name)
+    commands: List[List[str]] = []
+    for step in _script_steps(scripts.get(name)) or []:
+        other = _delegated_script(step, scripts)
+        if other and other not in seen:
+            commands += _script_commands(scripts, other, seen)
+        else:
+            commands.append(step)
+    return commands
+
+
+def _script_framework(commands: Sequence[Sequence[str]], declared: Sequence[str]) -> Optional[str]:
+    """The declared framework the commands of the test script name; the first declared one when
+    they call a package manager in a way that hides what runs (``npm test --workspaces``)."""
+    for name in declared:
+        if any(re.search(rf"(?<![\w-]){name}(?![\w-])", " ".join(command)) for command in commands):
+            return name
+    opaque = any(command[0] in PACKAGE_MANAGERS for command in commands)
+    return declared[0] if opaque and declared else None
+
+
+def _framework_call(scripts: Dict[str, Any], framework: str) -> Optional[Tuple[List[str], bool]]:
+    """(arguments, options pass) of ``framework`` when it is all the test script runs, directly or
+    through ``npm run other``; else None. Options do not pass through an ``npm run`` without
+    ``--``: npm keeps them for itself."""
+    name, options_pass = "test", True
+    extra: List[str] = []
+    seen: set = set()
+    while name not in seen:
+        seen.add(name)
+        steps = _script_steps(scripts.get(name))
+        if not steps or len(steps) != 1:
+            return None
+        step = steps[0]
+        other = _delegated_script(step, scripts)
+        if other is None:
+            position = next((i for i, word in enumerate(step) if Path(word).stem.lower() == framework), None)
+            return None if position is None else (step[position + 1:] + extra, options_pass)
+        options_pass = options_pass and (step[0] != "npm" or "--" in step)
+        extra = [word for word in step[step.index(other) + 1:] if word != "--"] + extra
+        name = other
+    return None
+
+
+def _script_takes_files(call: Optional[Tuple[List[str], bool]], framework: str) -> bool:
+    """True when files added after ``npm test --`` are the only tests ``framework`` runs."""
+    if call is None:
+        return False
+    arguments, options_pass = call
+    if framework == "jest":  # --runTestsByPath must reach jest; it replaces the patterns of the script
+        return options_pass
+    if arguments[:1] and arguments[0] in ("run", "watch", "dev"):
+        arguments = arguments[1:]
+    # vitest adds the files to the filters of the script ("vitest run src", "vitest --run src"). Only
+    # the word after an option that takes a value is no filter ("--config vite.config.ts").
+    for index, word in enumerate(arguments):
+        if not word.startswith("-") and (index == 0 or arguments[index - 1] not in VITEST_VALUE_OPTIONS):
+            return False
+    return True
+
+
+def _script_coverage_command(npm: str, call: Optional[Tuple[List[str], bool]]) -> Optional[List[str]]:
+    """``npm test`` with coverage on, or None when the script runs more than the framework, keeps the
+    option for itself (``npm run`` without ``--``) or has coverage options of its own: given twice,
+    ``--coverage`` is an error in vitest."""
+    if call is None:
+        return None
+    arguments, options_pass = call
+    own = [word for word in arguments if re.match(r"--(?:no-)?(?:coverage|collect-?coverage)\b", word, re.IGNORECASE)]
+    if own:
+        already_on = all(re.match(r"--(?:coverage(?:\.enabled)?|collectCoverage)(?:=true)?$", word) for word in own)
+        return [npm, "test"] if already_on else None
+    return [npm, "test", "--", "--coverage"] if options_pass else None
+
+
+# Packages whose commands have other names (npm view <package> bin, 2026-12).
+PACKAGE_COMMANDS = {
+    "typescript": "tsc", "@angular/cli": "ng", "@nestjs/cli": "nest", "@playwright/test": "playwright",
+    "@babel/cli": "babel", "@cucumber/cucumber": "cucumber-js", "@web/test-runner": "wtr web-test-runner",
+    "@wdio/cli": "wdio", "@vue/cli-service": "vue-cli-service", "@stencil/core": "stencil", "jest-cli": "jest",
+}
+
+
+def tool_names(deps: Dict[str, Any]) -> set:
+    """Names under which a script may call a declared package: "eslint", "biome" for "@biomejs/biome",
+    "tsc" for "typescript". Types have no command: "@types/node" is not "node"."""
+    packages = {name for name in deps if not name.startswith("@types/")}
+    return (packages | {name.rsplit("/", 1)[-1] for name in packages}
+            | {command for name in packages for command in PACKAGE_COMMANDS.get(name, "").split()})
+
+
+def _started_tool(command: Sequence[str], declared: set) -> str:
+    """The first word of a command, or the declared tool it starts through ``npx``, ``pnpm exec``, ``yarn``, ..."""
+    words = [word for word in command[1:] if not word.startswith("-")]
+    if command[0] in PACKAGE_MANAGERS and words[:1] and words[0] in ("exec", "run", "x"):
+        words = words[1:]
+    launcher = command[0] in PACKAGE_MANAGERS or command[0] in ("npx", "pnpx", "bunx")
+    return words[0] if launcher and words[:1] and words[0] in declared else command[0]
+
+
+def _without_cross_env(command: Sequence[str]) -> Sequence[str]:
+    """``cross-env NAME=value vitest run`` as ``vitest run``."""
+    if command[0] not in ("cross-env", "cross-env-shell"):
+        return command
+    first = next((i for i, word in enumerate(command[1:], 1) if not ENV_ASSIGNMENT.match(word)), 0)
+    return command[first:]
+
+
+def script_tools(scripts: Dict[str, Any], names: Sequence[str], declared: set) -> List[str]:
+    """The tools that the scripts ``names`` start in the project folder, in order: the first word of
+    each command, without shell words, paths and expansions. Shared with lint_runner.py."""
+    tools: List[str] = []
+    for name in names:
+        for command in _script_commands(scripts, name):
+            tool = _started_tool(command, declared)
+            if tool in ("cd", "pushd"):
+                break  # the next commands run in another folder, with its own node_modules
+            if re.match(r"^[A-Za-z@][\w@.-]*$", tool) and tool.lower() not in SHELL_COMMANDS:
+                tools.append(tool)
+    return tools
+
+
+def _missing_script_tool(project_path: Path, scripts: Dict[str, Any], deps: Dict[str, Any]) -> Optional[str]:
+    """A tool of the test script (or of its npm hooks) that waits for the package install, or None.
+
+    Without it ``npm test`` can only fail with "command not found", which says nothing about the
+    code. A tool that is missing although the packages are installed, and that no dependency
+    names, is a broken script: it runs and fails.
+    """
+    folders = (project_path, *project_path.parents)
+    if not deps or any((folder / ".pnp.cjs").is_file() for folder in folders):  # Yarn PnP has no node_modules
+        return None
+    installed = any((folder / "node_modules").is_dir() for folder in folders)
+    declared = tool_names(deps)
+    for tool in script_tools(scripts, ("pretest", "test", "posttest"), declared):
+        if (not installed or tool in declared) and not local_bin(project_path, tool) and not which(tool):
+            return tool
+    return None
+
+
 def _detect_node(project_path: Path, result: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     package_json = project_path / "package.json"
     if not package_json.exists():
@@ -525,26 +784,40 @@ def _detect_node(project_path: Path, result: Dict[str, Any]) -> Optional[Dict[st
             if isinstance(pkg.get(section), dict):
                 deps.update(pkg[section])
 
+    scripts = scripts if isinstance(scripts, dict) else {}
+    test_script = scripts.get("test")
+    placeholder = isinstance(test_script, str) and NPM_PLACEHOLDER in test_script
+    has_script = not placeholder and "test" in scripts
+    declared = [name for name in ("vitest", "jest") if name in deps]
+    commands = _script_commands(scripts, "test") if has_script else []
+    # A workspace package runs the vitest or jest that the root package.json declares.
+    declared += [name for name in ("vitest", "jest") if name not in declared and local_bin(project_path, name)
+                 and any(_started_tool(_without_cross_env(command), {name}) == name for command in commands)]
+    framework = declared[0] if declared else None
+    if commands:
+        # The script decides what runs, not the dependency list: jest may be declared (for its
+        # types, for another package) while the tests run with ``node --test``.
+        framework = _script_framework(commands, declared)
+
     coverage_cmd = None
     coverage_skip_reason = COVERAGE_UNSUPPORTED
-    framework = None
-    binary = None
-    if "vitest" in deps:
-        framework = "vitest"
-        binary = local_bin(project_path, "vitest")
+    binary = local_bin(project_path, framework) if framework else None
+    call = _framework_call(scripts, framework) if framework and has_script else None
+    npm = which("npm") if has_script else None
+    # Coverage goes through the script: the framework alone would drop its --config, --project, folder
+    # and environment, and judge another set of tests.
+    script_coverage = _script_coverage_command(npm, call) if npm else None
+    if has_script and not script_coverage:
+        pass
+    elif framework == "vitest":
         if binary and any(node_package_installed(project_path, name) for name in VITEST_COVERAGE_PROVIDERS):
-            coverage_cmd = [binary, "run", "--coverage"]
+            coverage_cmd = script_coverage or [binary, "run", "--coverage"]
         else:
             # Without its provider ``vitest --coverage`` fails before running any test.
             coverage_skip_reason = COVERAGE_PROVIDER_MISSING
-    elif "jest" in deps:
-        framework = "jest"
-        binary = local_bin(project_path, "jest")
-        coverage_cmd = [binary, "--coverage"] if binary else None
+    elif framework == "jest" and binary:
+        coverage_cmd = script_coverage or [binary, "--coverage"]
 
-    test_script = scripts.get("test") if isinstance(scripts, dict) else None
-    placeholder = isinstance(test_script, str) and NPM_PLACEHOLDER in test_script
-    has_script = not placeholder and isinstance(scripts, dict) and "test" in scripts
     if placeholder and not framework:
         # Not a test command: the next stacks are tried, else SKIPPED.
         result["skip_reason"] = "package.json test script is the npm placeholder (no test specified)"
@@ -556,11 +829,20 @@ def _detect_node(project_path: Path, result: Dict[str, Any]) -> Optional[Dict[st
             result, framework, f"{framework} is not installed in node_modules/.bin (run the package install first)"
         )
     if has_script:
-        npm = which("npm")
         if not framework and isinstance(test_script, str) and NODE_TEST_SCRIPT.match(test_script.strip()):
             framework = "node --test"
         if not npm:
             return _not_runnable(result, framework or "npm test", "npm not found on PATH")
+        missing = _missing_script_tool(project_path, scripts, deps)
+        if missing:
+            return _not_runnable(
+                result, framework or "npm test",
+                f"{missing} is not in node_modules/.bin or on PATH (run the package install first)"
+            )
+        only = [name for name in ("vitest", "jest", *_PLAIN_SUMMARY_LINES) if _framework_call(scripts, name)]
+        result["only_runner"] = "node --test" if framework == "node --test" else only[0] if len(only) == 1 else None
+        if framework in ("vitest", "jest") and not _script_takes_files(call, framework):
+            result["paths_skip_reason"] = f"the test script does not hand selected files to {framework} alone"
         return _runnable(result, framework or "npm test", [npm, "test"], coverage_cmd, coverage_skip_reason)
     if framework:
         cmd = [binary, "run"] if framework == "vitest" else [binary]
@@ -568,8 +850,8 @@ def _detect_node(project_path: Path, result: Dict[str, Any]) -> Optional[Dict[st
     return None  # a package.json without tests (a PHP or Python app's front end): next stacks
 
 
-def _phpunit_major(project_path: Path) -> Optional[int]:
-    """Major version of the installed phpunit/phpunit (vendor/composer/installed.json)."""
+def _phpunit_version(project_path: Path) -> Optional[Tuple[int, int]]:
+    """(major, minor) of the installed phpunit/phpunit (vendor/composer/installed.json)."""
     data: Any
     try:
         data = json.loads((project_path / "vendor" / "composer" / "installed.json").read_text(encoding="utf-8-sig"))
@@ -578,8 +860,8 @@ def _phpunit_major(project_path: Path) -> Optional[int]:
     packages = data.get("packages", []) if isinstance(data, dict) else data  # Composer 2 / Composer 1
     for package in packages if isinstance(packages, list) else []:
         if isinstance(package, dict) and package.get("name") == "phpunit/phpunit":
-            match = re.match(r"v?(\d+)", str(package.get("version", "")))
-            return int(match.group(1)) if match else None
+            match = re.match(r"v?(\d+)(?:\.(\d+))?", str(package.get("version", "")))
+            return (int(match.group(1)), int(match.group(2) or 0)) if match else None
     return None
 
 
@@ -632,18 +914,85 @@ def _python_tests_present(project_path: Path) -> bool:
     return False
 
 
+def _python_test_modules(project_path: Path) -> List[Path]:
+    """Every ``test*.py`` and ``*_test.py`` of the project, outside environments, build output,
+    fixtures and hidden folders."""
+    return [path for path in _project_files(project_path)
+            if path.name.endswith("_test.py") or (path.name.startswith("test") and path.name.endswith(".py"))]
+
+
+def _undeclared_pytest_use(project_path: Path) -> Optional[str]:
+    """What the test modules say about pytest when no file declares it: ``"required"`` when one
+    imports pytest, ``"needed"`` when some tests are invisible to unittest (test functions, plain
+    ``Test`` classes, ``*_test.py`` modules, folders its discovery does not reach), else None."""
+    needed = False
+    starts = _unittest_start_dirs(project_path)
+    for path in _python_test_modules(project_path):
+        try:
+            body = ast.parse(path.read_bytes()).body
+        except (OSError, SyntaxError, ValueError, RecursionError):
+            continue  # the test run itself reports it
+        for node in body:
+            if isinstance(node, ast.Import) and any(name.name.split(".")[0] == "pytest" for name in node.names):
+                return "required"
+            if isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == "pytest" and not node.level:
+                return "required"
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test"):
+                needed = True
+            if isinstance(node, ast.ClassDef):
+                tests = any(isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name.startswith("test")
+                            for item in node.body)
+                folder = path.parent.relative_to(project_path).as_posix()
+                if tests and (not node.bases or not path.name.startswith("test")
+                              or not any(_discovery_reaches(project_path, start, folder) for start in starts)):
+                    needed = True
+    return "needed" if needed else None
+
+
+def _django_project(project_path: Path) -> bool:
+    """True when the root ``manage.py`` is Django's (``startproject`` writes DJANGO_SETTINGS_MODULE in it)."""
+    try:
+        text = (project_path / "manage.py").read_text("utf-8", errors="ignore")
+    except OSError:
+        return False
+    return "DJANGO_SETTINGS_MODULE" in text or re.search(r"^\s*(?:from|import) django\b", text, re.MULTILINE) is not None
+
+
 def _detect_python(project_path: Path, result: Dict[str, Any], require_tests: bool = False) -> Optional[Dict[str, Any]]:
-    if not _python_project(project_path) or (require_tests and not _python_tests_present(project_path)):
+    """With ``require_tests`` (before the other stacks) a Python manifest and Python tests are
+    needed. As the last resort one of them is enough: the test modules of a project without a
+    manifest must not hide the suite of its ``go.mod``. A Django project counts as one with tests:
+    they live in its apps (``polls/tests.py``)."""
+    django = _django_project(project_path)
+    tests_present = django or _python_tests_present(project_path)
+    if require_tests:
+        if not _python_project(project_path) or not tests_present:
+            return None
+    elif not _python_project(project_path) and not tests_present and not any(
+            _test_folders(project_path / name) for name in ("tests", "test")):
         return None
     result["type"] = "python"
     python = project_python(project_path)
-    if python_module_available("pytest", python):
+    declared = _pytest_configured(project_path)
+    undeclared_use = None if declared else _undeclared_pytest_use(project_path)
+    if django and not declared and undeclared_use != "required":
+        # Django's own runner loads the settings and creates the test database; unittest and a pytest
+        # without pytest-django cannot import the models. It must not ask about an old test database.
+        if not python_module_available("django", python):
+            return _not_runnable(result, "django", f"django is not installed for {python}")
+        return _runnable(result, "django", [python, "manage.py", "test", "--noinput"])
+    if (declared or undeclared_use) and python_module_available("pytest", python):
+        # pytest reads test_*.py only: without a declaration, the files unittest reads count too.
+        extra = [] if declared else ["-o", "python_files=test*.py *_test.py"]
+        cmd = [python, "-m", "pytest", "-v", *extra]
+        result["only_runner"] = "pytest"
         if python_module_available("pytest_cov", python):
-            return _runnable(result, "pytest", [python, "-m", "pytest", "-v"],
-                             [python, "-m", "pytest", "--cov", "--cov-report=term-missing"])
-        return _runnable(result, "pytest", [python, "-m", "pytest", "-v"], None, COVERAGE_PROVIDER_MISSING)
-    if _pytest_configured(project_path):
+            return _runnable(result, "pytest", cmd,
+                             [python, "-m", "pytest", "--cov", "--cov-report=term-missing", *extra])
+        return _runnable(result, "pytest", cmd, None, COVERAGE_PROVIDER_MISSING)
+    if declared or undeclared_use == "required":
         return _not_runnable(result, "pytest", f"pytest is not installed for {python}")
+    result["only_runner"] = "unittest"
     return _runnable(result, "unittest", _unittest_command(python, project_path))
 
 
@@ -659,7 +1008,8 @@ def _detect_tool(result: Dict[str, Any], kind: str, framework: str, tool: str, a
 def _detect_go(project_path: Path, result: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     if not (project_path / "go.mod").is_file():
         return None
-    return _detect_tool(result, "go", "go test", "go", ["test", "./..."], ["test", "-cover", "./..."])
+    # Without -v go prints only "ok <package>", also when every test in it called t.Skip.
+    return _detect_tool(result, "go", "go test", "go", ["test", "-v", "./..."], ["test", "-v", "-cover", "./..."])
 
 
 def _detect_rust(project_path: Path, result: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -708,7 +1058,7 @@ def _detect_ruby(project_path: Path, result: Dict[str, Any]) -> Optional[Dict[st
 def _detect_jvm(project_path: Path, result: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     if (project_path / "pom.xml").is_file():
         result["type"] = "java"
-        wrapper = shutil.which("mvnw", path=str(project_path))  # mvnw.cmd on Windows
+        wrapper = which_in(project_path, "mvnw")  # mvnw.cmd on Windows
         if wrapper:
             return _runnable(result, "maven", [wrapper, "-B", "test"])
         return _detect_tool(result, "java", "maven", "mvn", ["-B", "test"])
@@ -731,15 +1081,70 @@ def detect_test_framework(project_path: Path) -> Dict[str, Any]:
     with unittest discovery as the fallback.
     """
     result = _empty_result()
-    detectors = (
-        _detect_node, _detect_php, lambda path, found: _detect_python(path, found, require_tests=True),
-        _detect_go, _detect_rust, _detect_dotnet, _detect_ruby, _detect_jvm, _detect_python,
-    )
-    for detector in detectors:
+    for index, detector in enumerate(_DETECTORS):
         found = detector(project_path, result)
         if found is not None:
+            found["other_suites"] = _other_suites(project_path, found, _DETECTORS[index + 1:-1])
             return found
     return result
+
+
+_DETECTORS = (
+    _detect_node, _detect_php, lambda path, found: _detect_python(path, found, require_tests=True),
+    _detect_go, _detect_rust, _detect_dotnet, _detect_ruby, _detect_jvm, _detect_python,
+)
+# The commands that may run the tests of a stack from the script of another one.
+_STACK_COMMANDS = {
+    "php": r"phpunit|pest|paratest|artisan|php|composer", "python": r"pytest|unittest|tox|nox|python[\d.]*|py|uv|poetry",
+    "go": r"go", "rust": r"cargo", "dotnet": r"dotnet", "ruby": r"rspec|rails|rake|bundle|ruby", "java": r"mvnw?|gradlew?",
+}
+# The test files of the stacks whose manifest alone does not say that there are tests: (end of the name, text in it).
+_STACK_TESTS = {
+    "go": (("_test.go",), r""), "rust": ((".rs",), r"#\[(?:\w+::)*test\b"), "ruby": (("_spec.rb", "_test.rb"), r""),
+    "dotnet": (("proj",), r"Microsoft\.NET\.Test\.Sdk|IsTestProject|MSTest\.Sdk"), "java": ((".java", ".kt"), r"@Test\b"),
+}
+
+
+def _project_files(project_path: Path) -> Iterator[Path]:
+    """Every file outside environments, dependencies, build output, fixtures and hidden folders."""
+    for current, dirs, files in os.walk(str(project_path)):
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in _SKIPPED_TEST_DIRS | _NOT_PROJECT_CODE
+                         and not os.path.islink(os.path.join(current, d))
+                         and not os.path.isfile(os.path.join(current, d, "pyvenv.cfg")))
+        yield from (Path(current) / name for name in sorted(files))
+
+
+def _holds_tests(project_path: Path, kind: str) -> bool:
+    """True when the project has a test file of this stack (PHP and Python are detected by their tests)."""
+    if kind not in _STACK_TESTS:
+        return True
+    ends, content = _STACK_TESTS[kind]
+    for path in _project_files(project_path):
+        if path.name.endswith(ends):
+            try:
+                if re.search(content, path.read_text("utf-8", errors="ignore")):
+                    return True
+            except OSError:
+                continue
+    return False
+
+
+def _other_suites(project_path: Path, found: Dict[str, Any], detectors: Sequence[Any]) -> List[str]:
+    """The test suites of the other stacks of the project, which the detected command does not name."""
+    commands = [[Path(word).stem for word in found["cmd"] or []]]
+    if found["type"] == "node":
+        scripts = _read_json(project_path / "package.json").get("scripts")
+        commands += _script_commands(scripts, "test") if isinstance(scripts, dict) else []
+    elif found["type"] == "php":
+        commands.append([json.dumps(_read_json(project_path / "composer.json").get("scripts") or {})])
+    words = " ".join(word for command in commands for word in command)
+    suites: List[str] = []
+    for detector in detectors:
+        other = detector(project_path, _empty_result())
+        if other and other["type"] != found["type"] and _holds_tests(project_path, other["type"]) \
+                and not re.search(rf"(?<![\w-])(?:{_STACK_COMMANDS[other['type']]})(?![\w-])", words):
+            suites.append(other["framework"])
+    return suites
 
 
 # --------------------------------------------------------------------------
@@ -749,16 +1154,12 @@ def detect_test_framework(project_path: Path) -> Dict[str, Any]:
 def parse_command(text: str) -> Tuple[Dict[str, str], List[str]]:
     """Split a declared test command into (environment, argv). ValueError when unusable.
 
-    Quotes group words; on Windows a backslash is a path separator, not an escape. Leading
-    ``NAME=value`` words become environment variables. Shell operators are refused: the
-    command runs without a shell.
+    Words are read by ``_shell_words``. Leading ``NAME=value`` words become environment
+    variables. Shell operators are refused (the command runs without a shell), and so is a
+    ``{paths}`` inside another word (``--filter={paths}``), which would reach the command as is.
     """
-    lexer = shlex.shlex(text, posix=True, punctuation_chars=";&|<>()")
-    lexer.whitespace_split = True
-    if os.name == "nt":
-        lexer.escape = ""
     try:
-        words = list(lexer)
+        words = _shell_words(text)
     except ValueError as exc:  # unbalanced quotes
         raise ValueError(f"cannot parse the test command: {exc}") from None
     operators = [word for word in words if SHELL_OPERATOR.match(word)]
@@ -766,6 +1167,14 @@ def parse_command(text: str) -> Tuple[Dict[str, str], List[str]]:
         raise ValueError(
             f"shell operators are not supported ({' '.join(operators)}): the command runs without a shell; "
             "put the steps in a project script (npm, composer, make) and declare that"
+        )
+    if any(word in _LABELS.values() or f'"{word}"' in _LABELS.values() for word in words):
+        raise ValueError("it holds a <...> label that the Running: line shows instead of a script of the runner: "
+                         "run without --cmd, the runner detects this command itself")
+    embedded = [word for word in words if PATHS_TOKEN in word and word != PATHS_TOKEN]
+    if embedded:
+        raise ValueError(
+            f"{PATHS_TOKEN} must be a word of its own, not part of {embedded[0]!r}: it is replaced by one word per file"
         )
     env: Dict[str, str] = {}
     while words and ENV_ASSIGNMENT.match(words[0]):
@@ -781,12 +1190,11 @@ def resolve_executable(project_path: Path, name: str) -> Optional[str]:
     name is looked up on PATH, then in node_modules/.bin and vendor/bin of the project."""
     if "/" in name or "\\" in name:
         candidate = Path(name) if Path(name).is_absolute() else project_path / name
-        return shutil.which(str(candidate)) or (str(candidate) if candidate.is_file() else None)
+        return which_in(candidate.parent, candidate.name) or (str(candidate) if candidate.is_file() else None)
     found = which(name) or local_bin(project_path, name)
     if found:
         return found
-    vendor_bin = project_path / "vendor" / "bin"
-    return shutil.which(name, path=str(vendor_bin)) if vendor_bin.is_dir() else None
+    return which_in(project_path / "vendor" / "bin", name)
 
 
 def _framework_of(argv: Sequence[str]) -> Optional[str]:
@@ -796,6 +1204,24 @@ def _framework_of(argv: Sequence[str]) -> Optional[str]:
         if known in names:
             return known
     return None
+
+
+def _only_runner(argv: Sequence[str]) -> Optional[str]:
+    """The runner that a declared command starts itself (``npx jest``, ``python -m pytest``), else None:
+    a script (``npm run jest``, ``make pytest``) may run anything around it."""
+    words = list(argv)
+    if words[0] in ("npx", "pnpx", "bunx"):
+        words = words[1:]
+    elif words[0] in PACKAGE_MANAGERS and words[1:2] == ["exec"]:
+        words = words[2:]
+    while words and words[0].startswith("-"):
+        words = words[1:]
+    name = Path(words[0]).stem.lower() if words else ""
+    if re.match(r"(?:python[\d.]*|py)$", name) and words[1:2] == ["-m"] and len(words) > 2:
+        name = words[2]
+    if name == "node" and "--test" in words:
+        name = "node --test"
+    return name if name in _OWN_FAILURES or name in _PLAIN_SUMMARY_LINES else None
 
 
 def declared_command(project_path: Path, text: str) -> Dict[str, Any]:
@@ -809,6 +1235,7 @@ def declared_command(project_path: Path, text: str) -> Dict[str, Any]:
         return _not_runnable(result, result["framework"], f"command not found: {argv[0]}")
     result["cmd"] = [executable, *argv[1:]]
     result["skip_reason"] = None
+    result["only_runner"] = _only_runner(argv)
     return result
 
 
@@ -820,19 +1247,26 @@ def scoped_command(cmd: List[str], framework: Optional[str], paths: Sequence[str
     or a script that is only ``node --test`` plus flags): an arbitrary test script may ignore
     or misread them.
     """
-    if framework in ("vitest", "node --test", "pytest", "pest", "rspec", "rails test"):
+    if framework in ("vitest", "node --test", "pytest", "rspec", "rails test"):
         extra = list(paths)
     elif framework == "jest":
         extra = ["--runTestsByPath", *paths]
-    elif framework == "phpunit":
-        major = _phpunit_major(project_path) if project_path else None
-        if len(paths) > 1 and (major is None or major < 10):  # PHPUnit 9 takes one test file
+    elif framework in ("phpunit", "pest"):  # Pest hands its arguments to PHPUnit
+        version = _phpunit_version(project_path) if project_path else None
+        # Before 10.4 PHPUnit reads the first file and ignores the others in silence.
+        if len(paths) > 1 and (version < (10, 4) if version else framework == "phpunit"):
             return None
         extra = list(paths)
-    elif framework == "unittest":
-        return [cmd[0], "-m", "unittest", "-v", *paths]  # file paths replace discovery
+    elif framework == "unittest":  # the files replace discovery
+        if project_path is None:
+            return [cmd[0], "-m", "unittest", "-v", *paths]
+        return _unittest_paths_command(cmd[0], project_path, paths)
+    elif framework == "django":  # a dotted module name or a folder, never a file
+        extra = [path[:-3].replace("/", ".") if path.endswith(".py") else path for path in paths]
     elif framework == "go test":
-        folders = {Path(path).parent.as_posix() for path in paths}  # go test takes packages
+        # go test takes packages: the one of a file, every one below a folder
+        folders = {(Path(path) / "..." if project_path and (project_path / path).is_dir() else Path(path).parent).as_posix()
+                   for path in paths}
         packages = sorted("." if folder == "." else f"./{folder}" for folder in folders)
         return [word for word in cmd if word != "./..."] + packages
     else:
@@ -873,24 +1307,46 @@ def resolve_paths(project_path: Path, paths: Sequence[str]) -> Tuple[List[str], 
 # Reading the test output
 # --------------------------------------------------------------------------
 
-_UNITTEST_RAN = re.compile(r"^Ran (\d+) tests? in ", re.MULTILINE)
-_UNITTEST_RESULT = re.compile(r"^(?:OK|FAILED)(?: \(([^)\n]*)\))?[ \t]*$", re.MULTILINE)
+# unittest; Twisted trial ("PASSED (skips=3)"); shUnit2 ("Ran 3 tests.", then "OK (skipped=3)", where it counts asserts)
+_UNITTEST_RAN = re.compile(r"^Ran (\d+) tests?(?: in |\.\n\n(?:JUnit XML file [^\n]*\n\n)?(?=OK|FAILED))", re.MULTILINE)
+_UNITTEST_RESULT = re.compile(r"^(?:OK|PASSED|FAILED)(?: \(([^)\n]*)\))?[ \t]*$", re.MULTILINE)
+_TRIAL_KEYS = {"skips": "skipped", "expectedFailures": "expected failures", "unexpectedSuccesses": "unexpected successes"}
 # Vitest and Jest print a file/suite summary ("Test Files  3 passed", "Test Suites: 3 passed")
 # before the test summary ("Tests  22 passed (22)", "Tests: 20 passed, 22 total"): count tests.
 _TESTS_LINE = re.compile(r"^[ \t]*Tests:?[ \t]+(\S[^\n]*)$", re.MULTILINE)
+# Pest ends the line with its assertions: "Tests:    2 todos, 1 incomplete, 3 passed (3 assertions)"
+_PEST_LINE = re.compile(r"\d [a-z]+ \((\d+) assertions?[^)\n]{0,80}\)[ \t]*$")
 # node --test summary: "ℹ tests 2" (spec reporter) or "# tests 2" (TAP reporter).
 _NODE_TEST = re.compile(
     r"^[ \t]*[^\sA-Za-z0-9]{1,2}[ \t]+(tests|pass|fail|cancelled|skipped|todo)[ \t]+(\d+)[ \t]*$", re.MULTILINE
 )
-_PYTEST_SUMMARY = re.compile(
-    r"^(?:=+ )?((?:\d+ [a-z]+(?:, )?)+) in \d+(?:\.\d+)?s(?: \([\d:]+\))?(?: =+)?[ \t]*$", re.MULTILINE
+# The line of a test file: "✔ test/a.test.js (40.1ms)", or "ok 1 - test/a.test.js" in TAP (a backslash is doubled).
+_NODE_FILE_LINE = re.compile(r"^(?:✔ (?P<spec>\S[^\n]*\.[cm]?[jt]s) \(\d[\d.]*ms\)|ok \d+ - (?P<tap>\S[^\n]*\.[cm]?[jt]s))[ \t]*$", re.MULTILINE)
+# The files that node --test looks for: *.test.js, *-test.js, *_test.js, test-*.js, test.js, and any below test/.
+_NODE_TEST_FILE = re.compile(r"/test/|/(?:[^/]*[._-]test|test-[^/]*|test)\.[cm]?[jt]s$")
+_JS_COMMENT = re.compile(r"/\*.*?\*/|(?<![:\\\"'])//[^\n]*", re.DOTALL)
+# ``import { strictEqual as eq } from "node:assert"``: the names it gives check, whatever they are called.
+_JS_ASSERT = re.compile(r"\bimport\b[ \t]*([\w$\s{},*]{1,500}?)\bfrom\b[ \t]*[\"'](?:node:)?(?:assert|chai|expect)(?:/\w+)?[\"']"
+                        r"|\b(?:const|let|var)\s+([\w$\s{},:]{1,500}?)\s*=\s*require\(\s*[\"'](?:node:)?(?:assert|chai|expect)(?:/\w+)?[\"']\s*\)")
+_JS_CHECK = re.compile(r"\b(?:assert\w*(?:\.\w+)*|expect|ok|equal|\w+Equal|rejects|throws)\s*\("
+                       r"|(?<![.\w])(?:match|test|it|describe|suite)\s*\(|\.should\b")
+# What ends a script that checks something by itself; execSync throws when the command fails.
+_JS_STOP = re.compile(r"\bthrow\b|\bprocess\.exit|\bexec(?:File)?Sync\s*\(")
+# A module of the project that a script loads: group 1 holds the names it gives, group 2 or 3 is its path.
+_JS_IMPORT = re.compile(r"\b(?:import|export)\b[ \t]*(?:([\w$\s{},*]{1,500}?)\bfrom\b[ \t]*)?[\"'](\.[^\"'\n]*)[\"']"
+                        r"|(?:\b(?:const|let|var)\s+([\w$\s{},:]{1,500}?)\s*=\s*(?:await\s+)?)?\b(?:require|import)\s*\(\s*[\"'](\.[^\"'\n]*)[\"']\s*\)")
+_JS_SUFFIXES = ("", ".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", "/index.js", "/index.mjs", "/index.cjs", "/index.ts")
+_PYTEST_SUMMARY = re.compile(  # pytest 9 adds "2 subtests passed"
+    r"^(?:=+ )?((?:\d+ (?:subtests )?[a-z]+(?:, )?)+) in \d+(?:\.\d+)?s(?: \([\d:]+\))?(?: =+)?[ \t]*$", re.MULTILINE
 )
 _PYTEST_NOTHING = re.compile(r"^(?:=+ )?no tests ran in \d", re.MULTILINE)
 _MOCHA = re.compile(r"^[ \t]*(\d+) (passing|failing|pending)\b", re.MULTILINE)
 # PHPUnit: "OK (5 tests, 10 assertions)", or "Tests: 5, Assertions: 9, Failures: 1, Skipped: 1."
 _PHPUNIT_OK = re.compile(r"^OK \((\d+) tests?, \d+ assertions?\)", re.MULTILINE)
 _PHPUNIT_TOTALS = re.compile(r"^Tests: (\d+), Assertions: \d+((?:, [A-Z][A-Za-z ]*: \d+)*)\.?[ \t]*$", re.MULTILINE)
-_RSPEC = re.compile(r"^(\d+) examples?, (\d+) failures?(?:, (\d+) pending)?", re.MULTILINE)
+_BUN = re.compile(r"^[ \t]*(\d+) (pass|fail|skip|todo)[ \t]*$", re.MULTILINE)  # bun test: one count per line
+# RSpec "3 examples, 1 failure, 1 pending"; Jasmine "3 specs, 1 failure, 1 pending spec"
+_RSPEC = re.compile(r"^(\d+) (?:examples?|specs?), (\d+) failures?(?:, (\d+) pending)?", re.MULTILINE)
 _MINITEST = re.compile(r"^(\d+) runs, \d+ assertions, (\d+) failures, (\d+) errors, (\d+) skips", re.MULTILINE)
 _CARGO = re.compile(r"^test result: \w+\. (\d+) passed; (\d+) failed;(?: (\d+) ignored;)?", re.MULTILINE)  # one line per test binary
 # Maven Surefire: the per-class lines end with "Time elapsed"; the per-module totals do not.
@@ -900,47 +1356,222 @@ _SUREFIRE = re.compile(
 _DOTNET_SUMMARY = re.compile(
     r"Test summary: total: (\d+)[,;] failed: (\d+)[,;] succeeded: (\d+)(?:[,;] skipped: (\d+))?", re.IGNORECASE
 )
-_DOTNET_PROJECT = re.compile(r"(?:Passed|Failed)!\s+[-–]\s+Failed:\s+(\d+),\s+Passed:\s+(\d+),\s+Skipped:\s+(\d+),\s+Total:\s+(\d+)")
+_DOTNET_PROJECT = re.compile(r"(?:Passed|Failed|Skipped)!\s+[-–]\s+Failed:\s+(\d+),\s+Passed:\s+(\d+),\s+Skipped:\s+(\d+),\s+Total:\s+(\d+)")
+# Playwright prints "Running 3 tests using 1 worker", then one count per line.
+_PLAYWRIGHT_RUN = re.compile(r"^Running \d+ tests? using \d+ workers?", re.MULTILINE)
+_PLAYWRIGHT_COUNT = re.compile(r"^  (\d+) (passed|failed|flaky|skipped|did not run|interrupted)(?: \(\d[\d.]*[a-z]+\))?[ \t]*$",
+                               re.MULTILINE)
+# go test -v: one line per test, the subtests ("TestA/case") below their parent.
+_GO_TEST = re.compile(r"^[ \t]*--- (PASS|SKIP|FAIL): (\S+) \(\d[\d.]*s\)", re.MULTILINE)
+# ExUnit up to 1.19 "1 doctest, 3 tests, 0 failures, 1 skipped (2 excluded)", Bats "3 tests, 0 failures, 1 skipped",
+# test-unit "3 tests, 4 assertions, 0 failures, 0 errors, 1 pendings, 0 omissions, 0 notifications"
+_COUNT_LINE = re.compile(r"^(?=[^\n]{0,80}(?:tests?|property|properties), )((?:\d+ [\w-]+, )+)(\d+) failures?((?:, \d+ [a-z]+(?: run)?)*)"
+                         r"(?: \(\d+ excluded\))?[ \t]*$", re.MULTILINE)
+# Runners that print one line per run, "total" being the number of tests in it. What did not pass is in the groups
+# "failed" and "skipped", else in the words of the line (_LINE_FAILED, _LINE_SKIPPED).
+_LINE_SUMMARIES = {
+    "catch2": re.compile(r"^All tests passed \(\d+ assertions? in (?P<total>\d+) test cases?\)$"
+                         r"|^test cases: +(?P<cases>\d+) \|[^\n]*$", re.MULTILINE),
+    # CTest 3 "100% tests passed, 0 tests failed out of 2", CTest 4 "100% tests passed out of 2": skipped tests included
+    "ctest": re.compile(r"^\d+% tests passed(?:, (?P<failed>\d+) tests? failed)? out of (?P<total>\d+)$", re.MULTILINE),
+    "prove": re.compile(r"^Files=\d+, Tests=(?P<total>\d+), [^\n]*\nResult: (?:PASS|NOTESTS)$", re.MULTILINE),
+    "nette": re.compile(r"^(?:OK|FAILURES!) \((?P<total>\d+) tests?, [^\n]*\bseconds\)$", re.MULTILINE),
+    "kaocha": re.compile(r"^(?P<total>\d+) tests, \d+ assertions, (?:\d+ errors, )?(?:\d+ pending, )?\d+ failures\.$", re.MULTILINE),
+    "atoum": re.compile(r"^(?:Success|Failure) \(\d+ tests?, \d+/(?P<total>\d+) methods?, \d+ void methods?, [^\n]*\)!$", re.MULTILINE),
+    # Bazel counts test targets; with --test_summary=detailed the line above counts the test cases
+    "bazel": re.compile(r"^(?:Test cases: finished with \d+ passing, (?P<skipped>\d+) skipped and (?P<failed>\d+) failing"
+                        r" out of (?P<cases>[1-9]\d*) test cases\n+)?Executed \d+ out of (?P<total>\d+) tests?: [^\n]*$", re.MULTILINE),
+    "gotestsum": re.compile(r"^DONE(?: \d+ runs,)? (?P<total>\d+) tests\b[^\n]* in \d[\d.]*s$", re.MULTILINE),
+    "dart": re.compile(r"^\d+:\d\d \+(?P<passed>\d+)(?: ~(?P<skipped>\d+))?(?: -(?P<failed>\d+))?: "  # dart test, flutter test
+                       r"(?:All (?:other )?tests passed!|All tests skipped\.|Some tests failed\.)", re.MULTILINE),
+}
+_LINE_FAILED = re.compile(r"\b(\d+) (?:failures?|failed(?! as expected)|fails?|errors?|exceptions?|uncompleted methods?)\b")
+_LINE_SKIPPED = re.compile(r"\b(\d+) (?:skipped|(?:was|were) skipped|pending|void methods?|not run)\b")
+# The tests that these runners count as passed, and name elsewhere as skipped.
+_LINE_NOT_RUN = {
+    "ctest": re.compile(r"^\t *\d+ - [^\n]* \(Skipped\)$", re.MULTILINE),
+    # prove -v; the subtests are indented, and are not in the total
+    "prove": re.compile(r"^(?:not )?ok\b[^\n]*(?<!\\)#[ \t]*(?i:skip|todo)", re.MULTILINE),
+}
+_GOTESTSUM_SKIPPED = re.compile(r"^=== SKIP: (\S+ \S+) \(", re.MULTILINE)
 _GENERIC = re.compile(r"\b(\d+)\s+(?:tests?\s+)?(passed|failed)\b")  # case-sensitive: "test_2 PASSED" is a test name
-_NO_TEST_FILES = re.compile(
-    r"No test files found|No tests found, exiting with code|^No tests executed!", re.IGNORECASE | re.MULTILINE
+# What the tests of a generic format are called next to a count.
+_TEST_NOUN = (r"(?:tests?|specs?|suites?|scenarios?|examples?|assertions?|expectations?|checks?|cases?"
+              r"|test (?:files?|cases?|suites?))")
+# A count that goes on as a sentence ("3 failed retries simulated", "1 failed login attempt recorded")
+# is a log line of the application. "2 failed", "2 failed: a, b", "2 failed - 3 passed", "1 failed out
+# of 4" and "2 failed modules" are not: when in doubt, the count is a result.
+_SENTENCE = re.compile(
+    r"[ \t]+(?!(?:and|or|but|with|without|in|of|out|on|at|after|for|from|because|due|while|when|as|to|by|during|since)\b)"
+    r"[^\W\d][\w'-]*[ \t]+[^\W\d]", re.IGNORECASE
 )
-_NPM_ECHO = re.compile(r"^> [^\n]*$", re.MULTILINE)  # npm prints the script it runs: not a test result
+_NAMES_TESTS = re.compile(rf"\b{_TEST_NOUN}\b", re.IGNORECASE)
+# The line of one test ("✔ shows 1 failed login", "ok 3 - …", Playwright's "ok 1 a.spec.ts:3:1 › …"):
+# or a line of its source in an error report ("> 3 | test('shows 2 failed')"): the numbers in it
+# are part of the title. "✓ 5 passed" is a count.
+_TEST_TITLE = re.compile(r"^[ \t]*(?:[✓✔√][ \t]+(?!\d+[ \t]+(?:tests?[ \t]+)?(?:passed|failed)\b)|ok[ \t]+\d+\b"
+                         r"|(?:>[ \t]*)?\d+ \|)|^[^\n]* › ")
+# Cucumber counts the steps again below the scenarios: "3 scenarios (3 passed)", "9 steps (9 passed)".
+_CUCUMBER_STEPS = re.compile(r"^(\d+ scenarios? [^\n]*\n)\d+ steps? [^\n]*$", re.MULTILINE)
+_NO_TEST_FILES = re.compile(
+    r"(?:No test files found(?:, exiting with code)?|No tests found, exiting with code)(?: (?P<code>\d+))?|^No tests executed!",
+    re.IGNORECASE | re.MULTILINE
+)
+# go test exits 0 for a package in which no test was selected: "ok pkg 0.003s [no tests to run]",
+# with a "PASS" line under the warning when verbose. Nothing ran there.
+_GO_NO_TESTS = re.compile(
+    r"^testing: warning: no tests to run\n(?:PASS$)?|^ok[ \t][^\n]*\[no tests to run\][ \t]*$", re.MULTILINE
+)
+# npm prints the script it runs ("> node a.js"; npm 12: "npm notice run node a.js"), yarn and bun
+# "$ node a.js": the words of a command line are not a test result.
+_COMMAND_ECHO = re.compile(r"^(?:> |\$ |npm notice )[^\n]*$", re.MULTILINE)
+# What builds, linters and task runners count.
+_BUILD_NOUN = (r"files?|modules?|pages?|routes?|migrations?|packages?|tasks?|projects?|chunks?|assets?|images?|links?|rules?|builds?|jobs?"
+               r"|warnings?|not")
+# Each line says that a test passed. A bare count does not ("Running 3 tests", "Total tests: 3", "3 tests
+# skipped", "A total of 1 test files matched"): every test in it may have been skipped, or there is none.
 _TEST_EVIDENCE = (
-    re.compile(r"\b[1-9]\d*\s+(?:\w+\s+){0,2}(?:pass|passed|passing|succeeded|successful)\b", re.IGNORECASE),
-    re.compile(r"\b[1-9]\d*\s+(?:tests?|specs?|examples?|assertions?|scenarios?|test cases?)\b", re.IGNORECASE),
-    re.compile(r"\b(?:passed|total|tests):\s*[1-9]\d*\b", re.IGNORECASE),  # dotnet, uvu, PHPUnit
+    # "5 passed", "5 unit tests passed"; not "3 migrations succeeded"
+    re.compile(rf"\b[1-9]\d*\s+(?:(?:(?!not\b)[^\W\d][\w-]*\s+)?(?:sub|doc)?(?:{_TEST_NOUN}|features?|stories|properties)\s+"
+               r"(?:(?:have|has|were|was|are|is|all|successfully)\s+)?)?(?:pass|passed|passing|succeeded|successful)\b", re.IGNORECASE),
+    # "8 snapshots passed", "3 smoke scripts passed": a script may name its tests as it likes; not "12 files passed"
+    re.compile(rf"^[ \t]*(?:[✓✔√][ \t]*)?[1-9]\d*[ \t]+(?:(?!not\b)[^\W\d][\w-]*[ \t]+)?(?!(?:{_BUILD_NOUN})\b)[^\W\d][\w-]*[ \t]+passed\b",
+               re.IGNORECASE | re.MULTILINE),
+    re.compile(rf"\b[1-9]\d*[ \t]+{_TEST_NOUN}[ \t]+(?:completed?|ok)\b(?![^\n]{0,80}\bskipped\b)", re.IGNORECASE),
+    re.compile(r"\b(?:passed|succeeded):\s*[1-9]\d*\b", re.IGNORECASE),  # dotnet, uvu
+    re.compile(r"^\*\*\* No errors detected$", re.MULTILINE),    # Boost.Test, which fails when it has no test to run
+    re.compile(r"^OK \([1-9]\d* tests?\)", re.MULTILINE),       # JUnit 4
+    re.compile(r"^\[  PASSED  \] [1-9]\d* tests?\b", re.MULTILINE),  # GoogleTest
+    re.compile(r"^Ran [1-9]\d* tests containing \d+ assertions\.\s+0 failures, 0 errors\b", re.MULTILINE),  # clojure.test
+    re.compile(r"\bExecuted ([1-9]\d*) tests?, with (?!\1 tests? skipped\b)[^\n]{0,40}\b0 failures\b"),  # XCTest
     re.compile(r"\bExecuted\s+[1-9]\d*\s+of\b"),                 # karma
-    re.compile(r"\bTests run:\s*[1-9]\d*\b"),                    # JUnit, Maven Surefire
-    re.compile(r"^ok\s+\d+\b", re.MULTILINE),                    # TAP: "ok 1 - adds"
+    re.compile(r"\bTests run:\s*([1-9]\d*)\b(?![^\n]{0,80}\bSkipped:\s*\1\b)"),  # JUnit, Maven Surefire
+    re.compile(r"^ok\s+\d+\b(?![^\n]*#[ \t]*(?i:skip|todo))", re.MULTILINE),  # TAP: "ok 1 - adds", not "ok 2 - b # SKIP"
     # go test: "ok  pkg  0.012s", or "ok  pkg  (cached)" for a package whose passing result is cached
     re.compile(r"^ok\s+\S+\s+(?:\(?\d[\d.]*m?s\)?|\(cached\))", re.MULTILINE),
     re.compile(r"^[ \t]*(?:---[ \t]+)?PASS\b", re.MULTILINE),    # jest "PASS src/a.test.js", go "--- PASS:"
-    # Check marks of spec reporters; a build tool's "✓ 34 modules transformed" or "✓ built in 1s" is not a test.
-    re.compile(r"^[ \t]*[✓✔√][ \t]+(?!(?i:\d+\s+modules?\b|built\b|compiled\b|done\b))\S", re.MULTILINE),
 )
+# Check marks of spec reporters. The steps of a build ("✓ 34 modules transformed", "✓ Compiled successfully", "✔ Generated
+# Prisma Client"), a server ("✓ Ready in 1200ms") and the verdict of a linter ("✔ No circular dependency found!") are no tests.
+_CHECK_MARK = re.compile(
+    r"^[ \t]*[✓✔√][ \t]+(?!(?i:\d+\s+(?:modules?|files?|pages?|routes?)\b|(?:(?:vite|client|server|nitro|nuxt)\s+)*(?:built|warmed up)\b"
+    r"|types generated\b|test run with 0 tests\b|building\b|compiled\b"
+    r"|done\b|finished\b|completed in\b|linting\b|collecting\b|generat(?:ing|ed)\b|finali[sz]ing\b|checking\b|starting\b|ready\b"
+    r"|you can preview\b|all good\b|browser application bundle\b|index html generation\b"
+    r"|no (?:eslint|circular|dependency violations|issues|problems|vulnerabilities)\b))\S", re.MULTILINE)
+# Next.js lists the experiments of its configuration with check marks.
+_NEXT_EXPERIMENTS = re.compile(r"^- Experiments \(use with caution\):\n(?:  \S [^\n]*\n?)+", re.MULTILINE)
+# Tests that the output of an uncounted runner reports as not run: AVA "2 tests skipped", TAP, VSTest "    Skipped: 3".
+_SKIPPED_TESTS = re.compile(r"^[ \t]*[1-9]\d* tests? (?:skipped|todo)[ \t]*$|^ok[ \t]+\d+\b[^\n]*#[ \t]*(?i:skip|todo)"
+                            r"|^[ \t]+Skipped: [1-9]\d*[ \t]*$", re.MULTILINE)
+# dotnet test exits 0 for a project in which it finds no test, or none that the filter selects. CTest, Nette Tester,
+# Catch2 and dart test have their own line.
+_DOTNET_NO_TESTS = re.compile(r"^No test (?:is available in|matches the given testcase filter) "
+                              r"|^No tests (?:were found!!!|found|ran\.?)$", re.MULTILINE)
 # Failures reported in the output, whatever the summary the parser picked. A command that exits 0
 # while one of these lines is present (a wrapper that loses an exit code, two suites where the last
-# one is green) is FAIL: an observed failure always wins.
+# one is green) is FAIL: an observed failure always wins. Each has the shape one runner prints.
+_UNITTEST_FAILED = re.compile(r"^FAILED \((?:[A-Za-z ]+=\d+(?:, )?)+\)[ \t]*$", re.MULTILINE)
+_PYTEST_FAILED = re.compile(r"^(?:=+ )?(?:\d+ (?:subtests )?[a-z]+, )*[1-9]\d* (?:failed|errors?)(?:, \d+ (?:subtests )?[a-z]+)*"
+                            r" in \d+(?:\.\d+)?s\b", re.MULTILINE)
+# jest, vitest: a file that cannot be loaded fails only in the files line ("Test Files  1 failed | 2 passed")
+_JEST_FAILED = re.compile(r"^[ \t]*(?:Tests|Test Files|Test Suites):?[ \t]+[^\n]*\b[1-9]\d* failed\b", re.MULTILINE)
+_NODE_FAILED = re.compile(r"^[ \t]*[^\sA-Za-z0-9]{1,2}[ \t]+(?:fail|cancelled)[ \t]+[1-9]\d*[ \t]*$", re.MULTILINE)
+# go test ("FAIL<tab>pkg  0.01s"), jest file ("FAIL src/a.test.js"): a path or a package follows,
+# so "FAIL fast mode enabled" is a log line.
+_FAIL_LINE = re.compile(r"^(?:--- FAIL:|FAIL\t|FAIL[ \t]+[^\n]*[./\\]\w)", re.MULTILINE)
 _FAILURE_SIGNALS = (
-    re.compile(r"^FAILED \((?:[a-z ]+=\d+(?:, )?)+\)[ \t]*$", re.MULTILINE),                 # unittest
-    re.compile(r"^(?:=+ )?(?:\d+ [a-z]+, )*[1-9]\d* (?:failed|errors?)\b[^\n]* in \d", re.MULTILINE),  # pytest
-    re.compile(r"^[ \t]*Tests:?[ \t]+[^\n]*\b[1-9]\d* failed\b", re.MULTILINE),               # jest, vitest
-    re.compile(r"^[ \t]*[^\sA-Za-z0-9]{1,2}[ \t]+(?:fail|cancelled)[ \t]+[1-9]\d*[ \t]*$", re.MULTILINE),  # node --test
+    _UNITTEST_FAILED, _PYTEST_FAILED, _JEST_FAILED, _NODE_FAILED, _FAIL_LINE,
+    re.compile(r"^not ok \d+\b(?![^\n]*#\s*(?i:todo|skip))", re.MULTILINE),                     # TAP
     re.compile(r"^[ \t]*[1-9]\d* failing\b", re.MULTILINE),                                     # mocha
+    re.compile(r"^[ \t]*\d+ pass\n(?:[ \t]*\d+ (?:skip|todo)\n)*[ \t]*[1-9]\d* fail[ \t]*$", re.MULTILINE),  # bun test
+    re.compile(r"^[ \t]*[1-9]\d* failed[ \t]*\n[ \t]+[^\n]* › ", re.MULTILINE),                  # Playwright, then the tests
+    re.compile(r"^[ \t]*─+[ \t]*\n[ \t]*\n[ \t]*[1-9]\d* tests? failed[ \t]*$", re.MULTILINE),   # AVA
+    # Any runner: "2 failed, 1 passed" on one line, or both counts alone on two lines in a row
+    re.compile(rf"^[ \t]*[1-9]\d* (?:{_TEST_NOUN} )?failed\b(?:[^\n]*\b|:?[ \t]*\n[ \t]*)\d+ (?:{_TEST_NOUN} )?passed\b", re.MULTILINE),
+    re.compile(rf"^[ \t]*\d+ (?:{_TEST_NOUN} )?passed\b[^\n]*\b[1-9]\d* (?:{_TEST_NOUN} )?failed\b", re.MULTILINE),
+    re.compile(rf"^[ \t]*\d+ (?:{_TEST_NOUN} )?passed[ \t]*\n[ \t]*[1-9]\d* (?:{_TEST_NOUN} )?failed:?[ \t]*$", re.MULTILINE),
+    # Turborepo "Failed:    web#test", Nx " NX   3 tasks: 2 succeeded, 1 failed" and "✖ nx run web:test"
+    re.compile(r"^(?:Failed:[ \t]+\S+#\S|[ \t]*(?:NX|Lerna \(powered by Nx\))[ \t]{2,}[^\n]*\bfailed[ \t]*$|[ \t]*[✖×][ \t]+nx run )",
+               re.MULTILINE),
+    re.compile(r"^\*\*\* (?:[1-9]\d* failures? (?:is|are) detected|Errors were detected in the test|The test \w+ \"[^\n]*\" (?:was aborted|has timed out))",
+               re.MULTILINE),                                                                    # Boost.Test
+    re.compile(r"^Files=\d+, Tests=\d+, [^\n]*\nResult: FAIL$", re.MULTILINE),                  # prove
+    re.compile(r"^FAILED \| \d+ passed\b", re.MULTILINE),                                        # deno test
+    re.compile(r"\bExecuted \d+ of \d+\b[^\n]{0,40}(?:\([1-9]\d* FAILED\)| ERROR\b| DISCONNECTED\b)"),  # karma
     re.compile(r"^(?:FAILURES|ERRORS)!$", re.MULTILINE),                                         # PHPUnit
     re.compile(r"^Tests: \d+, Assertions: \d+, [^\n]*\b(?:Failures|Errors): [1-9]", re.MULTILINE),  # PHPUnit
-    re.compile(r"^\d+ examples?, [1-9]\d* failures?", re.MULTILINE),                             # RSpec
+    re.compile(r"^\d+ (?:examples?|specs?), [1-9]\d* failures?", re.MULTILINE),                  # RSpec, Jasmine
     re.compile(r"^\d+ runs, \d+ assertions, (?:[1-9]\d* failures|\d+ failures, [1-9]\d* errors)", re.MULTILINE),  # minitest
     re.compile(r"^test result: FAILED\.", re.MULTILINE),                                         # cargo
     re.compile(r"^(?:\[\w+\] )?Tests run: \d+, (?:Failures: [1-9]|Failures: \d+, Errors: [1-9])", re.MULTILINE),  # Surefire
     re.compile(r"Test summary: total: \d+[,;] failed: [1-9]", re.IGNORECASE),                    # dotnet
     re.compile(r"\bFailed!\s+[-–]\s+Failed:\s+[1-9]"),                                           # dotnet (per project)
-    re.compile(r"^not ok \d+\b(?![^\n]*#\s*(?i:todo|skip))", re.MULTILINE),                     # TAP
-    re.compile(r"^(?:--- FAIL:|FAIL\s+\S)", re.MULTILINE),                                       # go test, jest file
 )
-# npm announces each lifecycle script it runs ("> app@1.0.0 pretest", then "> node build.js").
-_NPM_LIFECYCLE = re.compile(r"^> \S+ ((?:pre|post)?test)(?:\s.*)?$")
+# The failure shapes of a runner that is all the test command runs: with its own green summary, the
+# shapes of the others are words of the application ("FAIL src/x.js simulated" in a node --test suite).
+_OWN_FAILURES = {
+    "unittest": (_UNITTEST_FAILED,), "pytest": (_PYTEST_FAILED,), "node --test": (_NODE_FAILED,),
+    "jest": (_JEST_FAILED, _FAIL_LINE), "vitest": (_JEST_FAILED, _FAIL_LINE),
+}
+# Plain summaries: a line that starts with "2 failed", "2 failed tests", "2 failed out of 9", "2 fail". An
+# application words its log that way too ("1 failed, 1 imported"), so they are read only where no known
+# summary with passed tests already answers.
+_PLAIN_FAILURES = (
+    re.compile(rf"^[ \t]*[1-9]\d* (?:tests? )?failed(?:[ \t]*(?:$|[^\w\s])|[ \t]+(?:in|of|out|and|but|with|{_TEST_NOUN})\b)",
+               re.MULTILINE),
+    re.compile(r"^[ \t]*[1-9]\d* fail[ \t]*$", re.MULTILINE),
+)
+# The count lines of the runners whose summary is a plain one, for a test command that runs only them.
+_PLAIN_SUMMARY_LINES = {
+    "playwright": re.compile(r"^  \d+ (?:passed|failed)(?: \(\d[\d.]*[a-z]+\))?$"),
+    "ava": re.compile(r"^  \d+ tests? (?:passed|failed)$"),
+}
+# Failures in a format the runner knows no summary of: the counterpart of the evidence above, read
+# only when no known summary decides and never in the title of one test.
+_GENERIC_FAILURES = (
+    re.compile(rf"\b[1-9]\d*[ \t]+(?:[\w-]+[ \t]+)?{_TEST_NOUN}[ \t]+(?:failed|failing)\b", re.IGNORECASE),  # "2 checks failed"
+    re.compile(r"\b(?:failed|failures):[ \t]*[1-9]\d*\b", re.IGNORECASE),    # JUnit "Tests run: 3,  Failures: 1", VSTest
+)
+# ExUnit "5 tests, 2 failures", XCTest "Executed 5 tests, with 2 failures": the second after the first.
+_TEST_COUNT = re.compile(rf"\b\d+[ \t]+(?:[\w-]+[ \t]+)?{_TEST_NOUN}\b", re.IGNORECASE)
+_FAILURE_COUNT = re.compile(r"\b[1-9]\d*[ \t]+(?:failures?|errors?)\b", re.IGNORECASE)
+# Same, for an output without any count: the line of a failed test ("✖ 3 problems" is ESLint).
+_FAILED_TEST_LINE = re.compile(r"^[ \t]*(?:[✖✗✘×][ \t]+(?!\d+[ \t]+problems?\b)\S|(?:---[ \t]+)?FAIL\b)")
+# npm announces each lifecycle script it runs: "> app@1.0.0 pretest" (npm 6 and pnpm add the folder),
+# "npm notice run app@1.0.0 pretest" from npm 12, without "name@version" when package.json has no
+# name. The command itself follows in the same form: "> cargo test" announces no script. "pretest:unit"
+# is a hook as well ("posttest:unit" is not read: no line says where the script that ran it goes on).
+_NPM_STAGE = r"((?:pre|post)?test|(?:pre)?test:[\w:.-]+)"
+_NPM_LIFECYCLE = re.compile(rf"^(?:> |npm notice run )(?:(?:\S+@\S*|@) {_NPM_STAGE}(?:\s.*)?|{_NPM_STAGE})$")
+
+# Task runners relay the output of many scripts and put a name before every line. Every rule above
+# reads the start of a line, so the name is removed first and the lines of each task are put together
+# (they are mixed when tasks run at the same time). Group 1 is the name, group 2 the task in it.
+_LINE_PREFIXES = {
+    "turbo": re.compile(r"^((?:(?:@[\w.-]+/)?[\w.-]+|//):([A-Za-z][\w:.-]*)):(?: |$)"),        # "@acme/web:test: "
+    "pnpm": re.compile(r"^(\S+ ([A-Za-z][\w:.-]*))(?::(?: |$)|(?=\$ ))"),                      # "packages/web test: "
+    "nx": re.compile(r"^((?:@[\w.-]+/)?[\w.-]+()):(?: |$)"),                                   # Nx, Lerna: "web: "
+    "label": re.compile(r"^(\[[\w@][^\]\n]*\]()):?(?: |$)"),                                   # concurrently, Yarn: "[0] "
+    "compose": re.compile(r"^((?!ok\b|FAILED\b)[A-Za-z][\w.-]*()) +\|(?: |$)"),                # docker compose: "web-1  | "
+}
+# "web: " and "packages/web test: " may be ordinary text ("Error: ", "Test Files: "). They are names when the
+# same prefix also announces a script ("web: > web@1.0.0 test", "packages/web test$ vitest run").
+_ANNOUNCED = {"pnpm": re.compile(r"^(\S+ [A-Za-z][\w:.-]*)\$ "),
+              "nx": re.compile(r"^((?:@[\w.-]+/)?[\w.-]+): (?:> |\$ |npm notice run )")}
+_NX_TASK = re.compile(r"^> nx run ((?:@[\w.-]+/)?[^\s:]+):(\S+)")
+_LERNA_TASK = re.compile(r"^> ((?:@[\w.-]+/)?[^\s:]+):(\S+)")  # only in the output of Lerna: npm echoes commands with "> " too
+_TIMESTAMP = re.compile(r"^\[?(?:\d{4}-\d\d-\d\d[T ])?\d\d:\d\d:\d\d(?:[.,]\d+)?(?:Z|[+-]\d\d:?\d\d)?\]?(?:[ \t]|$)")
+_MAX_PREFIXES = 3  # nested task runners: docker compose, with times, that runs turbo
+_TEST_TASK = re.compile(r"^test|(?:^|[:._-])(?:tests?|specs?|e2e|unit|integration|vitest|jest)(?=$|[:._-])", re.IGNORECASE)
+_HOOK_TASK = re.compile(r"^(?:pre|post)test\b")
+_UNKNOWN_TASK = "?"
+# What a task runner says about the tasks themselves: "2 successful" counts tasks, not tests.
+_TASK_REPORT = re.compile(
+    r"^(?:[ \t]*Tasks:[ \t]+\d+ successful, \d+ total|[ \t]*Cached:[ \t]+\d+ cached, \d+ total"
+    r"|[ \t]*(?:NX|Lerna \(powered by Nx\))[ \t]{2,}(?![^\n]*\bfailed[ \t]*$)[^\n]*|lerna (?:info|notice|success) [^\n]*"
+    r"|[ \t]*[✓✔√][ \t]+(?:nx run [^\n]*|\d+/\d+ succeeded\b[^\n]*))[ \t]*$", re.MULTILINE
+)
 
 
 def _count(word: str, text: str) -> int:
@@ -956,13 +1587,20 @@ def _parse_counts(output: str, result: Dict[str, Any]) -> bool:
     tests the runner reported as skipped, pending, ignored, incomplete or todo: they ran
     nothing, so they are never counted as passed.
 
+    ``tests_expected_failures`` counts the tests that failed as they were expected to (xfail):
+    not failures, and not passed either. ``generic`` is True when no known runner printed the
+    summary (a plain "N passed").
+
+    ``tests_run`` is the total of the summary: passed, failed, skipped and expected failures.
+
     An output may hold several summaries of the same runner (several unittest starts, a
-    wrapper script that runs one suite after another): the unittest, pytest, jest/vitest,
-    node --test, mocha, cargo, Maven Surefire and dotnet summaries are added up, so a failure
-    reported before a later green summary is never lost.
+    wrapper script that runs one suite after another): they are added up, so a failure reported
+    before a later green summary is never lost. When two runners printed a summary, only the first
+    format recognised below is counted; a failure of the other is still found by ``_FAILURE_SIGNALS``.
     """
     output = strip_ansi(output)
-    passed = failed = run = skipped = 0
+    passed = failed = run = skipped = expected = 0
+    result["generic"] = False
 
     rans = list(_UNITTEST_RAN.finditer(output))
     if rans:  # unittest: one summary per run (several starts, a wrapper that runs several suites)
@@ -972,13 +1610,17 @@ def _parse_counts(output: str, result: Dict[str, Any]) -> bool:
             run += int(ran.group(1))
             end = rans[index + 1].start() if index + 1 < len(rans) else len(output)
             outcome = next((m for m in outcomes if ran.end() <= m.start() < end), None)  # its OK/FAILED line
-            for key, value in re.findall(r"([a-z ]+)=(\d+)", outcome.group(1) if outcome and outcome.group(1) else ""):
-                numbers[key.strip()] = numbers.get(key.strip(), 0) + int(value)
+            for key, value in re.findall(r"([A-Za-z ]+)=(\d+)", outcome.group(1) if outcome and outcome.group(1) else ""):
+                key = _TRIAL_KEYS.get(key.strip(), key.strip())
+                numbers[key] = numbers.get(key, 0) + int(value)
         failed = numbers.get("failures", 0) + numbers.get("errors", 0) + numbers.get("unexpected successes", 0)
         skipped = numbers.get("skipped", 0)
-        passed = max(run - failed - skipped - numbers.get("expected failures", 0), 0)
+        expected = numbers.get("expected failures", 0)
+        passed = max(run - failed - skipped - expected, 0)
     else:
-        tests_lines = [m.group(1) for m in _TESTS_LINE.finditer(output) if re.search(r"\d+\s+(?:passed|failed|total|skipped|todo)\b", m.group(1))]
+        tests_lines = [m.group(1) for m in _TESTS_LINE.finditer(output)
+                       if re.search(r"\d+\s+(?:passed|failed|total|skipped|todo|expected fail)\b", m.group(1))
+                       or _PEST_LINE.search(m.group(1))]
         node: Dict[str, int] = {}
         for m in _NODE_TEST.finditer(output):
             node[m.group(1)] = node.get(m.group(1), 0) + int(m.group(2))
@@ -986,13 +1628,30 @@ def _parse_counts(output: str, result: Dict[str, Any]) -> bool:
         mocha: Dict[str, int] = {}
         for m in _MOCHA.finditer(output):  # one summary per run, added up
             mocha[m.group(2)] = mocha.get(m.group(2), 0) + int(m.group(1))
+        bun: Dict[str, int] = {}
+        for m in _BUN.finditer(output):
+            bun[m.group(2)] = bun.get(m.group(2), 0) + int(m.group(1))
         if tests_lines:  # jest, vitest: one summary per run, added up
+            # Jest ends the line with "3 total", Vitest with "(3)", Pest with "(3 assertions)": "Tests: 3 passed"
+            # is another tool's.
+            result["generic"] = not all(re.search(r"\d total\b|\(\d+\)[ \t]*$", details) or _PEST_LINE.search(details)
+                                        for details in tests_lines)
             for details in tests_lines:
                 line_passed, line_failed = _count("passed", details), _count("failed", details)
+                line_expected = _count("expected fail", details)  # vitest test.fails
+                line_skipped = _count("skipped", details) + _count("todos?", details)
+                pest = _PEST_LINE.search(details)
+                if pest:
+                    line_skipped += _count("incomplete", details) + _count("pending", details)
+                    # Pest names a test after its issue: these ran and did not fail, as in the total of PHPUnit.
+                    # In a run without any assertion the risky ones checked nothing.
+                    line_passed += sum(_count(word, details) for word in ("deprecated", "notices?", "warnings?"))
+                    risky = _count("risky", details)
+                    line_passed, run = (line_passed, run + risky) if pest.group(1) == "0" else (line_passed + risky, run)
                 total = re.search(r"(\d+)\s+total\b", details)
-                passed, failed = passed + line_passed, failed + line_failed
-                skipped += _count("skipped", details) + _count("todo", details)
-                run += int(total.group(1)) if total else line_passed + line_failed
+                passed, failed, expected = passed + line_passed, failed + line_failed, expected + line_expected
+                skipped += line_skipped
+                run += int(total.group(1)) if total else line_passed + line_failed + line_expected + line_skipped
         elif "tests" in node:  # node --test (spec and TAP reporters): one summary per run, added up
             run, passed = node["tests"], node.get("pass", 0)
             failed = node.get("fail", 0) + node.get("cancelled", 0)
@@ -1002,23 +1661,37 @@ def _parse_counts(output: str, result: Dict[str, Any]) -> bool:
                 passed += _count("passed", details)
                 failed += _count("failed", details) + _count("errors?", details)
                 skipped += _count("skipped", details)
-            run = passed + failed
+                expected += _count("xfailed", details)
+                run += _count("xpassed", details)  # ran, and was not expected to pass
+            run += passed + failed + expected + skipped
         elif _PYTEST_NOTHING.search(output):
             pass  # recognised: zero tests
+        elif _PLAYWRIGHT_RUN.search(output) and _PLAYWRIGHT_COUNT.search(output):
+            totals: Dict[str, int] = {}
+            for m in _PLAYWRIGHT_COUNT.finditer(output):
+                totals[m.group(2)] = totals.get(m.group(2), 0) + int(m.group(1))
+            passed = totals.get("passed", 0) + totals.get("flaky", 0)  # flaky: passed in a retry
+            failed = totals.get("failed", 0) + totals.get("interrupted", 0)
+            skipped = totals.get("skipped", 0) + totals.get("did not run", 0)
+            run = passed + failed + skipped
         elif "passing" in mocha:
             passed, failed, skipped = mocha["passing"], mocha.get("failing", 0), mocha.get("pending", 0)
-            run = passed + failed
+            run = passed + failed + skipped
+        elif "pass" in bun and "fail" in bun:  # bun test always prints both lines
+            passed, failed, skipped = bun["pass"], bun["fail"], bun.get("skip", 0) + bun.get("todo", 0)
+            run = passed + failed + skipped
         elif _PHPUNIT_OK.search(output) or _PHPUNIT_TOTALS.search(output):
             # One summary per run ("OK (...)" or the totals line), added up: a red run followed
             # by a green one (composer test running two suites) is still red.
             for ok in _PHPUNIT_OK.finditer(output):
                 run, passed = run + int(ok.group(1)), passed + int(ok.group(1))
-            for totals in _PHPUNIT_TOTALS.finditer(output):
-                numbers = {key.strip().lower(): int(value) for key, value in re.findall(r"([A-Za-z ]+): (\d+)", totals.group(2))}
+            for line in _PHPUNIT_TOTALS.finditer(output):
+                numbers = {key.strip().lower(): int(value) for key, value in re.findall(r"([A-Za-z ]+): (\d+)", line.group(2))}
                 line_failed = numbers.get("failures", 0) + numbers.get("errors", 0)
                 line_skipped = numbers.get("skipped", 0) + numbers.get("incomplete", 0)
-                run, failed, skipped = run + int(totals.group(1)), failed + line_failed, skipped + line_skipped
-                passed += max(int(totals.group(1)) - line_failed - line_skipped, 0)
+                run, failed, skipped = run + int(line.group(1)), failed + line_failed, skipped + line_skipped
+                risky = numbers.get("risky", 0) if ", Assertions: 0" in line.group(0) else 0  # they checked nothing
+                passed += max(int(line.group(1)) - line_failed - line_skipped - risky, 0)
         elif _RSPEC.search(output):  # one summary per run, added up
             for rspec in _RSPEC.finditer(output):
                 line_run, line_failed, line_skipped = int(rspec.group(1)), int(rspec.group(2)), int(rspec.group(3) or 0)
@@ -1034,7 +1707,7 @@ def _parse_counts(output: str, result: Dict[str, Any]) -> bool:
             for match in _CARGO.finditer(output):
                 passed, failed = passed + int(match.group(1)), failed + int(match.group(2))
                 skipped += int(match.group(3) or 0)
-            run = passed + failed
+            run = passed + failed + skipped
         elif _SUREFIRE.search(output):  # one total per Maven module
             for match in _SUREFIRE.finditer(output):
                 run += int(match.group(1))
@@ -1049,43 +1722,216 @@ def _parse_counts(output: str, result: Dict[str, Any]) -> bool:
             for match in _DOTNET_PROJECT.finditer(output):
                 failed, passed, run = failed + int(match.group(1)), passed + int(match.group(2)), run + int(match.group(4))
                 skipped += int(match.group(3))
+        elif any(m.group(1) != "FAIL" for m in _GO_TEST.finditer(output)):  # without -v only the failures have a line
+            tests = list(_GO_TEST.finditer(output))
+            for m, following in zip(tests, [*tests[1:], None]):
+                if following and following.group(2).startswith(m.group(2) + "/"):
+                    continue  # the subtests count, not their parent: it passes when all of them are skipped
+                passed, failed = passed + (m.group(1) == "PASS"), failed + (m.group(1) == "FAIL")
+                skipped += m.group(1) == "SKIP"
+            run = passed + failed + skipped
+        elif _COUNT_LINE.search(output):  # one summary per run, added up
+            for line in _COUNT_LINE.finditer(output):
+                kinds = re.findall(r"(\d+) ([\w-]+)", line.group(1))
+                line_run = sum(int(number) for number, kind in kinds if not kind.startswith("assertion"))
+                line_failed = int(line.group(2)) + _count("errors?", line.group(3)) + _count("invalid", line.group(3))
+                line_skipped = sum(_count(word, line.group(3)) for word in ("skipped", "skips", "pendings?", "omissions?", "not run"))
+                run, failed, skipped = run + line_run, failed + line_failed, skipped + line_skipped
+                passed += max(line_run - line_failed - line_skipped, 0)
+        elif any(pattern.search(output) for pattern in _LINE_SUMMARIES.values()):  # every one, added up
+            for name, pattern in _LINE_SUMMARIES.items():
+                for match in pattern.finditer(output):
+                    line_run, line_failed, line_skipped, line_expected = _line_counts(match)
+                    run, failed, skipped = run + line_run, failed + line_failed, skipped + line_skipped
+                    expected += line_expected
+                    passed += max(line_run - line_failed - line_skipped - line_expected, 0)
+                if name in _LINE_NOT_RUN and pattern.search(output):
+                    not_run = min(len(_LINE_NOT_RUN[name].findall(output)), passed)
+                    passed, skipped = passed - not_run, skipped + not_run
+            if _LINE_SUMMARIES["gotestsum"].search(output):
+                # go test counts a test besides its subtests: it passes when all of them are skipped.
+                names = [match.group(1) for match in _GOTESTSUM_SKIPPED.finditer(output)]
+                parents = {name[:end] for name in names for end, char in enumerate(name) if char == "/" and " " in name[:end]}
+                above = min(len(parents.difference(names)), passed)
+                run, passed = run - above, passed - above
         else:
-            generic = {m.group(2): int(m.group(1)) for m in _GENERIC.finditer(output)}  # the last one wins
-            if not generic:
+            counts = _generic_counts(output)
+            if counts is None:
                 return False
-            passed, failed = generic.get("passed", 0), generic.get("failed", 0)
+            passed, failed = counts
             run = passed + failed
+            result["generic"] = True
 
     result["tests_run"], result["tests_passed"], result["tests_failed"] = run, passed, failed
-    result["tests_skipped"] = skipped
+    result["tests_skipped"], result["tests_expected_failures"] = skipped, expected
     return True
 
 
-def _without_npm_hooks(output: str) -> str:
-    """``output`` without what npm's ``pretest`` and ``posttest`` scripts printed: a build or a
-    lint run there is not a test, and its "✓ 34 modules transformed" is no test evidence."""
-    kept: List[str] = []
-    in_hook = False
-    for line in output.split("\n"):
-        stage = _NPM_LIFECYCLE.match(line)
-        if stage:
-            in_hook = stage.group(1) != "test"
-        if not in_hook:
-            kept.append(line)
-    return "\n".join(kept)
+def _line_counts(match: "re.Match[str]") -> Tuple[int, int, int, int]:
+    """(run, failed, skipped, expected failures) of one line of ``_LINE_SUMMARIES``."""
+    groups, line = match.groupdict(), match.group(0)
+    failed = int(groups["failed"]) if groups.get("failed") else sum(int(n) for n in _LINE_FAILED.findall(line))
+    skipped = int(groups["skipped"]) if groups.get("skipped") else sum(int(n) for n in _LINE_SKIPPED.findall(line))
+    if groups.get("passed"):
+        return int(groups["passed"]) + failed + skipped, failed, skipped, 0
+    return int(groups.get("cases") or groups["total"]), failed, skipped, _count("failed as expected", line)
+
+
+def _generic_counts(output: str) -> Optional[Tuple[int, int]]:
+    """(passed, failed) of the plain "N passed" and "N failed" counts of the output, added up, or
+    None without any. The title of one test and a log line that goes on as a sentence ("1 failed
+    login attempt recorded") hold no count; a line with both counts is always a summary."""
+    totals = {"passed": 0, "failed": 0}
+    in_sentences = {"passed": 0, "failed": 0}
+    found: set = set()
+    for line in _CUCUMBER_STEPS.sub(r"\1", output).split("\n"):
+        counts = list(_GENERIC.finditer(line))
+        if not counts:
+            continue
+        sentence = False
+        if len({match.group(2) for match in counts}) == 1:
+            if _TEST_TITLE.match(line):
+                continue
+            end = counts[-1].end()
+            sentence = bool(_SENTENCE.match(line, end)) and not _NAMES_TESTS.search(line, end)
+        for match in counts:
+            (in_sentences if sentence else totals)[match.group(2)] += int(match.group(1))
+            found.update([] if sentence else [match.group(2)])
+    if "passed" in found or totals["failed"]:  # "0 failed" alone does not say that a test ran
+        return totals["passed"], totals["failed"]
+    if in_sentences["passed"]:  # the runner words its results that way: the failures count too
+        return in_sentences["passed"], in_sentences["failed"]
+    return None
+
+
+def _task_streams(output: str, depth: int = 0) -> List[Tuple[str, str]]:
+    """(task, output) of every script a task runner (Turborepo, Nx, Lerna, pnpm, concurrently,
+    docker compose) relayed, without the names it puts before the lines; the lines of one script
+    stay together. The task is "" for the lines without a name and _UNKNOWN_TASK when the name does not
+    tell it: "[1]" may be the tests or the server they need."""
+    lines = output.split("\n")
+    stamped = sum(1 for line in lines if _TIMESTAMP.match(line))
+    if stamped * 2 > sum(1 for line in lines if line.strip()):
+        lines = [_TIMESTAMP.sub("", line, count=1) for line in lines]
+    announced = {kind: {match.group(1) for line in lines for match in [pattern.match(line)] if match}
+                 for kind, pattern in _ANNOUNCED.items()}
+    announced["nx"] |= {match.group(1) for line in lines for match in [_NX_TASK.match(line)] if match}
+    found: List[Tuple[str, List[Any]]] = []  # each line with its possible names
+    uses: Dict[Tuple[str, str], int] = {}
+    for line in lines:
+        names = []
+        for kind, pattern in _LINE_PREFIXES.items():
+            match = pattern.match(line)
+            if match and (kind not in announced or match.group(1) in announced[kind]):
+                names.append((kind, match))
+                uses[kind, match.group(1)] = uses.get((kind, match.group(1)), 0) + 1
+        found.append((line, names))
+    streams: Dict[Tuple[str, str], Tuple[str, List[str]]] = {("", ""): ("", [])}
+    for line, names in found:
+        # One line with a name may be a message of a tool ("app:start: ..."); a task runner repeats it.
+        used = next(((kind, match) for kind, match in names if uses[kind, match.group(1)] > 1), None)
+        if used is None or depth >= _MAX_PREFIXES:
+            streams["", ""][1].append(line)
+        else:
+            kind, match = used
+            task = match.group(2) or ("" if kind == "nx" else _UNKNOWN_TASK)  # Nx and Lerna relay only the task they run
+            streams.setdefault((kind, match.group(1)), (task, []))[1].append(line[match.end():])
+    result = []
+    for key, (task, relayed) in streams.items():
+        text = "\n".join(relayed)
+        inner = _task_streams(text, depth + 1) if key != ("", "") else [("", text)]
+        result += [(inner_task or task, inner_text) for inner_task, inner_text in inner]
+    return result
+
+
+@functools.lru_cache(maxsize=4)
+def _read_output(output: str) -> Tuple[Tuple[str, str], ...]:
+    """(role, text) of every script that printed something, without colours, names of task runners,
+    echoed command lines and counts of tasks. Roles: "test"; "hook", npm's ``pretest`` and
+    ``posttest``; "other", another task of a task runner (the ``build`` a Turborepo runs before
+    ``test``); "unknown". Only a test shows that tests ran: "✓ 34 modules transformed" in a hook or a
+    build is no test evidence."""
+    streams = _task_streams(strip_ansi(output))
+    lerna = "Lerna (powered by Nx)" in output
+
+    def announced_task(line: str) -> Optional[str]:
+        match = _NX_TASK.match(line) or (_LERNA_TASK.match(line) if lerna else None)
+        return match.group(2) if match else None
+
+    tasks = [task for task, _ in streams]
+    tasks += [task for _, text in streams for line in text.split("\n") for task in [announced_task(line)] if task]
+    has_test_task = any(_TEST_TASK.search(task) for task in tasks)
+
+    def role(task: str) -> str:
+        if task == _UNKNOWN_TASK:
+            return "unknown"
+        if _HOOK_TASK.match(task):
+            return "hook"
+        return "other" if task and has_test_task and not _TEST_TASK.search(task) else "test"
+
+    sections: List[Tuple[str, List[str]]] = []
+    for task, text in streams:
+        sections.append((role(task), []))
+        for line in text.split("\n"):
+            stage = _NPM_LIFECYCLE.match(line)
+            started = (stage.group(1) or stage.group(2)) if stage else announced_task(line)
+            if started:
+                sections.append((role(started), []))
+            sections[-1][1].append(line)
+    return tuple((name, _TASK_REPORT.sub("", _COMMAND_ECHO.sub("", "\n".join(lines)))) for name, lines in sections)
+
+
+def _shows_tests(section: str, marks: bool = True) -> bool:
+    """True when what one test script printed shows that tests ran (``marks`` False: by more than a check
+    mark). A runner that found no test file ran none, whatever else the script printed."""
+    if _NO_TEST_FILES.search(section):
+        return False
+    text = _CUCUMBER_STEPS.sub(r"\1", _NEXT_EXPERIMENTS.sub("", _GO_NO_TESTS.sub("", section)))
+    return any(pattern.search(text) for pattern in _TEST_EVIDENCE) or (marks and _CHECK_MARK.search(text) is not None)
 
 
 def has_test_evidence(output: str) -> bool:
     """True when the output of an unrecognised runner still shows that tests were executed
     (by the test script itself: npm's pretest and posttest output does not count)."""
-    text = _NPM_ECHO.sub("", _without_npm_hooks(strip_ansi(output)))
-    return any(pattern.search(text) for pattern in _TEST_EVIDENCE)
+    return any(_shows_tests(text) for role, text in _read_output(output) if role in ("test", "unknown"))
+
+
+def _exit_means_no_tests(output: str, returncode: int, framework: Optional[str]) -> bool:
+    """True when a runner that found no test explains this exit code, not another step of the script:
+    "exiting with code 0" (``--passWithNoTests``) does not, nor does the "No tests executed!" with which
+    PHPUnit exits 0 by default, unless PHPUnit is what ran."""
+    for match in _NO_TEST_FILES.finditer(strip_ansi(output)):
+        if "executed" in match.group(0).lower():
+            if framework in ("phpunit", "pest"):
+                return True
+        elif (match.group("code") or str(returncode)) == str(returncode):
+            return True
+    return False
+
+
+def generic_failure(text: str, counted: bool) -> Optional[str]:
+    """The first line that reports a failed test in a format without a known summary, or None.
+    With ``counted`` ("N passed" was read) the line of one failed test does not decide: a retried
+    test prints one and passes in the end."""
+    for line in text.split("\n"):
+        if _TEST_TITLE.match(line):
+            continue
+        tests = _TEST_COUNT.search(line)
+        if (tests and _FAILURE_COUNT.search(line, tests.end())) or any(p.search(line) for p in _GENERIC_FAILURES):
+            return line.strip()
+        if not counted and _FAILED_TEST_LINE.match(line) and not re.search(r"#\s*(?:todo|skip)", line, re.IGNORECASE):
+            return line.strip()
+    return None
 
 
 def failure_signal(output: str) -> Optional[str]:
     """The first line of the output that reports a failed test (any known runner), or None."""
-    text = strip_ansi(output)
-    found = [match for pattern in _FAILURE_SIGNALS for match in [pattern.search(text)] if match]
+    return _failure_line("\n".join(text for _, text in _read_output(output)), _FAILURE_SIGNALS + _PLAIN_FAILURES)
+
+
+def _failure_line(text: str, patterns: Sequence["re.Pattern[str]"]) -> Optional[str]:
+    """The first line of ``text`` that one of ``patterns`` matches, or None."""
+    found = [match for pattern in patterns for match in [pattern.search(text)] if match]
     if not found:
         return None
     first = min(found, key=lambda match: match.start())
@@ -1094,11 +1940,132 @@ def failure_signal(output: str) -> Optional[str]:
     return text[start:end if end != -1 else len(text)].strip()
 
 
+def _only_summary_counts(section: str, runner: str) -> str:
+    """``section`` without the lines that hold a count ("1 failed, 1 imported") in another shape than
+    the summary of ``runner``: what the application under test logged."""
+    shape = _PLAIN_SUMMARY_LINES[runner]
+    return "\n".join(line for line in section.split("\n") if shape.match(line) or not _GENERIC.search(line))
+
+
+_COUNT_KEYS = ("tests_run", "tests_passed", "tests_failed", "tests_skipped", "tests_expected_failures")
+
+
+def _js_module(folder: Path, name: str) -> Optional[Path]:
+    """The file that ``import "./name"`` loads (TypeScript sources import ``./a.js`` for ``a.ts``), or None."""
+    names = [name + suffix for suffix in _JS_SUFFIXES] + [re.sub(r"js$", "ts", name)]
+    return next((folder / found for found in names if (folder / found).is_file()), None)
+
+
+def _js_checks(path: Path, script: bool, depth: int = 0) -> bool:
+    """True when a JavaScript file checks something: by itself, or through a module of the project that it
+    only loads (``import "./suite.js"``) or whose names it uses (``check()``), up to two files away. An import
+    that nothing uses is no check. ``script``: a ``throw`` counts too, as in the code that a test calls; the
+    one in a module that is only loaded (a setup file) does not."""
+    try:
+        code = _JS_COMMENT.sub("", path.read_text("utf-8", errors="ignore"))
+    except (OSError, ValueError):
+        return False
+    if _JS_CHECK.search(code) or (script and _JS_STOP.search(code)):
+        return True
+
+    def names_of(given: str) -> List[str]:
+        return re.findall(r"[\w$]+", re.sub(r"[\w$*]+\s*(?:\bas\b|:)", "", given))
+
+    for match in _JS_ASSERT.finditer(code):
+        names = names_of(match.group(1) or match.group(2))
+        if any(re.search(rf"(?<![\w$.]){re.escape(name)}\s*[.(]", code[match.end():]) for name in names):
+            return True
+    rest = _JS_IMPORT.sub("", code)
+    for match in _JS_IMPORT.finditer(code) if depth < 2 else ():
+        names = names_of(match.group(1) or match.group(3) or "")
+        used = code[match.end():].lstrip().startswith("(") or any(  # require("./check")(), check()
+            re.search(rf"(?<![\w$.]){re.escape(name)}(?![\w$])", rest) for name in names)
+        module = _js_module(path.parent, match.group(2) or match.group(4))
+        if module and (used or not names) and _js_checks(module, used, depth + 1):
+            return True
+    return False
+
+
+def _node_files_without_tests(text: str, project_path: Path, cmd: Sequence[str]) -> int:
+    """How many of the tests that ``node --test`` counted as passed are files that test nothing: Node
+    reports a file that registers no test as one passed test with the name of the file. A script that
+    checks something by itself (``assert.equal(...)``) or through another file is a test.
+
+    A test may have the name of a file too: only the files that Node looks for, or that the command
+    names, are read."""
+    asked = {os.path.normcase(str(project_path / word)) for word in cmd[1:]}
+    files = 0
+    for match in _NODE_FILE_LINE.finditer(text):
+        name = match.group("spec") or match.group("tap").replace("\\\\", "\\")
+        path = project_path / name
+        looked_for = bool(_NODE_TEST_FILE.search("/" + name.replace("\\", "/")))
+        if not looked_for and os.path.normcase(str(path)) not in asked:
+            continue
+        # Any module may hold a "throw"; at the top of a test script it is the check.
+        files += path.is_file() and not _js_checks(path, looked_for)
+    return files
+
+
+def _judge_output(output: str, only_runner: Optional[str], result: Dict[str, Any], project_path: Optional[Path] = None,
+                  cmd: Sequence[str] = ()) -> Tuple[bool, Optional[str]]:
+    """Fill the counts of ``result`` and return (some test script shows that tests ran in a format
+    without counts, the line that reports a failure or None).
+
+    Every script is read on its own (a monorepo tests each package with one). The summary of a known
+    runner with passed tests answers for the script that printed it: there "1 failed, 1 imported" is
+    a log line of the application, and only the shapes of ``_FAILURE_SIGNALS`` (of ``only_runner``
+    alone, when the command runs nothing else) still report a failure, as in a build or a server
+    that runs next to the tests. Anywhere else a line that may be a result is one.
+    """
+    evidence, signal = False, None
+    sections = []
+    for role, text in _read_output(output):
+        if role == "test" and only_runner in _PLAIN_SUMMARY_LINES:
+            text = _only_summary_counts(text, str(only_runner))
+        counts: Dict[str, Any] = {}
+        sections.append((role, text, counts, _parse_counts(text, counts)))
+    # Next to the summary of a known runner, or to one that found no test, the check marks of a script without a name
+    # are those of a server.
+    summary = any((parsed and not counts["generic"]) or _NO_TEST_FILES.search(text)
+                  for role, text, counts, parsed in sections if role in ("test", "unknown"))
+    for role, text, counts, parsed in sections:
+        marks = role == "test" or not summary
+        known = parsed and not counts["generic"]
+        if known and project_path and _NODE_TEST.search(text):
+            files = min(_node_files_without_tests(text, project_path, cmd), counts["tests_passed"])
+            counts["tests_passed"], counts["tests_run"] = counts["tests_passed"] - files, counts["tests_run"] - files
+        if role == "unknown":
+            role = "test" if known or _shows_tests(text) else "other"
+        shapes = _FAILURE_SIGNALS + _PLAIN_FAILURES
+        # These summaries say nothing about another tool of the same script: a failure after the last one is not hidden.
+        ends = [match.end() for pattern in _LINE_SUMMARIES.values() for match in pattern.finditer(text)] if known else []
+        if ends and role == "test" and not signal:
+            after = text[max(ends):]
+            signal = _failure_line(after, shapes) or generic_failure(after, counted=False)
+        if known and counts["tests_passed"] > 0:
+            shapes = _OWN_FAILURES.get(str(only_runner), _FAILURE_SIGNALS) if role == "test" else _FAILURE_SIGNALS
+        elif role == "other":
+            shapes = _FAILURE_SIGNALS
+        signal = signal or _failure_line(text, shapes)
+        if role == "test":
+            for key in _COUNT_KEYS:
+                result[key] += counts.get(key, 0)
+            result["counts_parsed"] = result["counts_parsed"] or parsed
+            evidence = evidence or (not parsed and _shows_tests(text, marks))
+            if not signal and not known:
+                signal = generic_failure(text, counted=parsed)
+        elif role == "hook" and not signal and counts.get("tests_failed", 0) > 0:
+            signal = f"{counts['tests_failed']} failed in the pretest or posttest script"
+    return evidence, signal
+
+
 def run_tests(cmd: List[str], cwd: Path, timeout: Optional[float] = None,
-              framework: Optional[str] = None, env: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+              framework: Optional[str] = None, env: Optional[Dict[str, str]] = None,
+              only_runner: Optional[str] = None) -> Dict[str, Any]:
     """Run tests and return results. ``status`` is passed, failed, skipped or timeout.
 
     ``env`` holds extra environment variables (the ``NAME=value`` words of a declared command).
+    ``only_runner`` names the runner when the command runs nothing else (see ``_judge_output``).
 
     ``output`` is the full combined stdout and stderr, in the order the runner wrote it;
     ``error`` is the reason of a skipped, failed or timed-out run.
@@ -1116,6 +2083,7 @@ def run_tests(cmd: List[str], cwd: Path, timeout: Optional[float] = None,
         "tests_passed": 0,
         "tests_failed": 0,
         "tests_skipped": 0,
+        "tests_expected_failures": 0,
     }
     started = time.monotonic()
     try:
@@ -1133,7 +2101,7 @@ def run_tests(cmd: List[str], cwd: Path, timeout: Optional[float] = None,
     combined = (proc.stdout or "") + (("\n" + proc.stderr) if proc.stderr else "")
     result["output"] = combined
     result["exit_code"] = proc.returncode
-    result["counts_parsed"] = _parse_counts(combined, result)
+    evidence, signal = _judge_output(combined, only_runner, result, cwd, cmd)
     if proc.timed_out:
         result["status"] = "timeout"
         result["timed_out"] = True
@@ -1142,7 +2110,6 @@ def run_tests(cmd: List[str], cwd: Path, timeout: Optional[float] = None,
             "(watch mode, a prompt, or a suite slower than the limit: see --timeout)"
         )
     elif proc.returncode == 0:
-        signal = failure_signal(combined)
         if result["counts_parsed"] and result["tests_failed"] > 0:
             # The summary shows failed tests although the command exited 0 (a wrapper script that
             # loses the exit code): the observed failures decide.
@@ -1153,6 +2120,13 @@ def run_tests(cmd: List[str], cwd: Path, timeout: Optional[float] = None,
             # before a green one): the observed failure decides.
             result["status"] = "failed"
             result["error"] = f"the output reports a failure although the command exited 0: {signal[:200]}"
+        elif result["tests_passed"] > 0 or evidence:
+            result["status"] = "passed"
+        elif result["counts_parsed"] and result["tests_passed"] == 0 and result["tests_expected_failures"] > 0:
+            # Only xfail tests ran: nothing that should work was seen working.
+            result["status"] = "skipped"
+            result["error"] = f"no test passed ({result['tests_expected_failures']} expected failure(s), " \
+                              f"{result['tests_skipped']} skipped)"
         elif result["counts_parsed"] and result["tests_passed"] == 0 and result["tests_skipped"] > 0:
             # Every test that ran was skipped (pending, ignored, todo): nothing was verified.
             result["status"] = "skipped"
@@ -1161,16 +2135,20 @@ def run_tests(cmd: List[str], cwd: Path, timeout: Optional[float] = None,
             # e.g. `node --test` without test files, unittest before 3.12: nothing was verified.
             result["status"] = "skipped"
             result["error"] = "no tests found"
-        elif result["counts_parsed"] or has_test_evidence(combined):
-            result["status"] = "passed"
+        elif result["counts_parsed"] and result["tests_passed"] == 0:
+            result["status"] = "skipped"
+            result["error"] = "no test passed"
         else:
             result["status"] = "skipped"
-            # PHPUnit exits 0 with "No tests executed!"
-            result["error"] = "no tests found" if _NO_TEST_FILES.search(strip_ansi(combined)) else NO_TEST_RESULT
+            # PHPUnit exits 0 with "No tests executed!", go test with "[no tests to run]"
+            text = "\n".join(text for role, text in _read_output(combined) if role != "hook")
+            nothing_ran = _NO_TEST_FILES.search(text) or _GO_NO_TESTS.search(text) or _DOTNET_NO_TESTS.search(text)
+            result["error"] = "no tests found" if nothing_ran else \
+                "all tests were skipped" if _SKIPPED_TESTS.search(text) else NO_TEST_RESULT
     elif framework in PYTHON_FRAMEWORKS and proc.returncode in NO_TESTS_EXIT_CODES and result["tests_failed"] == 0:
         result["status"] = "skipped"
         result["error"] = "no tests found"
-    elif result["tests_run"] == 0 and _NO_TEST_FILES.search(strip_ansi(combined)):
+    elif result["tests_run"] == 0 and _exit_means_no_tests(combined, proc.returncode, framework) and not failure_signal(combined):
         # vitest and jest exit 1 when they find no test file: nothing was verified.
         result["status"] = "skipped"
         result["error"] = "no tests found"
@@ -1242,6 +2220,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         except ValueError as exc:
             print(json.dumps({"error": f"invalid --cmd: {exc}"}))
             return EXIT_USAGE
+    if args.log and args.log.is_dir():  # refused before the suite runs, not after it
+        print(json.dumps({"error": f"invalid --log: {args.log} is a folder"}))
+        return EXIT_USAGE
 
     print(f"\n{'=' * 60}")
     print("[TEST RUNNER] Unified Test Execution")
@@ -1265,14 +2246,26 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "framework": info["framework"],
     }
 
-    if not info["cmd"]:
-        reason = info["skip_reason"] or "no test command"
-        print(f"SKIPPED ({reason})")
-        # The same keys as a run (nothing ran: no exit code, zero counts), so a reader needs no special case.
+    other_suites = list(info.get("other_suites") or [])
+    if other_suites:
+        output["suites_not_run"] = other_suites
+    for suite in other_suites:  # the first stack with a test command runs, the others must not go unnoticed
+        print(f"SKIPPED ({suite} suite found, but the detected test command does not name it: declare one command "
+              "that runs every suite (--cmd))")
+
+    skip_reason = None if info["cmd"] else info["skip_reason"] or "no test command"
+    if info["cmd"] and os.name == "nt" and unsafe_batch_argument(info["cmd"]) == str(info["cmd"][0]):
+        # The folder of the project (its node_modules/.bin, its mvnw.cmd): no argument to correct.
+        skip_reason = (f"cannot run {info['cmd'][0]}: cmd.exe expands % ! \" in the path of a .cmd/.bat even "
+                       "inside quotes; use a project folder without these characters")
+    if skip_reason:
+        print(f"SKIPPED ({skip_reason})")
+        # The same keys as a run (nothing ran: no exit code, no scope, zero counts), so a reader needs no special case.
         output.update({
             "command": None, "status": "skipped", "timed_out": False, "exit_code": None, "duration_seconds": 0.0,
             "tests_run": 0, "tests_passed": 0, "tests_failed": 0, "tests_skipped": 0, "counts_parsed": False,
-            "coverage": "skipped (no test command)" if args.coverage else "not requested", "reason": reason,
+            "coverage": "skipped (no test command)" if args.coverage else "not requested", "scope": None,
+            "reason": skip_reason,
         })
         print(json.dumps(output, indent=2))
         return EXIT_SKIPPED
@@ -1293,11 +2286,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             scope = f"paths ({len(paths)})"
         cmd = fill_paths(cmd, paths)
     elif paths:
-        scoped = scoped_command(cmd, info["framework"], paths, project_path)
+        blocked = info.get("paths_skip_reason")
+        scoped = None if blocked else scoped_command(cmd, info["framework"], paths, project_path)
         if scoped:
             cmd, scope = scoped, f"paths ({len(paths)})"
         else:
-            paths_ignored = f"{info['framework'] or 'this test command'} cannot run selected test files"
+            paths_ignored = blocked or f"{info['framework'] or 'this test command'} cannot run selected test files"
             scope = f"full suite ({paths_ignored})"
     unsafe = unsafe_batch_argument(cmd) if os.name == "nt" else None
     if unsafe is not None:
@@ -1308,7 +2302,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return EXIT_USAGE
     print(f"Scope: {scope}")
     env_words = [f"{name}={value}" for name, value in (info.get("env") or {}).items()]
-    shown = [UNITTEST_MULTI_LABEL if word == UNITTEST_MULTI else word for word in cmd]
+    shown = [_LABELS.get(word, word) for word in cmd]
     print(f"Running: {' '.join([*env_words, *shown])}")
     print(f"Time limit: {timeout:g}s")
     if coverage.startswith("skipped"):
@@ -1316,7 +2310,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(f"SKIPPED ({info['coverage_skip_reason']})")
     print("-" * 60)
 
-    result = run_tests(cmd, project_path, timeout=timeout, framework=info["framework"], env=info.get("env"))
+    result = run_tests(cmd, project_path, timeout=timeout, framework=info["framework"], env=info.get("env"),
+                       only_runner=info.get("only_runner"))
     lines = strip_ansi(result["output"]).rstrip("\n").split("\n") if result["output"].strip() else []
     if len(lines) > TAIL_LINES:
         print(f"... ({len(lines) - TAIL_LINES} earlier lines omitted; --log FILE keeps the full output)")
@@ -1330,7 +2325,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     print("SUMMARY")
     print("=" * 60)
     if result["status"] == "passed":
-        print("[PASS] All tests passed")
+        print("[PASS] All tests passed" + (f" (not run: {', '.join(other_suites)})" if other_suites else ""))
     elif result["status"] == "skipped":
         print(f"SKIPPED ({result['error']})")
     elif result["status"] == "timeout":

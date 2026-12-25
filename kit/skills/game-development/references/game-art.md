@@ -133,7 +133,8 @@ Choose a base unit and stick to it:
 
 - Pixel art: Work at 1x, scale up (never down)
 - HD art: Define DPI, maintain ratio
-- 3D: 1 unit = 1 meter (industry standard)
+- 3D: the engine's real-world scale. 1 unit = 1 m in Unity, Godot and WebXR;
+  in Unreal 1 unit = 1 cm. Check the export scale of the modeling tool
 
 ---
 
@@ -142,7 +143,9 @@ Choose a base unit and stick to it:
 ### Naming Convention
 
 ```text
-[type]_[object]_[variant]_[state].[ext]
+[type]_[object]_[variant]_[state]_[frame].[ext]
+
+Variant, state and frame are optional; the frame is zero-padded and last, so files sort in order.
 
 Examples:
 spr_player_idle_01.png

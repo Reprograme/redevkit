@@ -9,7 +9,10 @@ PURPOSE:
     - Help content rank in AI-generated answers
 
 WHAT IT CHECKS:
-    - HTML files (actual web pages)
+    - HTML files (actual web pages). Not the template of a component (a fragment such as
+      ``button.component.html``, or ``button.html`` next to ``button.ts``), nor the shell
+      of an app that JavaScript fills (``<div id="root"></div>``, empty or with a logo or a
+      "Loading..." in it): the output names it
     - JSX/TSX files (React page components)
     - NOT markdown files (those are developer docs, not public content)
 
@@ -31,15 +34,18 @@ import argparse
 import json
 import re
 import sys
+from functools import lru_cache
 from pathlib import Path
-from typing import List, Optional, Sequence
+from typing import List, Optional, Sequence, Tuple
 
 sys.dont_write_bytecode = True  # importing the shared helper must not leave __pycache__ behind
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 from audit_common import (  # noqa: E402
-    PathFilter, add_exclusion_arguments, is_server_template_suffix, path_filter_from_args, read_markup_source,
+    PathFilter, add_exclusion_arguments, is_server_template_suffix, path_filter_from_args, read_markup_source, read_text,
 )
+from accessibility_checker import MARKUP_SUFFIXES, strip_comments  # noqa: E402
+from seo_checker import _php_as_expressions, h1_shown_together  # noqa: E402
 
 EXIT_PASS, EXIT_FAIL, EXIT_USAGE, EXIT_SKIPPED = 0, 1, 2, 3
 MAX_PAGES = 100
@@ -64,7 +70,18 @@ SKIP_DIRS = {
 PAGE_SUFFIXES = {".html", ".htm", ".jsx", ".tsx", ".php", ".phtml"}
 TEXT_IMPORT_SUFFIXES = {".tsx", ".ts", ".jsx", ".js", ".mdx", ".md"}  # imports read as page content
 ARTICLE_SEGMENTS = {"blog", "blogs", "article", "articles", "post", "posts", "news"}
-_H1 = re.compile(r"<h1\b", re.IGNORECASE)
+# Below one of the above, these hold lists of articles, not an article: ``blog/category/[slug]``, ``blog/page/2``.
+LISTING_SEGMENTS = {
+    "page", "index", "category", "categories", "tag", "tags", "archive", "archives", "author", "authors", "search",
+}
+_H1 = re.compile(r"<h1(?![\w-])", re.IGNORECASE)
+_IMPORT = re.compile(r"\b(?:from|import)\s*\(?\s*[\"']([^\"'\n]+)[\"']")  # also ``import("./hero")``
+_MARKDOWN_COMMENT = re.compile(r"<!--.*?-->|\{/\*.*?\*/\}", re.DOTALL)
+# Searched in lower-cased text. "authorization", "authorize", "authority" and "authoring" name no author;
+# authors, authorName, authorId, authorImage and authorInfo do.
+_AUTHOR = re.compile(r"author(?!i[sz](?:e|ing|ation|able)|it(?:y|ies|ati|ari)|ing\b)|byline|written-by|contributor")
+# Also lower-cased. ``datetime`` is the attribute of <time>, not the end of ``data-datetime``.
+_DATE = re.compile(r"datepublished|datemodified|(?<![\w-])datetime\s*=|pubdate|article:published")
 
 
 def _lower_parts(file_path: Path, root: Optional[Path] = None) -> List[str]:
@@ -125,79 +142,216 @@ def _php_content_page(file_path: Path) -> bool:
     return content is not None and _H1.search(content) is not None
 
 
-def find_web_pages(project_path: Path, path_filter: Optional[PathFilter] = None) -> list[Path]:
-    """Find public-facing route source files deterministically."""
+_DOCUMENT = re.compile(r"<!doctype\s+html|<(?:html|body)(?![\w-])", re.IGNORECASE)
+_BODY = re.compile(r"<body(?![\w-])[^<>]*>", re.IGNORECASE)
+_NOT_CONTENT = re.compile(r"<(script|noscript|style|template)\b[^<>]*>.*?</\1\s*>|%sveltekit\.[\w.]+%", re.IGNORECASE | re.DOTALL)
+_EMPTY_ELEMENT = re.compile(r"<([a-z][\w-]*)\b[^<>]*>\s*</\1\s*>", re.IGNORECASE)
+# The container that JavaScript fills, when the body holds nothing else. The Angular CLI adds the <script> of <app-root>.
+_APP_ROOT = re.compile(
+    r"\s*<(?:(?P<angular>app-root)\b[^<>]*|(?P<tag>div|main)\b[^<>]*?\bid\s*=\s*[\"']?(?:root|app|__next|__nuxt)(?![\w-])[^<>]*)>"
+    r"(?P<inside>.*)</(?:app-root|div|main)\s*>\s*", re.IGNORECASE | re.DOTALL)
+_PAGE_ELEMENT = re.compile(r"<(?:h[1-6]|a|article|section|form|table)(?![\w-])", re.IGNORECASE)
+_LOADING_TEXT = re.compile(
+    r"loading|please wait|starting|initiali[sz]ing|carregando|aguarde|iniciando|cargando|espere|chargement|patientez|wird geladen|l[äa]dt"
+    r"|caricamento|(?:\.\.\.|…)\s*\Z", re.IGNORECASE)
+MAX_LOADING_WORDS = 10
+
+
+def _is_loading_screen(body: str, content: str) -> bool:
+    """True when the body is one app root with only a logo or a short "Loading..." in it."""
+    root = _APP_ROOT.fullmatch(body)
+    if root is None or not (root.group("angular") or "<script" in content.lower()):
+        return False
+    inside = root.group("inside")
+    words = re.sub(r"<title\b[^<]*</title\s*>|<[^<>]*>", " ", inside, flags=re.IGNORECASE).split()  # <title>: of the svg
+    return not _PAGE_ELEMENT.search(inside) and (
+        not words or (len(words) <= MAX_LOADING_WORDS and _LOADING_TEXT.search(" ".join(words)) is not None))
+
+
+def _html_kind(file_path: Path) -> str:
+    """``page``, ``template`` (of a component) or ``shell`` (a document whose content JavaScript writes)."""
+    try:
+        content = strip_comments(read_text(file_path), markup=True)
+    except OSError:
+        return "page"  # check_page reports it
+    if not _DOCUMENT.search(content):
+        is_template = file_path.stem.lower().endswith(".component") or file_path.with_suffix(".ts").is_file()
+        return "template" if is_template else "page"
+    body, body_end = _BODY.search(content), content.lower().rfind("</body")
+    if body is None or body_end < body.end():
+        return "page"
+    rest, containers = _NOT_CONTENT.sub("", content[body.end():body_end]), 0
+    for _ in range(10):  # an element that holds only empty elements (a spinner) is empty, too
+        rest, count = _EMPTY_ELEMENT.subn("", rest)
+        containers += count
+        if not count:
+            break
+    if not rest.strip():
+        return "shell" if containers or "<script" in content.lower() else "page"
+    return "shell" if _is_loading_screen(rest, content) else "page"
+
+
+def _scan(project_path: Path, path_filter: Optional[PathFilter] = None) -> Tuple[List[Path], List[Path]]:
+    """(public pages, app shells) of the project, each in a deterministic order (no cap)."""
     path_filter = path_filter if path_filter is not None else geo_filter(project_path)
-    files = []
+    found = {"page": set(), "shell": set(), "template": set()}
     for file_path in path_filter.walk(project_path):
         if not is_page_file(file_path, project_path):
             continue
         if is_server_template_suffix(file_path) and not _php_content_page(file_path):
             continue
-        files.append(file_path)
-    return sorted(set(files), key=lambda item: item.as_posix())[:MAX_PAGES]
+        found[_html_kind(file_path) if file_path.suffix.lower() in {".html", ".htm"} else "page"].add(file_path)
+    pages, shells = (sorted(found[kind], key=lambda item: item.as_posix()) for kind in ("page", "shell"))
+    return pages, shells
 
 
-def _read_route_content(file_path: Path) -> str:
-    """Read a route and its directly imported local content modules.
+def find_all_web_pages(project_path: Path, path_filter: Optional[PathFilter] = None) -> list[Path]:
+    """Every public-facing route source file, in a deterministic order (no cap)."""
+    return _scan(project_path, path_filter)[0]
+
+
+def find_web_pages(project_path: Path, path_filter: Optional[PathFilter] = None) -> list[Path]:
+    """The public pages to check (at most MAX_PAGES)."""
+    return find_all_web_pages(project_path, path_filter)[:MAX_PAGES]
+
+
+@lru_cache(maxsize=256)
+def _path_aliases(folder: Path) -> Optional[Tuple[Tuple[str, str, bool, Path], ...]]:
+    """(prefix, suffix, has a ``*``, target) of ``compilerOptions.paths`` and ``baseUrl``; None without a config.
+
+    The ``*`` of a target stays in its path. ``extends`` is not followed.
+    """
+    config = next((folder / name for name in ("tsconfig.json", "jsconfig.json") if (folder / name).is_file()), None)
+    if config is None:
+        return None
+    try:
+        # tsconfig.json allows comments and trailing commas.
+        data = json.loads(re.sub(r",(\s*[}\]])", r"\1", strip_comments(read_text(config))))
+        options = data.get("compilerOptions") or {}
+        base = folder / options.get("baseUrl", ".")
+        aliases = [(*(pattern.split("*", 1) if "*" in pattern else (pattern, "")), "*" in pattern, base / target)
+                   for pattern, targets in (options.get("paths") or {}).items() for target in targets]
+        if "baseUrl" in options:
+            aliases.append(("", "", True, base / "*"))
+    except (OSError, ValueError, AttributeError, TypeError):
+        return ()
+    return tuple(aliases)
+
+
+def _import_bases(specifier: str, importer: Path, root: Path) -> List[Path]:
+    """Paths, without an extension, that a local import may name; [] for a package."""
+    if specifier.startswith(("./", "../")):
+        return [importer.parent / specifier]
+    folders = [folder for folder in importer.parents if folder == root or root in folder.parents]
+    aliases = next((found for found in map(_path_aliases, folders) if found is not None), ())
+    bases = []
+    for prefix, suffix, wildcard, target in aliases:
+        if not wildcard:
+            if specifier == prefix:
+                bases.append(target)
+        elif len(specifier) >= len(prefix) + len(suffix) and specifier.startswith(prefix) and specifier.endswith(suffix):
+            bases.append(Path(str(target).replace("*", specifier[len(prefix):len(specifier) - len(suffix)])))
+    if specifier.startswith(("@/", "~/")):  # the usual aliases, when no config declares them: the root, then src/
+        for folder in reversed(folders):
+            bases += [folder / specifier[2:], folder / "src" / specifier[2:]]
+    return bases
+
+
+def _read_route_content(file_path: Path, root: Optional[Path] = None) -> Tuple[List[str], str]:
+    """(code of each module, Markdown) of a route and its directly imported local content modules, without comments.
 
     Next.js route entries often delegate all visible markup to content.tsx or
-    localized MDX files. Static analysis must follow those imports or it scores
-    a thin wrapper instead of the page users and crawlers receive.
+    localized MDX files. Static analysis must follow those imports (relative, or through a
+    path alias such as ``@/``) or it scores a thin wrapper instead of the page users and
+    crawlers receive. The primitives of ``components/ui/`` (a ``typography.tsx`` with its own
+    <h1>) count only when nothing else has an <h1>. When the route itself has exactly one, those of
+    the other modules are renamed so that they do not count: an empty or error state is shown
+    instead of the page, not with it.
     """
     if is_server_template_suffix(file_path):
-        return read_markup_source(file_path) or ""
-    content = file_path.read_text(encoding="utf-8", errors="ignore")
-    import_paths = re.findall(r"(?:import|from)\s+(?:[^'\"]+?\s+from\s+)?['\"](\.{1,2}/[^'\"]+)['\"]", content)
+        return [strip_comments(read_markup_source(file_path) or "", markup=True)], ""
+    file_path = file_path.resolve()
+    root = root.resolve() if root else file_path.parent
+    content = strip_comments(file_path.read_text(encoding="utf-8", errors="ignore"), markup=file_path.suffix.lower() in MARKUP_SUFFIXES)
     extensions = ("", ".tsx", ".ts", ".jsx", ".js", ".mdx", ".md")
-    seen = {file_path.resolve()}
+    seen = {file_path}
     resolved_imports = []
-    for import_path in import_paths:
-        base = (file_path.parent / import_path).resolve()
-        candidates = [Path(f"{base}{extension}") for extension in extensions]
-        candidates.extend(base / f"index{extension}" for extension in extensions[1:])
+    for specifier in dict.fromkeys(_IMPORT.findall(content)):
+        candidates = []
+        for base in _import_bases(specifier, file_path, root):
+            base = base.resolve()
+            candidates.extend(Path(f"{base}{extension}") for extension in extensions)
+            candidates.extend(base / f"index{extension}" for extension in extensions[1:])
         for candidate in candidates:
             if candidate.suffix.lower() not in TEXT_IMPORT_SUFFIXES:
                 continue  # ``import hero from "./hero.png"`` or a stylesheet: not page content
-            if not candidate.is_file() or candidate.resolve() in seen:
+            if not candidate.is_file():
                 continue
-            seen.add(candidate.resolve())
-            resolved_imports.append(candidate)
+            if candidate not in seen:
+                seen.add(candidate)
+                resolved_imports.append(candidate)
             break
 
     # A localized wrapper renders one locale at a time. Analyze the canonical
     # English source rather than concatenating four mutually exclusive H1s.
     canonical_locale = [item for item in resolved_imports if ".en." in item.name.lower()]
-    selected = canonical_locale or resolved_imports
-    chunks = [content]
-    chunks.extend(item.read_text(encoding="utf-8", errors="ignore") for item in selected)
-    return "\n".join(chunks)
+    code, primitives, markdown = [content], [], []
+    for item in canonical_locale or resolved_imports:
+        text = item.read_text(encoding="utf-8", errors="ignore")
+        if item.suffix.lower() in {".md", ".mdx"}:
+            markdown.append(_MARKDOWN_COMMENT.sub("", text))
+        else:
+            (primitives if "/components/ui/" in item.as_posix() else code).append(strip_comments(text))
+    if not markdown and not any(_H1.search(text) for text in code):
+        code += primitives
+    if h1_shown_together(content) == 1:
+        code[1:] = [_H1.sub("<module-h1", text) for text in code[1:]]
+    return code, "\n".join(markdown)
+
+
+def _without_quoted_code(source: str) -> str:
+    source = re.sub(r"```.*?```", "", source, flags=re.S)
+    # An escaped character, or any character but a backtick or a backslash: one way to match each
+    # character, so an unclosed backtick is linear (``\.|[^`]`` matched "." both ways: exponential).
+    # An escaped backtick opens nothing.
+    return re.sub(r"(?<!\\)`(?:\\.|[^`\\])*`", "", source, flags=re.S)
+
+
+def _is_article(parts: Sequence[str]) -> bool:
+    """True for ``blog/[slug]/page.tsx`` and ``blog/my-post.html``, not for the listing (``blog/page.tsx``)."""
+    folders = [index for index, part in enumerate(parts[:-1]) if part in ARTICLE_SEGMENTS]
+    if not folders:
+        return False
+    below = [part for part in parts[folders[-1] + 1:-1] if not part.startswith("(")]  # (group): not in the URL
+    stem = Path(parts[-1]).stem
+    below += [] if stem in {"page", "index"} else [stem]
+    return bool(below) and below[0] not in LISTING_SEGMENTS
 
 
 def check_page(file_path: Path, project_path: Path | None = None) -> dict:
     """Score a route source file without requiring article metadata on product docs."""
     display = file_path.relative_to(project_path).as_posix() if project_path else file_path.as_posix()
     try:
-        content = _read_route_content(file_path)
+        modules, markdown = _read_route_content(file_path, project_path)
     except Exception as exc:
         return {"file": display, "passed": [], "issues": [f"Error: {exc}"], "score": 0}
 
     issues = []
     passed = []
     optional_points = 0
+    content = "\n".join([*modules, markdown])
     lower_content = content.lower()
-    parts = set(_lower_parts(file_path, project_path))
-    is_article = bool(parts & ARTICLE_SEGMENTS)
-    is_root_landing = file_path.parent.name.lower() == "app"
+    parts = _lower_parts(file_path, project_path)
+    is_article = _is_article(parts)
+    is_root_landing = parts[-2:-1] == ["app"]
 
-    heading_content = re.sub(r"```.*?```", "", content, flags=re.S)
-    # An escaped character, or any character but a backtick or a backslash: one way to match each
-    # character, so an unclosed backtick is linear (``\.|[^`]`` matched "." both ways: exponential).
-    heading_content = re.sub(r"`(?:\\.|[^`\\])*`", "", heading_content, flags=re.S)
-    h1_count = len(re.findall(r"<h1[^>]*>", heading_content, re.I))
-    h1_count += len(re.findall(r"^#\s+\S", heading_content, re.M))
-    h2_count = len(re.findall(r"<h2[^>]*>", heading_content, re.I))
-    h2_count += len(re.findall(r"^##\s+\S", heading_content, re.M))
+    prose = _without_quoted_code(markdown)  # a "# command" line of a <pre> in the code is not a heading
+    h1_count = len(_H1.findall(prose)) + len(re.findall(r"^#[ \t]+\S", prose, re.M))
+    h2_count = len(re.findall(r"<h2\b", prose, re.I)) + len(re.findall(r"^##[ \t]+\S", prose, re.M))
+    # The branches of a PHP view are read in the source with its code; the modules are shown together.
+    readable = [strip_comments(_php_as_expressions(read_text(file_path)), markup=True)] if is_server_template_suffix(file_path) else modules
+    h1_count += sum(h1_shown_together(_without_quoted_code(source)) for source in readable)
+    h2_count += sum(len(re.findall(r"<h2\b", _without_quoted_code(source), re.I)) for source in modules)
     required_total = 1 if is_root_landing else 2
     required_passed = 0
 
@@ -225,10 +379,8 @@ def check_page(file_path: Path, project_path: Path | None = None) -> dict:
         passed.append("Recognizable schema entity found")
         optional_points += 5
 
-    author_patterns = ("author", "byline", "written-by", "contributor", 'rel="author"')
-    has_author = any(pattern in lower_content for pattern in author_patterns)
-    date_patterns = ("datepublished", "datemodified", "datetime=", "pubdate", "article:published")
-    has_date = any(pattern in lower_content for pattern in date_patterns)
+    has_author = _AUTHOR.search(lower_content) is not None
+    has_date = _DATE.search(lower_content) is not None
     if is_article:
         required_total += 2
         if has_author:
@@ -247,9 +399,9 @@ def check_page(file_path: Path, project_path: Path | None = None) -> dict:
 
     optional_checks = (
         (r"<details|faq|frequently.?asked|\"FAQPage\"", "FAQ section detected", 5),
-        (r"<(ul|ol)[^>]*>", "Structured list content found", 5),
-        (r"<table[^>]*>", "Comparison table found", 5),
-        (r"\d+%|according to|data\s+(shows|reveals)|\d+x\s+(faster|better|more)", "Data-backed claims found", 5),
+        (r"<(ul|ol)\b", "Structured list content found", 5),
+        (r"<table\b", "Comparison table found", 5),
+        (r"\d%|according to|data\s+(shows|reveals)|\dx\s+(faster|better|more)", "Data-backed claims found", 5),
         (r"is defined as|refers to|means that|in short,|simply put,|<dfn", "Direct-answer phrasing found", 5),
     )
     for pattern, label, points in optional_checks:
@@ -282,16 +434,24 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     print("-" * 60)
 
     # Find web pages only
-    pages = find_web_pages(target_path, path_filter)
+    all_pages, shells = _scan(target_path, path_filter)
+    pages = all_pages[:MAX_PAGES]
+    shell_names = ", ".join(path.relative_to(target_path).as_posix() for path in shells)
+    if shells:
+        print(f"Not scored: {shell_names} (the shell of an app: JavaScript writes its content. An AI crawler that runs"
+              " none sees an empty page: prerender or server-render the public pages)")
 
     if not pages:
         print("    Looking for: HTML, JSX, TSX files in pages/app directories, PHP views with an <h1>")
         print("    Skipping: docs, tests, config files, node_modules")
-        print("SKIPPED (no public web pages found)")
+        print(f"SKIPPED (no public web pages found{f'; app shell only: {shell_names}' if shells else ''})")
         return EXIT_SKIPPED
     
-    print(f"Found {len(pages)} public pages to analyze\n")
-    
+    if len(all_pages) > len(pages):
+        print(f"Found {len(all_pages)} public pages; analyzing the first {len(pages)}\n")
+    else:
+        print(f"Found {len(pages)} public pages to analyze\n")
+
     # Check each page
     results = []
     for page in pages:
@@ -303,7 +463,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         status = "[OK]" if result['score'] >= 60 else "[!]"
         print(f"{status} {result['file']}: {result['score']}%")
         if result['issues'] and result['score'] < 60:
-            for issue in result['issues'][:2]:  # Show max 2 issues
+            for issue in result['issues']:
                 print(f"    - {issue}")
     
     # Average score

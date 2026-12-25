@@ -12,7 +12,7 @@ argument-hint: "[--auto] <feature description>"
 Flags: `--auto` adopts recommendations and continues to the create command after approval.
 The rest of the input is the feature description (or the brief from a brainstorm `decision.md`,
 or the path of a parked post-quantum audit in `.redevkit/post-quantum/`, whose brief the
-specify phase uses). Write
+specify phase uses, or an existing feature folder with a change to it). Write
 every artifact in {{LANG}}; answer the user in the user's language.
 
 ## Purpose
@@ -53,21 +53,34 @@ adopt the recommendation and record it as an assumption, except at gates (G2, G3
 ### 1. Specify
 
 Run when there is no active feature or the input describes another feature (if unclear, ask:
-new feature (Recommended when the input names new behavior) or continue the active one).
+new feature (Recommended when the input names new behavior) or continue the active one). An input
+that names an existing feature folder settles it: continue that feature, never open a second spec
+for its change, also when the change brings new behavior.
 
-1. Follow `{{SKILL:redevkit-specify}}`: next `NNN` (highest 3-digit prefix in `specs/` + 1,
-   D53) and short-name; `specs/NNN-short-name/spec.md`; the `checklists/requirements.md`
+1. Follow `{{SKILL:redevkit-specify}}`: next `NNN` (its rule, D53) and short-name; `specs/NNN-short-name/spec.md`; the `checklists/requirements.md`
    quality loop; at most 3 `[NEEDS CLARIFICATION]` markers, resolved inside the phase.
 2. The phase records the active feature in `active.md` (`- Feature: specs/NNN-short-name`, phase `specify`, `- Plan approved: no`).
 3. **Branch offer (D38).** The specify phase owns it (preference `always | never | ask` in
    `active.md` › Workflow preferences); do not ask again here.
 
+The input names an existing feature folder that is not the active one (one left unapproved, for
+example): create no spec. Make it active again as step 10 of `{{SKILL:redevkit-specify}}` does
+(`- Plan approved: no`, new loop lines, the Unverified rules for the feature that leaves) and
+continue it.
+
 Continuing an existing feature: skip this step, but `spec.md` must exist (T7); if it does not,
 run this step. When the plan or the tasks of a feature that was already approved are about to
 change (a revision, for example after G5), set `- Plan approved: no` in `active.md` (and
-`status: draft` in the front matter of `spec.md` and `plan.md`) first:
+`status: draft` in the front matter of `spec.md` and `plan.md`, with `pending: plan` in `spec.md`) first:
 the create command must not run on a plan that is being revised, and only step 8 approves it
-again.
+again (`{{SKILL:redevkit-specify}}` › Approval).
+
+When the input or another command brings a change to the continued feature (a delta the enhance
+command drafted, new findings of its `pqc-audit.md`, a revision after G5), write it into
+`spec.md` before step 2: its requirements and acceptance scenarios, by the rules of
+`{{SKILL:redevkit-specify}}` step 7 (a drafted delta goes in as its dated section of
+`## Enhancements` / `## Melhorias`). Then revise the plan and the tasks from the spec: the test
+and the verify commands read the spec, so a change that is only in the plan is never checked.
 
 ### 2. Domain routing
 
@@ -79,8 +92,8 @@ Record the routing table in `plan.md` › Domain Routing. When the feature folde
 `pqc-audit.md` (a post-quantum migration), route it as security and load
 `{{SKILLDIR:vulnerability-scanner}}/references/post-quantum.md` for the plan and the tasks:
 every task that fixes a finding cites its ID, follows the rules of § 5 there, and gets a
-VERIFY such as `.redevkit/audits/pqc_audit.py . --only <path> --profile <profile> --fail-on
-<severity>` or a handshake check that shows the negotiated group.
+VERIFY such as `<PY> .redevkit/audits/pqc_audit.py . --only <path> --profile <profile> --fail-on
+<severity>` (`<PY>`: `{{SKILLDIR:redevkit-tasks}}/references/task-format.md` › Audits in a VERIFY) or a handshake check that shows the negotiated group.
 
 ### 3. Plan
 
@@ -88,17 +101,20 @@ Write the plan with the project planner: {{DELEGATE:project-planner}}. Follow
 [plan-stage](references/plan-stage.md) exactly. In short:
 
 - **Re-run detection (T7):** if `plan.md` exists, ask: update it (Recommended) or recreate it.
+  Writing the first `plan.md` of a lightweight spec sets `mode: full` in its `spec.md`.
 - `plan.md` from the template: Summary, Technical Context (unknowns marked
-  `NEEDS CLARIFICATION`), **Project Type**, Constitution Check, Project Structure, Complexity
-  Tracking.
+  `NEEDS CLARIFICATION`), **Project Type**, Constitution Check, Project Structure, Risks,
+  Complexity Tracking.
 - New application: `{{SKILL:app-builder}}` picks the stack and the scaffolding template; the
-  decision goes to `research.md`.
+  name of the template goes in `plan.md` (Project Structure), where `{{CMD:redevkit-create}}` reads
+  it, and the alternatives considered go in `research.md`.
 - Phase 0 → `research.md` (Decision, Rationale, Alternatives considered); every
   `NEEDS CLARIFICATION` resolved.
 - Phase 1 → `data-model.md`, `contracts/` (only when there are external interfaces),
   `quickstart.md` (runnable validation scenarios, no implementation code).
-- **Constitution Check** before Phase 0 and again after Phase 1: an unjustified violation
-  stops the run (G3); a justified one is recorded in Complexity Tracking.
+- **Constitution Check** before Phase 0 and again after Phase 1: a violation stops the run (G3)
+  until it is fixed, or justified in Complexity Tracking and accepted by the user
+  ([plan-stage](references/plan-stage.md) § Accepted violation).
 
 ### 4. DESIGN.md gate (D39)
 
@@ -139,11 +155,14 @@ Domain checklists are informational: they never block implementation.
 ### 8. Plan approval (G2)
 
 Present: feature summary, stack and Project Type, Constitution Check result, design deltas,
-task count per phase, analysis result, assumptions taken. Ask for approval (approve, or
-request changes). On approval, set `active.md` › Active feature to phase `plan approved` and
+task count per phase, analysis result, assumptions taken. Ask for approval (approve,
+request changes or, for a change that waits, discard it: `{{SKILL:redevkit-specify}}` › Approval).
+On approval, set `active.md` › Active feature to phase `plan approved` and
 `- Plan approved: YYYY-MM-DD` (the label stays in English in every language), and
-`status: approved` in the front matter of `spec.md` and `plan.md`; later phases change the phase line but
-never the `- Plan approved:` line (only a revision in step 1 sets it back to `no`). Without
+`status: approved` in the front matter of `spec.md` and `plan.md`, removing `pending` when the spec
+has it (present what waited, too: a clarification, an enhancement). Later phases change the phase line but
+never the `- Plan approved:` line: it goes back to `no` only when a change withdraws the approval
+(`{{SKILL:redevkit-specify}}` › Approval). Without
 approval, apply the requested changes and repeat steps 5–8. The chain stops here even in
 `--auto`; in a non-interactive run, end the run and report that approval is pending.
 
@@ -152,7 +171,7 @@ approval, apply the requested changes and repeat steps 5–8. The chain stops he
 | Gate | Where |
 | --- | --- |
 | G2 | Step 8, always |
-| G3 | Steps 3 and 6, unjustified constitution violation |
+| G3 | Steps 3 and 6, a constitution violation the user has not accepted |
 | G4 | Recreating an existing `plan.md` or rewriting `DESIGN.md` sections owned by other features needs explicit confirmation |
 
 ## Artifacts

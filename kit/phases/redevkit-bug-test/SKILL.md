@@ -19,7 +19,8 @@ the same session) and the mode.
 - **Evidence**: every check records the command, its exit code and an output excerpt. A
   check that did not run is `SKIPPED (reason)`, never `PASS`.
 - **No over-claiming**: never mark `verified` when the original reproduction was not
-  actually exercised; downgrade to `partial` and say why.
+  actually exercised, or when `fix.md` does not have the status `applied` (step 3);
+  downgrade to `partial` and say why.
 - **Writes** go only to `.redevkit/bugs/<slug>/`.
 - **Language**: write the artifact in {{LANG}}. Keep result tokens (`verified`, `partial`,
   `failed`, `PASS`, `FAIL`, `SKIPPED`) in English.
@@ -45,7 +46,7 @@ orchestrator instead of asking.
 
 - `assessment.md` and `fix.md` must exist; otherwise stop and send the caller back to the
   missing phase. Read both: the symptom and reproduction come from the assessment, the
-  changes and the regression test from the fix.
+  status, the changes and the regression test from the fix.
 - If `test.md` exists, never overwrite it: interactive, ask; auto, stop and report.
 
 ## Steps
@@ -60,13 +61,17 @@ orchestrator instead of asking.
    run, with no file changed after it, is cited from there instead of run again; the original
    reproduction always runs here.
 3. **Judge the result**:
-   - `verified`: the original reproduction no longer fails, the regression test passes and
-     the relevant suite is green;
+   - `verified`: `fix.md` has the status `applied`, the original reproduction no longer fails,
+     the regression test passes and the relevant suite is green;
    - `partial`: the symptom is gone but a check is inconclusive or skipped, or an unrelated
      regression appeared (a failure outside the code and behavior the fix changed);
    - `failed`: the symptom still reproduces, or the fix breaks the suite (a new failure in the
      code or behavior the fix changed).
-4. **Record the code state**: `git rev-parse HEAD` and `git status --porcelain`.
+
+   A `fix.md` with the status `partial` or `not-applied` never ends `verified`, even with every
+   check green: the result is `failed` when the symptom still reproduces or the fix breaks the
+   suite, otherwise `partial`, naming what was not fixed.
+4. **Record the code state**: `git rev-parse HEAD` and `git status --porcelain --untracked-files=normal`.
 5. **Write** `.redevkit/bugs/<slug>/test.md`. Template: use
    `.redevkit/templates/overrides/reports/bug-test.md` if it exists, otherwise
    `.redevkit/templates/reports/bug-test.md`.
@@ -77,7 +82,7 @@ Report to the calling command: `Slug: <slug>` on its own line, the path of `test
 result. By result:
 
 - `verified` → the bug can be closed once the verify confirms it.
-- `partial` → name what remains unproven.
+- `partial` → name what remains unproven or was not fixed.
 - `failed` → name the evidence in `test.md`; the next debug opens a new bug directory linked
   to this one.
 

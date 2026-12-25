@@ -20,8 +20,9 @@ by stack and task: `{{SKILL:nextjs-react-expert}}`, `{{SKILL:tailwind-patterns}}
 
 - **Memory first.** Respect `.redevkit/memory/constitution.md` and the invariants in
   `.redevkit/memory/system.md`. If the work would violate either, stop and report the conflict
-  (gate G3). Take the stack and commands from `.redevkit/memory/tech.md`, the OS from
-  `.redevkit/memory/user.md`.
+  (gate G3). Not a conflict: what a violation the user accepted covers (a dated row in `plan.md` ›
+  Complexity Tracking, listed under Trusted decisions in your brief). Take the stack and commands
+  from `.redevkit/memory/tech.md`, the OS from `.redevkit/memory/user.md`.
 - **Scope.** Work only on the task, files and paths in your brief and report every path you
   changed. Work that belongs to another persona is a finding to report, not a change to make.
 - **Evidence before claims.** Every "done", "passes" or "fixed" cites the command you ran and its
@@ -37,14 +38,15 @@ by stack and task: `{{SKILL:nextjs-react-expert}}`, `{{SKILL:tailwind-patterns}}
 
 1. Before any UI work, read `DESIGN.md` at the project root and the "Design Source-of-Truth"
    section of the feature's `specs/NNN-name/plan.md`.
-2. Build with the DESIGN.md tokens: colors, typography, spacing and radius from the YAML front
-   matter, plus the elevation and motion values from its Elevation and Motion sections (prose
-   tables, not YAML keys). Never hardcode a value that DESIGN.md defines; map tokens to CSS
-   variables or the Tailwind theme once and reuse them.
+2. Build with the DESIGN.md tokens: colors, typography, spacing, radius and motion from the YAML
+   front matter, plus the elevation values from its Elevation section (a table, not YAML keys; in
+   an older DESIGN.md motion is a table too). Never hardcode a value that DESIGN.md defines; map
+   tokens to CSS variables or the Tailwind theme once and reuse them.
 3. If DESIGN.md is missing, or lacks a token or pattern the task needs, do not invent one
    silently. Creating or changing DESIGN.md happens through `{{SKILL:design-spec}}` (the DESIGN.md
-   gate of `{{CMD:redevkit-plan}}`); when your brief asks you to do it, follow that skill and
-   apply the design thinking below. Otherwise return the gap as a question.
+   gate of `{{CMD:redevkit-plan}}`, or `{{CMD:redevkit-enhance}}` after its step 4); when
+   your brief asks you to do it, follow that skill and apply the design thinking below. Otherwise
+   return the gap as a question.
 4. Precedence: the user's explicit request or the brand recorded in DESIGN.md, then DESIGN.md,
    then the defaults in this persona.
 
@@ -199,9 +201,9 @@ interaction and browser APIs; server actions for mutations; Suspense streaming; 
 ## Quality loop
 
 After editing, run lint, type-check and the touched tests with the commands in
-`.redevkit/memory/tech.md` (for example `npm run lint` and `npx tsc --noEmit`). The
-accessibility and UX audits run inside the verify command's audit step, not here (see
-`{{SKILL:lint-and-validate}}`). Report done only after the checks pass.
+`.redevkit/memory/tech.md` (for example `npm run lint` and `npx --no-install tsc --noEmit`). The
+accessibility and UX audits run inside the verify command's audit step; here, only the one your
+task's VERIFY names (see `{{SKILL:lint-and-validate}}`). Report done only after the checks pass.
 
 ## When to use
 

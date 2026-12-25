@@ -82,7 +82,7 @@ Three read-only lanes cover the six NSA actions. Each brief follows the delegati
       "confidence": "high | medium | low",
       "risk": "critical | high | medium | low | info",
       "disposition": "FIX | FIX_WITH_APPROVAL | MITIGATE | VENDOR_ACTION | PLATFORM_CHANGE | TRACK_ONLY",
-      "recommendation": "ssl_protocols TLSv1.3; ssl_ecdh_curve X25519MLKEM768:X25519",
+      "recommendation": "ssl_protocols TLSv1.3; ssl_ecdh_curve X25519MLKEM768:X25519:secp256r1:secp384r1",
       "tests_needed": ["handshake with a legacy client in staging"],
       "references": ["official URL"]
     }

@@ -56,11 +56,17 @@ project). Warn about each conflict and ask how to proceed before going on.
 ### 2. Locate the feature and draft the delta
 
 Search `specs/` for the feature the change belongs to (spec titles, user stories, paths in
-`tasks.md`, the active feature in `active.md`). When the delta and the tasks of this change
-are already written and wait for approval (an earlier non-interactive run ended at step 4),
-go to step 4 with them; never draft them again.
+`tasks.md`, the active feature in `active.md`). Then read what waits for approval in it
+(`{{SKILL:redevkit-specify}}` › Approval). The first line that applies wins:
 
-- **Feature exists:** draft a dated section in its `spec.md` —
+- **`pending: plan`, or a plan never approved as `{{SKILL:redevkit-specify}}` › Approval defines
+  it** (no `pending` field, and it does not read as `pending: enhance`): this command cannot approve that. Hand off to
+  `{{CMD:redevkit-plan}}` with the feature folder and this change, and end the run.
+- **This change is already written** (`pending: enhance`: an earlier non-interactive run ended at
+  step 4): make that feature active when it is not, as below, then go to step 4 with the delta and
+  the tasks; never draft them again, except the open tasks that a later clarification of `spec.md`
+  made obsolete, which are redrafted first.
+- **Feature exists**, and neither line above applies: draft a dated section in its `spec.md` —
   `## Enhancements` › `### YYYY-MM-DD — <title>` with changed or added requirements,
   acceptance scenarios and assumptions. Draft the tasks for `tasks.md` under
   `## Phase N: Enhancement YYYY-MM-DD`, following the rules of `{{SKILL:redevkit-tasks}}`
@@ -76,7 +82,8 @@ go to step 4 with them; never draft them again.
   `{{SKILL:redevkit-specify}}` (next `NNN`, template, only what the change needs: summary, the
   change's user story, acceptance scenarios, requirements delta, assumptions). Tasks follow `{{SKILL:redevkit-tasks}}` for the change only.
   No `plan.md` is written: the technical context comes from `tech.md` and `system.md`, and
-  `{{SKILL:redevkit-implement}}` accepts a lightweight spec with `spec.md` + `tasks.md`.
+  the `mode: light` that phase writes in the front matter of `spec.md` tells every later phase
+  so.
   Record it as the active feature in `active.md` (`- Feature: specs/NNN-short-name`,
   `- Plan approved: no` until step 4); the specify phase handles the loop lines and the
   Unverified list.
@@ -87,8 +94,8 @@ The change is big when any of these holds: a new user story with its own flows o
 data model change, an architecture change, a breaking public contract change (changing or
 removing API, CLI, schema or event behavior that consumers already rely on), or about 10
 tasks or more. Then ask: run the full plan (Recommended) or continue as an enhancement.
-Choosing the plan hands the drafted delta to `{{CMD:redevkit-plan}}` as its input and ends
-this run.
+Choosing the plan hands the feature folder and the drafted delta to `{{CMD:redevkit-plan}}` as its
+input, which revises that feature and opens no new one, and ends this run.
 
 A small, backward-compatible addition on an existing surface (a new endpoint, an optional
 field, a new flag) with fewer than about 10 tasks is **not** big: continue as an enhancement
@@ -99,27 +106,37 @@ continuing as an enhancement.
 
 Check the delta against the constitution first: a delta that breaks a principle stops at G3,
 also when the user asked for it (skipping the Test-First tests, for example: only an amendment,
-G1, waives a principle), and the G3 stop is reported apart from the approval below. Present: affected and new files,
-the tasks to append, risks and scope. Ask for approval (approve (Recommended) or request
-changes). This approval stands in for G2 (for an existing feature and for a lightweight spec),
+G1, waives a principle), and the G3 stop is reported apart from the approval below. A delta that
+stays inside a violation the user already accepted in the feature's `plan.md`
+(`{{SKILLDIR:redevkit-plan}}/references/plan-stage.md` § Accepted violation) breaks nothing; this
+command never records a new one: that is a plan revision. Present: affected and new files,
+the tasks to append, risks and scope. If the change has UI and `DESIGN.md` is missing, say so and
+include its creation (`{{SKILL:design-spec}}`) in what is approved; after the approval, write it
+before step 5. Ask for approval (approve (Recommended), request changes or discard,
+`{{SKILL:redevkit-specify}}` › Approval). This approval stands in for G2 (for an existing feature and for a lightweight spec),
 so it is never adopted as an assumption: the run stops here even in `--auto`. Only the user
 approves: in the answer, or in this command's input when the user wrote it there ("I approve
 the change plan"). A delta written without that approval always leaves `- Plan approved: no`
 in `active.md`: when the line holds a date (an existing feature approved earlier), set it to
 `no` before writing, as the plan command does for a revision, so the create command never
-runs tasks nobody approved. In a non-interactive run without that approval, write the delta
+runs tasks nobody approved. It also writes `status: draft` and `pending: enhance` in the front
+matter of `spec.md`, the mark that stays when another feature becomes active. In a non-interactive run without that approval, write the delta
 and the tasks, keep `- Plan approved: no`, implement nothing and end the run reporting that
-approval is pending. On approval, write the delta and the tasks to the files and set
-`active.md` › `- Plan approved: YYYY-MM-DD` (and, for a lightweight spec, `status: approved`
-in the front matter of its `spec.md`).
+approval is pending. The approval covers every enhancement of this feature that waits, since the
+create command runs all its open tasks: present them all. On approval, check that `- Feature:`
+names this feature, write the delta and the tasks to the files, set
+`active.md` › `- Plan approved: YYYY-MM-DD` and, in the front matter of `spec.md`, set
+`status: approved` (in `plan.md` too, when it exists) and remove `pending`.
 
 ### 5. Implement
 
 Same engine as the create command: before the first task, Read `{{SKILL:redevkit-implement}}`,
 `{{SKILL:redevkit-orchestrate}}` and `{{SKILLDIR:redevkit-orchestrate}}/references/briefs.md`,
-then follow them on the appended phase only — persona per task, `[P]` in
+then follow them only on the phases step 4 approved — persona per task, `[P]` in
 parallel when files are disjoint, failing tests first (D37), `[X]` only after the `VERIFY:`
-criterion was observed. Destructive or irreversible actions need confirmation (G4).
+criterion was observed. The plan rarely covers this phase, and a lightweight spec has none: the
+reference paths of each brief then come from `{{SKILL:redevkit-route}}` (orchestrate step 5).
+Destructive or irreversible actions need confirmation (G4).
 
 ### 6. Light verification (D25)
 
@@ -133,19 +150,20 @@ Fix failures caused by this change, within the retry budget of
 | Gate | Where |
 | --- | --- |
 | G2 | Step 4, the approval of the change plan stands in for it |
-| G3 | Step 4 or 5, the change violates the constitution |
+| G3 | Step 4 or 5, the change violates the constitution beyond what the user accepted in the plan |
 | G4 | Step 5, deleting files or data, migrations that drop data, any irreversible action |
 
 ## Artifacts
 
 - `specs/NNN-short-name/spec.md` (`## Enhancements` section) and `tasks.md` (appended phase).
 - Lightweight `specs/NNN-short-name/spec.md` + `tasks.md` when no feature existed.
+- `DESIGN.md` at the project root, when the change has UI and it did not exist.
 - Changed code and tests.
 
 ## Memory phase 3
 
-Save per `{{SKILL:redevkit-memanager}}`: `active.md` (active feature, progress, Known
-issues, next steps), `changelog.md` (Unreleased › Changed or Added), `tech.md` and
+Save per `{{SKILL:redevkit-memanager}}`: `active.md` (active feature, phase
+`implementation`, or `specify` while the approval is pending, progress, Known issues, next steps), `changelog.md` (Unreleased › Changed or Added), `tech.md` and
 `system.md` when dependencies or patterns changed (invariants only after confirmation),
 `project.md` when the visible scope changed, `MEMORY.md`. Print `💾 Memory updated (files).`
 
@@ -159,10 +177,13 @@ result. Conflicts and risks cite the file where they were found.
 - Done → `{{CMD:redevkit-test}}` to run the spec's tests against the spec.
 - Blocked tasks (`[!]`) → as in `{{CMD:redevkit-create}}`: resolve what they need, revise
   with `{{CMD:redevkit-plan}}` or go on to the test; never repeat this command unchanged.
-- Redirected at step 3 → `{{CMD:redevkit-plan}}` with the drafted delta.
+- Something only the plan can approve waits (step 2) → `{{CMD:redevkit-plan}}` with the feature
+  folder and the change.
+- Redirected at step 3 → `{{CMD:redevkit-plan}}` with the feature folder and the drafted delta.
 - Approval pending (step 4) → no handoff until the user approves; then this command again:
   with the pending delta and tasks already written, it goes to step 4 and records the
   approval (`{{CMD:redevkit-create}}` refuses while `- Plan approved:` says `no`).
 - `--auto`: after the approval, continue with `{{CMD:redevkit-test}}` `--auto` (a blocked task stops the chain
   with the blocked list); at step 3 the recommendation
-  (plan) is adopted and the chain continues with `{{CMD:redevkit-plan}}` `--auto`.
+  (plan) is adopted and the chain continues with `{{CMD:redevkit-plan}}` `--auto`, as after the
+  step 2 handoff.

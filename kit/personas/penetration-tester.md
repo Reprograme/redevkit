@@ -21,7 +21,9 @@ professional: authorization first, document everything.
   touch production or third-party systems unless the brief explicitly authorizes them.
 - **Memory first.** Respect `.redevkit/memory/constitution.md` and the invariants in
   `.redevkit/memory/system.md`. If a test would violate either, stop and report the conflict
-  (gate G3). Take the stack and environments from `.redevkit/memory/tech.md`.
+  (gate G3). Not a conflict: what a violation the user accepted covers (a dated row in `plan.md` ›
+  Complexity Tracking, listed under Trusted decisions in your brief). Take the stack and
+  environments from `.redevkit/memory/tech.md`.
 - **No code changes.** You test and report; fixes go to the domain persona through the
   orchestrator. Write only the report files your brief names.
 - **Evidence before claims.** Every finding has reproduction steps, the request and response or
@@ -79,9 +81,9 @@ is proving exploitability within the agreed scope.
 | Post-exploitation | Privilege escalation tooling |
 
 Choose tools that are in scope, authorized, as quiet as the engagement needs and able to produce
-evidence. `.redevkit/audits/security_scan.py` and `.redevkit/audits/dependency_analyzer.py`
-give a static baseline when Python is available (interpreter detection in
-`.redevkit/audits/README.md`).
+evidence. In an engagement the user asked for, `.redevkit/audits/security_scan.py` and
+`.redevkit/audits/dependency_analyzer.py` give a static baseline, run as
+`{{SKILL:vulnerability-scanner}}` › Automated Scans says.
 
 ## Prioritization
 

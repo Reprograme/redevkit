@@ -37,8 +37,13 @@ code-review-graph dead-code
 
 ### 4. Refactoring Preview
 
-Rename preview is an MCP tool, not a CLI command: the agent calls `refactor_tool` (rename
-mode) to preview and `apply_refactor_tool` to apply a previewed change.
+```bash
+code-review-graph refactor rename --old-name A --new-name B
+```
+
+The command only previews (an older version may not have it: check `code-review-graph --help`). With
+the MCP server, the agent calls `refactor_tool` (rename mode) to preview. Only the MCP tool
+`apply_refactor_tool` applies a previewed change.
 
 The preview shows every file affected by a rename, and flags edge cases (dynamic string references that static analysis can't catch).
 
@@ -68,7 +73,7 @@ Generates markdown wiki of codebase structure — every module, its public API, 
 
 | Limitation | Impact | Mitigation |
 |-----------|--------|------------|
-| **Dynamic imports** (`require(variable)`, `import(buildPath())`) | Dependencies invisible to parser | Manually note in `.code-review-graphignore` or accept over-prediction |
+| **Dynamic imports** (`require(variable)`, `import(buildPath())`) | Dependencies invisible to parser: the blast radius misses the files on the other side | Grep for dynamic `import()`/`require()` and add those files by hand |
 | **Reflection-based calls** (Django signals, `getattr()`, Java reflection) | Missed edges in graph | Serena (LSP-based) is better for these codebases |
 | **Runtime-generated code** (`eval`, template engines) | Not parseable at static time | Accept limitation or exclude from graph |
 | **Cross-language boundaries** (Python calling TypeScript API) | No edges between language runtimes | Use multi-repo registration as partial workaround |

@@ -45,7 +45,7 @@ class TestS7LintRunner(unittest.TestCase):
     def test_npm_lint_uses_which(self):
         with TempProject() as project:
             project.write("package.json", '{"scripts": {"lint": "eslint ."}}')
-            with mock.patch.object(lint_runner.shutil, "which", return_value="/fake/npm.cmd"):
+            with mock.patch.object(lint_runner, "which", return_value="/fake/npm.cmd"):
                 info = lint_runner.detect_project_type(project.root)
         self.assertEqual(info["linters"][0]["cmd"], ["/fake/npm.cmd", "run", "lint"])
 

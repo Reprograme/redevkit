@@ -51,8 +51,10 @@ class TestS10PathExclusions(unittest.TestCase):
         self.assertIn("pages/capital.tsx", pages)  # "api" substring no longer drops it
         self.assertIn("pages/_document.tsx", pages)
         self.assertFalse(any(item.startswith("node_modules/") for item in pages), pages)
+        self.assertEqual(document["issues"], [])  # next/document: a <title> there is a Next.js error (AUI-07)
         # Only a title= attribute exists: that is not a page title.
-        self.assertIn("Missing <title> tag", document["issues"])
+        self.assertIn("Missing <title> tag", seo_checker.check_content(
+            '<head><meta name="description" content="d"><link rel="icon" title="Favicon" href="/f.ico"></head>'))
         fixed = seo_checker.check_content(
             '<Head><title>Home</title><meta name="description" content="d"/><meta property="og:title"/></Head>'
         )

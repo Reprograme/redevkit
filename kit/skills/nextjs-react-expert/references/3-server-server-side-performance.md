@@ -20,7 +20,7 @@ This section contains **7 rules** focused on server-side performance.
 
 **Impact: CRITICAL (prevents unauthorized access to server mutations)**
 
-Server Actions (functions with `"use server"`) are exposed as public endpoints, just like API routes. Always verify authentication and authorization **inside** each Server Action—do not rely solely on middleware, layout guards, or page-level checks, as Server Actions can be invoked directly.
+Server Actions (functions with `"use server"`) are exposed as public endpoints, just like API routes. Always verify authentication and authorization **inside** each Server Action—do not rely solely on Proxy (`middleware` up to Next.js 15), layout guards, or page-level checks, as Server Actions can be invoked directly.
 
 Next.js documentation explicitly states: "Treat Server Actions with the same security considerations as public-facing API endpoints, and verify if the user is allowed to perform a mutation."
 
@@ -36,12 +36,31 @@ export async function deleteUser(userId: string) {
 }
 ```
 
+**The session helper** used by the examples of this skill wraps the auth library of the project. With
+Better Auth, where `auth` is an object and not a function:
+
+```typescript
+// lib/dal.ts
+import 'server-only'
+import { cache } from 'react'
+import { headers } from 'next/headers'
+import { auth } from '@/lib/auth'
+
+// { session, user } of the visitor, or null
+export const verifySession = cache(async () =>
+  auth.api.getSession({ headers: await headers() })
+)
+```
+
+With Clerk, return `{ user: { id: userId } }` from the `userId` that its `auth()` gives, or `null`
+without one. `user.role` exists only when the project defines it (in Better Auth, the admin plugin).
+
 **Correct (authentication inside the action):**
 
 ```typescript
 'use server'
 
-import { verifySession } from '@/lib/auth'
+import { verifySession } from '@/lib/dal'
 import { unauthorized } from '@/lib/errors'
 
 export async function deleteUser(userId: string) {
@@ -67,13 +86,13 @@ export async function deleteUser(userId: string) {
 ```typescript
 'use server'
 
-import { verifySession } from '@/lib/auth'
+import { verifySession } from '@/lib/dal'
 import { z } from 'zod'
 
 const updateProfileSchema = z.object({
-  userId: z.string().uuid(),
+  userId: z.uuid(), // Zod 4 (Zod 3: z.string().uuid())
   name: z.string().min(1).max(100),
-  email: z.string().email()
+  email: z.email()
 })
 
 export async function updateProfile(data: unknown) {
@@ -103,6 +122,9 @@ export async function updateProfile(data: unknown) {
   return { success: true }
 }
 ```
+
+Zod 4 rejects UUIDs outside RFC 9562 in both forms, `z.uuid()` and the deprecated
+`z.string().uuid()`; for IDs that only look like a UUID, use `z.guid()`.
 
 Reference: [https://nextjs.org/docs/app/guides/authentication](https://nextjs.org/docs/app/guides/authentication)
 
@@ -354,7 +376,7 @@ Use `React.cache()` for server-side request deduplication. Authentication and da
 import { cache } from 'react'
 
 export const getCurrentUser = cache(async () => {
-  const session = await auth()
+  const session = await verifySession()
   if (!session?.user?.id) return null
   return await db.user.findUnique({
     where: { id: session.user.id }

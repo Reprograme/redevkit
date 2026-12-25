@@ -24,9 +24,14 @@ attributes, SSR guards, polyfills).
   [forms](forms.md).
 - `:user-invalid` reads native validation only: feed a schema-only rule through
   `setCustomValidity(message)`, cleared with `setCustomValidity("")`.
-- With a form library, take the same timing from its state (react-hook-form
-  `mode: "onTouched"`, vee-validate `meta.touched`) and set `aria-invalid` and the error link
-  from it; keep the page's one polite live region ([accessibility](accessibility.md)) as below.
+- A form library's touched state (react-hook-form `mode: "onTouched"` and `touchedFields`,
+  vee-validate `meta.touched`) turns true on any blur, so by itself it flags a field that was
+  only tabbed through. Keep two flags per field, as the script below does: `edited`, set by the
+  change handler, and `left`, set on a blur when `edited`. Show the error when `left`, or after
+  a submit (`isSubmitted`, `submitCount > 0`); a form reset clears both. Never `dirtyFields` or
+  `meta.dirty`: they compare with the initial value, so a field typed and erased shows nothing.
+  Set `aria-invalid` and the error link from the same condition; keep the page's one polite live
+  region ([accessibility](accessibility.md)) as below.
 - Tailwind v4.1+: `user-invalid:` and `user-valid:` variants (confirm in the installed version).
 
 ## Timing

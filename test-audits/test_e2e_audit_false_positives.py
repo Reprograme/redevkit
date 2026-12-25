@@ -65,16 +65,18 @@ class TestSecurityScanHeaders(unittest.TestCase):
         result = self.config({"middleware.ts": "export function middleware() {}\n"})
         self.assertTrue(self.missing_headers(result))
 
-    def test_other_ts_files_are_still_not_read(self):
-        # The scan was not widened to every .ts/.js file: only middleware/proxy next to the app are read.
-        result = self.config({
+    def test_next_headers_in_another_file_count_only_when_imported(self):
+        # In a Next.js app a header written in another file reaches a response only through the middleware or
+        # next.config.*: a file that neither of them imports does not count.
+        files = {
             "next.config.js": "module.exports = {}\n",
             "src/lib/headers.ts": HEADERS_MIDDLEWARE,
             "src/lib/middleware.ts": HEADERS_MIDDLEWARE,
             "src/app/page.ts": "export const x = 1\n",
-        })
-        self.assertTrue(self.missing_headers(result))
-        self.assertEqual(result["scanned_files"], 2, "only package.json and next.config.js")
+        }
+        self.assertTrue(self.missing_headers(self.config(files)))
+        importer = "import { middleware as headers } from './src/lib/headers'\nexport const middleware = headers\n"
+        self.assertFalse(self.missing_headers(self.config({**files, "middleware.ts": importer})))
 
 
 class TestSecurityScanCors(unittest.TestCase):

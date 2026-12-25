@@ -21,6 +21,7 @@ decisions and findings listed with their evidence in [aceite.md](aceite.md).
 | `kit/commands/redevkit-<cmd>/SKILL.md` | 12 commands | `.claude/skills/…` / `.agents/skills/…` |
 | `kit/phases/redevkit-<phase>/SKILL.md` | 18 internal phases | same, hidden in Claude, `[internal]` in Codex |
 | `kit/memory/redevkit-memanager/SKILL.md` | memory skill | same |
+| `kit/memory/PROTOCOL.md` | memory read/write protocol | included in the `AGENTS.md` managed block |
 | `kit/skills/<name>/SKILL.md` | 39 knowledge skills | same |
 | `kit/personas/<name>.md` | 19 personas | `.claude/agents/<name>.md` + thin skill / `.codex/agents/<name>.toml` |
 | `kit/context/` | `AGENTS.block.md`, `CLAUDE.<lang>.md` | `AGENTS.md` managed block, `CLAUDE.md` |
@@ -34,23 +35,37 @@ routing table that points at them with relative links, e.g.
 `[2d-games](references/2d-games.md)`. No scripts inside skill directories: every Python
 script lives in `kit/audits/`.
 
+In `kit/context/AGENTS.block.md` only, a line `<!-- include: <path> -->` is replaced by the
+content of that file when the block is rendered. The path is relative to `kit/context/` and must
+stay inside `kit/`. The block uses it for `../memory/PROTOCOL.md`: change the protocol there. The
+rendered block, with the included text, must stay within 8192 bytes and 150 lines
+(`test/kit.test.js`); `validate-kit` prints its size.
+
 ## 3. Frontmatter
 
 Frontmatter is a small YAML subset: one `key: value` per line, values on a single line.
 Quote a value with double quotes when it contains `:`, `#`, `[`, `{` or starts with a
 symbol. Flow lists (`[a, b]`) or comma-separated strings are accepted where a list is
-expected. No nested maps, no multi-line values.
+expected. No nested maps, no multi-line values. A comment goes on its own line: `validate-kit`
+rejects one after a value. The kit's own parser is tolerant, so `validate-kit`
+also rejects a value that a strict YAML parser would refuse or read differently (an unquoted
+`a: b`, for example).
 
 ### Skills (commands, phases, memanager, knowledge)
 
 ```yaml
 ---
-name: redevkit-plan                 # must equal the directory name
+# must equal the directory name
+name: redevkit-plan
 description: Plan a feature end to end - spec, routing, plan, DESIGN.md gate, TDD tasks.
-short-description: Plan a feature (spec to tasks)   # optional, <= 60 chars; Codex metadata
-argument-hint: "[--auto] <feature description>"      # optional; commands only (Claude)
-paths: "**/*.tsx, **/*.css"                          # optional; knowledge only (Claude)
-invocation: user-only                                # only redevkit-deploy and redevkit-post-quantum
+# optional, <= 60 chars; Codex metadata
+short-description: Plan a feature (spec to tasks)
+# optional; commands only (Claude)
+argument-hint: "[--auto] <feature description>"
+# optional; knowledge only (Claude)
+paths: "**/*.tsx, **/*.css"
+# only redevkit-deploy and redevkit-post-quantum
+invocation: user-only
 ---
 ```
 
@@ -70,7 +85,8 @@ stay under 12,000 characters.
 name: game-developer
 description: Game development for web, mobile, PC and VR - mechanics, engines, game performance.
 tools: Read, Write, Edit, Bash, Grep, Glob
-skills: clean-code, game-development     # at most 3, knowledge or phase skill names
+# at most 3, knowledge or phase skill names
+skills: clean-code, game-development
 ---
 ```
 
@@ -144,7 +160,7 @@ forbidden product name.
 | Deploys | `.redevkit/deploys/YYYY-MM-DD-<environment>.md` |
 | Post-quantum audits | `specs/NNN-short-name/pqc-audit.md`; `.redevkit/post-quantum/YYYY-MM-DD-audit.md` when parked |
 | Design source of truth | `DESIGN.md` at the project root |
-| Preview log | `.redevkit/tmp/preview.log` |
+| Preview state | `.redevkit/tmp/preview.{log,pid,json}` |
 
 Template names (both languages ship the same set):
 

@@ -7,8 +7,9 @@ Run from the repository root:
 from __future__ import annotations
 
 import contextlib
-import importlib.util
+import importlib
 import io
+import os
 import shutil
 import sys
 import tempfile
@@ -17,27 +18,29 @@ from typing import Optional, Sequence, Tuple
 
 sys.dont_write_bytecode = True  # never leave __pycache__ inside kit/audits
 
+# The git of these tests and of the audits they run is the same on every machine (TAA-02): no GIT_* variable of
+# a hook (its GIT_DIR is this repository), no configuration of the user or the system, no ~/.config/git/ignore
+# (read also without a configuration), no repository around the temporary folder. Needs git 2.32 or newer.
+for _name in [name for name in os.environ if name.startswith("GIT_")]:
+    del os.environ[_name]
+os.environ.update(
+    GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_CEILING_DIRECTORIES=tempfile.gettempdir(),
+    GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="core.excludesFile", GIT_CONFIG_VALUE_0=os.devnull,
+)
+
 TESTS_DIR = Path(__file__).resolve().parent
 AUDITS_DIR = TESTS_DIR.parent / "kit" / "audits"
 FIXTURES_DIR = TESTS_DIR / "fixtures"
 
-_LOADED = {}
-
 
 def load_audit(name: str):
-    """Import ``kit/audits/<name>.py`` by path (no package, no bytecode)."""
-    if name in _LOADED:
-        return _LOADED[name]
-    path = AUDITS_DIR / f"{name}.py"
-    spec = importlib.util.spec_from_file_location(f"redevkit_audit_{name}", path)
-    assert spec and spec.loader, f"cannot load {path}"
-    module = importlib.util.module_from_spec(spec)
+    """Import ``kit/audits/<name>.py`` under its own name, as the audits import each other.
+
+    One copy per module: a mock set on the returned module reaches the audits that use it (TAU-06).
+    """
     if str(AUDITS_DIR) not in sys.path:
-        sys.path.insert(0, str(AUDITS_DIR))  # orchestrators import validation_runner
-    sys.modules[spec.name] = module  # dataclasses resolve annotations through sys.modules
-    spec.loader.exec_module(module)
-    _LOADED[name] = module
-    return module
+        sys.path.insert(0, str(AUDITS_DIR))
+    return importlib.import_module(name)
 
 
 def run_main(module, argv: Sequence[str]) -> Tuple[int, str]:

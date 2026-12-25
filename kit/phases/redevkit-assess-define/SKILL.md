@@ -1,6 +1,6 @@
 ---
 name: redevkit-assess-define
-description: Define the problem behind an idea: users, goals, non-goals, metrics.
+description: "Define the problem behind an idea: users, goals, non-goals, metrics."
 ---
 
 # Assess: define
@@ -52,7 +52,8 @@ subagent, return the question to the orchestrator instead of asking.
 - Without both, continue only when the caller passed real problem text beyond the slug.
   Never manufacture a definition from a slug: ask (interactive) or stop (auto).
 - If `definition.md` exists, never overwrite it. Interactive: ask whether to edit it in
-  place (Recommended) or keep it. Auto: keep it and report.
+  place (Recommended) or keep it. Auto: keep it and report. In a resumed assessment
+  (`{{CMD:redevkit-brainstorm}}` step 2a.1), edit it in place in both modes, without asking.
 
 ## Steps
 

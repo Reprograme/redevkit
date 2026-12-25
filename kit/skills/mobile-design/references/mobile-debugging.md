@@ -11,7 +11,7 @@
 ```text
 Web Debugging:      Mobile Debugging:
 ┌──────────────┐    ┌──────────────┐
-│  Browser     │    │  JS Bridge   │
+│  Browser     │    │ Hermes / JSI │
 │  DevTools    │    │  Native UI   │
 │  Network Tab │    │  GPU/Memory  │
 └──────────────┘    │  Threads     │
@@ -73,7 +73,7 @@ Web Debugging:      Mobile Debugging:
 
 - **Cause:** Native module failure, memory OOM, permission usage without declaration.
 - **Tools:**
-  - **Android:** `adb logcat *:E` (Filter for Errors)
+  - **Android:** `adb logcat "*:E"` (filter for errors; the quotes keep the shell from expanding `*`)
   - **iOS:** Console.app with the device selected (live logs); Xcode → Window → Organizer → Crashes (crash reports)
 
 > **💡 Pro Tip:** If app crashes immediately on launch, it's almost 100% a native configuration issue (Info.plist, AndroidManifest.xml).

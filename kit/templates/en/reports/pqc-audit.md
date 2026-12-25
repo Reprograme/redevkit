@@ -39,7 +39,7 @@ like any security report. Trust material is listed by path and kind only, never 
 
 | Step | How it ran | Result |
 | --- | --- | --- |
-| Scanner | `pqc_audit.py . --profile [PROFILE] [--only PATH ...] --output summary --report .redevkit/tmp/pqc-scan.json` | exit [CODE]: [TOTALS], or `SKIPPED (reason)` |
+| Scanner | `pqc_audit.py . --profile [PROFILE] [--only PATH]... --output summary --report .redevkit/tmp/pqc-scan.json` | exit [CODE]: [TOTALS], or `SKIPPED (reason)` |
 | L1 inventory and legacy | parallel / inline ([REASON]) | complete / partial / blocked |
 | L2 transport and platform | parallel / inline ([REASON]) | complete / partial / blocked |
 | L3 trust and signing | parallel / inline ([REASON]) | complete / partial / blocked |

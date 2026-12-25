@@ -1,7 +1,8 @@
 # Frontend Design: Type Rendering
 
 > Part of the `frontend-design` skill. Read it when you set text sizes, wrapping, optical
-> alignment, underlines or font loading.
+> alignment, underlines or font loading. "Section N" refers to the section map in the skill's
+> `SKILL.md`.
 >
 > _Adapted from [Modern Web Guidance](https://github.com/GoogleChrome/modern-web-guidance)
 > 1.0.3 by GoogleChrome, licensed under
@@ -59,7 +60,7 @@ badges, tags and button labels beside an icon instead of magic negative margins.
   label span).
 - Name both edges, even with `trim-start` (a heading flush with an image top). `ex` instead of
   `cap` aligns on lowercase. Only the first and last lines are trimmed: not for body text.
-- Limited (no Firefox): ignored there (default leading); no fallback code.
+- Newly available: older browsers ignore it (default leading); no fallback code.
 
 ```css
 .badge { padding: 0.5em 0.75em; text-box: trim-both cap alphabetic; }
@@ -106,7 +107,7 @@ must not look like one.
 - `text-decoration-skip-ink`: keep the default `auto`; `all` (Newly available) for CJK or mixed
   scripts; `none` for thick decorative lines. `text-decoration-skip-spaces` (Limited) only for
   `none` (also underline preserved leading and trailing spaces) or `all` (one line per word).
-- Hover reveal: `text-decoration-inset` (Limited) at `0 100%`, transitioned to `0 0` on
+- Hover reveal: `text-decoration-inset` (Newly available) at `0 100%`, transitioned to `0 0` on
   `:hover, :focus-visible`, set only inside `@media (prefers-reduced-motion: no-preference)`;
   outside it the underline stays.
 - Squiggles, shaped outlines and gradient rings around text: [effects-shapes](effects-shapes.md) ›
@@ -136,4 +137,4 @@ web font replaces the fallback.
 
 - Web font blocked or slow: no visible size jump.
 - 200% zoom, a 320px viewport and the WCAG 1.4.12 spacing values: nothing clipped.
-- Firefox (no `pretty`, no `text-box`) and a browser without `text-fit`.
+- Firefox (no `pretty`) and a browser without `text-fit`.

@@ -9,7 +9,8 @@ argument-hint: "[--auto] [new|existing] [project description]"
 
 **Input:** {{ARGS}}
 
-Flags: `--auto` continues to the plan after the constitution gate. The rest of the input is
+Flags: `--auto` continues to the plan after the constitution gate when the input describes what
+to build. The rest of the input is
 an optional project description. Write every artifact in {{LANG}}; answer the user in the
 user's language.
 
@@ -61,7 +62,7 @@ Collect facts before asking anything (read-only):
 
 ### 2. New or existing
 
-Skip this question when step 3 applies (memory already initialized) or the input already
+Skip this question when `constitution.md` already exists (steps 3 and 4) or the input already
 says "new" or "existing". Otherwise ask whether the
 project is new or existing. Recommend **Existing** when code or manifests were found,
 **New** otherwise, and state the evidence in one line.
@@ -89,15 +90,26 @@ Run the `bootstrap` operation of `{{SKILL:redevkit-memanager}}`: it creates the 
 `.redevkit/memory/` from the {{LANG}} templates. Fields that depend on the user start as
 `<PENDING INTERVIEW — reason>` (in pt-BR: `<PENDENTE DE ENTREVISTA — motivo>`).
 
-When `.redevkit/memory/` already exists without `MEMORY.md` and `constitution.md` (an earlier
-run stopped at G1), keep the files it holds, create only the missing core files from the
-templates and go on: this run counts as the bootstrap for step 9.
+When `.redevkit/memory/` already exists but step 3 does not apply, an earlier run stopped midway
+(or a file was removed). Keep the files it holds, create only the missing core files from the
+templates and go on, by which of the two files exists:
+
+| Exists | Go on |
+| --- | --- |
+| Neither (stopped at G1) | With step 5 |
+| Only `constitution.md`, with its entry in `changelog.md` › Constitution amendments (stopped before the index) | With step 9. The user already approved it: never repeat G1 or redraft it; fill only the files created now, as step 6 describes |
+| Only `constitution.md`, without that entry (imported, never reviewed) | With step 8, which reviews it |
+| Only `MEMORY.md` | With step 8 (G1), then step 9 |
+
+Each case counts as the bootstrap for step 9, except that an `active.md` that already names a
+feature keeps its Active feature and Last results.
 
 ### 5. Legacy memory (G7)
 
 If step 1 found `memory-bank/`, `.agents/memory/` or `.specify/memory/` — unless
-`active.md` › Workflow preferences already records "do not import" for that source, in which
-case skip it without asking:
+`active.md` › Workflow preferences already records that source as not imported, or as imported with
+the originals kept, in which case skip it without asking (a Spec Kit constitution imported that way
+and not ratified yet still goes to step 8, as item 5 says):
 
 1. Read `{{SKILLDIR:redevkit-memanager}}/references/legacy-import.md`.
 2. Show the source → target map for the files actually found.
@@ -107,7 +119,10 @@ case skip it without asking:
    3. Do not import
 4. Run the `import` operation exactly as the reference describes. Nothing is deleted.
    "Do not import" is recorded in `active.md` › Workflow preferences so it is not asked
-   again.
+   again. So is "Import and keep the originals" (and an archive whose move was refused), right after the
+   import and before G1, as
+   `- Legacy memory at <path> imported, originals kept (YYYY-MM-DD)`: the sources stay in place, and
+   a run resumed later would merge them twice.
 5. If a legacy constitution is imported, it keeps its version; step 8 then reviews it as an
    amendment instead of creating v1.0.0.
 
@@ -156,11 +171,13 @@ Follow `{{SKILL:redevkit-constitution}}` to write `.redevkit/memory/constitution
 ### 9. Index and state
 
 - `active.md` (only after a bootstrap in step 4): `- Feature: none` (pt-BR:
-  `- Feature: nenhuma`), `- Plan approved: no`, `- Failing scope: none`, `- Test cycle:` and
-  `- Correction cycle:` with every counter at 0, `- Unverified: none`; Next steps. In `--auto`,
+  `- Feature: nenhuma`), `- Phase: none`, `- Plan approved: no`, `- Test: none`,
+  `- Verify: none`, `- Debug: none`, `- Failing scope: none`, `- Test cycle:` and
+  `- Correction cycle:` with every counter at 0, `- Unverified: none` (`none` stays in English
+  on every line but Feature); Next steps. In `--auto`,
   record the input description as the first MVP feature (`MVP: <description>`) for the
   plan.
-- `MEMORY.md` through `{{SKILL:redevkit-memanager}}`: after a bootstrap, create it from its
+- `MEMORY.md` through `{{SKILL:redevkit-memanager}}`: when it does not exist, create it from its
   template; otherwise Read it and refresh its Core lines in place, keeping its frontmatter and
   the other sections (entries `- [type] summary → file.md`, one per core file). Never write it
   whole from memory.
@@ -182,9 +199,10 @@ Follow `{{SKILL:redevkit-constitution}}` to write `.redevkit/memory/constitution
 ## Memory phase 3
 
 Bootstrap writes the core files directly (no recall needed). At the end, save per
-`{{SKILL:redevkit-memanager}}`: `active.md` (event and next steps), `changelog.md` (memory
-initialized, constitution ratified, import summary), `user.md` (language and workflow
-preferences stated), `MEMORY.md`. The constitution and invariants are written only after
+`{{SKILL:redevkit-memanager}}`: `active.md` (event, next steps and, under Workflow
+preferences, those the user stated: branches, commits), `changelog.md` (memory initialized,
+constitution ratified, import summary), `user.md` (language and communication style stated),
+`MEMORY.md`. The constitution and invariants are written only after
 their confirmation (G1). Print `💾 Memory updated (files).`
 
 ## Evidence rule
@@ -197,6 +215,8 @@ source file for every discovered fact, and never present a pending marker as a f
 - Idea still vague (objective or success criteria pending, or the user is unsure what to build
   first) → `{{CMD:redevkit-brainstorm}}` to assess the idea.
 - Otherwise → `{{CMD:redevkit-plan}}` with the first feature.
-- `--auto`: after G1 approval, continue with `{{CMD:redevkit-plan}}` `--auto` using the MVP
-  description (chain: new → plan → create → test → verify).
+- `--auto`: after G1 approval, continue with `{{CMD:redevkit-plan}}` `--auto` only when the input
+  gave a description (of this run, or of the one that stopped at G1), used as the MVP feature, also
+  with other markers pending (chain: new → plan → create → test → verify). Without one, stop after
+  G1 and suggest `{{CMD:redevkit-brainstorm}}`: the plan would have nothing to specify.
 - Memory resync or exit only: `{{CMD:redevkit-status}}` to review the state.

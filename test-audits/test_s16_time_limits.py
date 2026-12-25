@@ -78,7 +78,7 @@ class TestS16OuterLimitsExceedInnerLimits(unittest.TestCase):
 
     def test_lint_runner_never_queues_more_linters_than_the_limit_assumes(self):
         with TempProject() as project, mock.patch.object(lint_runner, "python_tool", return_value=["tool"]), \
-                mock.patch.object(lint_runner.shutil, "which", return_value="npm"):
+                mock.patch.object(lint_runner, "which", return_value="npm"):
             project.write("package.json", '{"scripts": {"lint": "eslint ."}, "devDependencies": {"eslint": "9", "typescript": "5"}}')
             project.write("tsconfig.json", "{}")
             project.write("pyproject.toml", "[tool.mypy]\n")

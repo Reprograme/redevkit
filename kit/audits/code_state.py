@@ -10,8 +10,10 @@ their ``Tree fingerprint`` is equal.
 
 The fingerprint is a SHA-256 over the sorted list of ``<file sha256>  <path>``
 lines, so it changes whenever a file is added, removed, renamed or edited,
-tracked by git or not. It never depends on the shell, on the commit history or
-on git being present:
+tracked by git or not. It never depends on the shell or on the commit history.
+Two fingerprints are comparable only when both were computed the same way (the
+``Files hashed`` line names it: ``git ls-files`` or ``directory walk``), because
+the two lists differ: a tracked ``.vscode/settings.json`` is in the first only.
 
 * git repository: every tracked file, plus every untracked file that git does
   not ignore and that is not dependency, build or report output (the shared
@@ -39,10 +41,11 @@ other file keeps the plain line: the fingerprint of a project without
 executable files does not change with this rule.
 
 A folder whose files cannot be listed (a nested repository that git cannot
-read, a folder the walk cannot open) is never left out in silence: the
-fingerprint is then ``n/a (code state unavailable: ...)``, naming the folder,
-and ``--expect`` prints ``Compare: DIFFERENT`` (exit 1), because nothing can
-be compared.
+read, a folder the walk cannot open) or a file that exists and cannot be read
+(locked, no permission) is never left out in silence: the fingerprint is then
+``n/a (code state unavailable: ...)``, naming the folder or the file, and
+``--expect`` prints ``Compare: DIFFERENT`` (exit 1), because nothing can be
+compared.
 
 Never part of the fingerprint: ``.redevkit/``, ``specs/`` and the agent folders
 (``.claude/``, ``.agents/``, ``.codex/``) at the project root, because reports
@@ -52,8 +55,10 @@ default; probed by ``ignores_case``) these names match in any case: ``SPECs/``
 there is the ``specs/`` folder the kit writes to. On a case-sensitive file
 system ``Specs/`` is another folder, and it is code.
 
-Read-only: it runs ``git rev-parse``, ``git branch``, ``git status`` and
-``git ls-files`` and reads files; it writes nothing.
+Read-only: it runs ``git rev-parse``, ``git branch``, ``git status``,
+``git ls-files`` and ``git check-ignore`` and reads files; it writes nothing, not
+even the refreshed ``.git/index`` that ``git status`` saves by default
+(``GIT_OPTIONAL_LOCKS=0``).
 
 Exit codes: 0 computed (with ``--expect``: same fingerprint), 1 with
 ``--expect``: different fingerprint, 2 usage error.
@@ -64,7 +69,6 @@ import argparse
 import hashlib
 import json
 import os
-import shutil
 import stat
 import subprocess
 import sys
@@ -74,12 +78,13 @@ from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from audit_common import PathFilter  # noqa: E402
+from audit_common import PathFilter, git_env, which  # noqa: E402
 
 EXIT_SAME, EXIT_DIFFERENT, EXIT_USAGE = 0, 1, 2
 GIT_TIMEOUT = 60
 CHUNK = 1024 * 1024
 PREFIX = "sha256:"
+STATUS_FAILED = "n/a (git status failed)"  # an error or the time limit: never reported as "clean"
 # Root-level folders that hold reports, memory and agent files, never project code.
 RESERVED_ROOT_DIRS: Tuple[str, ...] = (".redevkit", "specs", ".claude", ".agents", ".codex", ".git")
 MAX_CHANGED_LISTED = 50
@@ -89,6 +94,10 @@ EXECUTABLE_MARK = "+x"  # appended to the file hash: a 64-digit hex hash cannot 
 
 class UnlistedFolder(Exception):
     """A project folder whose files cannot be listed: the code state is unavailable."""
+
+
+class UnreadableFile(Exception):
+    """A project file that exists and cannot be read: the code state is unavailable."""
 
 
 def utf8_stdio() -> None:
@@ -101,13 +110,14 @@ def utf8_stdio() -> None:
 
 def _git(project: Path, *args: str) -> Optional[bytes]:
     """Output of a read-only git command, or None when git is missing or the command fails."""
-    git = shutil.which("git")
+    git = which("git")
     if not git:
         return None
     try:
         proc = subprocess.run(
             [git, "-c", "core.quotepath=off", *args],
             cwd=str(project),
+            env=git_env(),
             stdin=subprocess.DEVNULL,
             capture_output=True,
             timeout=GIT_TIMEOUT,
@@ -279,19 +289,23 @@ def walked_files(project: Path, ignore_case: bool = False, executables: Optional
 
 
 def _file_digest(path: Path) -> Optional[str]:
-    """SHA-256 of a file's bytes (of the link target for a symlink); None when it is not a file."""
+    """SHA-256 of a file's bytes (of the link target for a symlink); None when there is no file there.
+
+    A file that exists and cannot be read (locked, no permission) raises ``OSError``.
+    """
     try:
-        if path.is_symlink():
+        mode = os.lstat(str(path)).st_mode
+        if stat.S_ISLNK(mode):
             return hashlib.sha256(b"link:" + os.readlink(str(path)).encode("utf-8", "surrogateescape")).hexdigest()
-        if not path.is_file():
-            return None  # deleted from the working tree, or a folder
+        if not stat.S_ISREG(mode):
+            return None  # a folder, a socket, ...
         digest = hashlib.sha256()
         with open(path, "rb") as handle:
             for chunk in iter(lambda: handle.read(CHUNK), b""):
                 digest.update(chunk)
         return digest.hexdigest()
-    except OSError:
-        return None
+    except (FileNotFoundError, NotADirectoryError):
+        return None  # deleted from the working tree
 
 
 def tree_fingerprint(project: Path, files: Sequence[str], gitlinks: Optional[Dict[str, str]] = None,
@@ -308,7 +322,10 @@ def tree_fingerprint(project: Path, files: Sequence[str], gitlinks: Optional[Dic
         if gitlinks and rel in gitlinks:
             digest: Optional[str] = hashlib.sha256(b"gitlink:" + gitlinks[rel].encode("ascii", "replace")).hexdigest()
         else:
-            digest = _file_digest(project / rel)
+            try:
+                digest = _file_digest(project / rel)
+            except OSError as exc:  # left out, its edits would never change the fingerprint
+                raise UnreadableFile(f"{rel} ({exc.strerror or exc})") from exc
         if digest is None:
             continue
         if executables and rel in executables:
@@ -321,7 +338,8 @@ def tree_fingerprint(project: Path, files: Sequence[str], gitlinks: Optional[Dic
 def _changed(project: Path, ignore_case: bool = False) -> Optional[List[str]]:
     magic = "exclude,icase" if ignore_case else "exclude"  # the same matching as _reserved
     excludes = [f":({magic}){name}" for name in RESERVED_ROOT_DIRS if name != ".git"]
-    status = _git(project, "status", "--porcelain", "--", ".", *excludes)
+    # --untracked-files: a user's status.showUntrackedFiles=no would report a new file as "clean".
+    status = _git(project, "status", "--porcelain", "--untracked-files=normal", "--", ".", *excludes)
     if status is None:
         return None
     return [line for line in status.decode("utf-8", errors="replace").splitlines() if line.strip()]
@@ -353,7 +371,7 @@ def compute(project: Path) -> Dict[str, Any]:
     gitlinks: Dict[str, str] = {}
     executables: Set[str] = set()
     basis = "git"
-    unlisted: Optional[str] = None
+    unavailable: Optional[str] = None
     try:
         files = git_files(project, ignore_case, gitlinks, executables=executables) if in_git else None
         if files == [] and not _repository_root(project):
@@ -363,11 +381,13 @@ def compute(project: Path) -> Dict[str, Any]:
             basis = "walk"
             gitlinks, executables = {}, set()
             files = walked_files(project, ignore_case, executables)
+        fingerprint, count = tree_fingerprint(project, files, gitlinks, executables)
     except UnlistedFolder as exc:
-        unlisted, files = str(exc), []
-    fingerprint, count = tree_fingerprint(project, files, gitlinks, executables)
-    if unlisted is not None:
-        fingerprint, count = f"n/a (code state unavailable: cannot list {unlisted})", 0
+        unavailable = f"cannot list {exc}"
+    except UnreadableFile as exc:
+        unavailable = f"cannot read {exc}"
+    if unavailable is not None:
+        fingerprint, count = f"n/a (code state unavailable: {unavailable})", 0
 
     state: Dict[str, Any] = {
         "script": "code_state",
@@ -377,16 +397,16 @@ def compute(project: Path) -> Dict[str, Any]:
         "tree_fingerprint": fingerprint,
         "files": count,
     }
-    if unlisted is not None:
-        state["unavailable"] = f"cannot list {unlisted}"
+    if unavailable is not None:
+        state["unavailable"] = unavailable
     if in_git:
         head = _text(_git(project, "rev-parse", "--verify", "--quiet", "HEAD"))
-        changed = _changed(project, ignore_case) or []
+        changed = _changed(project, ignore_case)
         state.update({
             "head": head or "none",
             "branch": _text(_git(project, "branch", "--show-current")) or "n/a (detached HEAD)",
-            "working_tree": "dirty" if changed else "clean",
-            "changed_files": changed,
+            "working_tree": STATUS_FAILED if changed is None else "dirty" if changed else "clean",
+            "changed_files": changed or [],
         })
     else:
         state.update({
@@ -414,7 +434,7 @@ def print_state(state: Dict[str, Any]) -> None:
     print(f"Branch: {state['branch']}")
     print(f"Working tree: {state['working_tree']}")
     changed = state["changed_files"]
-    print(f"Changed files: {len(changed) if changed else 'none'}")
+    print(f"Changed files: {'n/a' if state['working_tree'] == STATUS_FAILED else len(changed) or 'none'}")
     for line in changed[:MAX_CHANGED_LISTED]:
         print(f"  {line}")
     if len(changed) > MAX_CHANGED_LISTED:

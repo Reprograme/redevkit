@@ -110,7 +110,7 @@ WHAT TYPE OF DATA?
         │
         ├── Collaborative (shared docs)
         │   └── CRDT or OT required
-        │       └── Consider Firebase/Supabase
+        │       └── Yjs or Automerge; Firebase/Supabase only as transport or storage
         │
         └── Critical (payments, inventory)
             └── Server is source of truth
@@ -213,7 +213,6 @@ Response:
 {
   "minimum_version": "2.0.0",
   "latest_version": "2.3.0",
-  "force_update": false,
   "update_url": "https://apps.apple.com/...",
   "feature_flags": {
     "new_player": true,
@@ -227,11 +226,11 @@ Response:
 ### Version Comparison Logic
 
 ```text
-CLIENT VERSION vs MINIMUM VERSION:
-├── client >= minimum → Continue normally
+CLIENT VERSION (first match wins; minimum_version alone decides a forced update):
 ├── client < minimum → Show force update screen
 │   └── Block app usage until updated
-└── client < latest → Show optional update prompt
+├── client < latest → Show optional update prompt
+└── Otherwise → Continue normally
 
 FEATURE FLAGS:
 ├── Enable/disable features without app update
@@ -271,14 +270,16 @@ DEVICE TOKEN:
 REQUEST FLOW:
 ├── Make request with access token
 ├── 401 Unauthorized?
-│   ├── Have refresh token?
-│   │   ├── Yes → Call /auth/refresh
-│   │   │   ├── Success → Retry original request
-│   │   │   └── Failure → Force logout
-│   │   └── No → Force logout
-│   └── Token just expired (not invalid)
-│       └── Auto-refresh, user doesn't notice
+│   ├── Already retried once → Force logout (never loop)
+│   ├── No refresh token → Force logout
+│   └── Have refresh token → Call /auth/refresh
+│       ├── Success → Retry the original request, once; the user doesn't notice
+│       ├── Refresh token rejected (400/401) → Force logout
+│       └── Network error, timeout or 5xx → Keep the session, fail this request, try later
 └── Success → Continue
+
+ONE REFRESH AT A TIME: concurrent 401s wait for the same refresh call. With rotation, a second
+call would present a token that was already used, and the server revokes the session.
 ```
 
 ---
@@ -330,8 +331,7 @@ GET /images/{id}?w=400&h=300&q=80&format=webp
 
 SERVER RESPONSE:
 ├── Resize on-the-fly OR use CDN
-├── WebP for Android (smaller)
-├── HEIC for iOS 14+ (if supported)
+├── WebP for both platforms (iOS 14+)
 ├── JPEG fallback
 └── Cache-Control: max-age=31536000
 ```
@@ -378,27 +378,35 @@ GET /media/{id}/download       → Full file for offline
 ```text
 VERIFY REAL DEVICE (not emulator/bot):
 ├── iOS: App Attest (DeviceCheck framework; the older DeviceCheck bits API is per-device state only)
-│   └── Server verifies with Apple
+│   └── Your server validates the certificate chain against Apple's App Attest root
+│       (only the optional fraud metric calls Apple)
 ├── Android: Play Integrity API (replaces SafetyNet)
 │   └── Server verifies with Google
-└── Fail closed: Reject if attestation fails
+├── Reject a forged, replayed or otherwise invalid attestation
+└── Unsupported device or service outage: not a lockout, but lower trust (tighter limits, extra
+    checks before high-value actions)
 ```
 
 ### Request Signing
 
 ```text
 CLIENT:
-├── Create signature = HMAC(timestamp + path + body, key)
-│   └── key: per-session, issued by the server; never a secret shipped in the app
+├── Create signature = HMAC(method + "\n" + path_with_query + "\n" + timestamp + "\n" + nonce
+│                           + "\n" + SHA-256(body), key)
+│   ├── key: per-session, issued by the server; never a secret shipped in the app
+│   └── nonce: random, new for every attempt (a retry signs again)
 ├── Send: X-Signature: {signature}
 ├── Send: X-Timestamp: {timestamp}
+├── Send: X-Nonce: {nonce}
 └── Send: X-Device-ID: {device_id}
 
 SERVER:
 ├── Validate timestamp (within 5 minutes)
-├── Recreate signature with same inputs
-├── Compare signatures
-└── Reject if mismatch (tampering detected)
+├── Recreate signature with same inputs (method and path with query as received)
+├── Compare signatures in constant time
+├── Reject if mismatch (tampering detected)
+└── Then reject a nonce already used in this session (replay); remember each one for as long as
+    its timestamp is valid
 ```
 
 ### Rate Limiting

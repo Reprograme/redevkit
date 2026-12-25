@@ -15,7 +15,7 @@ export const runTarget = async (action, target, opts, { log = console.log, proje
 /** The last-target rule is checked against the manifest read under the lock (B14). */
 const planTarget = async (action, target, opts, log, projectDir) => {
   const manifest = requireManifest(projectDir);
-  if (!["claude", "codex"].includes(target)) throw new CliError(t("invalidTarget", { v: target }), 2);
+  if (!["claude", "codex"].includes(target)) throw new CliError(t("invalidSingleTarget", { v: target }), 2);
   let targets;
   if (action === "add") {
     if (manifest.targets.includes(target)) {

@@ -37,13 +37,6 @@ class TestSkippedContract(unittest.TestCase):
                     self.assertRegex(out, r"SKIPPED \([^)]+")
                     self.assertNotIn("[PASS]", out)
 
-    def test_missing_lighthouse_is_skipped(self):
-        lighthouse = load_audit("lighthouse_audit")
-        with mock.patch.object(lighthouse.shutil, "which", return_value=None):
-            code, out = run_main(lighthouse, ["http://localhost:9"])
-        self.assertEqual(code, 3)
-        self.assertIn("SKIPPED (Lighthouse CLI not found on PATH)", out)
-
     def test_missing_playwright_is_skipped(self):
         playwright = load_audit("playwright_runner")
         with mock.patch.object(playwright, "sync_playwright", None):

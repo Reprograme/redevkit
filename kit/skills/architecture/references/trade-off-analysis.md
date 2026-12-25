@@ -4,10 +4,11 @@
 
 ## Decision Framework
 
-For EACH architectural component, document:
+For EACH architectural component, compare the options in a worksheet. The decision it reaches is
+then recorded with the ADR template below, the only ADR format of the kit:
 
 ```markdown
-## Architecture Decision Record
+## Decision Worksheet
 
 ### Context
 - **Problem**: [What problem are we solving?]

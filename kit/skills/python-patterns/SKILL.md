@@ -49,7 +49,7 @@ What are you building?
 | Factor | FastAPI | Django | Flask |
 |--------|---------|--------|-------|
 | **Best for** | APIs, microservices | Full-stack, CMS | Simple, learning |
-| **Async** | Native | Views 3.1+, ORM API 4.1+ | Via extensions |
+| **Async** | Native | Views 3.1+, ORM API 4.1+ | Views 2.0+ (`flask[async]`), still one worker per request; Quart for async-first |
 | **Admin** | Manual | Built-in | Via extensions |
 | **ORM** | Choose your own | Django ORM | Choose your own |
 | **Learning curve** | Low | Medium | Low |
@@ -130,8 +130,7 @@ Can skip:
 # These are patterns, understand them:
 
 # Optional → might be None
-from typing import Optional
-def find_user(id: int) -> Optional[User]: ...
+def find_user(id: int) -> User | None: ...
 
 # Union → one of multiple types
 def process(data: str | dict) -> None: ...
@@ -141,7 +140,7 @@ def get_items() -> list[Item]: ...
 def get_mapping() -> dict[str, int]: ...
 
 # Callable
-from typing import Callable
+from collections.abc import Callable
 def apply(fn: Callable[[int], str]) -> str: ...
 ```
 
@@ -263,7 +262,7 @@ Include:
 | Type | Purpose | Tools |
 |------|---------|-------|
 | **Unit** | Business logic | pytest |
-| **Integration** | API endpoints | pytest + httpx/TestClient |
+| **Integration** | API endpoints | pytest + TestClient or httpx2 |
 | **E2E** | Full workflows | pytest + DB |
 
 ### Async Testing
@@ -272,7 +271,7 @@ Include:
 # Use pytest-asyncio for async tests
 
 import pytest
-from httpx import ASGITransport, AsyncClient
+from httpx2 import ASGITransport, AsyncClient  # the client Starlette's TestClient also uses
 
 @pytest.mark.asyncio
 async def test_endpoint():

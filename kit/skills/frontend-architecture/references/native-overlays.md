@@ -53,9 +53,9 @@ The top layer ignores ancestors' `z-index` and `overflow`. Animation:
   `keydown`, or the dialog closes too.
 - `closedby`: absent or `closerequest` (modal default), `any` (adds backdrop click), `none`.
   Progressive enhancement, no JavaScript fallback; a non-modal dialog that light-dismisses is
-  `<dialog popover="auto">` instead. If the spec requires backdrop close, script it on
-  every engine, without `closedby="any"` (a browser can expose `closedBy` before `any` works):
-  close when `pointerdown` and `pointerup` both land outside `getBoundingClientRect()`.
+  `<dialog popover="auto">` instead. If the spec requires backdrop close and the policy does not
+  cover `closedby`, script it on every engine, without `closedby="any"` (a browser can expose
+  `closedBy` before `any` works): close when `pointerdown` and `pointerup` both land outside `getBoundingClientRect()`.
 - Guard unsaved changes in `cancel` (`requestClose()` fires it too), not `closedby="none"`
   alone; explain a refusal in reserved space the focused button's `aria-describedby` names.
   `cancel` may not be cancelable on a repeated `Escape` without user activation: also autosave
@@ -146,15 +146,38 @@ menus only. Site navigation is a list of links without menu roles (navbar in
 - Checkbox items: `Enter` toggles and closes, `Space` toggles and stays. Hover calls `focus()`.
 
 Context menu: one menu per item, plus an always-visible button (24 by 24 CSS px minimum, named
-with the item); right-click alone only if the actions exist elsewhere. `preventDefault()` on
-`contextmenu`; on `pointerup` with `button === 2` or `ctrlKey`, move a zero-size fixed anchor
-to the pointer, then `showPopover({ source: anchor })`.
+with the item); right-click alone only if the actions exist elsewhere. Open it from `contextmenu`,
+which the Menu key and Shift+F10 also send (with no pointer event), at a zero-size
+`position: fixed` anchor inside the item. Never test `ctrlKey`: on Windows, Ctrl+click is a click.
+
+```js
+// Once per page. Light dismiss closes a popover opened while a pointer is still down.
+let pressed = false;
+let pending = null;
+addEventListener("pointerdown", () => { pressed = true; pending = null; }, true);
+for (const type of ["pointerup", "pointercancel"]) {
+  addEventListener(type, () => { pressed = false; if (pending) setTimeout(pending); pending = null; }, true);
+}
+
+item.addEventListener("contextmenu", (event) => {
+  event.preventDefault();
+  const { clientX, clientY } = event; // a keyboard event carries the focused element's position
+  const open = () => {
+    anchor.style.left = `${clientX}px`;
+    anchor.style.top = `${clientY}px`;
+    menu.showPopover({ source: anchor });
+  };
+  if (pressed) pending = open; // macOS, Linux and touch fire contextmenu before the release
+  else open();
+});
+```
 
 ## Tooltips, toggletips and hovercards
 
 A tooltip clarifies a control; a toggletip ("i" or "?" button) holds optional or longer text;
-text needed to act stays inline; a hovercard previews a link. `interestfor` (on `<button>` or
-`<a>`) and `popover="hint"` are Limited: the scripted fallback is the default.
+text needed to act stays inline; a hovercard previews a link. `popover="hint"` is Newly available,
+but `interestfor` (on `<button>` or `<a>`) is Limited (Chromium only): the scripted fallback is
+the default.
 
 - Toggletip: a named button with `interestfor`, `popovertarget` and
   `popovertargetaction="show"` (hover opened it already); `hint` keeps open menus open.
@@ -217,18 +240,18 @@ and accordions, whose own controls reveal it, may degrade to plain `hidden`.
 
 Widely available: `<dialog>`, `inert`, `:has()`, `<details>`. Newly available: Popover
 (`Object.hasOwn(HTMLElement.prototype, "popover")`), Invoker Commands
-(`"commandForElement" in HTMLButtonElement.prototype`). Limited, no Safari: `closedby`
-(probe: set `closedby="none"` on a detached `<dialog>` and read `.closedBy` back; the property
-alone is true in Safari 26.2, which lacks a working implementation), `hidden="until-found"`
+(`"commandForElement" in HTMLButtonElement.prototype`), `closedby` (probe: set
+`closedby="none"` on a detached `<dialog>` and read `.closedBy` back; the property alone is true
+in Safari 26.2, which lacks a working implementation), `popover="hint"` (probe: set the
+attribute, read `.popover`). Limited, no Safari: `hidden="until-found"`
 (`"onbeforematch" in HTMLElement.prototype`), `moveBefore()`
-(`"moveBefore" in Element.prototype`), `popover="hint"` (probe: set the attribute, read
-`.popover`). Limited, Chromium only: Interest Invokers
+(`"moveBefore" in Element.prototype`). Limited, Chromium only: Interest Invokers
 (`"interestForElement" in HTMLButtonElement.prototype`), `focusgroup`
 (`"focusGroup" in HTMLElement.prototype`), anchored container queries (`@supports`). Anchor
-positioning: `anchor()` and the invoker's implicit anchor are Newly available; treat
-`position-area` and `position-try-fallbacks` as Limited, so those rules stay in
-`@supports (position-area: block-end)` (early engines shipped `anchor-name` with older
-property names); `anchor()`-only rules may use `@supports (anchor-name: --a)`.
+positioning is Newly available, `position-area`, `position-try-fallbacks` and the invoker's
+implicit anchor included. Early engines shipped `anchor-name` with older property names, so
+`position-area` rules stay in `@supports (position-area: block-end)`; `anchor()`-only rules may
+use `@supports (anchor-name: --a)`.
 
 Polyfills (`@oddbird/popover-polyfill`, `invokers-polyfill`, `interestfor`,
 `@oddbird/css-anchor-positioning`) are pinned dependencies, loaded with `import()` after a

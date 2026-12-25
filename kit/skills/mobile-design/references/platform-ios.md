@@ -7,38 +7,21 @@
 
 ## 1. Human Interface Guidelines Philosophy
 
-### Core Apple Design Principles
+### Apple Design Principles
 
-```text
-CLARITY:
-├── Text is legible at every size
-├── Icons are precise and lucid
-├── Adornments are subtle and appropriate
-└── Focus on functionality drives design
+The list the HIG reintroduced in June 2026, in the HIG's order (it replaces Clarity, Deference and
+Depth):
 
-DEFERENCE:
-├── UI helps people understand and interact
-├── Content fills the screen
-├── UI never competes with content
-└── Translucency hints at more content
-
-DEPTH:
-├── Distinct visual layers convey hierarchy
-├── Transitions provide sense of depth
-├── Touch reveals functionality
-└── Content is elevated over UI
-```
-
-### iOS Design Values
-
-| Value | Implementation |
-|-------|----------------|
-| **Aesthetic Integrity** | Design matches function (game ≠ productivity) |
-| **Consistency** | Use system controls, familiar patterns |
-| **Direct Manipulation** | Touch directly affects content |
-| **Feedback** | Actions are acknowledged |
-| **Metaphors** | Real-world comparisons aid understanding |
-| **User Control** | User initiates actions, can cancel |
+| Principle | In practice |
+|-----------|-------------|
+| **Purpose** | Decide what matters most to the people you design for, and make that part great |
+| **Agency** | People act freely: get out of the way, let them skip or escape a flow, undo mistakes |
+| **Responsibility** | Protect privacy and safety; say what you collect and why when you ask |
+| **Familiarity** | Known concepts, system controls, consistent behavior, clear feedback |
+| **Flexibility** | Accessibility, every input method, each device and context |
+| **Simplicity** | Keep what is necessary, in few exact words, with a clear hierarchy |
+| **Craft** | Precise wording, smooth animation, tested in real conditions, kept current |
+| **Delight** | Choose the emotion that fits; never decoration that gets in the way of the task |
 
 ---
 
@@ -126,16 +109,21 @@ Fills:
 
 ### System Accent Colors
 
-| Color | Light Mode | Dark Mode | Usage |
-|-------|------------|-----------|-------|
-| Blue | #007AFF | #0A84FF | Links, highlights, default tint |
-| Green | #34C759 | #30D158 | Success, positive |
-| Red | #FF3B30 | #FF453A | Errors, destructive |
-| Orange | #FF9500 | #FF9F0A | Warnings |
-| Yellow | #FFCC00 | #FFD60A | Attention |
-| Purple | #AF52DE | #BF5AF2 | Special features |
-| Pink | #FF2D55 | #FF375F | Affection, favorites |
-| Teal | #5AC8FA | #64D2FF | Information |
+Use the API, never a copied hex: the values adapt to dark mode and contrast settings, and Apple
+changes them between releases (current values: HIG, "Color").
+
+| Color | SwiftUI | UIKit | Usage |
+|-------|---------|-------|-------|
+| Blue | `.blue` | `.systemBlue` | Links, highlights, default tint |
+| Green | `.green` | `.systemGreen` | Success, positive |
+| Red | `.red` | `.systemRed` | Errors, destructive |
+| Orange | `.orange` | `.systemOrange` | Warnings |
+| Yellow | `.yellow` | `.systemYellow` | Attention |
+| Purple | `.purple` | `.systemPurple` | Special features |
+| Pink | `.pink` | `.systemPink` | Affection, favorites |
+| Teal | `.teal` | `.systemTeal` | Information |
+
+React Native: `PlatformColor('systemBlue')`. Flutter: `CupertinoColors.systemBlue`.
 
 ### Dark Mode Considerations
 
@@ -204,11 +192,23 @@ iPad Grid:
 
 ## 5. iOS Navigation Patterns
 
+### iOS 26+ (Liquid Glass)
+
+```text
+├── Build SDK: App Store uploads need the SDK Apple currently requires (iOS 26 SDK since
+│   2026-04-28; check developer.apple.com/news/upcoming-requirements)
+├── Native bars, sheets, popovers and controls adopt the material when built with that SDK
+├── Remove custom backgrounds from bars, sheets and popovers: they cover the material
+├── The tab bar floats over the content: let content scroll under it and lay out with the
+│   safe area, never with fixed bar heights
+└── UIDesignRequiresCompatibility (old look) is ignored when building for iOS 27+
+```
+
 ### Navigation Types
 
 | Pattern | Use Case | Implementation |
 |---------|----------|----------------|
-| **Tab Bar** | 3-5 top-level sections | Bottom, always visible |
+| **Tab Bar** | 3-5 top-level sections | Bottom, visible across sections |
 | **Navigation Controller** | Hierarchical drill-down | Stack-based, back button |
 | **Modal** | Focused task, interruption | Sheet or full-screen |
 | **Sidebar** | iPad, multi-column | Left sidebar (iPad) |
@@ -221,7 +221,7 @@ iPad Grid:
 │         Content Area                │
 │                                     │
 ├─────────────────────────────────────┤
-│  🏠     🔍     ➕     ❤️     👤    │ ← Tab bar (49pt height)
+│  🏠     🔍     ➕     ❤️     👤    │ ← Tab bar (system height)
 │ Home   Search  New   Saved  Profile │
 └─────────────────────────────────────┘
 
@@ -230,14 +230,15 @@ Rules:
 ├── Icons: SF Symbols or custom (25×25pt)
 ├── Labels: Always include (accessibility)
 ├── Active state: Filled icon + tint color
-└── Tab bar always visible (don't hide on scroll)
+├── Keep it visible when moving between sections (a modal may cover it)
+└── Minimize on scroll: opt-in (iOS 26+, `tabBarMinimizeBehavior`)
 ```
 
 ### Navigation Bar Guidelines
 
 ```text
 ┌─────────────────────────────────────┐
-│ < Back     Page Title      Edit    │ ← Navigation bar (44pt)
+│  ‹         Page Title      Edit    │ ← Navigation bar
 ├─────────────────────────────────────┤
 │                                     │
 │         Content Area                │
@@ -245,11 +246,11 @@ Rules:
 └─────────────────────────────────────┘
 
 Rules:
-├── Back button: System chevron + previous title (or "Back")
+├── Back button: Standard system symbol, no "Back" text label
 ├── Title: Centered, dynamic font
 ├── Right actions: Max 2 items
 ├── Large title: Collapses on scroll (optional)
-└── Prefer text buttons over icons (clarity)
+└── Prefer SF Symbols over text; text only for actions without a clear symbol (Edit)
 ```
 
 ### Modal Presentations
@@ -266,11 +267,10 @@ Rules:
 
 | Gesture | iOS Convention |
 |---------|----------------|
-| **Edge swipe (left)** | Navigate back |
+| **Swipe from the left edge** | Navigate back |
 | **Pull down (sheet)** | Dismiss modal |
 | **Long press** | Context menu |
 | **Deep press** | Peek/Pop (legacy) |
-| **Two-finger swipe** | Scroll in nested scroll |
 
 ---
 
@@ -326,7 +326,7 @@ iOS Text Field Anatomy:
   Leading icon                   Clear button
 
 Borders: Rounded rectangle
-Height: 36pt minimum
+Touch height: 44pt minimum
 Placeholder: Secondary text color
 Clear button: Appears when has text
 ```
@@ -459,9 +459,9 @@ Image(systemName: "star.fill")
 Image(systemName: "heart.fill")
     .symbolRenderingMode(.multicolor)
 
-// Animated (iOS 17+)
+// Animated (iOS 17+): bounces once each time `value` changes
 Image(systemName: "checkmark.circle")
-    .symbolEffect(.bounce)
+    .symbolEffect(.bounce, value: completedCount)
 ```
 
 ### Symbol Best Practices
@@ -547,6 +547,7 @@ AccessibilityInfo.isReduceMotionEnabled()
 
 ### Before iOS Release
 
+- [ ] Built with the SDK the App Store currently requires; bars and sheets checked on iOS 26+
 - [ ] Dark mode tested
 - [ ] All text sizes tested (Accessibility Inspector)
 - [ ] VoiceOver tested

@@ -9,9 +9,8 @@ updated: "YYYY-MM-DD"
 ## Feature ativa
 
 - Feature: [specs/NNN-nome ou nenhuma]
-- Phase: [specify | plan approved | implementation | test | debug | verify | deploy]
+- Phase: [none | specify | plan approved | implementation | test | debug | verify | deploy]
 - Plan approved: [AAAA-MM-DD | no]
-- Branch: [nome da branch ou nenhuma]
 
 ## Onde estamos
 
@@ -38,10 +37,12 @@ updated: "YYYY-MM-DD"
 
 ## Problemas conhecidos
 
-- Bug [slug]: [open | closed (verify AAAA-MM-DD)] — [.redevkit/bugs/slug/]
+- Bug [slug]: [open | closed (verify AAAA-MM-DD) | closed (user AAAA-MM-DD) | closed (assessment: <outcome>)] — [.redevkit/bugs/slug/]
 - [Limitação ou dívida técnica ainda não resolvida.]
 
 ## Últimos resultados
+
+<!-- Antes da primeira execução, as linhas Test, Verify e Debug contêm só `none`. -->
 
 - Test: [PASS | FAIL (classes da falha)] — [AAAA-MM-DD HH:MM] — [escopo spec | spec (full suite) | global] — [executado por redevkit-test | redevkit-verify (step 1)] — [comando] — [caminho do relatório]
 - Verify: [converged+verified | gaps | failed] — [AAAA-MM-DD HH:MM] — [caminho do relatório] [· invalidated by test FAIL AAAA-MM-DD HH:MM]

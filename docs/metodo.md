@@ -114,6 +114,8 @@ O template `spec.md` tem:
   recomendações adotadas sem resposta no `--auto`.
 - **Esclarecimentos** (Clarifications): vazia na primeira versão; a fase de clarify acrescenta
   uma subseção por sessão (`### Sessão AAAA-MM-DD`).
+- **Melhorias** (Enhancements): vazia na primeira versão; o enhance acrescenta uma subseção por
+  mudança (`### AAAA-MM-DD — título`).
 
 Onde algo não está claro, o agente faz uma suposição informada e a registra em Suposições. O
 marcador `[NEEDS CLARIFICATION: pergunta]` só é usado quando a escolha muda escopo,
@@ -130,8 +132,9 @@ consistente, mensurável), não a implementação.
 A spec **não depende de branch**. Dentro de um repositório git, o plan oferece criar a
 branch `NNN-nome-curto`; a resposta fica salva em `.redevkit/memory/active.md` › Preferências
 de fluxo (sempre, só desta vez não, ou nunca). Fora de um repositório git, a oferta é pulada.
-O kit nunca roda `git init` e nunca faz commit sem você pedir. No template, a linha
-`**Branch**` é marcada como opcional e é removida quando nenhuma branch é criada.
+O kit nunca roda `git init` e nunca faz commit sem você pedir. Só a
+oferta escreve a linha `**Branch**` na spec, depois de criar a branch; sem branch nova, a spec não
+tem essa linha.
 
 ### Feature ativa
 
@@ -158,10 +161,11 @@ O `plan.md` é escrito pela persona `project-planner` a partir do template:
 - **Design Source-of-Truth**: os deltas desta feature no `DESIGN.md` (ver abaixo).
 - **Fases de Execução**: Fase 0 (Pesquisa), Fase 1 (Design e Contratos) e Fase 2
   (Planejamento de Tarefas).
+- **Riscos** (Risks): o que pode dar errado, o impacto e a mitigação.
 - **Controle de Complexidade** (Complexity Tracking): preenchido só quando a Verificação da
   Constituição tem uma violação que precisa ser justificada.
-- **Relatório do Plano**: artefatos, resultado da verificação, contagens da análise e o
-  status da aprovação (gate G2).
+- **Relatório do Plano**: artefatos, resultado da verificação e contagens da análise. A aprovação
+  (gate G2) fica só no front matter (`status`) e no `active.md` (`- Plan approved:`).
 
 As fases do plano:
 
@@ -173,8 +177,10 @@ As fases do plano:
    validação executáveis, que o test e o verify percorrem).
 3. **Fase 2, Planejamento de Tarefas:** o `tasks.md`, descrito adiante.
 
-Uma violação da constituição sem justificativa interrompe o plano (gate G3). Uma violação
-justificada vai para o Controle de Complexidade e precisa ser aceita por você. Um princípio
+Uma violação da constituição interrompe o plano (gate G3) até ser corrigida ou virar uma violação
+aceita: justificada no Controle de Complexidade e aceita por você, com a data, nunca por
+suposição no `--auto`. A partir daí a análise, a implementação e o verify não param mais por ela,
+só pelo que passar do que a linha descreve. O Test-First nunca admite essa exceção. Um princípio
 nunca é enfraquecido no plano: mudá-lo é uma emenda separada.
 
 Se o `plan.md` já existe, o plan pergunta se deve atualizar (recomendado) ou recriar.
@@ -185,8 +191,10 @@ Quando a feature tem interface (telas, componentes, páginas, HUD, views mobile)
 segue a skill `design-spec`: cria o `DESIGN.md` na raiz a partir do template `design.md`, ou
 o atualiza no lugar. Existe **um único** `DESIGN.md` por projeto, com tokens nomeados (cores,
 tipografia, layout, elevação, formas, movimento, componentes) que o código de interface usa
-no lugar de valores avulsos. O Purple Ban vale por padrão: roxo e violeta só quando a marca
-ou o `DESIGN.md` pedirem.
+no lugar de valores avulsos. O Purple Ban vale por padrão: roxo e violeta como cor primária
+ou destaque padrão só quando a marca ou o `DESIGN.md` pedirem. O `ux_audit.py` não sabe o papel de
+uma cor e reprova todo roxo forte; um uso intencional (uma série de gráfico) se declara com o hex no
+`DESIGN.md`.
 
 O `plan.md` ganha a seção **Design Source-of-Truth** com os deltas da feature (tokens,
 componentes, telas, estados) e as metas de acessibilidade. Sem interface, a seção diz que
@@ -204,8 +212,8 @@ O `tasks.md` organiza as tarefas em fases, nesta ordem:
 | `## Fase N: Polimento` | `## Phase N: Polish` | Melhorias que afetam várias histórias |
 
 Trabalho novo entra sempre como uma fase nova no fim (por exemplo `Fase N: Convergência`,
-vinda do verify, ou a fase de Enhancement do enhance). Tarefas nunca são renumeradas nem
-reordenadas.
+vinda do verify, ou `Fase N: Melhoria AAAA-MM-DD`, do enhance). Tarefas nunca são renumeradas
+nem reordenadas.
 
 Dentro de cada fase de história, com TDD ligado, a subseção **Testes (escrever primeiro,
 devem falhar)** vem antes de **Implementação**: cada tarefa de teste tem um VERIFY que diz que
@@ -239,8 +247,8 @@ critério são escritos no idioma do projeto.
 Antes da aprovação, a fase `redevkit-analyze` lê `spec.md`, `plan.md` e `tasks.md` sem
 alterar nada e procura duplicação, ambiguidade, lacunas de cobertura e conflitos com a
 constituição. Os achados têm severidade `CRITICAL`, `HIGH`, `MEDIUM` ou `LOW`. Violar um
-princípio DEVE (inclusive faltar o teste que falha primeiro com TDD ligado) é sempre
-`CRITICAL`. O plan corrige os achados críticos e roda a análise de novo, até 3 rodadas.
+princípio DEVE (inclusive faltar o teste que falha primeiro com TDD ligado) é
+`CRITICAL`, exceto uma violação que você já aceitou no Controle de Complexidade. O plan corrige os achados críticos e roda a análise de novo, até 3 rodadas.
 
 Quando o risco pede (autenticação, pagamentos, dados pessoais, API pública, interface
 pesada), o plan também gera um checklist de domínio em `checklists/<domínio>.md`.
@@ -273,19 +281,35 @@ mesmo motor:
   Firefox): a tarefa vira `[X]` com uma linha `SKIPPED AAAA-MM-DD: …; install: <comando>` e a
   evidência da ausência (o comando tentado e a saída). Uma ferramenta instalada que falha, ou
   uma checagem que rodou e falhou, é falha (tentativas, depois `[!]`).
+- Uma tarefa de Convergência de um achado consultivo de auditoria (que não faz a auditoria dar
+  `FAIL`) nunca fica `[!]` só porque o achado continua: quando o código não pode resolvê-lo, ela
+  termina `[X]`, com uma linha `MANUAL` que diz quem resolve ou aceita o achado e a evidência.
 - Uma tarefa que continua falhando depois do limite de tentativas vira `[!]` (bloqueada), com
   uma linha `BLOCKED AAAA-MM-DD: motivo; needs: o que a desbloqueia` logo abaixo. As tarefas
   que dependem dela são puladas. Nenhum comando tenta uma tarefa bloqueada de novo sozinho: ela
   só roda outra vez com `redevkit-create --retry-blocked` (ou quando você a nomeia), e a
   cadeia `--auto` para enquanto houver tarefa bloqueada.
 
-O enhance registra a mudança como delta datado na spec (`## Enhancements` › `### AAAA-MM-DD —
-título`) e anexa as tarefas numa fase nova; se não houver feature correspondente, cria uma
-spec leve. Uma mudança grande (nova história de usuário, mudança de modelo de dados, de
-arquitetura ou de contrato público, ou cerca de 10 tarefas ou mais) é redirecionada para o
-plan. Antes de implementar, o enhance apresenta o delta e as tarefas e pede a sua aprovação,
+O enhance registra a mudança como delta datado na spec (`## Melhorias` (Enhancements) ›
+`### AAAA-MM-DD — título`) e anexa as tarefas numa fase nova
+(`## Fase N: Melhoria AAAA-MM-DD`); se não houver feature correspondente, cria uma
+spec leve. Uma mudança grande (nova história de usuário, mudança de modelo de dados ou de
+arquitetura, mudança incompatível de contrato público, ou cerca de 10 tarefas ou mais) é
+redirecionada para o plan; um acréscimo compatível pequeno, como um endpoint ou um campo
+opcional, não conta como grande. Antes de implementar, o enhance apresenta o delta e as tarefas e pede a sua aprovação,
 que vale como o G2 (também no `--auto`); sem ela, grava o delta e as tarefas, mantém
 `- Plan approved: no` e não implementa nada.
+
+**De quem é a aprovação.** A aprovação do G2 vale para uma feature e para o texto que você viu. Ela fica no front matter da
+spec (e do plano) dessa feature, em `status: approved`, e na linha `- Plan approved:` do
+`active.md`, que só fala da feature ativa. Uma mudança que você não aprovou derruba a aprovação e
+deixa na spec o campo `pending`, com o comando que pode aprová-la: `pending: enhance` para uma
+melhoria (ou spec leve) já escrita com as tarefas, `pending: plan` para uma revisão do plano ou um
+esclarecimento que o altera. O campo continua na feature quando outra vira a ativa, e só a
+aprovação ou o descarte o tira. O descarte é a sua outra resposta à pergunta de aprovação: o texto e
+as tarefas voltam ao que estava aprovado (o de um `pending: plan` vem do git), e o `changelog.md`
+guarda o motivo. Enquanto ele existe, o create não roda e o verify de outra feature não
+transforma a mudança em tarefa: ela aparece em Não verificado.
 
 Create, enhance e debug terminam com uma **verificação leve** nos arquivos alterados: build ou
 checagem de tipos, os testes tocados e o lint. No debug, quando nenhum arquivo mudou depois do
@@ -315,10 +339,13 @@ Nenhum comando declara sucesso sem evidência: o comando que rodou e o resultado
   conseguir um verde; uma mudança nele vai para o `changelog.md` com o motivo, e rodar menos
   testes é decisão sua. O veredito é `PASS` só quando nenhum teste do escopo da execução
   falhou (todos os comandos saíram com 0, ou as únicas falhas estão em **Fora da spec**, no
-  escopo `spec (full suite)`, ou são `baseline`, no escopo `global`) e todo cenário
+  escopo `spec (full suite)`, ou são `baseline`, no escopo `global`), todas as suítes do escopo rodaram
+  (inclusive a de uma segunda stack do projeto) e todo cenário
   automatizável mapeia para um teste que passa; qualquer outra coisa é `FAIL`. Um cenário
   que não dá para automatizar no ambiente fica `SKIPPED (motivo)` em **Não verificado**: não
-  reprova a execução e nunca conta como `PASS`. Toda falha recebe uma classe, e o handoff
+  reprova a execução e nunca conta como `PASS`. O mesmo vale para o que você ainda não aprovou
+  na spec, que fica `SKIPPED (waiting for approval)`: não ganha teste, e um teste vermelho que só
+  confere esse conteúdo não reprova a execução. Toda falha recebe uma classe, e o handoff
   segue a classe (ver [Classes de falha](#classes-de-falha)). Um `PASS` prova a feature, não o
   projeto: o próximo passo é o verify (o único caminho para o deploy) ou um novo plan.
 - **Debug** (`redevkit-debug`): reproduz o problema, testa hipóteses com evidência, escreve
@@ -333,9 +360,8 @@ Nenhum comando declara sucesso sem evidência: o comando que rodou e o resultado
   inteira**: se a última execução da suíte inteira no `test-report.md` (escopo `global`, ou um
   `PASS` em `spec (full suite)`) foi sobre o mesmo estado do código atual (o mesmo Tree
   fingerprint), ela é reaproveitada: um `PASS` global segue; um `PASS` em `spec (full suite)`
-  segue só se não listou falhas fora da spec; um `FAIL` global encerra com `failed`, exceto
-  quando tem a classe `environment` ou `test-defect` ou houve devolução do debug depois dele;
-  um `PASS` seguido de uma execução `FAIL` nunca é reaproveitado. Senão,
+  segue só se não listou falhas fora da spec; um `FAIL` nunca é reaproveitado, qualquer que seja a classe,
+  nem um `PASS` seguido de uma execução `FAIL`, nem um `PASS` que pulou conteúdo já aprovado depois. Senão,
   o verify executa o procedimento do `redevkit-test` no escopo `global` e grava a execução no
   `test-report.md`. Com os testes verdes, a fase `redevkit-converge` compara o código com
   spec, plano e tarefas da feature ativa e de cada feature da lista
@@ -350,7 +376,9 @@ Nenhum comando declara sucesso sem evidência: o comando que rodou e o resultado
   subir a aplicação e percorrer os fluxos críticos do `quickstart.md`, sem rodar a suíte de
   novo) e as auditorias (uma execução de `verify_all.py` ou `checklist.py`, ou `SKIPPED` sem
   Python). As auditorias julgam o código que as features no escopo escreveram: só os achados
-  em arquivos que elas criaram ou alteraram viram tarefa ou `failed`; achados no resto do
+  em arquivos que elas criaram ou alteraram viram tarefa ou `failed` (avisos e achados que não fazem
+  a auditoria dar `FAIL` são consultivos e seguem a regra dos achados LOW: tarefa só na primeira
+  rodada, depois Polimento); achados no resto do
   projeto são **linha de base** (dívida que já existia) e achados em código de terceiros ou
   gerado ficam fora do escopo, e nenhum dos dois muda o veredito. O veredito é
   `converged+verified`, `gaps` ou `failed`, e só um `converged+verified` libera o deploy. Uma
@@ -365,8 +393,8 @@ classe a cada falha e a registra no relatório (**Failure class**); o handoff se
 | Classe | Quando | Para onde vai |
 | --- | --- | --- |
 | `environment` | A suíte não rodou ou não terminou: dependência ou ferramenta ausente, quebra antes de qualquer teste, tempo esgotado (`[TIMEOUT]`), porta ocupada | Não é bug. Corrige-se o ambiente e roda-se o test de novo; nunca vai para o debug |
-| `baseline` | Só no escopo `global`, enquanto o projeto nunca teve uma execução da suíte inteira toda verde (`PASS` global sem nenhuma falha de baseline, ou `PASS` em `spec (full suite)` sem falha em Fora da spec, também quando o verify o reaproveitou): um teste num arquivo que as features no escopo não criaram nem alteraram, cuja falha não aponta para código que elas mudaram | Já falhava antes. Fica listado em **Falhas de baseline** e em Não verificado; não vira tarefa, não vai ao debug e não reprova a execução. Depois da primeira execução da suíte inteira toda verde, todo teste vermelho é regressão |
-| `test-defect` | O teste está errado: contradiz a spec ou falha por erro próprio; ou falta: um cenário automatizável continua `MISSING` depois da geração | O próprio test corrige o teste (nunca o código), citando o cenário da spec como evidência, e roda a suíte mais uma vez; um teste ausente ganha mais uma tentativa de geração. Quando a correção depende de você (decisão de spec, ou como testar o cenário), pergunta; a resposta vai para os Esclarecimentos da `spec.md` e as próximas execuções a seguem. No `--auto` ou numa execução não interativa, o agente nunca responde essa pergunta sozinho: a falha continua `test-defect`, nada vai para os Esclarecimentos e a execução para. Depois de responder, rode de novo o comando que roda aquele teste (o test, ou o verify quando a execução é `global`): o verify nunca reaproveita um `FAIL` por `test-defect` |
+| `baseline` | Só no escopo `global`, enquanto o projeto nunca teve uma execução da suíte inteira toda verde (`PASS` global sem nenhuma falha de baseline nem falha à espera de aprovação, ou `PASS` em `spec (full suite)` sem falha em Fora da spec, também quando o verify o reaproveitou): um teste num arquivo que as features no escopo não criaram nem alteraram, cuja falha não aponta para código que elas mudaram e, quando já houve um run `global` que executou a suíte, que o mais recente deles listou em Falhas de baseline | Já falhava antes. Fica listado em **Falhas de baseline** e em Não verificado; não vira tarefa, não vai ao debug e não reprova a execução. Depois da primeira execução da suíte inteira toda verde, todo teste vermelho é regressão |
+| `test-defect` | O teste está errado: contradiz a spec ou falha por erro próprio; ou falta: um cenário automatizável continua `MISSING` depois da geração | O próprio test corrige o teste (nunca o código), citando o cenário da spec como evidência, e roda a suíte mais uma vez; um teste ausente ganha mais uma tentativa de geração. Quando a correção depende de você (decisão de spec, ou como testar o cenário), pergunta; a resposta vai para os Esclarecimentos da `spec.md` e as próximas execuções a seguem. No `--auto` ou numa execução não interativa, o agente nunca responde essa pergunta sozinho: a falha continua `test-defect`, nada vai para os Esclarecimentos e a execução para. Depois de responder, rode de novo o comando que roda aquele teste (o test, ou o verify quando a execução é `global`): o verify nunca reaproveita um `FAIL` |
 | `not-implemented` | O comportamento pertence a uma tarefa aberta `[ ]` ou bloqueada `[!]` | `redevkit-create` |
 | `product-defect` | O teste bate com a spec e o código se comporta de outro jeito | `redevkit-debug`, que devolve ao laço de onde veio |
 
@@ -403,8 +431,7 @@ ativa (os rótulos ficam em inglês):
   cada `failed` que vai para o create (só zera com `converged+verified`). Um `failed` que vai
   para o debug é contado pelas rodadas de debug, para que o limite de 3 debugs valha. Execuções de testes não
   mexem nesse contador, então o ciclo gaps → create → test → verify também chega ao limite. Um
-  `failed` só por `environment`, ou que reaproveitou um `FAIL` sobre o mesmo código, não altera
-  os contadores; um `FAIL` por `environment` nunca é reaproveitado, e um teste devolvido como
+  `failed` só por `environment` não altera os contadores, e um teste devolvido como
   errado numa falha `global` volta ao verify e conta como rodada de debug. O G5 dispara num
   `failed` que iria para o debug com 3 rodadas de debug, ou com 3 rodadas sem convergir; um
   `failed` por `environment` ou `test-defect` aponta a correção ou a pergunta, nunca o G5.
@@ -424,11 +451,13 @@ gravação.
 
 Depois de um test `PASS` você pode seguir direto para um novo `redevkit-plan`. Quando a
 feature ativa muda, a anterior entra na linha `- Unverified:` do `active.md`, a menos que o
-último verify dela seja `converged+verified` sobre o código atual, ou que o plano dela nunca
+último verify dela seja `converged+verified` sobre o código atual e sem tarefa aprovada ainda
+aberta (um enhancement aprovado e não implementado conta), ou que o plano dela nunca
 tenha sido aprovado (`- Plan approved: no` e nenhuma tarefa `[X]` no `tasks.md`): essa fica fora
 da lista, para que o verify não transforme o escopo dela em tarefas sem o G2, e você é avisado
 numa linha. O próximo verify converge
-e audita a feature ativa e todas as da lista, e a esvazia (`none`) quando termina em
+e audita a feature ativa e todas as da lista (se a ativa espera aprovação, ele antes torna ativa uma
+da lista), e a esvazia (`none`) quando termina em
 `converged+verified`. Uma lacuna de uma feature da lista vira tarefa de Convergência no
 `tasks.md` da feature ativa (citando a spec de origem), porque o create e o test trabalham só
 na feature ativa. Enquanto a lista não está vazia, o deploy fica `BLOCKED`; uma feature
@@ -445,11 +474,14 @@ suíte. Quem julga a suíte inteira é o verify.
 Os relatórios de test e verify registram o **estado do código** de cada execução: commit
 (HEAD), branch, árvore de trabalho (clean ou dirty), arquivos alterados e o **Tree
 fingerprint**, calculado por `.redevkit/audits/code_state.py`. O fingerprint é um hash do
-conteúdo dos arquivos do projeto (sem `.redevkit/`, `specs/`, as pastas dos agentes,
-dependências e saída de build): muda quando qualquer arquivo é criado, apagado ou editado,
-rastreado pelo git ou não, e não depende do shell, do histórico de commits nem de existir
-git. Dois estados são o mesmo quando o fingerprint é igual; um commit feito depois do teste
-não o altera. O verify usa esse valor para decidir se reaproveita a última execução da suíte
+conteúdo dos arquivos do projeto. Ficam de fora `.redevkit/`, `specs/`, as pastas dos agentes e
+os arquivos não rastreados que são dependência, saída de build ou relatório gerado, ou que o git
+ignora (um `.env`, por exemplo): mexer neles depois do verify não bloqueia o deploy. Ele muda
+quando qualquer outro arquivo é criado, apagado ou editado, rastreado pelo git ou não, também
+numa pasta de código que se chama `build/` ou `vendor/`; um arquivo rastreado conta mesmo quando
+casa com o `.gitignore`. Não depende do shell nem do histórico de commits, e só se compara com
+outro calculado do mesmo jeito (com git ou sem git). Dois estados são o mesmo quando o
+fingerprint é igual; um commit feito depois do teste não o altera. O verify usa esse valor para decidir se reaproveita a última execução da suíte
 inteira. Sem Python o fingerprint fica `n/a`, nada é reaproveitado e o deploy pede que você
 instale o Python ou confirme por override. A referência do deploy é sempre o **último verify**
 da feature ativa, nunca uma execução de teste (o test cobre só a spec ativa): ele precisa ser
@@ -470,7 +502,7 @@ registrado no relatório (`OVERRIDDEN`), e mesmo assim a confirmação do gate G
 | Bug | `.redevkit/bugs/<slug>/assessment.md`, `fix.md`, `test.md` | Avaliação (reprodução, hipóteses, causa raiz), correção (teste de regressão escrito primeiro) e confirmação |
 | Avaliação de ideia | `.redevkit/assessments/<slug>/intake.md`, `research.md`, `definition.md`, `shape.md`, `decision.md` | Decisão `go`, `needs-clarification` ou `kill` |
 | Auditoria pós-quântica | `specs/NNN-nome/pqc-audit.md`, ou `.redevkit/post-quantum/AAAA-MM-DD-audit.md` quando estacionada | Inventário pelas seis ações do advisory da NSA, achados e a spec de correção que o `redevkit-post-quantum` abre |
-| Deploy | `.redevkit/deploys/AAAA-MM-DD-<ambiente>.md` | Pré-condições, plano de deploy, plano de rollback, confirmação de produção, execução, smoke test e desfecho `succeeded`, `failed`, `rolled-back` ou `aborted` |
+| Deploy | `.redevkit/deploys/AAAA-MM-DD-<ambiente>.md` | Pré-condições, pré-voo, plano de deploy, plano de rollback, confirmação de produção, execução, smoke test e desfecho `succeeded`, `failed`, `rolled-back` ou `aborted` |
 
 Os vereditos e status (`PASS`, `FAIL`, `SKIPPED`, `converged+verified`, `gaps`, `failed`,
 `verified`, `partial`, `go`, `kill` e os demais) ficam em inglês em qualquer idioma, para
@@ -484,9 +516,9 @@ Gate é um ponto onde a cadeia sempre para e espera você, inclusive com `--auto
 | --- | --- |
 | G1 | Criação ou emenda da constituição |
 | G2 | Aprovação do plano (fim do `redevkit-plan`) ou do delta do `redevkit-enhance` |
-| G3 | Violação da constituição detectada em qualquer fase |
+| G3 | Violação da constituição, em qualquer fase, que você não aceitou no plano |
 | G4 | Ação destrutiva ou irreversível |
-| G5 | Limite de um laço de teste: 5 rodadas de debug no escopo da spec, 3 no global (ver [Laços de teste e G5](#laços-de-teste-e-g5)) |
+| G5 | Limite de um laço de teste: 5 rodadas de debug no escopo da spec; no global, 3 rodadas de debug ou 3 rodadas sem convergir (ver [Laços de teste e G5](#laços-de-teste-e-g5)) |
 | G6 | Deploy (só você dispara) |
 | G7 | Escolha sobre memória legada |
 
@@ -501,7 +533,8 @@ por comando, e toda suposição registrada.
 Com ele, a cadeia segue sozinha:
 
 ```text
-new → plan → create | enhance → test
+feature nova:                new → plan → create → test
+mudança em algo existente:   enhance → test  (mudança grande: enhance → plan)
   tarefa bloqueada no create ou no enhance → para e lista o que cada uma precisa
   test PASS (escopo spec) → verify
   test FAIL, por classe de falha:
@@ -511,16 +544,20 @@ new → plan → create | enhance → test
     test-defect     → para quando a correção depende da sua resposta
   verify (suíte inteira):
     converged+verified → para antes do deploy
-    gaps   → create → test → verify
-    failed → debug → verify (laço global; G5 com 3 rodadas, só quando iria para o debug), ou create, ou para, conforme a classe
+    gaps   → create → test → verify (G5 na 3ª rodada sem convergir)
+    failed, por classe de falha:
+      defeito de código → debug → verify (laço global; G5 com 3 rodadas de debug)
+      not-implemented   → create → test → verify (conta como rodada sem convergir)
+      environment, test-defect ou só tarefas bloqueadas → para
   G5 (limite de um laço) → para e pergunta
 ```
 
 No `--auto`, a descrição dada ao `redevkit-new` vira a primeira feature (MVP) do plan, e as
 perguntas fora dos gates são respondidas com a recomendação e registradas como suposições
-(na seção Suposições da spec ou no relatório), exceto a pergunta de um `test-defect`, que
-nunca é respondida pelo agente e para a cadeia. A cadeia para em todos os gates: o plano
-precisa da sua aprovação (G2) mesmo no `--auto`. O deploy nunca faz parte da cadeia.
+(na seção Suposições da spec ou no relatório), exceto as duas que o comando guarda para você: a
+de um `test-defect`, que para a cadeia, e a redução do comando de teste do `tech.md` (o agente
+mantém o comando atual). A cadeia para em todos os gates: o plano precisa da sua aprovação (G2)
+mesmo no `--auto`. O deploy nunca faz parte da cadeia.
 
 ## Handoff
 

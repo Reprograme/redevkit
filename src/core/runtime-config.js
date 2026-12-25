@@ -1,6 +1,8 @@
 // Managed runtime configuration (D51): only permissions.allow in .claude/settings.json and two
 // keys in .codex/config.toml. Nothing else is ever written.
+import { isDeepStrictEqual } from "node:util";
 import { parse as tomlParse } from "smol-toml";
+import { withEolOf } from "./context-files.js";
 
 export const MARK = "# redevkit:managed";
 
@@ -8,12 +10,65 @@ const nl = (s) => s.replace(/\r\n?/g, "\n");
 const stripBom = (s) => (s.charCodeAt(0) === 0xfeff ? s.slice(1) : s);
 
 /**
- * Merge allow entries into settings.json text.
- * Returns { ok, text, added, error, created }. On invalid JSON: ok=false and nothing to write.
+ * What every CLI up to 1.5.2 offered. Its manifests record only what it wrote (config.claudeAllow,
+ * config.codexKeys): an entry the user already had is not there, although it had been offered.
  */
-export const mergeClaudeSettings = (existing, entries) => {
+const OFFERED_1_5_2 = [
+  "Bash(git status *)", "Bash(git rev-parse *)", "Bash(git branch --show-current)", "Bash(npm test *)", "Bash(npm run test *)", "Bash(pnpm test *)", "Bash(yarn test *)",
+  "Bash(npx vitest run *)", "Bash(npx jest *)", "Bash(npx playwright test *)", "Bash(pytest *)", "Bash(python -m pytest *)", "Bash(go test *)", "Bash(cargo test *)",
+  "Bash(dotnet test *)", "Bash(python .redevkit/audits/*)", "Bash(python3 .redevkit/audits/*)", "Bash(py -3 .redevkit/audits/*)",
+];
+const CODEX_1_5_2 = [
+  { table: "features", key: "default_mode_request_user_input", value: "true" },
+  { table: "skills", key: "max_context_tokens", value: "10000" },
+];
+
+/**
+ * Entries that changed their text, new to old: the user's decision about the old one still counts. Up
+ * to 1.5.2 one wildcard covered every audit script; now each safe script has its own entry.
+ */
+const RENAMED = {
+  "Bash(npx --no-install vitest run *)": "Bash(npx vitest run *)",
+  "Bash(npx --no-install jest *)": "Bash(npx jest *)",
+  "Bash(npx --no-install playwright test *)": "Bash(npx playwright test *)",
+};
+const oldText = (entry) => RENAMED[entry] ?? entry.replace(/^(Bash\((?:python3?|py -3) \.redevkit\/audits\/)\w+\.py \*\)$/, "$1*)");
+
+const keyId = ({ table, key }) => `${table}.${key}`;
+
+/**
+ * The entries an earlier run offered, written by it or already there: one of them that is not in the
+ * file now was removed by the user. `config` is the manifest's; claudeOffered and codexOffered are
+ * absent in manifests up to 1.5.2, and when that config file could never be read.
+ */
+export const offeredEntries = (config) => {
+  const seen = (offered, written, until152) => (Array.isArray(written) ? [...new Set([...(offered ?? until152), ...written])] : (offered ?? []));
+  const keys = config?.codexKeys;
+  return {
+    claude: seen(config?.claudeOffered, config?.claudeAllow, OFFERED_1_5_2),
+    codex: seen(config?.codexOffered, Array.isArray(keys) ? keys.map(keyId) : null, CODEX_1_5_2.map(keyId)),
+  };
+};
+
+/** True when `entry`, which is not in the list `allow`, was offered before (also under its old text). */
+export const removedByUser = (entry, allow, offered) => offered.includes(entry) || (offered.includes(oldText(entry)) && !allow.includes(oldText(entry)));
+
+/**
+ * Merge allow entries into settings.json text.
+ * `managed` lists the entries the CLI added before (manifest config.claudeAllow) and `offered` those
+ * the user has already seen (offeredEntries). An offered one that is no longer in the file was
+ * removed by the user and stays out, unless `restore` (CLI-04); a managed one that left the kit is
+ * taken out of the file (CLI-05).
+ * Returns { ok, text, added, retired, owned and offered (for the manifest), error, created }. On
+ * invalid JSON: ok=false and nothing to write.
+ */
+export const mergeClaudeSettings = (existing, entries, { managed = [], offered = managed, restore = false } = {}) => {
   let data = {};
-  const created = existing === null || existing === undefined;
+  const missing = existing === null || existing === undefined;
+  const ours = managed.filter((e) => entries.includes(e));
+  // The whole file was removed: the same decision for every entry.
+  if (missing && offered.length && !restore) return { ok: true, text: null, added: [], retired: [], owned: ours, offered: [...entries], created: false, changed: false };
+  const created = missing;
   if (!created) {
     const src = stripBom(String(existing));
     if (src.trim() !== "") {
@@ -30,16 +85,28 @@ export const mergeClaudeSettings = (existing, entries) => {
   }
   data.permissions = data.permissions ?? {};
   if (data.permissions.allow !== undefined && !Array.isArray(data.permissions.allow)) return { ok: false, error: "permissions.allow is not an array" };
-  const allow = data.permissions.allow ?? [];
+  const left = new Set(managed.filter((e) => !entries.includes(e)));
+  const before = data.permissions.allow ?? [];
+  const retired = before.filter((e) => left.has(e));
+  const allow = before.filter((e) => !left.has(e));
   const added = [];
   for (const e of entries) {
-    if (!allow.includes(e)) {
+    if (!allow.includes(e) && (restore || !removedByUser(e, before, offered))) {
       allow.push(e);
       added.push(e);
     }
   }
   data.permissions.allow = allow;
-  return { ok: true, text: `${JSON.stringify(data, null, 2)}\n`, added, created, changed: added.length > 0 || created };
+  return {
+    ok: true,
+    text: withEolOf(`${JSON.stringify(data, null, 2)}\n`, existing),
+    added,
+    retired,
+    owned: [...new Set([...ours, ...added])],
+    offered: [...entries],
+    created,
+    changed: added.length > 0 || retired.length > 0 || created,
+  };
 };
 
 /**
@@ -63,8 +130,11 @@ export const unmergeClaudeSettings = (existing, entries, { deleteIfEmpty = false
   if (data.permissions.allow.length === 0) delete data.permissions.allow;
   if (Object.keys(data.permissions).length === 0) delete data.permissions;
   if (deleteIfEmpty && Object.keys(data).length === 0) return { ok: true, text: null, removed };
-  return { ok: true, text: `${JSON.stringify(data, null, 2)}\n`, removed };
+  return { ok: true, text: withEolOf(`${JSON.stringify(data, null, 2)}\n`, existing), removed };
 };
+
+/** A line the CLI wrote: the marker ends it, outside a comment line or a string of the user that quotes it. */
+const isOwnedLine = (l) => /^(?!\s*#).*\s# redevkit:managed(?: inline=[A-Za-z0-9_.-]+)?\s*$/.test(l);
 
 const headerRe = (table) => new RegExp(`^\\s*\\[\\s*${table.replace(/\./g, "\\.")}\\s*\\]\\s*(#.*)?$`);
 const anyHeaderRe = /^\s*\[\[?[^\]]+\]\]?\s*(#.*)?$/;
@@ -83,18 +153,19 @@ const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** Marker of a key added inside the user's inline table: "# redevkit:managed inline=<table>.<key>". */
 const INLINE_TAG = `${MARK} inline=`;
 const inlineTagRe = /\s*# redevkit:managed inline=([A-Za-z0-9_.-]+)/g;
+const inlineTagOf = (table, key) => new RegExp(`\\s*${esc(INLINE_TAG)}${esc(`${table}.${key}`)}(?![A-Za-z0-9_.-])`);
 
 /**
- * True when the value of `table.key` is ours: a managed line whose key path, read under the current
- * [header], is `table.key` (`key = ...` under [table], a dotted `table.key = ...` line, or a dotted
- * line under a parent header), or a managed inline table tagged exactly "inline=table.key". A managed
- * `key` of another table is not (review 6, B4).
+ * Index of the line that holds `table.key` when the CLI wrote it, or -1. That is a managed line whose
+ * key path, read under the current [header], is `table.key` (`key = ...` under [table], a dotted
+ * `table.key = ...` line, or a dotted line under a parent header), or a managed inline table tagged
+ * exactly "inline=table.key". A managed `key` of another table is not (review 6, B4).
  */
 const managedLine = (lines, table, key) => {
   const want = `${table}.${key}`;
-  const tag = new RegExp(`${esc(INLINE_TAG)}${esc(want)}(?![A-Za-z0-9_.-])`);
+  const tag = inlineTagOf(table, key);
   let current = "";
-  for (const l of lines) {
+  for (const [i, l] of lines.entries()) {
     const header = /^\s*\[\s*([^\][]+?)\s*\]\s*(?:#.*)?$/.exec(l);
     if (header) {
       current = header[1];
@@ -104,12 +175,21 @@ const managedLine = (lines, table, key) => {
       current = null; // [[array of tables]]: never one of ours
       continue;
     }
-    if (!l.includes(MARK)) continue;
-    if (tag.test(l)) return true;
+    if (!isOwnedLine(l)) continue;
+    if (tag.test(l)) return i;
     const lhs = /^\s*([A-Za-z0-9_.-]+)\s*=/.exec(l)?.[1];
-    if (lhs && current !== null && (current ? `${current}.${lhs}` : lhs) === want) return true;
+    if (lhs && current !== null && (current ? `${current}.${lhs}` : lhs) === want) return i;
   }
-  return false;
+  return -1;
+};
+
+/** Lines with the marker of `table.key` removed: the value is the user's from now on (CLI-21). */
+const releaseEntry = (lines, table, key) => {
+  const i = managedLine(lines, table, key);
+  if (i < 0) return lines;
+  const tag = inlineTagOf(table, key);
+  const l = lines[i];
+  return lines.with(i, tag.test(l) ? l.replace(tag, "") : l.replace(new RegExp(`\\s*${esc(MARK)}`), ""));
 };
 
 /** Top-level `<table> = {` line (single-segment table name, bare or quoted). */
@@ -249,14 +329,61 @@ const addsOnly = (before, next, table, key, value) => {
   }
 };
 
+/** True when a parsed value equals the one written as TOML source text. */
+const isValue = (parsed, source) => {
+  try {
+    return asJson(parsed) === asJson(tomlParse(`v = ${source}`).v);
+  } catch {
+    return false;
+  }
+};
+
+/** True when `next` is `before` with exactly `table.key` changed to `value`. */
+const changesOnly = (before, next, table, key, value) => {
+  const without = (o) => {
+    const copy = JSON.parse(asJson(o));
+    delete table.split(".").reduce((cur, part) => cur[part], copy)[key];
+    return copy;
+  };
+  return isValue(getPath(next, table, key), value) && isDeepStrictEqual(without(before), without(next));
+};
+
+/** Lines with our `table.key` set to a new value, or null when the line has a shape we do not edit. */
+const updateEntry = (lines, table, key, value) => {
+  const i = managedLine(lines, table, key);
+  const tag = inlineTagOf(table, key);
+  if (!tag.test(lines[i])) {
+    const m = /^(\s*[A-Za-z0-9_.-]+\s*=\s*).*?(\s*# redevkit:managed.*)$/.exec(lines[i]);
+    return m && lines.with(i, `${m[1]}${value}${m[2]}`);
+  }
+  const removed = removeInline(lines[i].replace(tag, ""), table, key);
+  const edited = removed === null ? null : insertInline(removed, table, key, value);
+  return edited === null ? null : lines.with(i, edited);
+};
+
+const sameKey = (table, key) => (k) => k.table === table && k.key === key;
+
+/**
+ * The managed keys recorded in the manifest with the value the CLI wrote. Manifests up to 1.5.2 did
+ * not record it: the value those versions wrote stands in, never the current kit's.
+ */
+export const codexRecords = (codexKeys) => (Array.isArray(codexKeys) ? codexKeys : []).map((k) => ({ ...k, value: k.value ?? CODEX_1_5_2.find(sameKey(k.table, k.key))?.value }));
+
 /**
  * Merge managed keys into config.toml preserving comments (line edits; smol-toml only detects).
  * entries: [{table, key, value}] where value is TOML source text.
  * Each entry is added and validated on its own (a new parse must show the entry and nothing else
  * changed): an entry that cannot be added safely is skipped and reported, the others still apply.
- * Returns { ok, text, added: [{table,key}], kept: [{table,key,userValue}], skipped: [{table,key,value}], error, changed }.
+ * `managed` lists the keys written before (codexRecords) and `offered` the "table.key" of those the
+ * user has already seen (offeredEntries). An offered one that is gone was removed by the user and
+ * stays out, unless `restore` (CLI-04). A managed one whose value is not the one written was changed
+ * by the user: it is kept and loses its marker (CLI-21). One still as written follows the kit's new
+ * value.
+ * Returns { ok, text, added: [{table,key,value}], updated: [same], kept: [{table,key,userValue}],
+ * skipped: [{table,key,value}], owned: [{table,key,value}] and offered (for the manifest), error,
+ * changed }. A skipped key does not count as offered: the user never had it in the file.
  */
-export const mergeCodexConfig = (existing, entries) => {
+export const mergeCodexConfig = (existing, entries, { managed = [], offered = managed.map(keyId), restore = false } = {}) => {
   const src = existing === null || existing === undefined ? "" : nl(stripBom(String(existing)));
   let parsed = {};
   try {
@@ -266,13 +393,45 @@ export const mergeCodexConfig = (existing, entries) => {
   }
   let lines = src === "" ? [] : src.replace(/\n$/, "").split("\n");
   const added = [];
+  const updated = [];
   const kept = [];
   const skipped = [];
+  const owned = [];
+  let released = 0;
   for (const { table, key, value } of entries) {
     const current = getPath(parsed, table, key);
+    const record = managed.find(sameKey(table, key));
     if (current !== undefined) {
-      if (!managedLine(lines, table, key)) kept.push({ table, key, userValue: current });
+      if (managedLine(lines, table, key) < 0) {
+        kept.push({ table, key, userValue: current });
+        continue;
+      }
+      const written = record?.value ?? value;
+      if (!isValue(current, written)) {
+        lines = releaseEntry(lines, table, key);
+        released += 1;
+        kept.push({ table, key, userValue: current });
+        continue;
+      }
+      const candidate = isValue(current, value) ? null : updateEntry(lines, table, key, value);
+      let next = null;
+      try {
+        next = candidate ? tomlParse(toText(candidate)) : null;
+      } catch {
+        next = null;
+      }
+      const ok = Boolean(next) && changesOnly(parsed, next, table, key, value);
+      if (ok) {
+        lines = candidate;
+        parsed = next;
+        updated.push({ table, key, value });
+      }
+      owned.push({ table, key, value: ok ? value : written });
       continue;
+    }
+    if (offered.includes(keyId({ table, key })) && !restore) {
+      if (record) owned.push(record);
+      continue; // removed by the user: remembered, not written again
     }
     const candidate = insertEntry(lines, parsed, table, key, value);
     let next = null;
@@ -287,25 +446,45 @@ export const mergeCodexConfig = (existing, entries) => {
     }
     lines = candidate;
     parsed = next;
-    added.push({ table, key });
+    added.push({ table, key, value });
+    owned.push({ table, key, value });
   }
-  return { ok: true, text: toText(lines), added, kept, skipped, changed: added.length > 0 };
+  const seen = entries.filter((e) => !skipped.some(sameKey(e.table, e.key))).map(keyId);
+  return { ok: true, text: withEolOf(toText(lines), existing), added, updated, kept, skipped, owned, offered: seen, changed: added.length + updated.length + released > 0 };
 };
 
 /**
  * Remove every managed line and every key added inside an inline table; drop managed table headers
- * left without keys. Returns { ok, text, removed }: `text` is undefined when nothing was removed
- * (leave the file alone, A16) and null when the file would be left empty (delete it).
+ * left without keys. A key of `managed` (codexRecords) whose value is not the one the CLI wrote is the
+ * user's: it stays, without the marker (CLI-21).
+ * Returns { ok, text, removed, kept }: `removed` counts keys, never headers (CLI-22); `text` is
+ * undefined when nothing changed (leave the file alone, A16) and null when the file would be left
+ * empty (delete it).
  */
-export const unmergeCodexConfig = (existing) => {
-  if (existing === null || existing === undefined) return { ok: true, text: undefined, removed: 0 };
-  const lines = nl(stripBom(String(existing))).replace(/\n$/, "").split("\n");
+export const unmergeCodexConfig = (existing, managed = []) => {
+  if (existing === null || existing === undefined) return { ok: true, text: undefined, removed: 0, kept: [] };
+  const src = nl(stripBom(String(existing)));
+  let lines = src.replace(/\n$/, "").split("\n");
   const out = [];
+  const kept = [];
   let removed = 0;
-  let touched = false; // a line edited even when none of its inline keys could be undone
+  let touched = false; // the text changed without a key being removed
+  let parsed = {};
+  try {
+    parsed = tomlParse(src);
+  } catch {
+    // not valid TOML: the values cannot be compared, only marked lines are removed
+  }
+  for (const { table, key, value } of managed) {
+    const current = getPath(parsed, table, key);
+    if (value === undefined || current === undefined || managedLine(lines, table, key) < 0 || isValue(current, value)) continue;
+    lines = releaseEntry(lines, table, key);
+    kept.push({ table, key, userValue: current });
+    touched = true;
+  }
   for (let i = 0; i < lines.length; i += 1) {
     const l = lines[i];
-    if (!l.includes(MARK)) {
+    if (!isOwnedLine(l)) {
       out.push(l);
       continue;
     }
@@ -337,19 +516,19 @@ export const unmergeCodexConfig = (existing) => {
       let j = i + 1;
       let hasUserKeys = false;
       while (j < lines.length && !anyHeaderRe.test(lines[j])) {
-        if (lines[j].trim() && !lines[j].trim().startsWith("#") && !lines[j].includes(MARK)) hasUserKeys = true;
+        if (lines[j].trim() && !lines[j].trim().startsWith("#") && !isOwnedLine(lines[j])) hasUserKeys = true;
         j += 1;
       }
       if (hasUserKeys) out.push(l.replace(MARK, "").trimEnd());
-      else removed += 1;
+      touched = true;
       continue;
     }
     removed += 1;
   }
-  if (removed === 0 && !touched) return { ok: true, text: undefined, removed: 0 };
+  if (removed === 0 && !touched) return { ok: true, text: undefined, removed: 0, kept };
   while (out.length && out[out.length - 1].trim() === "") out.pop();
-  const text = out.length ? `${out.join("\n")}\n` : "";
-  return { ok: true, text: text.trim() === "" ? null : text, removed };
+  const text = out.length ? withEolOf(`${out.join("\n")}\n`, existing) : "";
+  return { ok: true, text: text.trim() === "" ? null : text, removed, kept };
 };
 
 /** Report which managed entries are present (doctor). */

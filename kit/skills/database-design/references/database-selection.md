@@ -11,8 +11,8 @@ What are your requirements?
 │   ├── Self-hosted → PostgreSQL
 │   └── Serverless → Neon, Supabase
 │
-├── Edge deployment / Ultra-low latency
-│   └── Turso (edge SQLite)
+├── SQLite from an edge runtime, or reads from a local synced copy
+│   └── Turso (hosted SQLite)
 │
 ├── AI / Vector search
 │   └── PostgreSQL + pgvector
@@ -21,7 +21,7 @@ What are your requirements?
 │   └── SQLite
 │
 └── Global distribution
-    └── PlanetScale, CockroachDB, Turso
+    └── CockroachDB, PlanetScale (MySQL with read-only regions)
 ```
 
 ## Comparison
@@ -30,9 +30,9 @@ What are your requirements?
 |----------|----------|------------|
 | **PostgreSQL** | Full features, complex queries | Needs hosting |
 | **Neon** | Serverless PG, branching | PG complexity |
-| **Turso** | Edge, low latency | SQLite limitations |
+| **Turso** | SQLite over HTTP, local synced copies | SQLite limitations |
 | **SQLite** | Simple, embedded, local | Single-writer |
-| **PlanetScale** | MySQL, global scale | FK support enabled per-database |
+| **PlanetScale** | Managed MySQL (Vitess) or PostgreSQL at scale | On MySQL, foreign keys are enabled per database |
 
 ## Questions to Ask
 

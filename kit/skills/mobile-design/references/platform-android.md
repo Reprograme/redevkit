@@ -43,15 +43,18 @@ ACCESSIBLE BY DEFAULT:
 
 ## 2. Android Typography
 
-### Roboto Font Family
+### System and Bundled Fonts
 
 ```text
-Android System Fonts:
+Android system fonts (nothing to ship):
 ├── Roboto: Default sans-serif
-├── Roboto Flex: Variable font (API 33+)
+├── Noto Serif: `serif`
+└── Droid Sans Mono: `monospace`
+
+Not guaranteed on the device (bundle them or use downloadable fonts):
+├── Roboto Flex: Variable font
 ├── Roboto Serif: Serif alternative
-├── Roboto Mono: Monospace
-└── Google Sans: Google products (special license)
+└── Roboto Mono: Monospace
 ```
 
 ### Material Type Scale
@@ -121,8 +124,8 @@ RULE: Implement dynamic color for personalized feel.
 ```text
 Surface Colors:
 ├── Surface → Main background
-├── SurfaceVariant → Cards, containers
-├── SurfaceTint → Elevation overlay
+├── SurfaceContainerLowest … Highest → Cards, sheets, menus, bars (tonal elevation)
+├── SurfaceVariant, SurfaceTint → Superseded by the SurfaceContainer roles
 ├── InverseSurface → Snackbars, tooltips
 
 On-Surface Colors:
@@ -153,9 +156,9 @@ Secondary/Tertiary: Similar pattern
 ```text
 Material Dark Theme:
 
-├── Background: #121212 (not pure black by default)
-├── Surface: #1E1E1E, #232323, etc. (elevation)
-├── Elevation: Higher = lighter overlay
+├── Background: `Surface` role, a dark gray, not pure black (#121212 is the Material 2 value)
+├── Containers: `SurfaceContainer` roles (Material 2: #1E1E1E, #232323 by overlay)
+├── Elevation: Higher = lighter surface
 ├── Reduce saturation on colors
 └── Check contrast ratios
 
@@ -200,15 +203,19 @@ COMPACT (< 600dp width):
 ├── Single column layout
 ├── Bottom navigation
 
-MEDIUM (600-840dp width):
+MEDIUM (600-839dp width):
 ├── Tablets, foldables
 ├── Consider 2 columns
 ├── Navigation rail option
 
-EXPANDED (> 840dp width):
-├── Large tablets, desktop
+EXPANDED (840-1199dp width):
+├── Tablets in landscape, unfolded foldables
 ├── Multi-column layouts
-├── Navigation drawer
+├── Expanded navigation rail (replaces the navigation drawer)
+
+LARGE (1200-1599dp) and EXTRA-LARGE (≥ 1600dp):
+├── Large tablets, desktop windows, external displays
+├── More panes, bounded content width
 ```
 
 ### Canonical Layouts
@@ -228,8 +235,8 @@ EXPANDED (> 840dp width):
 | Component | Use Case | Position |
 |-----------|----------|----------|
 | **Bottom Navigation** | 3-5 top-level destinations | Bottom |
-| **Navigation Rail** | Tablets, foldables | Left side, vertical |
-| **Navigation Drawer** | Many destinations, large screens | Left side, hidden/visible |
+| **Navigation Rail** | Tablets, foldables; expanded form for many destinations | Left side, vertical |
+| **Navigation Drawer** | Existing apps only: Material 3 is deprecating it for the expanded rail | Left side, hidden/visible |
 | **Top App Bar** | Current context, actions | Top |
 
 ### Bottom Navigation
@@ -240,7 +247,7 @@ EXPANDED (> 840dp width):
 │         Content Area                │
 │                                     │
 ├─────────────────────────────────────┤
-│  🏠     🔍     ➕     ❤️     👤    │ ← 80dp height
+│  🏠     🔍     ➕     ❤️     👤    │ ← 80dp height (M3 Expressive: 64dp)
 │ Home   Search  FAB   Saved  Profile│
 └─────────────────────────────────────┘
 
@@ -288,7 +295,7 @@ Actions: Max 3 icons, overflow menu ( ⋮ ) for more
 │Profile│                             │
 └───────┴─────────────────────────────┘
 
-Width: 80dp
+Width: 80dp (M3 Expressive: 96dp collapsed, expandable)
 Icons: 24dp
 Labels: Below icon
 FAB: Can be at top
@@ -300,11 +307,13 @@ FAB: Can be at top
 Android provides system back:
 ├── Back button (3-button nav)
 ├── Back gesture (swipe from edge)
-├── Predictive back (Android 14+)
+├── Predictive back (Android 15+ for opted-in apps; on by default with targetSdk 36 on Android 16+)
 
 Your app must:
 ├── Handle back correctly (pop stack)
-├── Support predictive back animation
+├── Support predictive back: with targetSdk 36, onBackPressed() and KEYCODE_BACK are no longer
+│   delivered; migrate to OnBackPressedCallback (Views) or BackHandler (Compose)
+├── Expo: `android.predictiveBackGestureEnabled` is false by default; enable it and test
 ├── Never hijack/override back unexpectedly
 └── Confirm before discarding unsaved work
 ```
@@ -333,9 +342,8 @@ Button Types:
     Text Button           ← Lowest emphasis
 
 Heights:
-├── Small: 40dp (when constrained)
-├── Standard: 40dp
-├── Large: 56dp (FAB size when needed)
+├── Small: 40dp (default)
+├── M3 Expressive adds: Extra small 32dp, Medium 56dp, Large 96dp, Extra large 136dp
 
 Min touch target: 48dp (even if visual is smaller)
 ```
@@ -343,11 +351,12 @@ Min touch target: 48dp (even if visual is smaller)
 ### Floating Action Button (FAB)
 
 ```text
-FAB Types:
-├── Standard: 56dp diameter
-├── Small: 40dp diameter
-├── Large: 96dp diameter
+FAB Types (container size; a rounded square, not a circle):
+├── Standard: 56dp
+├── Medium: 80dp (M3 Expressive)
+├── Large: 96dp
 ├── Extended: Icon + text, variable width
+├── Small (40dp): deprecated in M3 Expressive
 
 Position: Bottom right, 16dp from edges
 Elevation: Floats above content
@@ -490,8 +499,9 @@ Types:
 Rules:
 ├── Centered on screen
 ├── Scrim behind (dim background)
-├── Max 2 actions aligned right
-├── Destructive action can be on left
+├── Max 2 actions aligned right: dismiss on the left, confirm on the right
+├── Destructive action takes the confirm position, with an explicit verb ("Delete"); never the
+│   dismiss position
 ```
 
 ### Pull to Refresh
@@ -586,12 +596,12 @@ Every interactive element needs:
 
 Jetpack Compose:
 Modifier.semantics {
-    contentDescription = "Play button"
+    contentDescription = "Play" // no role in the label: TalkBack adds "button"
     role = Role.Button
 }
 
 React Native:
-accessibilityLabel="Play button"
+accessibilityLabel="Play"
 accessibilityRole="button"
 accessibilityState={ { disabled: false } }
 ```
@@ -615,8 +625,8 @@ Spacing between targets: 8dp minimum
 Android supports font scaling:
 ├── 85% (smaller)
 ├── 100% (default)
-├── 115%, 130%, 145%...
-├── Up to 200% (largest)
+├── 115%, 130%, 150%, 180%
+├── Up to 200% (Android 14+, non-linear: large text grows less)
 
 RULE: Test your UI at 200% font scale.
 Use sp units and avoid fixed heights.
@@ -656,7 +666,7 @@ if (reduceMotion) {
 - [ ] Dynamic color tested (if supported)
 - [ ] All font sizes tested (200% scale)
 - [ ] TalkBack tested
-- [ ] Predictive back implemented (Android 14+)
+- [ ] Predictive back implemented (Android 15+ opt-in, default with targetSdk 36) and no logic left in `onBackPressed()`
 - [ ] Edge-to-edge display (Android 15+)
 - [ ] Different screen sizes tested (phones, tablets)
 - [ ] Navigation patterns match platform (back, gestures)

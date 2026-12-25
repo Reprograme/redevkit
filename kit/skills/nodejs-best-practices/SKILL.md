@@ -41,7 +41,7 @@ What are you building?
 │   └── Express (mature, most middleware)
 │
 └── Full-stack with frontend
-    └── Next.js API Routes or tRPC
+    └── Next.js Route Handlers (App Router; API Routes in the Pages Router) or tRPC
 ```
 
 ### Comparison Principles
@@ -82,11 +82,11 @@ ESM (import/export)
 ├── Modern standard
 ├── Better tree-shaking
 ├── Async module loading
+├── Imports CommonJS packages too
 └── Use for: new projects
 
 CommonJS (require)
 ├── Legacy compatibility
-├── More npm packages support
 └── Use for: existing codebases, some edge cases
 ```
 
@@ -169,13 +169,16 @@ Logs get:
 
 | Situation | Status | When |
 |-----------|--------|------|
-| Bad input | 400 | Client sent invalid data |
+| Bad request | 400 | Malformed request (it cannot be parsed) |
 | No auth | 401 | Missing or invalid credentials |
 | No permission | 403 | Valid auth, but not allowed |
 | Not found | 404 | Resource doesn't exist |
 | Conflict | 409 | Duplicate or state conflict |
-| Validation | 422 | Schema valid but business rules fail |
+| Validation | 422 | Valid syntax, invalid data (schema or business rule) |
 | Server error | 500 | Our fault, log everything |
+
+Same criteria as `{{SKILLDIR:api-patterns}}/references/rest.md`; the codes a feature's `contracts/`
+define win.
 
 ---
 
@@ -188,7 +191,8 @@ Logs get:
 | `async/await` | Sequential async operations |
 | `Promise.all` | Parallel independent operations |
 | `Promise.allSettled` | Parallel where some can fail |
-| `Promise.race` | Timeout or first response wins |
+| `Promise.any` | First success wins |
+| `Promise.race` | First to settle wins, even a rejection; the losers keep running, so for timeouts pass `AbortSignal.timeout(ms)` to the operation |
 
 ### Event Loop Awareness
 
@@ -255,7 +259,7 @@ Where to validate:
 - [ ] **Security headers**: Helmet.js or equivalent
 - [ ] **HTTPS**: Everywhere in production
 - [ ] **CORS**: Properly configured
-- [ ] **Secrets**: Environment variables only
+- [ ] **Secrets**: Environment variables or a secret manager; `.env` only for local development, in `.gitignore`
 - [ ] **Dependencies**: Regularly audited
 - [ ] **Browser hardening**: CSP nonces, `__Host-` cookies, WebSocket `Origin` check, Fetch Metadata, CORS: `{{SKILLDIR:vulnerability-scanner}}/references/browser-hardening.md`
 
@@ -293,7 +297,8 @@ Trust nothing:
 ### Built-in Test Runner (stable since Node.js 20)
 
 ```text
-node --test src/**/*.test.ts
+node --test "src/**/*.test.ts"
+├── Keep the quotes: unquoted, Bash reads ** as one folder level and skips tests silently
 ├── No external dependency
 ├── Good coverage reporting
 └── Watch mode available
@@ -319,7 +324,7 @@ node --test src/**/*.test.ts
 - Resolve unclear preferences via the shared question protocol (subagents return the question)
 - Use layered architecture for growing projects
 - Validate all inputs
-- Use environment variables for secrets
+- Use environment variables or a secret manager for secrets
 - Profile before optimizing
 
 ---

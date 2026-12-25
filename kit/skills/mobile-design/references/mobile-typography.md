@@ -53,12 +53,16 @@ Features:
 ### Android: Roboto Family
 
 ```text
-Roboto Family:
+System (nothing to ship):
 ├── Roboto: Default sans-serif
+├── Roboto Condensed: Narrow spaces
+├── Noto Serif: `serif`
+├── Droid Sans Mono: `monospace`
+
+Bundle with the app (not guaranteed on the device):
 ├── Roboto Flex: Variable font
 ├── Roboto Serif: Serif option
 ├── Roboto Mono: Monospace
-├── Roboto Condensed: Narrow spaces
 
 Features:
 ├── Optimized for screens
@@ -148,15 +152,14 @@ Recommended ratios:
 ├── 1.333 (Perfect fourth): Spacious
 └── 1.500 (Perfect fifth): Dramatic
 
-Example with 1.25 ratio, 16px base:
-├── xs: 10px (16 ÷ 1.25 ÷ 1.25)
-├── sm: 13px (16 ÷ 1.25)
-├── base: 16px
-├── lg: 20px (16 × 1.25)
-├── xl: 25px (16 × 1.25 × 1.25)
-├── 2xl: 31px
-├── 3xl: 39px
-└── 4xl: 49px
+Example with 1.25 ratio, base 16 (pt on iOS, sp on Android):
+├── sm: 13 (16 ÷ 1.25), the smallest step: the next one, 10, is below the 11 floor
+├── base: 16
+├── lg: 20 (16 × 1.25)
+├── xl: 25 (16 × 1.25 × 1.25)
+├── 2xl: 31
+├── 3xl: 39
+└── 4xl: 49
 ```
 
 ---
@@ -187,9 +190,10 @@ ALWAYS use sp for text:
 ├── Scales with user font preference
 ├── dp does NOT scale (don't use for text)
 
-User can scale from 85% to 200%:
+User can scale from 85% to 200% (Android 14+; the curve is non-linear):
 ├── Default (100%): 14sp = 14dp
-├── Largest (200%): 14sp = 28dp
+├── Largest (200%): 14sp ≈ 26dp, 24sp ≈ 36dp (large text grows less)
+├── Never convert sp to dp by multiplying: use TypedValue (Views) or Density (Compose)
 
 Test at 200%!
 ```
@@ -219,11 +223,11 @@ Solutions:
 
 | Element | Minimum | Recommended |
 |---------|---------|-------------|
-| Body text | 14px/pt/sp | 16px/pt/sp |
-| Secondary text | 12px/pt/sp | 13-14px/pt/sp |
-| Captions | 11px/pt/sp | 12px/pt/sp |
-| Buttons | 14px/pt/sp | 14-16px/pt/sp |
-| **Nothing smaller** | 11px | - |
+| Body text | 14pt/sp | 16pt/sp |
+| Secondary text | 12pt/sp | 13-14pt/sp |
+| Captions | 11pt/sp | 12pt/sp |
+| Buttons | 14pt/sp | 14-16pt/sp |
+| **Nothing smaller** | 11pt/sp | - |
 
 ### Contrast Requirements (WCAG)
 
@@ -252,9 +256,8 @@ Letter spacing: ≥ 0.12× font size
 Word spacing: ≥ 0.16× font size
 
 Mobile recommendation:
-├── Body: 1.4-1.6 line height
-├── Headings: 1.2-1.3 line height
-├── Never below 1.2
+├── Platform text styles (Dynamic Type, Material type scale): keep their own line height
+└── Custom fonts and scales: body 1.4-1.6, headings 1.1-1.3
 ```
 
 ---
@@ -276,12 +279,8 @@ Use off-white (#E0E0E0 to #F0F0F0) to reduce eye strain.
 
 ### Dark Mode Hierarchy
 
-| Level | Light Mode | Dark Mode |
-|-------|------------|-----------|
-| Primary text | #000000 | #E8E8E8 |
-| Secondary text | #666666 | #A0A0A0 |
-| Tertiary text | #999999 | #707070 |
-| Disabled text | #CCCCCC | #505050 |
+Use the system text colors, or the primary / secondary / tertiary / disabled values of the
+single table in [mobile-color-system](mobile-color-system.md) ("Text Colors in Dark Mode").
 
 ### Weight in Dark Mode
 
@@ -308,7 +307,7 @@ Consider:
 | **Too small text** | Unreadable | Min 14pt/sp |
 | **Low contrast** | Invisible in sunlight | Min 4.5:1 |
 | **Long lines** | Hard to track | Max 60 chars |
-| **Tight line height** | Cramped, hard to read | Min 1.4× |
+| **Tight line height** | Cramped, hard to read | Platform text style, or min 1.4× for custom body text |
 | **Too many sizes** | Visual chaos | Max 5-7 sizes |
 | **All caps body** | Hard to read | Headlines only |
 | **Light gray on white** | Impossible in bright light | Higher contrast |
@@ -372,7 +371,7 @@ Recommendations:
 ### Before Any Text Design
 
 - [ ] Body text ≥ 14pt/sp (16 recommended; iOS body 17pt)?
-- [ ] Line height ≥ 1.4?
+- [ ] Line height: platform text style untouched, or ≥ 1.4 for custom body text?
 - [ ] Line length ≤ 60 chars?
 - [ ] Type scale defined (max 5-7 sizes)?
 - [ ] Using pt (iOS) or sp (Android)?
@@ -425,9 +424,12 @@ Nothing:    < 11pt/sp
 ### Line Height
 
 ```text
+Custom fonts and scales (platform text styles keep their own):
 Headings:  1.1-1.3
 Body:      1.4-1.6
 Long text: 1.5-1.75
+
+React Native: lineHeight is an absolute size, not a ratio (fontSize 16 → lineHeight 24).
 ```
 
 ---

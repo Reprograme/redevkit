@@ -1,4 +1,4 @@
-"""S2: security_scan.py must resolve npm with shutil.which and report a
+"""S2: security_scan.py must resolve npm on PATH and report a
 failing npm audit as SKIPPED, never swallow it.
 
 Bug: ["npm", "audit", "--json"] raised FileNotFoundError on Windows and the
@@ -27,7 +27,7 @@ class TestS2NpmAudit(unittest.TestCase):
         fake = "C:/fake/npm.cmd"
         audit_json = json.dumps({"metadata": {"vulnerabilities": {"critical": 0, "high": 2, "moderate": 0, "low": 0}}})
         with TempProject("S2") as project, \
-                mock.patch.object(security_scan.shutil, "which", return_value=fake), \
+                mock.patch.object(security_scan, "which", return_value=fake), \
                 mock.patch.object(security_scan, "run_external", return_value=completed(audit_json, 1)) as run:
             result = security_scan.scan_dependencies(str(project.root))
         command = run.call_args.args[0]
@@ -38,7 +38,7 @@ class TestS2NpmAudit(unittest.TestCase):
         self.assertTrue(any(f["type"] == "npm audit" for f in result["findings"]))
 
     def test_missing_npm_is_reported_as_skipped(self):
-        with TempProject("S2") as project, mock.patch.object(security_scan.shutil, "which", return_value=None):
+        with TempProject("S2") as project, mock.patch.object(security_scan, "which", return_value=None):
             result = security_scan.scan_dependencies(str(project.root))
             code, out = run_main(security_scan, [str(project.root), "--output", "summary", "--scan-type", "deps"])
         self.assertEqual(result["skipped"], ["npm audit: npm not found on PATH"])
@@ -52,10 +52,12 @@ class TestS2NpmAudit(unittest.TestCase):
             "not-json": mock.Mock(return_value=completed("npm ERR! something broke", 1)),
             "error-json": mock.Mock(return_value=completed(json.dumps({"error": {"code": "ENOLOCK", "summary": "requires a lockfile"}}), 1)),
             "empty": mock.Mock(return_value=completed("", 1)),
+            "no-metadata": mock.Mock(return_value=completed(json.dumps({"auditReportVersion": 2}), 0)),  # TAA-12
+            "not-object": mock.Mock(return_value=completed("[]", 0)),
         }
         for label, fake_run in cases.items():
             with self.subTest(label), TempProject("S2") as project, \
-                    mock.patch.object(security_scan.shutil, "which", return_value="npm"), \
+                    mock.patch.object(security_scan, "which", return_value="npm"), \
                     mock.patch.object(security_scan, "run_external", fake_run):
                 result = security_scan.scan_dependencies(str(project.root))
                 report = security_scan.run_full_scan(str(project.root), "deps")

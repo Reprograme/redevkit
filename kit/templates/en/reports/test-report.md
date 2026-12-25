@@ -11,12 +11,13 @@ type: test-report
 Append-only. Add one "Run" section at the end of this file for each execution.
 Never edit or delete a past run. Scope spec: redevkit-test ran the tests of this feature
 only (spec (full suite) when the test command cannot select files). Scope global:
-redevkit-verify (step 1) ran the whole suite. redevkit-verify (step 1, with its rules) reuses
-a global run (never a FAIL with the environment or test-defect class, nor a PASS followed by
-a FAIL run), and a spec (full suite) run only when it is PASS and its Outside the spec list
-has no failure; the deploy never takes a test run as its reference (it takes the latest
-verify, redevkit-test/references/code-state.md; a FAIL run appended after the run that verify
-used blocks the deploy until a new verify).
+redevkit-verify (step 1) ran the whole suite. redevkit-verify (step 1, with its rules)
+reuses, only on the same code state, a global run that is PASS, and a spec (full suite) run
+only when it is PASS and its Outside the spec list has no failure. It never reuses a FAIL,
+whatever its class, nor a PASS followed by a FAIL run, nor a run whose content waiting for
+approval was approved since. The deploy never takes a test run as its reference (it takes the
+latest verify, redevkit-test/references/code-state.md; a FAIL run appended after the run that
+verify used blocks the deploy until a new verify).
 Keep these tokens in English: PASS, FAIL, SKIPPED, MISSING, clean, dirty, the scopes, and the
 failure classes product-defect, not-implemented, test-defect, environment, baseline.
 -->
@@ -34,7 +35,7 @@ failure classes product-defect, not-implemented, test-defect, environment, basel
 | Commit (HEAD) | `[SHA]` or `n/a (not a git repository)` |
 | Branch | `[BRANCH]` |
 | Working tree | clean / dirty |
-| Changed files | [none, or the `git status --porcelain` list] |
+| Changed files | [none, or the `git status --porcelain --untracked-files=normal` list] |
 | Tree fingerprint | `sha256:[HASH]` or `n/a (no Python interpreter)` |
 
 <!--
@@ -56,7 +57,7 @@ Tree fingerprint is equal.
   - `[TEST ID]` — [product-defect | not-implemented | test-defect | environment | baseline] — [assertion or error excerpt]
   - `[SCENARIO]` — test-defect (missing test: still MISSING after generation) — [why it was not generated]
 - **Failure class** (all that remain on a FAIL run; none on PASS): [product-defect | not-implemented | test-defect | environment | none]
-- **Baseline failures** (scope global, before the project's first fully green whole-suite run: a PASS with scope global and no baseline failure, or a PASS with scope spec (full suite) and no failure under Outside the spec, also when redevkit-verify reused it; never make the run FAIL): [test — file, or none]
+- **Baseline failures** (scope global, before the project's first fully green whole-suite run: a PASS with scope global, no baseline failure and no failure waiting for approval, or a PASS with scope spec (full suite) and no failure under Outside the spec, also when redevkit-verify reused it; once a global run of any feature executed the suite, only tests that the latest such run listed here; never make the run FAIL): [test — file, or none]
 - **Outside the spec** (tests generated on request for behavior outside the spec, and in scope spec (full suite) every other test of the suite; never make the run FAIL, the verify judges them): [test — file — result, or none]
 
 ```text
@@ -72,9 +73,11 @@ Tree fingerprint is equal.
 - **Tests generated in this run**: [list, or none]
 - **Tests corrected in this run** (test-defect, with the spec scenario or the error that proves it): [list, or none]
 - **Scenarios still without a test** (automatable: class test-defect, one more generation attempt, then a question for the user): [list, or none]
-- **Not verified** (cannot be automated here, or needs a tool that is not installed; never
-  counted as PASS): [scenario — SKIPPED (needs a person), or SKIPPED (tool missing: <tool>)
-  with the install command, or none]
+- **Not verified** (cannot be automated here, needs a tool that is not installed, or waits for
+  approval; never counted as PASS): [scenario — SKIPPED (needs a person), or SKIPPED (tool
+  missing: <tool>) with the install command, or SKIPPED (waiting for approval) with the command
+  that approves it, and any red test that checks only that content, with the pending text it
+  checks, or none]
 
 ### Assumptions
 
@@ -87,8 +90,10 @@ Tree fingerprint is equal.
 <!--
 PASS only when no test of this run's scope failed: every command exited 0, or its only
 failures are baseline failures (scope global) or tests listed under Outside the spec (scope
-spec (full suite)); and every automatable acceptance scenario maps to a passing test. Anything else is FAIL. Scenarios that cannot be automated
-here go to Not verified: they do not make the run FAIL and are never PASS.
+spec (full suite)), or tests that check only content waiting for approval; every suite of the
+scope ran; and every approved acceptance scenario that can be automated maps to a passing test.
+Anything else is FAIL. Scenarios that cannot be automated here, or that wait for approval, go to Not verified: they do
+not make the run FAIL and are never PASS.
 -->
 
 - **Next step**: [PASS: redevkit-verify (the only way to the deploy), or redevkit-plan for the next feature | FAIL, by class: environment → fix it and run again; test-defect → answer the question it names (a spec decision, or how to test a scenario still MISSING), then run again (redevkit-verify for scope global); not-implemented → redevkit-create; product-defect → redevkit-debug (test cycle N/5) | inside redevkit-verify: the verification continues (PASS) or stops as failed (FAIL)]

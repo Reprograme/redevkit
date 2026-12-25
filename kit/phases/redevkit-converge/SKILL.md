@@ -20,7 +20,8 @@ code only: no git history, no branch comparison.
 ## Prerequisites
 
 `spec.md`, `plan.md` and `tasks.md` are required, except that a lightweight spec from the
-enhance command (D55) has no `plan.md`: then compare against `spec.md`, `tasks.md` and
+enhance command (D55; `mode: light`, rule in `{{SKILL:redevkit-specify}}` › Light mode) has no
+`plan.md`: then compare against `spec.md`, `tasks.md` and
 `.redevkit/memory/tech.md`/`system.md`. If a required file is missing, stop and name the step
 of `{{CMD:redevkit-plan}}` that produces it; produce no partial output. Read
 `.redevkit/memory/constitution.md` as governing constraints; if it is still an unfilled
@@ -66,9 +67,11 @@ When nothing remains, `tasks.md` stays byte-for-byte unchanged (no empty header)
 
    A `[X]` task with an indented `MANUAL` or `SKIPPED` note (format in
    `{{SKILLDIR:redevkit-tasks}}/references/task-format.md` › Manual checks) has a part that is
-   a pending check, not a gap (a human check, or a check whose tool is not installed): do not
-   reopen the task and do not append a Convergence task for it; it stays under Not verified.
-   Revalidate only its agent-runnable part, as for any `[X]`.
+   a pending check, not a gap (a human check, a check whose tool is not installed, or an advisory
+   audit finding the code cannot resolve): do not reopen the task and do not append a Convergence
+   task for it; it stays under Not verified. Revalidate only its agent-runnable part, as for any
+   `[X]`; an audit that still reports that advisory finding is the expected state (same file ›
+   Advisory audit findings).
 
    A gap already covered by an open `[ ]` or blocked `[!]` task (in an existing Convergence
    phase or anywhere else in `tasks.md`) is not a new finding: list it in the report with
@@ -83,10 +86,23 @@ When nothing remains, `tasks.md` stays byte-for-byte unchanged (no empty header)
    ID, for example "carries 004-cart T010"; a blocked original is carried as `- [!]` with its
    `BLOCKED` note). A carried task that is still open or blocked covers the gap afterwards: it
    is never carried twice.
+
+   A change of the analyzed feature that waits for approval (its `spec.md` has a `pending` field;
+   `{{SKILL:redevkit-specify}}` › Approval) is not intent yet, and the receiving file's approval
+   does not cover it: carry none of its tasks and record no finding for it, or G2 would be skipped.
+   With `pending: enhance` that change is the Enhancement phases with no `[X]` task and their
+   sections of the spec; with `pending: plan`, what the later clarifications or the revision
+   changed. When you cannot tell whether a gap belongs to the change, it does. List all of it as
+   **waiting for approval**, with the command that approves it.
 4. **Assign severity.** CRITICAL: violates a constitution MUST, or a `missing`/`contradicts`
-   gap that blocks a P1 story. HIGH: `missing` or `partial` on a core requirement. MEDIUM:
-   `partial` on a secondary requirement, or `unrequested` with unclear justification. LOW:
-   polish, low-risk `unrequested`.
+   gap that blocks a P1 story. A violation the user accepted in the plan's Complexity Tracking
+   (`{{SKILLDIR:redevkit-plan}}/references/plan-stage.md` § Accepted violation) is not a
+   finding, for what its row covers. HIGH: `missing` or `partial` on a core requirement, or any
+   other `contradicts` on a requirement, a success criterion or an acceptance scenario. MEDIUM:
+   `missing` or `partial` on a secondary requirement, a gap against a plan decision that changes
+   behavior or architecture, or `unrequested` with unclear justification. LOW: polish, that is any
+   other gap, and low-risk `unrequested`. A missing, partial or contradicted FR, SC or acceptance
+   scenario is never LOW.
 5. **Show the findings** before writing anything:
 
    ```markdown
@@ -122,7 +138,7 @@ When nothing remains, `tasks.md` stays byte-for-byte unchanged (no empty header)
      persona with `{{SKILL:redevkit-route}}`. Put the trace and gap type in the description:
 
      ```markdown
-     - [ ] T042 [US1] Persist scores per FR-008 (missing) — src/services/score.ts — @backend-specialist — VERIFY: `npx vitest run tests/integration/score.test.ts` passes
+     - [ ] T042 [US1] Persist scores per FR-008 (missing) — src/services/score.ts — @backend-specialist — VERIFY: `npx --no-install vitest run tests/integration/score.test.ts` passes
      ```
 
      When a gap has no test yet and TDD is required, add the failing-test task before its
@@ -143,6 +159,8 @@ When nothing remains, `tasks.md` stays byte-for-byte unchanged (no empty header)
   list: the LOW findings that got no task, each with its evidence. The caller records it in
   its report.
 - Gaps skipped because an open `[ ]` or blocked `[!]` task already covers them, with the task IDs.
+- What waits for approval in the analyzed feature, the active one included (step 3), with no effect
+  on the outcome: the caller lists it under Not verified.
 - CRITICAL constitution findings: gate G3, the calling command stops for the user.
 - Next step: `tasks_appended` or `tasks_open` → the calling command hands off to the create
   command, which implements the open Convergence tasks; `converged` → continue the

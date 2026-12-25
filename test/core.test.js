@@ -10,6 +10,7 @@ import { relativeLinks } from "../src/core/validate.js";
 import { appendMigratedNotes, isPointer, migratableContent, removeAgentsBlock, upsertAgentsBlock, BEGIN, END } from "../src/core/context-files.js";
 import { asList, parseFrontmatter, stringifyFrontmatter } from "../src/core/frontmatter.js";
 import { atomicWrite, cleanupPendingTemps, contentHash, crossesLink, hashFileIfExists, isBinary, isSafeRelative, normalizeEol, pendingTempCount, removeInside, sha256, writeInside } from "../src/core/fsutil.js";
+import { setLang } from "../src/core/i18n.js";
 import { isPipelineCore } from "../src/core/install.js";
 import { applyPlan, createBackup, createPlan, listBackups, missingAfterPlan, nextManifestFiles, restoreBackup, RESTORED } from "../src/core/managed-tree.js";
 import { loadManifest, newManifest, writeManifest } from "../src/core/manifest.js";
@@ -52,16 +53,29 @@ test("safe relative paths reject traversal and absolute paths", () => {
   assert.equal(isSafeRelative(".claude/skills/a/SKILL.md"), true);
 });
 
-test("atomic write leaves no temp files and SIGINT cleanup removes in-flight temps (C2)", () => {
+test("atomic write leaves no temp files, and the cleanup of an interruption removes the in-flight one (C2)", () => {
   const dir = tmpProject();
+  const rename = fs.renameSync;
   try {
     const target = path.join(dir, "sub", "file.txt");
     atomicWrite(target, "hello");
     assert.equal(fs.readFileSync(target, "utf8"), "hello");
     assert.deepEqual(fs.readdirSync(path.dirname(target)), ["file.txt"]);
     assert.equal(pendingTempCount(), 0);
-    cleanupPendingTemps();
+
+    // The interruption comes between the write of the temp file and its rename over the target.
+    let inFlight = null;
+    fs.renameSync = (from) => {
+      inFlight = { before: [pendingTempCount(), fs.existsSync(from)] };
+      cleanupPendingTemps();
+      inFlight.after = [pendingTempCount(), fs.existsSync(from)];
+      throw Object.assign(new Error("interrupted"), { code: "EINTR" });
+    };
+    assert.throws(() => atomicWrite(target, "half"), /interrupted/);
+    assert.deepEqual(inFlight, { before: [1, true], after: [0, false] });
+    assert.equal(fs.readFileSync(target, "utf8"), "hello");
   } finally {
+    fs.renameSync = rename;
     rm(dir);
   }
 });
@@ -77,24 +91,26 @@ test("symlinks are never written or deleted through (C3, Y3, Y9)", (t) => {
       t.skip(`cannot create links here (${err.code})`);
       return;
     }
+    setLang("en");
     assert.equal(crossesLink(dir, path.join(dir, "link", "victim.txt")), true);
     assert.throws(() => writeInside(dir, "link/victim.txt", "x"), /symbolic link/);
     assert.throws(() => removeInside(dir, "link/victim.txt"), /symbolic link/);
     assert.equal(fs.readFileSync(path.join(outside, "victim.txt"), "utf8"), "keep");
   } finally {
+    setLang("pt-BR");
     rm(dir);
     rm(outside);
   }
 });
 
-test("manifest is written atomically and validated on load", () => {
+test("manifest is written with its files sorted, and validated on load", () => {
   const dir = tmpProject();
   try {
     const m = newManifest({ version: "1.0.0", targets: ["claude"], lang: "en", runId: "r" });
-    m.files = { "b.md": "a".repeat(64), "a.md": "b".repeat(64) };
-    writeManifest(dir, m);
+    m.files = { ".claude/agents/b.md": "a".repeat(64), ".claude/agents/a.md": "b".repeat(64) };
+    writeManifest(m, (rel, text) => write(dir, rel, text));
     const { manifest } = loadManifest(dir);
-    assert.deepEqual(Object.keys(manifest.files), ["a.md", "b.md"]);
+    assert.deepEqual(Object.keys(manifest.files), [".claude/agents/a.md", ".claude/agents/b.md"]);
     write(dir, ".redevkit/manifest.json", JSON.stringify({ ...m, files: { "../x": "a".repeat(64) } }));
     assert.match(loadManifest(dir).error, /unsafe/);
     write(dir, ".redevkit/manifest.json", "{not json");

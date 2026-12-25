@@ -40,8 +40,8 @@ What type of multiplayer?
 
 | Approach | Sync What | Best For |
 |----------|-----------|----------|
-| **State Sync** | Game state | Simple, few objects |
-| **Input Sync** | Player inputs | Action games |
+| **State Sync** | Game state | FPS and action games on an authoritative server, with prediction; bandwidth grows with the object count |
+| **Input Sync** | Player inputs | RTS with many units (lockstep), fighting games (rollback); needs a deterministic simulation |
 | **Hybrid** | Both | Most games |
 
 ### Lag Compensation
@@ -93,7 +93,8 @@ Server: Validate → did projectile actually hit?
 | Cheat | Prevention |
 |-------|------------|
 | Speed hack | Server validates movement |
-| Aimbot | Server validates sight line |
+| Aimbot | Server-side aim statistics and turn-rate limits |
+| Shots through walls | Server validates sight line |
 | Item dupe | Server owns inventory |
 | Wall hack | Don't send hidden data |
 

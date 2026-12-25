@@ -4,9 +4,19 @@
 Locale files are recognised in nested layouts (``locales/en/common.json``) and
 in flat layouts (``locales/en.json``, ``messages/pt-BR.json``): the language is
 taken from the file name when the name is a locale code, otherwise from the
-parent directory. A JSON that is not part of a locale layout (``data/id.json``,
+folder below ``locales/`` that is one, at any depth (``locales/en/auth/login.json``),
+otherwise from the code beside another name (``messages.en.json``, ``en.common.json``,
+``translation_pt_BR.json``). A file with no code at all is not compared when others have one.
+A JSON that is not part of a locale layout (``data/id.json``,
 ``locales/config.json`` next to ``locales/en.json``) is not a language (see
 ``find_locale_files``). Locale JSON is read as UTF-8 with or without a BOM.
+
+A regional variant needs only what differs from its language: ``en-GB.json`` falls back
+to ``en.json`` (i18next, vue-i18n), and a note says how many keys come from there.
+
+Plural forms follow each language: Japanese has no ``item_one``, Portuguese must
+have it (see ``plural_categories``). ``.po`` files are found but not validated:
+that part is SKIPPED, and so is the audit when there is no code file to check.
 
 Paths follow the shared exclusion policy (``audit_common.PathFilter``) plus
 test and spec folders.
@@ -24,8 +34,11 @@ sys.dont_write_bytecode = True  # importing the shared helper must not leave __p
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 from audit_common import PathFilter, add_exclusion_arguments, path_filter_from_args  # noqa: E402
+from accessibility_checker import _tag_spans, strip_comments  # noqa: E402  (JSX-aware)
 
 EXIT_PASS, EXIT_FAIL, EXIT_USAGE, EXIT_SKIPPED = 0, 1, 2, 3
+MAX_CODE_FILES = 500
+PO_NOT_VALIDATED = ".po files not validated"
 
 # i18n-specific directories, on top of the shared exclusion defaults.
 SKIP_DIRS = {"tests", "test", "__tests__", "spec", "specs"}
@@ -57,22 +70,121 @@ def is_locale_code(name: str) -> bool:
     return bool(match) and match.group("lang").lower() in LANGUAGE_CODES
 
 
-def locale_identity(path: Path, root: Path) -> Tuple[str, str]:
-    """Return (language, namespace) for a locale file.
+def language_folder(folders: Sequence[str]) -> Optional[int]:
+    """Index of the folder that names the language, or None.
+
+    It is the first locale code below the innermost locale folder that has one below it:
+    ``locales/en/auth`` -> ``en``, ``src/io/locales/en`` -> ``en``, ``i18n/en/messages`` -> ``en``. Without
+    a locale folder only the immediate folder can name the language.
+    """
+    for index in range(len(folders) - 1, -1, -1):
+        if folders[index].lower() in LOCALE_DIRS:
+            for below in range(index + 1, len(folders)):
+                if is_locale_code(folders[below]):
+                    return below
+    if folders and is_locale_code(folders[-1]):
+        return len(folders) - 1
+    return None
+
+
+def coded_name(stem: str) -> Tuple[Optional[str], str]:
+    """(locale code, the rest) of a file name that holds both, (None, ``stem``) without a code.
+
+    ``messages.en``, ``translation_pt_BR``, ``app-en`` and ``en.common``.
+    """
+    for separator in re.finditer(r"(?<=.)[._-]", stem):
+        if is_locale_code(stem[separator.end():]):
+            return stem[separator.end():], stem[:separator.start()]
+    head, _, rest = stem.partition(".")
+    return (head, rest) if rest and is_locale_code(head) else (None, stem)
+
+
+def locale_identity(path: Path, root: Path, read_name: bool = True) -> Tuple[str, str]:
+    """Return (language, namespace) for a locale file; ``read_name`` False ignores a code beside another name.
 
     * flat layout ``messages/en.json`` -> ("en", "messages")
-    * nested layout ``locales/en/common.json`` -> ("en", "locales/common")
+    * nested layout ``locales/en/common.json`` -> ("en", "locales/common"), at any depth:
+      ``locales/en/auth/login.json`` -> ("en", "locales/auth/login")
+    * code beside another name ``i18n/messages.en.json`` -> ("en", "i18n/messages")
+    * no code: the folder stands for the language ``i18n/english/app.json`` -> ("english", "app")
     """
     try:
         rel = path.relative_to(root)
     except ValueError:
         rel = path
-    parent = rel.parent
+    folders = list(rel.parts[:-1])
+    index = language_folder(folders)
     if is_locale_code(path.stem):
-        return path.stem, parent.as_posix() or "."
-    if is_locale_code(parent.name):
-        return parent.name, (parent.parent / path.stem).as_posix()
-    return parent.name or ".", path.stem
+        if index is not None and folders[index].lower() == path.stem.lower():
+            del folders[index]  # locales/en/en.json: the folder repeats the language, it is not a namespace
+        return path.stem, "/".join(folders) or "."
+    code, name = coded_name(path.stem) if read_name else (None, path.stem)
+    if index is not None:
+        if code is None or code.lower() != folders[index].lower():
+            name = path.stem  # locales/en/home.en.json repeats the language; locales/en/how-to.json does not
+        return folders[index], "/".join(folders[:index] + folders[index + 1:] + [name])
+    if code is not None:
+        return code, "/".join(folders + [name])
+    return rel.parent.name or ".", path.stem
+
+
+# Plural categories (Unicode CLDR 48, common/supplemental/plurals.xml and ordinals.xml; in Node:
+# ``new Intl.PluralRules(lang).resolvedOptions().pluralCategories``). A cardinal language that is not
+# listed has "one" and "other"; an ordinal one has only "other".
+CARDINAL_CATEGORIES = {
+    "other": "bm bo cmn dz id ig ii ja jv km ko lo ms my sg su th to vi wo yo yue zh",
+    "one many other": "ca es fr it pt",
+    "one few other": "bs hr ro sr",
+    "one two other": "he iu se",
+    "zero one other": "cv lv",
+    "one two few other": "gd sl",
+    "one few many other": "be cs lt pl ru sk uk",
+    "one two few many other": "br ga gv mt",
+    "zero one two few many other": "ar cy kw",
+}
+ORDINAL_CATEGORIES = {
+    "one other": "fil fr ga hu hy lo ms ne ro sv tl vi",
+    "few other": "be tk uk",
+    "many other": "it kk sc",
+    "one many other": "ka kw sq",
+    "one two few other": "ca en gd mr",
+    "one two many other": "mk",
+    "one few many other": "az",
+    "one two few many other": "as bn gu hi or",
+    "zero one two few many other": "cy",
+}
+# One plural form of a message: i18next ``item_one`` and ``place_ordinal_two``, nested ``item.one``.
+PLURAL_FORM = re.compile(r"^(?P<stem>.+?(?:(?P<ordinal>_ordinal)?_|\.))(?P<category>zero|one|two|few|many)$")
+
+
+def plural_categories(language: str, ordinal: bool = False) -> set[str]:
+    code = re.split(r"[-_]", language.lower())[0]
+    for categories, languages in (ORDINAL_CATEGORIES if ordinal else CARDINAL_CATEGORIES).items():
+        if code in languages.split():
+            return set(categories.split())
+    return {"other"} if ordinal else {"one", "other"}
+
+
+def is_other_language_plural(key: str, language: str, base_keys: set[str]) -> bool:
+    """True when ``key`` is a plural form that ``language`` does not have, so it is not missing there.
+
+    The base must hold the ``other`` form too: ``step_one`` and ``step_two`` alone are ordinary keys.
+    """
+    form = PLURAL_FORM.match(key)
+    return bool(form) and form.group("stem") + "other" in base_keys and (
+        form.group("category") not in plural_categories(language, bool(form.group("ordinal"))))
+
+
+def is_own_plural(key: str, language: str, base_keys: set[str]) -> bool:
+    """True when ``key`` is a plural form that ``language`` has and the base language may lack.
+
+    i18next accepts ``_zero`` in every language.
+    """
+    form = PLURAL_FORM.match(key)
+    return bool(form) and form.group("stem") + "other" in base_keys and (
+        form.group("category") in plural_categories(language, bool(form.group("ordinal"))) | {"zero"})
+
+
 CODE_TYPES = {".tsx": "jsx", ".jsx": "jsx", ".ts": "jsx", ".js": "jsx", ".vue": "vue", ".py": "python"}
 I18N_PATTERNS = (
     re.compile(r"\buseTranslation\s*\("),
@@ -84,17 +196,19 @@ I18N_PATTERNS = (
     re.compile(r"\bFormattedMessage\b"),
     re.compile(r"\bi18n\."),
 )
+# A letter of any alphabet ("Página", "Olá"). The text must also not start with a lowercase letter, which
+# ``re`` cannot say for every alphabet: check_hardcoded_strings tests it.
+_LETTER = r"[^\W\d_]"
+_UI_TEXT = _LETTER + r"(?:" + _LETTER + r"|[\s\d!?.,:;()&'-]){2,80}"
+_MARKUP_PATTERNS = (
+    re.compile(r">\s*(" + _LETTER + _UI_TEXT + r")\s*</"),
+    re.compile(r"(?:title|placeholder|label|alt|aria-label)=[\"'](" + _UI_TEXT + r")[\"']"),
+)
 HARDCODED_PATTERNS = {
-    "jsx": (
-        re.compile(r">\s*([A-Z][A-Za-z][A-Za-z\s!?.,'-]{2,80})\s*</"),
-        re.compile(r"(?:title|placeholder|label|alt|aria-label)=[\"']([A-Z][A-Za-z\s!?.,'-]{2,80})[\"']"),
-    ),
-    "vue": (
-        re.compile(r">\s*([A-Z][A-Za-z][A-Za-z\s!?.,'-]{2,80})\s*</"),
-        re.compile(r"(?:title|placeholder|label|alt|aria-label)=[\"']([A-Z][A-Za-z\s!?.,'-]{2,80})[\"']"),
-    ),
+    "jsx": _MARKUP_PATTERNS,
+    "vue": _MARKUP_PATTERNS,
     "python": (
-        re.compile(r"\bflash\s*\(\s*[\"']([A-Z][^\"']{4,100})[\"']"),
+        re.compile(r"\bflash\s*\(\s*[\"'](" + _LETTER + r"[^\"']{4,100})[\"']"),
     ),
 }
 
@@ -110,9 +224,10 @@ def find_locale_files(root: Path, path_filter: Optional[PathFilter] = None) -> L
 
     * A JSON named as a locale code (``en.json``) counts inside a locale folder (``locales/``, ``i18n/``...)
       or next to another locale-named JSON; a lone ``data/id.json`` or ``ast.json`` is data, not a language.
-    * Inside a locale folder, a JSON whose folder is a locale code (``locales/en/common.json``) counts.
-    * Any other JSON of a locale folder counts only when that folder has no locale layout; next to
-      ``en.json`` or ``en/``, a ``config.json`` is not a language.
+    * Inside a locale folder, a JSON below a locale code (``locales/en/common.json``,
+      ``locales/en/auth/login.json``) counts.
+    * Any other JSON of a locale folder counts only when there is no locale layout in that folder, above it
+      or below it; next to ``en.json`` or ``en/``, a ``config.json`` is not a language.
     """
     found = set()
     candidates: List[Tuple[Path, bool]] = []
@@ -123,18 +238,27 @@ def find_locale_files(root: Path, path_filter: Optional[PathFilter] = None) -> L
             parts = {part.lower() for part in path.relative_to(root).parts[:-1]}
             candidates.append((path, bool(parts & LOCALE_DIRS)))
     locale_named: Dict[Path, int] = {}  # folder -> how many locale-named JSON files it holds
-    nested: set = set()  # folders with a locale-named subfolder holding JSON (locales/en/...)
-    for path, _ in candidates:
-        if is_locale_code(path.stem):
-            locale_named[path.parent] = locale_named.get(path.parent, 0) + 1
-        if is_locale_code(path.parent.name):
-            nested.add(path.parent.parent)
+    layouts: set = set()  # folders that hold a locale layout: en.json, or en/ with JSON below it
+    others: List[Path] = []
     for path, in_locale_dir in candidates:
         if is_locale_code(path.stem):
-            if in_locale_dir or locale_named[path.parent] >= 2:
+            locale_named[path.parent] = locale_named.get(path.parent, 0) + 1
+        if in_locale_dir:
+            folders = path.relative_to(root).parts[:-1]
+            index = language_folder(folders)
+            if is_locale_code(path.stem):
+                layouts.add(path.parent)
+            elif index is not None:
+                layouts.add(root.joinpath(*folders[:index]))
                 found.add(path)
-        elif in_locale_dir and (is_locale_code(path.parent.name)
-                                or (path.parent not in locale_named and path.parent not in nested)):
+            else:
+                others.append(path)
+    for path, in_locale_dir in candidates:
+        if is_locale_code(path.stem) and (in_locale_dir or locale_named[path.parent] >= 2):
+            found.add(path)
+    for path in others:
+        folder = path.parent
+        if not any(folder == layout or layout in folder.parents or folder in layout.parents for layout in layouts):
             found.add(path)
     return sorted(found)
 
@@ -152,12 +276,25 @@ def flatten_keys(value: Any, prefix: str = "") -> set[str]:
     return keys
 
 
+def parent_locales(language: str, languages: Sequence[str]) -> List[str]:
+    """The broader locales of ``languages`` that ``language`` falls back to: ``zh-Hant-HK`` -> ``zh-Hant``, ``zh``."""
+    by_tag = {re.sub("_", "-", name).lower(): name for name in languages}
+    tags = re.split(r"[-_]", language.lower())
+    broader = ("-".join(tags[:length]) for length in range(len(tags) - 1, 0, -1))
+    return [by_tag[tag] for tag in broader if tag in by_tag]
+
+
 def check_locale_completeness(locale_files: list[Path], root: Path) -> dict[str, Any]:
     if not locale_files:
         return {"status": "not_applicable", "files": 0, "languages": [], "issues": [], "notes": ["No locale files found."]}
 
     locales: dict[str, dict[str, set[str]]] = {}
     issues: list[dict[str, str]] = []
+    # "app_it" is Italian next to "app_en"; alone, as "how-to", it is only a name. A dot ("app.it") leaves no doubt.
+    codes: Dict[Tuple[Path, str], set] = {}
+    for path in locale_files:
+        code, name = coded_name(path.stem)
+        codes.setdefault((path.parent, name), set()).add(code)
     for path in locale_files:
         if path.suffix == ".po":
             continue
@@ -166,28 +303,55 @@ def check_locale_completeness(locale_files: list[Path], root: Path) -> dict[str,
         except (OSError, ValueError) as exc:  # ValueError: invalid JSON or invalid UTF-8
             issues.append({"severity": "high", "file": path.relative_to(root).as_posix(), "issue": f"Invalid locale JSON: {exc}"})
             continue
-        language, namespace = locale_identity(path, root)
+        read_name = "." in path.stem or len(codes[(path.parent, coded_name(path.stem)[1])]) > 1
+        language, namespace = locale_identity(path, root, read_name)
         locales.setdefault(language, {})[namespace] = flatten_keys(content)
+
+    # A name without a code (the messages.json that Angular extracts, a config.json) is no language next to files
+    # that have one, and the folder locales/ itself never is; i18n/english/ and i18n/spanish/ are compared.
+    coded = {language for language in locales if is_locale_code(language)}
+    unnamed = [language for language in sorted(locales)
+               if language not in coded and (coded or language.lower() in LOCALE_DIRS)]
+    notes = [f"{language}/{namespace}" for language in unnamed for namespace in sorted(locales.pop(language))]
+    notes = [f"SKIPPED (no locale code in the name, not compared: {', '.join(notes[:8])}{', ...' if len(notes) > 8 else ''})"] if notes else []
 
     languages = sorted(locales)
     if len(languages) >= 2:
         english = [lang for lang in languages if lang.lower().split("-")[0].split("_")[0] == "en"]
-        base = english[0] if english else max(languages, key=lambda lang: sum(len(k) for k in locales[lang].values()))
+        # ``en`` itself, else the English variant (or, without English, the language) with the most keys
+        base = next((lang for lang in english if lang.lower() == "en"), None) or max(
+            english or languages, key=lambda lang: sum(len(keys) for keys in locales[lang].values()))
         namespaces = set().union(*(set(locales[lang]) for lang in languages))
+        parents = {lang: parent_locales(lang, languages) for lang in languages}
+        inherited: Dict[str, int] = {}
         for namespace in sorted(namespaces):
             base_keys = locales[base].get(namespace, set())
             for language in languages:
                 if language == base:
                     continue
                 keys = locales[language].get(namespace, set())
-                missing = sorted(base_keys - keys)
-                extra = sorted(keys - base_keys)
+                missing = sorted(key for key in base_keys - keys if not is_other_language_plural(key, language, base_keys))
+                fallback = set().union(*(locales[parent].get(namespace, set()) for parent in parents[language]))
+                inherited[language] = inherited.get(language, 0) + len(fallback.intersection(missing))
+                missing = [key for key in missing if key not in fallback]
+                extra = sorted(key for key in keys - base_keys if not is_own_plural(key, language, base_keys))
                 if missing:
-                    issues.append({"severity": "high", "file": f"{namespace} [{language}]", "issue": f"Missing {len(missing)} key(s) present in {base}: {', '.join(missing[:8])}"})
+                    # a variant of the base's own language (en-GB next to a base en-US) shows the base text: no blocker
+                    severity = "medium" if language in english and base in english else "high"
+                    issues.append({"severity": severity, "file": f"{namespace} [{language}]", "issue": f"Missing {len(missing)} key(s) present in {base}: {', '.join(missing[:8])}"})
                 if extra:
                     issues.append({"severity": "medium", "file": f"{namespace} [{language}]", "issue": f"Has {len(extra)} extra key(s) not in {base}"})
+        notes += [f"{language}: {count} key(s) fall back to {' or '.join(parents[language])} (they are missing in a library "
+                  "without this fallback, such as next-intl or react-intl)" for language, count in sorted(inherited.items()) if count]
 
-    return {"status": "checked", "files": len(locale_files), "languages": languages, "issues": issues, "notes": []}
+    po_files = sum(path.suffix == ".po" for path in locale_files)
+    return {
+        "status": "skipped" if po_files == len(locale_files) else "checked",
+        "files": len(locale_files),
+        "languages": languages,
+        "issues": issues,
+        "notes": ([f"SKIPPED ({PO_NOT_VALIDATED})"] if po_files else []) + notes,
+    }
 
 
 def iter_code_files(root: Path, path_filter: Optional[PathFilter] = None):
@@ -217,6 +381,19 @@ def project_uses_i18n(root: Path, code_files: list[Path], locale_files: list[Pat
     return False
 
 
+def without_messages(content: str) -> str:
+    """JSX without its comments and without the text of ``<Trans>``, which is the message (react-i18next, Lingui)."""
+    content = strip_comments(content)
+    out, index = [], 0
+    for start, _, end in _tag_spans(content, "Trans"):
+        close = content.find("</Trans", end)
+        if start < index or content.endswith("/>", start, end) or close == -1:
+            continue
+        out += (content[index:end], re.sub(r"[^\n]", " ", content[end:close]))
+        index = close
+    return "".join(out) + content[index:]
+
+
 def check_hardcoded_strings(root: Path, code_files: list[Path], enforce: bool) -> dict[str, Any]:
     if not enforce:
         return {"status": "not_applicable", "files_checked": 0, "files_using_i18n": 0, "issues": [], "notes": ["No i18n framework or locale files detected."]}
@@ -224,7 +401,7 @@ def check_hardcoded_strings(root: Path, code_files: list[Path], enforce: bool) -
     issues: list[dict[str, Any]] = []
     files_using_i18n = 0
     checked = 0
-    for path in code_files[:500]:
+    for path in code_files[:MAX_CODE_FILES]:
         try:
             content = path.read_text("utf-8", errors="ignore")
         except OSError:
@@ -232,13 +409,16 @@ def check_hardcoded_strings(root: Path, code_files: list[Path], enforce: bool) -
         checked += 1
         has_i18n = any(pattern.search(content) for pattern in I18N_PATTERNS)
         if has_i18n:
-            files_using_i18n += 1
-            continue
+            files_using_i18n += 1  # still read: fixed text hides in half-translated files
         file_type = CODE_TYPES[path.suffix.lower()]
+        if file_type == "jsx":
+            content = without_messages(content)
         for pattern in HARDCODED_PATTERNS[file_type]:
             for match in pattern.finditer(content):
                 value = match.group(1).strip()
-                if value.lower().startswith(("http", "error", "warning")):
+                if value[0].islower():
+                    continue
+                if value.lower().startswith("http") or value.lower() in ("error", "warning"):
                     continue
                 line = content.count("\n", 0, match.start()) + 1
                 issues.append({
@@ -254,7 +434,10 @@ def check_hardcoded_strings(root: Path, code_files: list[Path], enforce: bool) -
                 break
         if len(issues) >= 100:
             break
-    return {"status": "checked", "files_checked": checked, "files_using_i18n": files_using_i18n, "issues": issues, "notes": []}
+    notes = []
+    if len(code_files) > MAX_CODE_FILES:
+        notes.append(f"Found {len(code_files)} code files; only the first {MAX_CODE_FILES} were checked for hard-coded strings.")
+    return {"status": "checked", "files_checked": checked, "files_using_i18n": files_using_i18n, "issues": issues, "notes": notes}
 
 
 def audit(root: Path, strict: bool = False, path_filter: Optional[PathFilter] = None) -> dict[str, Any]:
@@ -288,8 +471,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if not root.is_dir():
         parser.error(f"Project directory does not exist: {root}")
     report = audit(root, args.strict, path_filter_from_args(root, args, extra_dirs=SKIP_DIRS))
+    reason = ""
     if not report["applicable"]:
         reason = "no i18n framework or locale files detected"
+    elif report["locale_check"]["status"] == "skipped" and not report["code_check"]["files_checked"]:
+        reason = PO_NOT_VALIDATED  # nothing else to check
+    if reason:
         if args.as_json:  # --json prints only JSON: the verdict is a value on its own line, which the orchestrators read
             report["status"] = "skipped"
             report["reason"] = reason
@@ -307,9 +494,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         code = report["code_check"]
         print(f"Locale files: {locale['files']} | Languages: {', '.join(locale['languages']) or 'unknown'}")
         print(f"Code files checked: {code['files_checked']} | Files using i18n: {code['files_using_i18n']}")
-        for item in (locale["issues"] + code["issues"])[:30]:
+        for note in locale["notes"] + code["notes"]:
+            print(note)
+        found = locale["issues"] + code["issues"]
+        for item in found[:200]:
             line = f":{item['line']}" if "line" in item else ""
             print(f"[{item['severity'].upper()}] {item['file']}{line} - {item['issue']}")
+        if len(found) > 200:
+            print(f"... and {len(found) - 200} more (--json lists all of them)")
         print("[PASS] No blocking i18n issues." if report["summary"]["passed"] else "[FAIL] Blocking i18n issues found.")
     return EXIT_PASS if report["summary"]["passed"] else EXIT_FAIL
 

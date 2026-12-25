@@ -56,7 +56,10 @@ Analyzes code for compliance with:
    - Effect Selection (purpose over decoration)
 
 8. COLOR SYSTEM (7 sections):
-   - PURPLE BAN (design rule - #8B5CF6, #A855F7, etc.)
+   - PURPLE BAN (default of the frontend-design skill; a color is purple by its hue, written as hex, rgb(),
+     hsl(), oklch(), oklab(), a CSS name, a Tailwind class or its color variable. The source does not tell a primary or accent
+     color from a minor one, so every strong purple fails; a purple hex color declared in the project's
+     DESIGN.md turns the finding into a warning)
    - 60-30-10 Rule (dominant, secondary, accent)
    - Color Scheme Patterns (monochromatic, analogous)
    - Dark Mode Compliance (no pure black/white)
@@ -74,7 +77,7 @@ Analyzes code for compliance with:
 
 10. MOTION GRAPHICS (7 sections):
    - Lottie Animations (reduced motion fallbacks)
-   - GSAP Memory Leaks (kill/revert on unmount)
+   - GSAP Memory Leaks (useGSAP, or kill/revert on unmount; component files only)
    - SVG Animation Performance (stroke-dashoffset sparingly)
    - 3D Transforms (perspective parent, mobile warning)
    - Particle Effects (mobile fallback)
@@ -85,8 +88,6 @@ Analyzes code for compliance with:
    - Alt text for images
    - Reduced motion checks
    - Form labels
-
-Total: 80+ checks across all design principles
 
 Usage:
     python ux_audit.py <project_path_or_file> [--json] [--exclude PATTERN] [--no-gitignore]
@@ -101,33 +102,234 @@ from __future__ import annotations
 import argparse
 import colorsys
 import json
+import math
 import os
 import re
 import sys
 from pathlib import Path
-from typing import Optional, Sequence
+from typing import Iterator, Optional, Sequence
 
 sys.dont_write_bytecode = True  # importing the shared helper must not leave __pycache__ behind
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 from audit_common import (  # noqa: E402
-    PathFilter, add_exclusion_arguments, path_filter_from_args, read_markup_source,
+    PathFilter, add_exclusion_arguments, path_filter_from_args, read_markup_source, read_text,
 )
 # JSX-aware tag reading (``onClick={() => go()}`` does not end the tag) and comment removal.
-from accessibility_checker import _opening_tag_attributes, strip_comments  # noqa: E402
+from accessibility_checker import (  # noqa: E402
+    MARKUP_SUFFIXES, MAX_LISTED, SERVER_ATTRIBUTES, SPREAD, _has_any, _opening_tag_attributes, _word, field_needs_label,
+    strip_comments, tag_attributes,
+)
 
 
 EXIT_PASS, EXIT_FAIL, EXIT_USAGE, EXIT_SKIPPED = 0, 1, 2, 3
 EXTENSIONS = {'.tsx', '.jsx', '.html', '.vue', '.svelte', '.css', '.php', '.phtml'}
-# Banned purple family: hex values, Tailwind color classes and CSS color keywords
-# used as values. Plain words ("violeta", "magenta" in copy) are not colors.
-PURPLE_PATTERN = re.compile(
-    r"#(?:8b5cf6|a855f7|9333ea|7c3aed|6d28d9|a78bfa|c4b5fd|ddd6fe|ede9fe)\b"
-    r"|\b(?:bg|text|from|via|to|border|ring|fill|stroke|outline|decoration|accent|caret|divide|shadow|placeholder)"
-    r"-(?:purple|violet|fuchsia)-\d{2,3}\b"
-    r"|:\s*(?:purple|violet|fuchsia|magenta|lavender)\b",
-    re.IGNORECASE,
-)
+COMPONENT_EXTENSIONS = {'.tsx', '.jsx', '.vue', '.svelte'}
+# Banned purple family, as Tailwind classes; the other notations are read by _purple_colors.
+_PURPLE_CLASS = re.compile(
+    r"\b(?:bg|text|from|via|to|border|ring|fill|stroke|outline|decoration|accent|caret|divide|shadow|placeholder)"
+    r"-(?:purple|violet|fuchsia)-\d{2,3}\b", re.IGNORECASE)
+# Tailwind 4 has a CSS variable for each color: ``var(--color-violet-600)``, ``bg-(--color-violet-600)``.
+_PURPLE_VARIABLE = re.compile(r"(?:\bvar\(\s*|-[(\[])--(color-(?:purple|violet|fuchsia)-(?:50|[1-9]00|950))(?![\w-])")
+_PALE_PURPLE = re.compile(r"#(?:ddd6fe|ede9fe)|[a-z]+-(?:purple|violet|fuchsia)-(?:50|100|200)|lavender", re.IGNORECASE)
+_HEX_COLOR = re.compile(r"#([0-9a-fA-F]{6})(?:[0-9a-fA-F]{2})?\b")
+# CSS color names count only as the value of a color: "Color: purple" in the text of a page is copy, and the
+# ``color: 'purple'`` of a data object is the color of a product. ``indigo`` is left out: in the palettes of the
+# component libraries it is a blue.
+_PURPLE_NAME = re.compile(
+    r"(?<![\w.-])(?:purple|violet|fuchsia|magenta|lavender|rebeccapurple|blueviolet|darkviolet|darkmagenta|darkorchid"
+    r"|mediumorchid|mediumpurple|orchid)(?![\w-])", re.IGNORECASE)
+_COLOR_DECLARATION = re.compile(  # CSS, in a style sheet or a style attribute; property names are in lower case
+    r"(?<![\w-])(?:--[\w-]+|[$@][\w-]+|(?:[a-z]+-)?(?:color|background|fill|stroke|border|outline|shadow)(?:-[a-z]+)*)"
+    r"\s*:\s*([^;{}<>\"'`]{1,300})(?=[;}\"'`])")
+_COLOR_STRING = re.compile(  # ``backgroundColor: "purple"``, ``<rect fill="purple">``, ``style={{ color: 'purple' }}``
+    r"(?:(?<![\w-])(?:(?:background|border|outline|accent|caret|shadow|fill|stroke|stop|primary|brand)Color|background|fill|stroke)\s*:"
+    r"|(?<![\w-])(?:fill|stroke|stop-color|stopColor|bgcolor)\s*=\s*\{?"
+    r"|\b(?:style|sx|css)\s*=\s*\{\{[^{}]{0,600}?(?<![\w-])color\s*:)\s*([\"'`][a-zA-Z]+[\"'`])")
+_HEX_VALUE = re.compile(
+    r"(?<![\w&/-])(?:(#[0-9a-f]{6})([0-9a-f]{2})?\b"
+    # three or four digits: only where a value ends, and only in the value of a color (see _is_color_value)
+    r"|(#[0-9a-f]{3,4})(?=\s*(?:!important\s*)?[;,)}\"'`\]]))", re.IGNORECASE)
+# What stands before the "#a0f" of a color; ``querySelector('#cafe')``, ``trigger: "#cafe"`` and ``:is(#dad, #mum)`` hold an id.
+_COLOR_WORD = (r"(?<![\w$-])[\"']?[\w$-]*(?:colou?r|palette|swatch|background|(?<![a-z])bg|fill|stroke|border|outline|shadow|gradient"
+               r"|primary|secondary|accent|brand|purple|violet)[\w$-]*[\"']?")
+_BEFORE_COLOR = re.compile(
+    r"(?:(?<![\w.#&-])(?:--[\w-]+|[$@][\w-]+|(?:[a-z]+-)?(?:color|background|fill|stroke|border|outline|shadow)(?:-[a-z]+)*"
+    r"|(?:-webkit-)?(?:filter|backdrop-filter|column-rule|text-decoration|text-emphasis|text-stroke|mask))"
+    r"\s*:[^;{}<>\"'`]*"  # a CSS declaration
+    r"|gradient\([^;{}<>\"'`]*"
+    r"|-\["  # bg-[#a0f]
+    # ``primary: "#a0f"``, ``fill='#a0f'``, ``color={on ? '#a0f' : '#fff'}``, ``border: '1px solid #a0f'``
+    r"|(?i:" + _COLOR_WORD + r"|(?<![\w$-])[\"']?(?:main|light|dark|default|hex|\d{2,3})[\"']?)\s*[:=]\s*\{?"
+    r"(?:[^:=,;(){}\[\]<>?]{0,100}\?[^:=,;(){}\[\]<>?]{0,100}:)?[^:=,;(){}\[\]<>]{0,100}[\"'`][^:=;{}\[\]<>\"'`]{0,100}"
+    # ``colors: ['#fff', '#a0f']``, ``new THREE.Color('#a0f')``, ``addColorStop(0, '#a0f')``
+    r"|(?i:" + _COLOR_WORD + r")(?:\s*:\s*\w+\[\])?\s*[:=]?\s*[\[(][^:=;(){}\[\]<>]*[\"'`]"
+    r"|Color\]\s*=\s*useState(?:<\w+>)?\(\s*[\"'`]"
+    r"|theme-color[\"']\s+content\s*=\s*[\"'])\Z")
+_URL = re.compile(r"\burl\(\s*[\"']?(?!data:)[^()\"'\s]{0,2000}[\"']?\s*\)", re.IGNORECASE)
+_COLOR_FUNCTION = re.compile(r"(?<![\w-])(rgb|hsl|oklch|oklab)a?\(([^()]{5,80})\)", re.IGNORECASE)
+_COLOR_NUMBER = re.compile(r"([-+]?(?:\d+\.?\d*|\.\d+))(%|deg|turn|rad)?")
+_ANCHOR = re.compile(r"\bhref\s*=\s*\{?\s*[\"'`]#[^\"'`\s]*")
+FAINT = 0.2  # alpha below which a color is a tint
+# A negation that governs the color which comes after it, in English, Portuguese or Spanish: "Don't use #...",
+# "| Avoid | #... |", "no purple (#...)". In "sem gradiente: #..." and in the Portuguese "no botão" (in the
+# button), it says nothing about the color.
+_FORBIDS = (r"\b(?:avoid|evit(?:e|ar)|ban(?:ned)?|forbidden|proibid[oa]s?|prohibid[oa]s?|(?:don[’']?t|do not|never)[\s:*]+use"
+            r"|(?:não|nunca|jamais)[\s:*]+(?:use|usar)|no (?:use|uses|usar))\b")
+_NEGATION = re.compile(
+    _FORBIDS + r"(?![^\n]*(?:;|\.\s))"
+    r"|\b(?:no|not|never|without|não|nunca|sem|sin)\s+(?:an?\s+|the\s+|o\s+|el\s+)?"
+    r"(?:(?:purple|violet|fuchsia|magenta|lavender|roxo|violeta|lil[áa]s|p[úu]rpura|morado)\b)?[\s(:\[`\"']*\Z",
+    re.IGNORECASE)
+_DESIGN_HEADING = re.compile(r"\s*(?:(#{1,6})\s+(.+)|\*\*([^*]+)\*\*:?\s*)\Z")
+_DONTS = re.compile(_FORBIDS + r"|\bdon[’']?t'?s?\b|\bdo not\b|\bnão (?:faça|fazer)\b|\bno hacer\b|\banti-?(?:patterns?|padr)", re.IGNORECASE)
+_DOS = re.compile(r"\bdo(?:[’']?s)?\s*(?:and|&|/|e|y|,)|\bfaça\s*(?:e|/|,)", re.IGNORECASE)
+
+
+def _design_lines(text: str) -> Iterator[str]:
+    """The lines of a DESIGN.md, without the sections that list what not to do ("Don'ts", "Evite")."""
+    skipped = 0  # level of the heading of the section being skipped
+    for line in text.splitlines():
+        heading = _DESIGN_HEADING.match(line)
+        if heading:
+            level = len(heading.group(1) or "") or 7  # a line in bold is a heading below the others
+            if not skipped or level <= skipped:
+                title = heading.group(2) or heading.group(3)
+                skipped = level if _DONTS.search(title) and not _DOS.search(title) else 0
+        if not skipped:
+            yield line
+
+
+def _is_purple(red: float, green: float, blue: float) -> bool:
+    """True for a color (0 to 1) of the purple family: violet, purple, fuchsia, magenta (not indigo, pink, a pale tint or a neutral)."""
+    hue, lightness, saturation = colorsys.rgb_to_hls(red, green, blue)
+    return (248 <= hue * 360 <= 310 and saturation > 0.2 and 0.12 < lightness < 0.86
+            and max(red, green, blue) - min(red, green, blue) >= 0.15)
+
+
+def _is_purple_hex(digits: str) -> bool:
+    """As _is_purple, for the 6 digits of a hex color."""
+    return _is_purple(*(int(digits[i:i + 2], 16) / 255 for i in (0, 2, 4)))
+
+
+def _oklab_to_rgb(lightness: float, a: float, b: float) -> tuple[float, ...]:
+    """sRGB (0 to 1, clipped) of an OKLab color (https://bottosson.github.io/posts/oklab/)."""
+    long = (lightness + 0.3963377774 * a + 0.2158037573 * b) ** 3
+    medium = (lightness - 0.1055613458 * a - 0.0638541728 * b) ** 3
+    short = (lightness - 0.0894841775 * a - 1.2914855480 * b) ** 3
+    linear = (4.0767416621 * long - 3.3077115913 * medium + 0.2309699292 * short,
+              -1.2684380046 * long + 2.6097574011 * medium - 0.3413193965 * short,
+              -0.0041960863 * long - 0.7034186147 * medium + 1.7076147010 * short)
+    return tuple(min(1.0, 12.92 * v if v <= 0.0031308 else 1.055 * v ** (1 / 2.4) - 0.055) for v in (max(0.0, v) for v in linear))
+
+
+def _color_function(name: str, arguments: str) -> Optional[tuple[tuple[float, ...], float]]:
+    """((red, green, blue), alpha) of a color function with literal numbers, else None (``var()``, ``from``, ``none``)."""
+    parts = [_COLOR_NUMBER.fullmatch(part) for part in re.split(r"[\s,_/]+", arguments.strip())]
+    if len(parts) not in (3, 4) or None in parts:
+        return None
+    numbers = [(float(part.group(1)), part.group(2)) for part in parts if part]
+
+    def scaled(index: int, percent: float, plain: float) -> float:
+        value, unit = numbers[index]
+        return value * (percent if unit == "%" else plain)
+
+    def degrees(index: int) -> float:
+        value, unit = numbers[index]
+        return (value * {"turn": 360, "rad": 180 / math.pi}.get(unit, 1)) % 360
+
+    alpha = scaled(3, 0.01, 1) if len(numbers) == 4 else 1.0
+    if name == "rgb":
+        color = tuple(min(1.0, max(0.0, scaled(i, 0.01, 1 / 255))) for i in range(3))
+    elif name == "hsl":
+        color = colorsys.hls_to_rgb(degrees(0) / 360, min(1.0, scaled(2, 0.01, 0.01)), min(1.0, scaled(1, 0.01, 0.01)))
+    elif name == "oklab":
+        color = _oklab_to_rgb(scaled(0, 0.01, 1), scaled(1, 0.004, 1), scaled(2, 0.004, 1))
+    else:
+        chroma, hue = scaled(1, 0.004, 1), math.radians(degrees(2))
+        color = _oklab_to_rgb(scaled(0, 0.01, 1), chroma * math.cos(hue), chroma * math.sin(hue))
+    return color, alpha
+
+
+def _purple_colors(content: str) -> tuple[list[str], list[str]]:
+    """(strong purples, pale tints), as written, in the order of the source."""
+    content = _URL.sub("url()", _ANCHOR.sub("", content))  # ``url(purple.png)`` and ``url(#a0f)`` name a file and an id
+    found = [(match.start(), match.group(), _PALE_PURPLE.fullmatch(match.group(match.lastindex or 0)) is not None)
+             for pattern in (_PURPLE_CLASS, _PURPLE_VARIABLE) for match in pattern.finditer(content)]
+    for match in _HEX_VALUE.finditer(content):
+        long, alpha, short = match.groups()
+        digits = long[1:] if long else "".join(digit * 2 for digit in short[1:4])
+        alpha = alpha or (short[4:] * 2 if short else "")
+        if short and not _is_purple_hex(digits):
+            continue
+        # No id starts with a digit: "#80f" is a color wherever it stands ("#808" may be the number of an issue).
+        if short and not (short[1].isdigit() and not short[1:].isdigit()) and not _BEFORE_COLOR.search(
+                content, max(0, match.start() - 300), match.start()):
+            continue
+        if _PALE_PURPLE.fullmatch("#" + digits):
+            found.append((match.start(), match.group(), True))
+        elif _is_purple_hex(digits):
+            found.append((match.start(), match.group(), bool(alpha) and int(alpha, 16) / 255 < FAINT))
+    for match in _COLOR_FUNCTION.finditer(content):
+        color = _color_function(match.group(1).lower(), match.group(2))
+        if color and _is_purple(*color[0]):
+            found.append((match.start(), match.group(), color[1] < FAINT))
+    for pattern in (_COLOR_DECLARATION, _COLOR_STRING):
+        for value in pattern.finditer(content):
+            found += [(value.start(1) + name.start(), name.group(), _PALE_PURPLE.fullmatch(name.group()) is not None)
+                      for name in _PURPLE_NAME.finditer(value.group(1))]
+    found.sort()
+    return [text for _, text, pale in found if not pale], [text for _, text, pale in found if pale]
+
+
+def design_allows_purple(folder: Path) -> bool:
+    """True when the project's DESIGN.md (in ``folder`` or a parent, up to the repository root) declares a purple color.
+
+    The signal is a hex value: the unfilled template names purple only in words, to say that it is off. A color
+    after a negation on its line ("Don't use #8b5cf6"), or in a section of don'ts, is not declared.
+    """
+    for parent in (folder, *folder.parents):
+        design = parent / "DESIGN.md"
+        if design.is_file():
+            try:
+                text = re.sub(r"<!--.*?-->", "", read_text(design), flags=re.DOTALL)
+            except OSError:
+                return False
+            return any(_is_purple_hex(color.group(1)) and not _NEGATION.search(line[:color.start()])
+                       for line in _design_lines(text) for color in _HEX_COLOR.finditer(line))
+        if (parent / ".git").exists() or (parent / ".redevkit").exists():
+            return False
+    return False
+
+
+def _line_pattern(*parts: str) -> "re.Pattern[str]":
+    """The parts in this order on one line, as ``a.*b``, in linear time on a file that is one long line.
+
+    ``a.*b`` rescans the rest of the line from every ``a``; here the text between ``a`` and ``b`` holds no
+    other ``a``, so each stretch is read once. The answer of ``search`` is the same.
+    """
+    pattern = parts[-1]
+    for part in reversed(parts[:-1]):
+        pattern = f'(?:{part})(?:(?!{part}).)*?(?:{pattern})'
+    return re.compile(pattern)
+
+
+_LIGHT_ON_LIGHT = _line_pattern(r'(?:bg-(?:gray|slate|zinc)-50|bg-white)\b', r'text-(?:gray|slate|zinc)-[12]00\b')
+_DARK_ON_DARK = _line_pattern(r'(?:bg-(?:gray|slate|zinc)-9[05]0|bg-black)\b', r'text-(?:gray|slate|zinc)-[89]00\b')
+_ENTRY_EASE_IN = (_line_pattern(r'ease-in\s', 'entry'), _line_pattern('fade-in', 'ease-in'))
+_EXIT_EASE_OUT = (_line_pattern(r'ease-out\s', 'exit'), _line_pattern('fade-out', 'ease-out'))
+_FADE_TO_TRANSPARENT = _line_pattern('gradient', 'transparent')
+_ANIMATED_CIRCLE = _line_pattern('<circle', 'animate')
+_LINK_TO = _line_pattern('Link', 'to')
+_PAGE_TRANSITION = (_line_pattern('transition', 'page'), _line_pattern('fade', 'route'))
+_LOTTIE_FALLBACK = (_line_pattern('prefers-reduced-motion', 'lottie'), _line_pattern('lottie', 'isPaused|stop'))
+_CANVAS_PARTICLES = (_line_pattern('canvas', 'loop'), _line_pattern('requestAnimationFrame', 'draw'))
+_SCROLL_PROGRESS = _line_pattern('scroll', 'progress')
+_GSAP_EFFECT_CLEANUP = _line_pattern('useEffect', 'return', 'gsap')
+
+
+def _any(patterns: Sequence["re.Pattern[str]"], content: str) -> bool:
+    return any(pattern.search(content) for pattern in patterns)
 
 
 def _float(value: str) -> Optional[float]:
@@ -139,12 +341,15 @@ def _float(value: str) -> Optional[float]:
 
 # Fitts' Law. WCAG 2.5.8 (AA, WCAG 2.2) asks for 24x24 CSS px; 44px is the AAA target of 2.5.5. Only a
 # height of 10-23px counts (1-9px is a rule or divider, 24px passes), only on a control (a button, link or
-# form field: an icon or a divider may be small) and only the real ``height`` / ``min-height`` property
-# (``line-height: 20px`` and ``max-height`` are not the size of a target).
+# form field: an icon or a divider may be small) and only the real ``height`` / ``min-height`` property or its
+# logical form, ``block-size`` / ``min-block-size`` (``line-height: 20px`` and ``max-height`` are not the size of
+# a target).
 SMALL_TARGET_PX = 24
-_SMALL_HEIGHT = re.compile(r'(?<![\w-])(?:min-)?height\s*:\s*(?:1\d|2[0-3])px', re.IGNORECASE)
+_SMALL_HEIGHT = re.compile(r'(?<![\w-])(?:min-)?(?:height|block-size)\s*:\s*(?:1\d|2[0-3])px', re.IGNORECASE)
 _SMALL_TAILWIND_HEIGHT = re.compile(r'(?<![\w-])h-[1-5](?![\w.\[/-])')  # h-1 .. h-5 = 4px .. 20px; h-6 = 24px
-_CSS_RULE = re.compile(r'([^{}]+)\{([^{}]*)\}')
+# The lookbehind starts a match only after a brace (or at the start): text without braces is read once, not
+# once per character.
+_CSS_RULE = re.compile(r'(?<![^{}])([^{}]+)\{([^{}]*)\}')
 _CONTROL_SELECTOR = re.compile(
     r'button|btn|\b(?:input|select|textarea|checkbox|radio|switch|toggle|chip|tab|link)\b'
     r'|(?<![\w-])a(?![\w-])|\[role=["\']?(?:button|link|tab|menuitem)',
@@ -165,26 +370,112 @@ def has_small_touch_targets(content: str) -> bool:
 
 
 # Form fields that need a label: not hidden, and not a button-like input (its name is its value or alt).
-_UNLABELLED_INPUT_TYPES = re.compile(r'\btype\s*=\s*\{?\s*["\']?(?:hidden|submit|reset|button|image)\b')
-_SPREAD = r'\{\s*\.\.\.\s*[A-Za-z_$]'  # ``{...props}``; a PHP block masked as ``{...}`` is not a spread
-_LABEL_HINT = re.compile(r'<label\b|placeholder\s*=|aria-label(?:ledby)?\s*=|htmlFor\s*=|\btitle\s*=|' + _SPREAD, re.IGNORECASE)
-# A native <img> without an alt attribute; ``{...props}`` may carry one, so it counts as unknown.
-_ALT_ATTRIBUTE = re.compile(r'\balt\s*=|' + _SPREAD)
+_UNLABELLED_INPUT_TYPES = frozenset({'hidden', 'submit', 'reset', 'button', 'image'})
+# The ``title`` or the ``placeholder`` of another element labels nothing; field_needs_label reads those of the field.
+_LABEL_HINT = re.compile(r'<label\b|(?<![\w-])htmlFor\s*=', re.IGNORECASE)
+_WHOLE_PAGE = re.compile(r'<html\b', re.IGNORECASE)
 
 
 def needs_form_labels(source: str) -> bool:
-    """True when the source has a form field that needs a label and no label of any kind."""
-    fields = [attributes for attributes in _opening_tag_attributes(source, 'input|select|textarea')
-              if not _UNLABELLED_INPUT_TYPES.search(attributes)]
-    return bool(fields) and not _LABEL_HINT.search(source)
+    """True when the source has a form field without a name of its own and no <label> at all.
+
+    A field is judged as in ``accessibility_checker.py`` (``field_needs_label``). In a component or a partial
+    view, the <label> of a field with an ``id`` may be in another file.
+    """
+    fields = []
+    for text in _opening_tag_attributes(source, 'input|select|textarea'):
+        attributes = tag_attributes(text)
+        if _word(attributes, 'type') in _UNLABELLED_INPUT_TYPES:
+            continue
+        if SPREAD in attributes:
+            return False  # ``{...props}`` on a field may carry its label: cannot tell
+        if field_needs_label(attributes, text, source):
+            fields.append(attributes)
+    if not fields or _LABEL_HINT.search(source):
+        return False
+    return _WHOLE_PAGE.search(source) is not None or not all(_has_any(attributes, 'id') for attributes in fields)
 
 
 def has_img_without_alt(source: str) -> bool:
-    return any(not _ALT_ATTRIBUTE.search(attributes) for attributes in _opening_tag_attributes(source, 'img'))
+    """True when a native <img> has no alt attribute; ``{...props}`` or a PHP block may carry one: cannot tell."""
+    return any(not {'alt', SPREAD, SERVER_ATTRIBUTES} & tag_attributes(text).keys() for text in _opening_tag_attributes(source, 'img'))
+
+
+# The first font of a font-family declaration, quoted or not: the value ends at ``;``, at the ``}`` of a block
+# without a final semicolon, or at the quote or tag that ends a style attribute.
+_FIRST_FONT = re.compile(r'font-family:\s*(?:"([^"\n]*)"|\'([^\'\n]*)\'|([^;},"\'<>\n]*))', re.IGNORECASE)
+# A Google Fonts URL has one ``family=`` for each family (css2) or one for all of them (css: ``Inter|Lora``).
+_GOOGLE_FONT_URL = re.compile(r'fonts\.googleapis\.com[^"\'\s)<>]{0,2000}', re.IGNORECASE)
+_GOOGLE_FONT = re.compile(r'(?:[?&]|&amp;)family=([^"\'&)<>\n]+)', re.IGNORECASE)
+# CSS-wide keywords, generic families and the fonts of the operating system add no family to the design;
+# neither does a value that is only known elsewhere (``var(--font-sans)``, ``ui-*``, an interpolation).
+_NOT_A_FONT_CHOICE = frozenset({
+    'inherit', 'initial', 'unset', 'revert', 'revert-layer', 'sans-serif', 'serif', 'monospace', 'cursive', 'fantasy',
+    'math', 'emoji', 'fangsong', 'system-ui', '-apple-system', 'blinkmacsystemfont', 'arial', 'georgia',
+    'times new roman', 'courier new', 'verdana', 'helvetica', 'tahoma',
+})
+
+
+# Material Icons and Symbols, Font Awesome, bootstrap-icons: they draw icons, not text.
+_ICON_FONT = re.compile(r'material symbols|font ?awesome|(?:.*[\s_-])?icons?\b')
 
 
 # JavaScript scroll code: a scroll listener or handler. A CSS selector (``.scroll-progress``) or copy is not.
 _JS_SCROLL_HANDLER = re.compile(r'addEventListener\(\s*["\']scroll["\']|\bon[Ss]croll\s*[=:({]')
+
+
+# A write to a layout property from JavaScript: ``el.style.left = x``, ``el.style.setProperty("top", x)``.
+_LAYOUT_WRITE = re.compile(
+    r'\bstyle\s*(?:\.\s*(?:width|height|top|left)|\[\s*["\'](?:width|height|top|left)["\']\s*\])\s*[-+*/]?=(?!=)'
+    r'|\bsetProperty\(\s*["\'](?:width|height|top|left)["\']')
+# ``onScroll={...}`` and a function ``onScroll``; ``addEventListener('scroll', ...)``; ``window.onscroll = ...`` and
+# the HTML attribute ``onscroll="..."``.
+_ON_SCROLL = re.compile(
+    r'\bonScroll\b(?:=>|[^\n;{}<>]){0,200}\{|(?P<listener>\baddEventListener\()\s*["\']scroll["\']\s*,|(?P<assigned>\bonscroll\s*=(?!=)\s*)')
+_ASSIGNED_BLOCK = re.compile(r'(?:=>|[^\n;{}<>]){0,200}\{')
+_ARROW_BODY = re.compile(r'[^\n;{}]{0,200}=>\s*\{')
+
+
+_STRING_OR_BRACKET = re.compile(r'"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\'|[{}()]')
+
+
+def _block_end(text: str, start: int, pair: str = '{}') -> int:
+    """Index after the bracket that closes the one opened just before ``start`` (the end of the text when none does)."""
+    depth = 1
+    for match in _STRING_OR_BRACKET.finditer(text, start):
+        depth += {pair[0]: 1, pair[1]: -1}.get(match.group(), 0)
+        if depth == 0:
+            return match.end()
+    return len(text)
+
+
+def scroll_handlers(source: str) -> list[str]:
+    """The code of every scroll handler written in place, in the forms of ``_ON_SCROLL``; a named handler is not followed."""
+    handlers, position = [], 0
+    while True:
+        match = _ON_SCROLL.search(source, position)
+        if match is None:
+            return handlers
+        if match.group('listener'):
+            position = _block_end(source, match.end(), '()')
+            handlers.append(source[match.start():position])
+            continue
+        if match.group('assigned'):
+            block = _ASSIGNED_BLOCK.match(source, match.end())
+            quote = source[match.end():match.end() + 1]
+            if quote and quote in '"\'':
+                position = source.find(quote, match.end() + 1) + 1 or len(source)
+            elif block:
+                position = _block_end(source, block.end())
+            else:  # ``() => bar.style.width = x;``, or a name
+                position = next((found.start() for found in re.compile(r'[;\n]').finditer(source, match.end())), len(source))
+            handlers.append(source[match.start():position])
+            continue
+        position = _block_end(source, match.end())
+        body = _ARROW_BODY.match(source, position)  # ``const onScroll = ({ target }) => { ... }``: that was the parameter
+        if body and '=>' not in source[match.end():position] and not re.match(r'onScroll\s*=\s*\{', match.group()):
+            position = _block_end(source, body.end())
+        handlers.append(source[match.start():position])
 
 
 def _is_blue_hex(digits: str) -> bool:
@@ -197,6 +488,31 @@ def _is_blue_hex(digits: str) -> bool:
 # CSS scroll-driven animations run off the main thread: there is nothing to throttle with
 # requestAnimationFrame. Only JavaScript scroll code needs that.
 _CSS_SCROLL_TIMELINE = re.compile(r'(?:animation-timeline|(?:view|scroll)-timeline(?:-name|-axis|-inset)?)\s*:[^;}]*', re.IGNORECASE)
+# The blur needs a background that lets something through; what ``var()`` holds is only known elsewhere.
+_TRANSLUCENT_BACKGROUND = re.compile(
+    r'background(?:-color)?\s*:[^;{}]{0,1000}?(?:rgba\(|hsla\(|var\(|\btransparent\b'
+    r'|(?:rgb|hsl|hwb|lab|lch|oklab|oklch|color)\((?:[^()/]|\([^()]*\)){0,200}/'
+    r'|#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{4})(?![0-9a-fA-F]))'
+    r'|bg-opacity|bg-[a-z0-9-]+/(?:\d|\[)')
+_BACKDROP_BLUR = re.compile(r'backdrop-filter\s*:\s*(?!none|initial|unset|inherit|revert)[^\s;}]', re.IGNORECASE)
+# A background of the rule itself; a gradient or an image may let something through.
+_PLAIN_BACKGROUND = re.compile(
+    r'(?<![\w-])background(?:-color)?\s*:\s*(?!none|initial|unset|inherit|revert|url\(|[\w-]*gradient\()[^\s;}]', re.IGNORECASE)
+
+
+def blurs_an_opaque_background(source: str) -> bool:
+    """True when a rule with a ``backdrop-filter`` sets an opaque background, or when nothing in the file is translucent.
+
+    The background of the rule decides; one without any (a utility class, another rule of the same element) may
+    have it anywhere in the file.
+    """
+    bodies = [body for _, body in _CSS_RULE.findall(source) if _BACKDROP_BLUR.search(body)]
+    return (any(_PLAIN_BACKGROUND.search(body) and not _TRANSLUCENT_BACKGROUND.search(body) for body in bodies)
+            or not _TRANSLUCENT_BACKGROUND.search(source))
+
+
+# ``color-scheme``, ``prefers-color-scheme``, ``print-color-adjust`` and ``(color-gamut: p3)`` declare no color.
+_COLOR_VARIABLE = re.compile(r'--color-|color-(?!scheme|adjust|mix|gamut|index|interpolation|rendering)|primary-|secondary-')
 # Modern color functions are as good as hsl() for a palette (perceptual spaces, derived tokens).
 _PALETTE_COLOR_FUNCTION = re.compile(r'(?<![\w-])(?:hsla?|oklch|oklab|lab|lch|hwb|color-mix|color)\(', re.IGNORECASE)
 # View Transitions (CSS ``@view-transition``, ``document.startViewTransition``, the ``viewTransition`` prop
@@ -218,9 +534,9 @@ class UXAuditor:
     def __init__(self, root: Optional[str] = None):
         self.issues = []
         self.warnings = []
-        self.passed_count = 0
         self.files_checked = 0
         self.root = root  # findings name the path relative to it (many files are called page.tsx)
+        self.purple_allowed = False  # DESIGN.md declares a purple color (see design_allows_purple)
 
     def audit_file(self, filepath: str) -> None:
         try:
@@ -232,10 +548,15 @@ class UXAuditor:
 
         self.files_checked += 1
         filename = Path(os.path.relpath(filepath, self.root)).as_posix() if self.root else os.path.basename(filepath)
-        source = strip_comments(content)  # for the tag checks: a tag inside a comment is not markup
+        # for the tag and color checks: a tag or a color inside a comment is not one of the page
+        source = strip_comments(content, markup=os.path.splitext(filepath)[1].lower() in MARKUP_SUFFIXES)
 
         # Pre-calculate common flags
-        has_long_text = bool(re.search(r'<p|<div.*class=.*text|article|<span.*text', content, re.IGNORECASE))
+        divs = _opening_tag_attributes(content, 'div')
+        has_long_text = (
+            bool(re.search(r'<p|article', content, re.IGNORECASE))
+            or any('text' in attributes.partition('class=')[2] for attributes in divs)
+            or any('text' in attributes for attributes in _opening_tag_attributes(content, 'span')))
         has_form = bool(re.search(r'<form|<input|password|credit|card|payment', content, re.IGNORECASE))
         complex_elements = len(re.findall(r'<input|<select|<textarea|<option', content, re.IGNORECASE))
 
@@ -255,7 +576,7 @@ class UXAuditor:
             self.warnings.append(f"[Miller's Law] {filename}: Complex form ({form_fields} fields)")
 
         # Von Restorff
-        if 'button' in content.lower() and not re.search(r'primary|bg-primary|Button.*primary|variant=["\']primary', content, re.IGNORECASE):
+        if 'button' in content.lower() and not re.search('primary', content, re.IGNORECASE):
             self.warnings.append(f"[Von Restorff] {filename}: No primary CTA")
 
         # Serial Position Effect - Important items at beginning/end
@@ -263,7 +584,7 @@ class UXAuditor:
             # Check if last nav item is important (contact, login, etc.)
             # The text of each <NavLink>, <Link> or <a href> (an item without plain text is left out).
             nav_content = [text.strip() for _, text in re.findall(
-                r'<(NavLink|Link|a)\b[^>]*>([^<{]*\w[^<{]*)</\1\s*>', content, re.IGNORECASE)]
+                r'<(NavLink|Link|a)\b[^<>]*>([^<{]*)</\1\s*>', content, re.IGNORECASE) if re.search(r'\w', text)]
             if nav_content and len(nav_content) > 2:
                 last_item = nav_content[-1].lower() if nav_content else ''
                 if not any(x in last_item for x in ['contact', 'login', 'sign', 'get started', 'cta', 'button']):
@@ -305,11 +626,8 @@ class UXAuditor:
 
         # Social proof elements
         social_proof = re.findall(r'review|testimonial|rating|star|trust|trusted by|customer|logo', content, re.IGNORECASE)
-        if len(social_proof) > 0:
-            self.passed_count += 1
-        else:
-            if has_long_text:
-                self.warnings.append(f"[Trust] {filename}: No social proof detected. Consider adding testimonials, ratings, or 'Trusted by' logos.")
+        if not social_proof and has_long_text:
+            self.warnings.append(f"[Trust] {filename}: No social proof detected. Consider adding testimonials, ratings, or 'Trusted by' logos.")
 
         # Authority indicators
         has_footer = bool(re.search(r'footer|<footer', content, re.IGNORECASE))
@@ -341,7 +659,7 @@ class UXAuditor:
         # Smart defaults
         if has_form:
             has_defaults = bool(re.search(r'checked|selected|default|value=["\'].*["\']', content))
-            radio_inputs = len(re.findall(r'type=["\']radio', content, re.IGNORECASE))
+            radio_inputs = len(re.findall(r'(?<![\w-])type=["\']radio', content, re.IGNORECASE))
             if radio_inputs > 0 and not has_defaults:
                 self.warnings.append(f"[Persuasion] {filename}: Radio buttons without default selection. Pre-select recommended option.")
 
@@ -354,7 +672,7 @@ class UXAuditor:
         # Social proof live indicators
         has_social = bool(re.search(r'join|subscriber|member|user', content, re.IGNORECASE))
         if has_social:
-            has_count = bool(re.findall(r'\d+[+kmb]|\d+,\d+', content))
+            has_count = bool(re.search(r'\d[+kmb]|\d,\d', content))
             if not has_count:
                 self.warnings.append(f"[Persuasion] {filename}: Social proof without specific numbers. Use 'Join 10,000+' format.")
 
@@ -367,22 +685,16 @@ class UXAuditor:
         # --- 2. TYPOGRAPHY SYSTEM (Complete Coverage) ---
 
         # 2.1 Font Pairing - Too many font families
-        font_families = set()
-        # Check for @font-face, Google Fonts, font-family declarations
-        font_faces = re.findall(r'@font-face\s*\{[^}]*family:\s*["\']?([^;"\'\s}]+)', content, re.IGNORECASE)
-        google_fonts = re.findall(r'fonts\.googleapis\.com[^"\']*family=([^"&]+)', content, re.IGNORECASE)
-        font_family_css = re.findall(r'font-family:\s*([^;]+)', content, re.IGNORECASE)
-
-        for font in font_faces: font_families.add(font.strip().lower())
-        for font in google_fonts:
-            for f in font.replace('+', ' ').split('|'):
-                font_families.add(f.split(':')[0].strip().lower())
-        for family in font_family_css:
-            # Extract first font from stack
-            first_font = family.split(',')[0].strip().strip('"\'')
-
-            if first_font.lower() not in {'sans-serif', 'serif', 'monospace', 'cursive', 'fantasy', 'system-ui', 'inherit', 'arial', 'georgia', 'times new roman', 'courier new', 'verdana', 'helvetica', 'tahoma'}:
-                font_families.add(first_font.lower())
+        # Google Fonts URLs and the first font of every font-family declaration (@font-face included)
+        font_families = {
+            family.split(':')[0].strip().lower()
+            for url in _GOOGLE_FONT_URL.findall(content) for value in _GOOGLE_FONT.findall(url)
+            for family in value.replace('+', ' ').replace('%7C', '|').split('|')}
+        for names in _FIRST_FONT.findall(content):
+            first_font = re.sub(r'\s*!\s*important$', '', ''.join(names).strip().lower())
+            if first_font not in _NOT_A_FONT_CHOICE and not first_font.startswith(('ui-', 'var(', '$', '{', '#{', '@')):
+                font_families.add(first_font)
+        font_families = {family for family in font_families if family and not _ICON_FONT.match(family)}
 
         if len(font_families) > 3:
             self.issues.append(f"[Typography] {filename}: {len(font_families)} font families detected. Limit to 2-3 for cohesion.")
@@ -393,8 +705,8 @@ class UXAuditor:
 
         # 2.3 Line Height - Proper leading ratios
         # Check for text without proper line-height
-        text_elements = len(re.findall(r'<p|<span|<div.*text|<h[1-6]', content, re.IGNORECASE))
-        if text_elements > 0 and not re.search(r'leading-|line-height:', content):
+        has_text_elements = bool(re.search(r'<p|<span|<h[1-6]', content, re.IGNORECASE)) or any('text' in attributes for attributes in divs)
+        if has_text_elements and not re.search(r'leading-|line-height:', content):
             self.warnings.append(f"[Typography] {filename}: Text elements found without line-height. Body: 1.4-1.6, Headings: 1.1-1.3")
 
         # Check for heading-specific line height issues
@@ -487,7 +799,7 @@ class UXAuditor:
 
         # 2.9 Readability - Content chunking
         # Check for very long paragraphs (>5 lines estimated)
-        paragraphs = re.findall(r'<p[^>]*>([^<]+)</p>', content, re.IGNORECASE)
+        paragraphs = re.findall(r'<p[^<>]*>([^<]+)</p>', content, re.IGNORECASE)
         for p in paragraphs:
             word_count = len(p.split())
             if word_count > 100:  # ~5-6 lines
@@ -499,11 +811,11 @@ class UXAuditor:
             if subheadings == 0:
                 self.warnings.append(f"[Typography] {filename}: Long content without subheadings. Add h2/h3 to break up text.")
 
-        # --- 3. VISUAL EFFECTS (visual-effects.md) ---
+        # --- 3. VISUAL EFFECTS ---
 
         # Glassmorphism Check
         if 'backdrop-filter' in content or 'blur(' in content:
-            if not re.search(r'background:\s*rgba|bg-opacity|bg-[a-z0-9]+\/\d+', content):
+            if blurs_an_opaque_background(source):
                 self.warnings.append(f"[Visual] {filename}: Blur used without semi-transparent background (Glassmorphism fail)")
 
         # GPU Acceleration / Performance
@@ -517,7 +829,7 @@ class UXAuditor:
                 self.warnings.append(f"[Accessibility] {filename}: Animations found without prefers-reduced-motion check")
 
         # Natural Shadows
-        shadows = re.findall(r'box-shadow:\s*([^;]+)', content)
+        shadows = re.findall(r'box-shadow:\s*([^;}]+)', content)
         for shadow in shadows:
             # Check if natural (Y > X) or multiple layers
             if ',' not in shadow and not re.search(r'\d+px\s+[1-9]\d*px', shadow): # Simple heuristic for Y-offset
@@ -525,8 +837,7 @@ class UXAuditor:
 
         # --- 3.1 NEOMORPHISM CHECK ---
         # Check for neomorphism patterns (dual shadows with opposite directions)
-        neo_shadows = re.findall(r'box-shadow:\s*([^;]+)', content)
-        for shadow in neo_shadows:
+        for shadow in shadows:
             # Neomorphism has two shadows: positive offset + negative offset
             if ',' in shadow and '-' in shadow:
                 # Check for inset pattern (pressed state)
@@ -538,7 +849,7 @@ class UXAuditor:
         shadow_count = len(shadows)
         if shadow_count > 0:
             # Check for shadow opacity levels (should indicate hierarchy)
-            opacities = re.findall(r'rgba?\([^)]+,\s*([\d.]+)\)', content)
+            opacities = re.findall(r'rgba?\([^()]+,\s*([\d.]+)\)', content)
             shadow_opacities = [v for v in (_float(o) for o in opacities) if v is not None and v < 0.5]
             if shadow_count >= 3 and len(shadow_opacities) > 0:
                 # Check if there's variety in shadow opacities for different elevations
@@ -554,10 +865,6 @@ class UXAuditor:
             gradient_count = len(re.findall(r'gradient', content, re.IGNORECASE))
             if gradient_count > 5:
                 self.warnings.append(f"[Visual] {filename}: Many gradients detected ({gradient_count}). Ensure this serves purpose, not decoration.")
-        else:
-            # Check if hero section exists without gradient
-            if has_hero and not re.search(r'background:|bg-', content):
-                self.warnings.append(f"[Visual] {filename}: Hero section without visual interest. Consider gradient for depth.")
 
         # --- 3.4 BORDER EFFECTS ---
         # Check for gradient borders or animated borders
@@ -577,7 +884,7 @@ class UXAuditor:
                 self.warnings.append(f"[Visual] {filename}: Text glow effect detected. Ensure readability is maintained.")
 
         # Check for box-shadow glow (multiple layers with 0 offset)
-        glow_shadows = re.findall(r'box-shadow:\s*[^;]*0\s+0\s+', content)
+        glow_shadows = [shadow for shadow in shadows if re.search(r'0\s+0\s', shadow)]
         if len(glow_shadows) > 2:
             self.warnings.append(f"[Visual] {filename}: Multiple glow effects detected. Use sparingly for emphasis only.")
 
@@ -585,16 +892,15 @@ class UXAuditor:
         # Check for image overlays (for readability)
         has_images = bool(re.search(r'<img|background-image:|bg-\[url', content))
         if has_images and has_long_text:
-            has_overlay = bool(re.search(r'overlay|rgba\(0|gradient.*transparent|::after|::before', content))
+            has_overlay = bool(re.search(r'overlay|rgba\(0|::after|::before', content) or _FADE_TO_TRANSPARENT.search(content))
             if not has_overlay:
                 self.warnings.append(f"[Visual] {filename}: Text over image without overlay. Add gradient overlay for readability.")
 
         # --- 3.7 PERFORMANCE: will-change ---
         # Check for will-change usage
         if re.search(r'will-change:', content):
-            will_change_props = re.findall(r'will-change:\s*([^;]+)', content)
-            for prop in will_change_props:
-                prop = prop.strip().lower()
+            will_change_props = re.findall(r'will-change:\s*([^;}]+)', content)
+            for prop in (name.strip().lower() for value in will_change_props for name in value.split(',')):
                 if prop in ['width', 'height', 'top', 'left', 'right', 'bottom', 'margin', 'padding']:
                     self.issues.append(f"[Performance] {filename}: will-change on '{prop}' (layout property). Use only for transform/opacity.")
 
@@ -618,13 +924,20 @@ class UXAuditor:
         if has_long_text and effect_count == 0:
             self.warnings.append(f"[Visual] {filename}: Flat design with no depth. Consider shadows or subtle gradients for hierarchy.")
 
-        # --- 4. COLOR SYSTEM (color-system.md) ---
+        # --- 4. COLOR SYSTEM ---
 
-        # 4.1 PURPLE BAN - Critical check from color-system.md
-        purple = PURPLE_PATTERN.search(content)
-        if purple:
-            found = purple.group(0).lstrip(': \t')
-            self.issues.append(f"[Color] {filename}: PURPLE DETECTED ('{found}'). Banned by the design rules. Use Teal/Cyan/Emerald instead.")
+        # 4.1 PURPLE BAN - the default of the frontend-design skill: no purple as primary or accent color, unless
+        # DESIGN.md (where the brand is recorded) asks for it. The role of a color cannot be read in the source, so any
+        # strong purple counts. A pale tint is neither: it never blocks.
+        strong, pale = _purple_colors(source)
+        if strong and not self.purple_allowed:
+            self.issues.append(
+                f"[Color] {filename}: PURPLE DETECTED ('{strong[0]}'). Off by default as a primary or accent color: use another"
+                " accent or, when the brand is purple or the use is intended (a chart series), record its hex color in DESIGN.md.")
+        elif strong:
+            self.warnings.append(f"[Color] {filename}: Purple ('{strong[0]}'), which DESIGN.md allows. Keep to its tokens.")
+        elif pale:
+            self.warnings.append(f"[Color] {filename}: Pale purple tint ('{pale[0]}'). Keep purple out of the primary and accent colors unless DESIGN.md asks for it.")
 
         # 4.2 60-30-10 Rule check
         # Count color usage to estimate ratio
@@ -659,9 +972,7 @@ class UXAuditor:
 
         # 4.5 WCAG Contrast Pattern Check
         # Look for potential low-contrast combinations
-        light_bg_light_text = bool(re.search(r'(?:bg-(?:gray|slate|zinc)-50|bg-white)\b.*text-(?:gray|slate|zinc)-[12]00\b', content))
-        dark_bg_dark_text = bool(re.search(r'(?:bg-(?:gray|slate|zinc)-9[05]0|bg-black)\b.*text-(?:gray|slate|zinc)-[89]00\b', content))
-        if light_bg_light_text or dark_bg_dark_text:
+        if _LIGHT_ON_LIGHT.search(content) or _DARK_ON_DARK.search(content):
             self.warnings.append(f"[Color] {filename}: Possible low-contrast combination detected. Verify WCAG AA (4.5:1 for text).")
 
         # 4.6 Color Psychology Context Check
@@ -675,11 +986,10 @@ class UXAuditor:
 
         # 4.7 HSL/OKLCH-Based Palette Detection
         # Check if the palette uses a color function that adjusts by hue/lightness (hsl, oklch, lab, color-mix...)
-        has_color_vars = bool(re.search(r'--color-|color-|primary-|secondary-', content))
-        if has_color_vars and not _PALETTE_COLOR_FUNCTION.search(content):
+        if _COLOR_VARIABLE.search(content) and not _PALETTE_COLOR_FUNCTION.search(content):
             self.warnings.append(f"[Color] {filename}: Color variables without hsl()/oklch()/color-mix(). Consider HSL or OKLCH for easier palette adjustment (Hue, Saturation/Chroma, Lightness).")
 
-        # --- 5. ANIMATION GUIDE (animation-guide.md) ---
+        # --- 5. ANIMATION GUIDE ---
 
         # 5.1 Duration Appropriateness
         # Check for excessively long or short animations
@@ -695,9 +1005,9 @@ class UXAuditor:
 
         # 5.2 Easing Function Correctness
         # Check for incorrect easing patterns
-        if re.search(r'ease-in\s+.*entry|fade-in.*ease-in', content):
+        if _any(_ENTRY_EASE_IN, content):
             self.warnings.append(f"[Animation] {filename}: Entry animation with ease-in. Entry should use ease-out for snappy feel.")
-        if re.search(r'ease-out\s+.*exit|fade-out.*ease-out', content):
+        if _any(_EXIT_EASE_OUT, content):
             self.warnings.append(f"[Animation] {filename}: Exit animation with ease-out. Exit should use ease-in for natural feel.")
 
         # 5.3 Micro-interaction Feedback Patterns
@@ -710,44 +1020,42 @@ class UXAuditor:
         # 5.4 Loading State Indicators
         # Check for loading patterns
         has_async = bool(re.search(r'async|await|fetch|axios|loading|isLoading', content))
-        has_loading_indicator = bool(re.search(r'skeleton|spinner|progress|loading|<circle.*animate', content))
+        has_loading_indicator = bool(re.search(r'skeleton|spinner|progress|loading', content) or _ANIMATED_CIRCLE.search(content))
         if has_async and not has_loading_indicator:
             self.warnings.append(f"[Animation] {filename}: Async operations without loading indicator. Add skeleton or spinner for perceived performance.")
 
         # 5.5 Page Transition Patterns
         # Check for page/view transitions
-        has_routing = bool(re.search(r'router|navigate|Link.*to|useHistory', content))
+        has_routing = bool(re.search(r'router|navigate|useHistory', content) or _LINK_TO.search(content))
         has_page_transition = bool(
-            re.search(r'AnimatePresence|motion\.|transition.*page|fade.*route', content) or _VIEW_TRANSITION.search(content)
+            re.search(r'AnimatePresence|motion\.', content) or _any(_PAGE_TRANSITION, content) or _VIEW_TRANSITION.search(content)
         )
         if has_routing and not has_page_transition:
             self.warnings.append(f"[Animation] {filename}: Routing detected without page transitions. Consider fade/slide or View Transitions for context continuity.")
 
         # 5.6 Scroll Animation Performance
-        # Check for scroll-driven animations
-        has_scroll_anim = bool(re.search(r'onScroll|scroll.*trigger|IntersectionObserver', content))
-        if has_scroll_anim:
-            # Check if using expensive properties in scroll handlers
-            if re.search(r'onScroll.*[^\w](width|height|top|left)', content):
-                self.issues.append(f"[Animation] {filename}: Scroll handler animating layout properties. Use transform/opacity for 60fps.")
+        # Only what the handler does counts: a class such as ``left-0`` next to it, or a state object with a
+        # ``top`` key, writes no layout property.
+        if any(_LAYOUT_WRITE.search(handler) for handler in scroll_handlers(source)):
+            self.issues.append(f"[Animation] {filename}: Scroll handler animating layout properties. Use transform/opacity for 60fps.")
 
-        # --- 6. MOTION GRAPHICS (motion-graphics.md) ---
+        # --- 6. MOTION GRAPHICS ---
 
         # 6.1 Lottie Animation Checks
         has_lottie = bool(re.search(r'lottie|Lottie|@lottie-react', content))
         if has_lottie:
             # Check for reduced motion fallback
-            has_lottie_fallback = bool(re.search(r'prefers-reduced-motion.*lottie|lottie.*isPaused|lottie.*stop', content))
-            if not has_lottie_fallback:
+            if not _any(_LOTTIE_FALLBACK, content):
                 self.warnings.append(f"[Motion] {filename}: Lottie animation without reduced-motion fallback. Add pause/stop for accessibility.")
 
         # 6.2 GSAP Memory Leak Risks
-        has_gsap = bool(re.search(r'gsap|ScrollTrigger|from\(.*gsap', content))
-        if has_gsap:
-            # Check for cleanup patterns
-            has_gsap_cleanup = bool(re.search(r'kill\(|revert\(|useEffect.*return.*gsap', content))
+        has_gsap = bool(re.search(r'\b(?:gsap|ScrollTrigger)\b', source))  # not useScrollTrigger, a hook of Material UI
+        # Only a component unmounts: a page that loads GSAP from a <script> has nothing to clean up.
+        if has_gsap and os.path.splitext(filepath)[1].lower() in COMPONENT_EXTENSIONS:
+            # The useGSAP() hook of @gsap/react reverts what it created when the component unmounts.
+            has_gsap_cleanup = bool(re.search(r'\buseGSAP\b|\bkill\w*\(|\brevert\(', source) or _GSAP_EFFECT_CLEANUP.search(source))
             if not has_gsap_cleanup:
-                self.issues.append(f"[Motion] {filename}: GSAP animation without cleanup (kill/revert). Memory leak risk on unmount.")
+                self.issues.append(f"[Motion] {filename}: GSAP animation without cleanup (useGSAP, kill or revert). Memory leak risk on unmount.")
 
         # 6.3 SVG Animation Performance
         svg_animations = re.findall(r'<animate|<animateTransform|stroke-dasharray|stroke-dashoffset', content)
@@ -767,7 +1075,7 @@ class UXAuditor:
 
         # 6.5 Particle Effect Warnings
         # Check for canvas/WebGL particle systems
-        has_particles = bool(re.search(r'particle|canvas.*loop|requestAnimationFrame.*draw|Three\.js', content))
+        has_particles = bool(re.search(r'particle|Three\.js', content)) or _any(_CANVAS_PARTICLES, content)
         if has_particles:
             self.warnings.append(f"[Motion] {filename}: Particle effects detected. Ensure fallback or reduced-quality option for mobile devices.")
 
@@ -775,8 +1083,8 @@ class UXAuditor:
         # CSS timelines (animation-timeline: view()/scroll(), view-timeline, scroll-timeline) are not JS scroll code.
         # ``scroll.*progress`` counts only next to a JavaScript scroll handler: a ``.scroll-progress`` selector or copy is not code.
         js_scroll_source = _CSS_SCROLL_TIMELINE.sub('', content)
-        has_scroll_driven = bool(re.search(r'IntersectionObserver.*animate', js_scroll_source)) or bool(
-            _JS_SCROLL_HANDLER.search(js_scroll_source) and re.search(r'scroll.*progress', js_scroll_source))
+        # An IntersectionObserver is no scroll handler: it does not run on every frame.
+        has_scroll_driven = bool(_JS_SCROLL_HANDLER.search(js_scroll_source) and _SCROLL_PROGRESS.search(js_scroll_source))
         if has_scroll_driven:
             # Check for throttling/debouncing
             has_throttle = bool(re.search(r'throttle|debounce|requestAnimationFrame', content))
@@ -812,9 +1120,15 @@ class UXAuditor:
             "files_checked": self.files_checked,
             "issues": self.issues,
             "warnings": self.warnings,
-            "passed_checks": self.passed_count,
             "compliant": len(self.issues) == 0
         }
+
+def _print_list(findings: Sequence[str], limit: int) -> None:
+    for finding in findings[:limit]:
+        print(f"  - {finding}")
+    if len(findings) > limit:
+        print(f"  ... and {len(findings) - limit} more (--json lists all of them)")
+
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     utf8_stdio()
@@ -831,9 +1145,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     if os.path.isfile(path):
         auditor = UXAuditor()
+        auditor.purple_allowed = design_allows_purple(Path(path).resolve().parent)
         auditor.audit_file(path)
     else:
         auditor = UXAuditor(root=str(Path(path).resolve()))
+        auditor.purple_allowed = design_allows_purple(Path(path).resolve())
         auditor.audit_directory(path, path_filter_from_args(path, args, extra_dirs=SKIP_DIRS))
 
     report = auditor.get_report()
@@ -853,11 +1169,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print("-" * 50)
         if report['issues']:
             print(f"[!] ISSUES ({len(report['issues'])}):")
-            for i in report['issues'][:10]: print(f"  - {i}")
+            _print_list(report['issues'], MAX_LISTED)
         if report['warnings']:
             print(f"[*] WARNINGS ({len(report['warnings'])}):")
-            for w in report['warnings'][:15]: print(f"  - {w}")
-        print(f"[+] PASSED CHECKS: {report['passed_checks']}")
+            _print_list(report['warnings'], 15)
         status = "PASS" if report['compliant'] else "FAIL"
         print(f"STATUS: {status}")
 

@@ -19,7 +19,7 @@ manifest.]
 
 - Install: `[command]`
 - Build: `[command]`
-- Test: `[command]` (the whole suite, without filters or skip lists; write `{paths}` where test files go when the command takes them)
+- Test: `[command]` (the whole suite, without filters or skip lists; write `{paths}`, as a word of its own, where test files go when the command takes them)
 - Browser tests: `[command, or none]` (a driver in Dependencies, run with the installed Chrome or Edge, never a downloaded browser)
 - Dev server: `[command]`
 - Preview port: [port]

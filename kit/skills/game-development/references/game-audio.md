@@ -76,7 +76,7 @@ Game State → Music Response
 | **Stinger** | Immediate event | Dramatic |
 | **Stem mixing** | Dynamic intensity | Seamless |
 | **Beat-synced** | Rhythmic gameplay | Musical |
-| **Queue point** | Next natural break | Clean |
+| **Cue point** | Next natural break | Clean |
 
 ---
 
@@ -134,8 +134,11 @@ Game State → Music Response
 |----------|-------------------|--------|
 | PC | OGG Vorbis, WAV | Quality, no licensing |
 | Console | Platform-specific | Certification |
-| Mobile | MP3, AAC | Size, compatibility |
-| Web | WebM/Opus, MP3 fallback | Browser support |
+| Mobile | OGG Vorbis (decoded by the engine) or WAV for loops; MP3, AAC for one-shots | Size, compatibility |
+| Web | WebM/Opus, MP3 fallback (WAV for loops) | Browser support |
+
+MP3 and AAC encoders pad the start and end of the file, which can leave a gap in a loop: export music
+and ambient loops in another format (as a web fallback, WAV instead of MP3).
 
 ### Memory Budget
 

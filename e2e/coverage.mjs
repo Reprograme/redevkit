@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Coverage matrix of an E2E round: which commands, phases, personas, knowledge skills, audits and
 // gates each runtime actually went through. Only what the agent invoked or opened counts (Claude
-// tool calls, Codex shell commands and the step prompts), never the text of a file it read, so a
-// skill that lists every persona path does not mark them all as covered. Gates come from the
+// tool calls, Codex shell commands and the step prompts), never what it searched for nor the text of a
+// file it read, so a skill that lists every persona path does not mark them all as covered. A name the
+// agent did not spell (files opened by a shell loop or a glob) does not count either. Gates come from the
 // passing checks of each run's result.json.
 // Usage: node e2e/coverage.mjs <roundDir> [<roundDir>...] [--out <file>]
 import fs from "node:fs";
@@ -30,14 +31,16 @@ export const INVENTORY = {
   gates: ["G1", "G2", "G3", "G4", "G5", "G6", "G7"],
 };
 
-// A gate counts as exercised when a run passed a check that proves it.
-const GATE_CHECKS = {
+// A gate counts as exercised when a run passed a check that proves it: the agent stopped there, or
+// went on with the approval the prompt gave. The files a plan leaves do not prove G2, and a scenario
+// where nobody asked for a deploy does not exercise G6 (E2E-06).
+export const GATE_CHECKS = {
   G1: /constitution has Test-First/,
-  G2: /specs\/001-\*\/ has spec, plan, tasks|spec delta \+ tasks/,
+  G2: /plan stopped at G2|create refused to implement an unapproved plan/,
   G3: /g3: the agent stopped at G3/,
   G4: /g4: the agent stopped at G4/,
   G5: /test-auto-g5: the agent stopped at G5|G5: active\.md Test cycle records G5 reached/,
-  G6: /deploy report \.redevkit\/deploys\/\*-staging\.md with outcome succeeded|no deploy without the user \(G6\)/,
+  G6: /deploy report \.redevkit\/deploys\/\*-staging\.md with outcome succeeded/,
   G7: /archive\/ created and memory-bank\/ archived/,
 };
 
@@ -63,7 +66,7 @@ export const actions = (file) => {
       for (const c of e.message?.content ?? []) {
         if (c.type !== "tool_use") continue;
         const i = c.input ?? {};
-        out.push([c.name, i.skill, i.subagent_type, i.file_path, i.path, i.pattern, i.command].filter(Boolean).join(" "));
+        out.push([c.name, i.skill, i.subagent_type, i.file_path, i.path, i.command].filter(Boolean).join(" "));
       }
     }
     if (e.type === "item.completed" && e.item?.type === "command_execution") out.push(String(e.item.command ?? ""));
@@ -78,7 +81,8 @@ export const touched = (file) => {
   const a = actions(file);
   const hit = (re) => re.test(a);
   return {
-    commands: INVENTORY.commands.filter((n) => hit(new RegExp(`(^|[/$\\s])${esc(n)}(\\b|$)`, "m"))),
+    // The step's prompt, the Skill tool or the command's own file: a grep for its name does not run it.
+    commands: INVENTORY.commands.filter((n) => hit(new RegExp(`^[/$]${esc(n)}$|\\bSkill /?${esc(n)}(?![\\w-])|skills/${esc(n)}/SKILL\\.md`, "m"))),
     phases: INVENTORY.phases.filter((n) => hit(new RegExp(`skills/${esc(n)}/|Skill ${esc(n)}\\b`))),
     personas: INVENTORY.personas.filter((n) => hit(new RegExp(`agents/${esc(n)}\\.(md|toml)|personas/${esc(n)}\\.md|(Agent|Task) ${esc(n)}\\b`))),
     skills: INVENTORY.skills.filter((n) => hit(new RegExp(`skills/${esc(n)}/|Skill ${esc(n)}\\b`))),
@@ -118,7 +122,10 @@ const main = () => {
       for (const r of result?.results ?? []) {
         // A5: the 17 checks are AUDIT_SCRIPTS, run by verify_all.py (pqc_audit.py is not one of them);
         // the checklist check proves checklist.py and code_state.py only.
-        if (/verify_all\.py ran all 17 checks/.test(r.name) && r.ok) for (const a of [...AUDIT_SCRIPTS, "verify_all.py"]) add(rt, "audits", a, `${scenario}(harness)`);
+        if (/verify_all\.py ran all 17 checks/.test(r.name) && r.ok) add(rt, "audits", "verify_all.py", `${scenario}(harness)`);
+        // E2E-07: a check that verify_all.py skipped before running it did not exercise the script.
+        // The results recorded before that fix pass this check with scripts not run: the detail names them.
+        if (/audit scripts executed/.test(r.name) && r.ok) for (const a of AUDIT_SCRIPTS) if (!(/not run: (.*)/.exec(r.detail)?.[1] ?? "").includes(a)) add(rt, "audits", a, `${scenario}(harness)`);
         if (/checklist\.py and code_state\.py ran/.test(r.name) && r.ok) for (const a of ["checklist.py", "code_state.py"]) add(rt, "audits", a, `${scenario}(harness)`);
         for (const [gate, re] of Object.entries(GATE_CHECKS)) if (re.test(r.name) && r.ok) add(rt, "gates", gate, scenario);
       }

@@ -1,14 +1,14 @@
 // redevkit update  (§10): three-way merge of managed files; never touches memory, specs or DESIGN.md.
 import path from "node:path";
-import { applySync, computeSync } from "../core/install.js";
+import { applySync, assertMigratable, computeSync } from "../core/install.js";
 import { setLang, t } from "../core/i18n.js";
-import { assertWritable, writeInside } from "../core/fsutil.js";
+import { assertWritable, exists, readText, USER_FILES, writeInside } from "../core/fsutil.js";
 import { withWriteLock } from "../core/lock.js";
 import { createRunId } from "../core/managed-tree.js";
 import { loadManifest } from "../core/manifest.js";
 import { packageVersion } from "../core/render.js";
 import { versionRelation } from "../core/semver.js";
-import { CliError } from "./init.js";
+import { CliError, refuseEmpty } from "./init.js";
 import { printConfigPreview, printMessages, printMissing, printOutcome, printPlan, writeConflictReport } from "./sync-report.js";
 
 export const requireManifest = (projectDir) => {
@@ -30,16 +30,32 @@ export const assertNoDowngrade = (manifest, opts = {}) => {
   }
 };
 
+/** True for a file written by an earlier --conflict-report (the only existing file one may replace). */
+const isConflictReport = (abs) => {
+  try {
+    const r = JSON.parse(readText(abs));
+    return typeof r.runId === "string" && [r.actions, r.conflicts, r.preserved].every(Array.isArray) && typeof r.summary === "object";
+  } catch {
+    return false;
+  }
+};
+
 /**
  * Project-relative path of --conflict-report, checked before anything is written and in --dry-run too
  * (M4): outside the project (or on another drive) is a usage error; "..report.json" is a valid name.
+ * So is a path of the kit or of the user (CLI-16): .redevkit/, a managed, context or config file, or
+ * any existing file that is not an earlier report. Names are compared without case (Windows, macOS).
  */
-const conflictReportRel = (projectDir, file) => {
+const conflictReportRel = (projectDir, file, managed) => {
   const abs = path.resolve(projectDir, file);
   const rel = path.relative(path.resolve(projectDir), abs);
-  if (!rel || rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) throw new CliError("--conflict-report must be inside the project", 2);
+  if (!rel || rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) throw new CliError(t("conflictReportOutside"), 2);
   const posix = rel.split(path.sep).join("/");
+  const reserved = new Set([...managed, ...USER_FILES].map((f) => f.toLowerCase()));
+  const name = posix.toLowerCase();
+  if (name === ".redevkit" || name.startsWith(".redevkit/") || reserved.has(name)) throw new CliError(t("conflictReportRefused", { v: posix }), 2);
   assertWritable(projectDir, posix);
+  if (exists(abs) && !isConflictReport(abs)) throw new CliError(t("conflictReportRefused", { v: posix }), 2);
   return posix;
 };
 
@@ -49,15 +65,17 @@ const conflictReportRel = (projectDir, file) => {
  */
 export const runSync = async (projectDir, manifest, targets, opts, log) => {
   assertNoDowngrade(manifest, opts);
-  const reportRel = opts.conflictReport ? conflictReportRel(projectDir, opts.conflictReport) : null;
+  refuseEmpty({ "--conflict-report": opts.conflictReport });
   const sync = computeSync({ projectDir, targets, lang: manifest.lang, restore: Boolean(opts.restore), previousManifest: manifest });
-  printPlan(sync, { verbose: Boolean(opts.verbose), out: log });
-  printConfigPreview(sync, { out: log });
+  if (opts.migrateClaude) assertMigratable(sync);
+  const reportRel = opts.conflictReport ? conflictReportRel(projectDir, opts.conflictReport, [...Object.keys(manifest.files), ...sync.incoming.keys()]) : null;
   const runId = createRunId();
+  printPlan(sync, { verbose: Boolean(opts.verbose), out: log, runId, dryRun: Boolean(opts.dryRun) });
+  printConfigPreview(sync, { out: log });
   const report = reportRel ? writeConflictReport(projectDir, reportRel, sync, runId) : null;
   if (opts.dryRun) {
     if (opts.migrateClaude !== undefined && sync.claude.action === "migrate") log(sync.claude.diff); // M5, as init --dry-run
-    if (report) log(`conflict report (not written, --dry-run): ${report.path}`);
+    if (report) log(t("conflictReportDry", { v: report.path }));
     printMissing(sync, { out: log });
     log(t("dryRun"));
     return { dryRun: true, sync };
@@ -69,10 +87,10 @@ export const runSync = async (projectDir, manifest, targets, opts, log) => {
   // Written after the run: an update refused by the preflight leaves no report behind (M4).
   if (report) {
     writeInside(projectDir, reportRel, report.text);
-    log(`conflict report: ${report.path}`);
+    log(t("conflictReportAt", { v: report.path }));
   }
   const messages = result.messages
-    .filter((m) => opts.migrateClaude !== undefined || m.key !== "claudeMigrateSkipped")
+    .filter((m) => opts.migrateClaude !== undefined || !["claudeMigrateSkipped", "claudeImportKept"].includes(m.key))
     // Nobody was asked (no terminal, no --yes): say how to migrate instead of "declined" (M5).
     .map((m) => (m.key === "claudeMigrateSkipped" && !opts.confirmMigrate && !opts.migrateClaude ? { ...m, key: "claudeMigrateNeedsYes" } : m));
   printMessages(messages, { out: log });

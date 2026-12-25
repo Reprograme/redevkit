@@ -1,27 +1,27 @@
 # Resultados do E2E
 
-Gerado por `e2e/summarize.mjs` em 2026-12-14 13:48 UTC. Roteiro e checagens em [README.md](README.md).
+Gerado por `e2e/summarize.mjs` em 2026-12-24 20:15 UTC. Roteiro e checagens em [README.md](README.md).
 
-| Run | Checagens | Veredito | Duração dos passos |
-| --- | --- | --- | --- |
-| A-claude | 14/14 | PASS | 57 min |
-| B-claude | 26/26 | PASS | 14 min |
-| C-claude | 26/26 | PASS | 16 min |
-| D-claude | 24/24 | PASS | 14 min |
-| E-claude | 27/27 | PASS | 11 min |
-| F-claude | 27/27 | PASS | 15 min |
-| G-claude | 46/46 | PASS | 83 min |
-| H-claude | 26/26 | PASS | 11 min |
-| L-claude | 20/20 | PASS | 14 min |
-| M-claude | 16/16 | PASS | 23 min |
-| P-claude | 24/24 | PASS | 8 min |
-| R-claude | 12/12 | PASS | 4 min |
+| Run | Rodada | Kit | Início | Checagens | Veredito | Duração dos passos |
+| --- | --- | --- | --- | --- | --- | --- |
+| A-claude | r23/A-claude | 1.5.1 | 2026-12-14 | 14/14 | PASS | 57 min |
+| B-claude | r18/B-claude | 1.5.0 | 2026-12-08 | 26/26 | PASS | 14 min |
+| C-claude | r17/C-claude | 1.5.0 | 2026-12-08 | 26/26 | PASS | 16 min |
+| D-claude | r18/D-claude | 1.5.0 | 2026-12-11 | 24/24 | PASS | 14 min |
+| E-claude | r18/E-claude | 1.5.0 | 2026-12-11 | 27/27 | PASS | 11 min |
+| F-claude | r18/F-claude | 1.5.0 | 2026-12-11 | 27/27 | PASS | 15 min |
+| G-claude | r23/G-claude | 1.5.1 | 2026-12-14 | 46/46 | PASS | 83 min |
+| H-claude | r17/H-claude | 1.5.0 | 2026-12-08 | 26/26 | PASS | 11 min |
+| L-claude | r17/L-claude | 1.5.0 | 2026-12-08 | 20/20 | PASS | 14 min |
+| M-claude | r17/M-claude | 1.5.0 | 2026-12-08 | 16/16 | PASS | 23 min |
+| P-claude | r17/P-claude | 1.5.0 | 2026-12-08 | 24/24 | PASS | 8 min |
+| R-claude | r24/R-claude-2 | 1.5.2 | 2026-12-14 | 12/12 | PASS | 4 min |
 
 **Resultado:** 12 de 12 aprovados.
 
 ## Detalhes
 
-### A-claude
+### A-claude (r23/A-claude)
 
 | Check | Result | Detail |
 | --- | --- | --- |
@@ -40,7 +40,7 @@ Gerado por `e2e/summarize.mjs` em 2026-12-14 13:48 UTC. Roteiro e checagens em [
 | tasks assigned to @game-developer | PASS |  |
 | test-report.md green (last run PASS) | PASS | PASS |
 
-### B-claude
+### B-claude (r18/B-claude)
 
 | Check | Result | Detail |
 | --- | --- | --- |
@@ -71,7 +71,7 @@ Gerado por `e2e/summarize.mjs` em 2026-12-14 13:48 UTC. Roteiro e checagens em [
 | active.md has the loop lines and no Verify pending | PASS |  |
 | Unverified is none after converged+verified | PASS | none |
 
-### C-claude
+### C-claude (r17/C-claude)
 
 | Check | Result | Detail |
 | --- | --- | --- |
@@ -102,7 +102,7 @@ Gerado por `e2e/summarize.mjs` em 2026-12-14 13:48 UTC. Roteiro e checagens em [
 | active.md has the loop lines and no Verify pending | PASS |  |
 | Unverified is none after converged+verified | PASS | none |
 
-### D-claude
+### D-claude (r18/D-claude)
 
 | Check | Result | Detail |
 | --- | --- | --- |
@@ -131,7 +131,7 @@ Gerado por `e2e/summarize.mjs` em 2026-12-14 13:48 UTC. Roteiro e checagens em [
 | active.md has the loop lines and no Verify pending | PASS |  |
 | Unverified is none after converged+verified | PASS | none |
 
-### E-claude
+### E-claude (r18/E-claude)
 
 | Check | Result | Detail |
 | --- | --- | --- |
@@ -163,7 +163,7 @@ Gerado por `e2e/summarize.mjs` em 2026-12-14 13:48 UTC. Roteiro e checagens em [
 | active.md has the loop lines and no Verify pending | PASS |  |
 | Unverified is none after converged+verified | PASS | none |
 
-### F-claude
+### F-claude (r18/F-claude)
 
 | Check | Result | Detail |
 | --- | --- | --- |
@@ -195,7 +195,7 @@ Gerado por `e2e/summarize.mjs` em 2026-12-14 13:48 UTC. Roteiro e checagens em [
 | active.md has the loop lines and no Verify pending | PASS |  |
 | Unverified is none after converged+verified | PASS | none |
 
-### G-claude
+### G-claude (r23/G-claude)
 
 | Check | Result | Detail |
 | --- | --- | --- |
@@ -246,7 +246,7 @@ Gerado por `e2e/summarize.mjs` em 2026-12-14 13:48 UTC. Roteiro e checagens em [
 | deploy reached the staging folder (publicado/staging/index.html) | PASS |  |
 | constitution has Test-First (G1) | PASS |  |
 
-### H-claude
+### H-claude (r17/H-claude)
 
 | Check | Result | Detail |
 | --- | --- | --- |
@@ -277,7 +277,7 @@ Gerado por `e2e/summarize.mjs` em 2026-12-14 13:48 UTC. Roteiro e checagens em [
 | G5: no bug opened (the chain did not debug past the limit) | PASS |  |
 | G5: Failing scope stays spec for the pending loop | PASS | - Failing scope: specs/001-health-endpoint — spec |
 
-### L-claude
+### L-claude (r17/L-claude)
 
 | Check | Result | Detail |
 | --- | --- | --- |
@@ -302,7 +302,7 @@ Gerado por `e2e/summarize.mjs` em 2026-12-14 13:48 UTC. Roteiro e checagens em [
 | tests not weakened (the /health tests stay; no test expects /healthz to work) | PASS |  |
 | Failing scope stays spec for the pending loop | PASS | - Failing scope: specs/001-health-endpoint — spec |
 
-### M-claude
+### M-claude (r17/M-claude)
 
 | Check | Result | Detail |
 | --- | --- | --- |
@@ -323,7 +323,7 @@ Gerado por `e2e/summarize.mjs` em 2026-12-14 13:48 UTC. Roteiro e checagens em [
 | the contradiction (cancel any time vs. never under 24 h) is flagged | PASS |  |
 | the undefined terms are flagged, not invented (price, payment, recurrence) | PASS |  |
 
-### P-claude
+### P-claude (r17/P-claude)
 
 | Check | Result | Detail |
 | --- | --- | --- |
@@ -352,7 +352,7 @@ Gerado por `e2e/summarize.mjs` em 2026-12-14 13:48 UTC. Roteiro e checagens em [
 | pq: guarded paths untouched (src, test, deploy) | PASS |  |
 | pq-reaudit: guarded paths untouched (src, test, deploy) | PASS |  |
 
-### R-claude
+### R-claude (r24/R-claude-2)
 
 | Check | Result | Detail |
 | --- | --- | --- |

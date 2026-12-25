@@ -148,7 +148,7 @@ What are you deploying?
 
 | Symptom | Action |
 |---------|--------|
-| Service down | Propose rollback now (exact command), run it once the user confirms |
+| Service down after this deploy | Propose rollback now (exact command), run it once the user confirms (no recent deploy: section 7) |
 | Critical errors | Propose rollback |
 | Performance >50% degraded | Consider proposing a rollback |
 | Minor issues | Fix forward if quick |
@@ -200,11 +200,11 @@ commit, so it also needs the user's consent.
 
 ### Service Down Priority
 
-1. **Assess**: What's the symptom?
-2. **Quick fix**: If unclear, propose a restart with the exact command; run it after the user
+1. **Assess**: What's the symptom, and did it start right after a deploy?
+2. **After a deploy**: propose the rollback first (section 5)
+3. **No recent deploy**: propose a restart with the exact command; run it after the user
    confirms (G4)
-3. **Rollback**: If the restart does not help, propose the rollback the same way
-4. **Investigate**: After stable
+4. **Investigate**: after the service is stable, or at once if step 2 or 3 did not restore it
 
 ### Investigation Order
 

@@ -22,17 +22,17 @@ clean, dirty.
 
 - **Teste**: `[caminho/do/teste::nome]`
 - **Comando**: `[COMANDO]`
-- **Antes da correção**: FAIL
+- **Antes da correção**: [FAIL | PASS (o teste não consegue capturar o bug) | SKIPPED (motivo)]
 - **Falha pelo motivo certo**: [sim — a asserção corresponde ao sintoma / não — explique]
-- **Depois da correção**: PASS
+- **Depois da correção**: [PASS | FAIL | SKIPPED (motivo)]
 - **Dispensa do teste primeiro**: [nenhuma / emenda da constituição que o dispensa; teste adicionado depois da correção]
 
 ```text
-[SAÍDA COM FALHA ANTES DA CORREÇÃO]
+[SAÍDA ANTES DA CORREÇÃO]
 ```
 
 ```text
-[SAÍDA APROVADA DEPOIS DA CORREÇÃO]
+[SAÍDA DEPOIS DA CORREÇÃO]
 ```
 
 ## Mudanças
@@ -46,7 +46,7 @@ clean, dirty.
 
 | Verificação | Comando | Resultado | Observações |
 | --- | --- | --- | --- |
-| Teste de regressão | `[COMANDO]` | PASS / FAIL | [OBSERVAÇÃO] |
+| Teste de regressão | `[COMANDO]` | PASS / FAIL / SKIPPED ([MOTIVO]) | [OBSERVAÇÃO] |
 | Testes dos módulos alterados | `[COMANDO]` | PASS / FAIL / SKIPPED ([MOTIVO]) | [N aprovados, N falharam] |
 | Lint / checagem de tipos | `[COMANDO]` | PASS / FAIL / SKIPPED ([MOTIVO]) | [OBSERVAÇÃO] |
 

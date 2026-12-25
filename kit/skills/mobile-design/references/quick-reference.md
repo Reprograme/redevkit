@@ -1,7 +1,7 @@
 # Mobile Design Quick Reference
 
-Platform matrix, UX psychology, performance snippets and the framework decision tree, moved
-out of the `mobile-design` skill entry point.
+Platform matrix, UX psychology and performance snippets, moved out of the `mobile-design` skill
+entry point. The framework decision tree is in [decision-trees](decision-trees.md).
 
 ---
 
@@ -20,7 +20,7 @@ Navigation          -                             ✅ iOS: edge swipe, Android: 
 Gestures            -                             ✅ Platform-native feel
 Icons               -                             ✅ SF Symbols vs Material Icons
 Date Pickers        -                             ✅ Native pickers feel right
-Modals/Sheets       -                             ✅ iOS: bottom sheet vs Android: dialog
+Modals/Sheets       ✅ Sheet for quick tasks      ✅ Each platform's native sheet component
 Typography          -                             ✅ SF Pro vs Roboto (or custom)
 Error Dialogs       -                             ✅ Platform conventions for alerts
 ```
@@ -31,7 +31,7 @@ Error Dialogs       -                             ✅ Platform conventions for a
 |---------|-----|---------|
 | **Primary Font** | SF Pro / SF Compact | Roboto |
 | **Min Touch Target** | 44pt × 44pt | 48dp × 48dp |
-| **Back Navigation** | Edge swipe left | System back button/gesture |
+| **Back Navigation** | Swipe from the left edge | System back button/gesture |
 | **Bottom Tab Icons** | SF Symbols | Material Symbols |
 | **Action Sheet** | Action sheet (`confirmationDialog`, `UIAlertController`) | Bottom Sheet / Dialog |
 | **Progress** | Spinner | Linear progress (Material) |
@@ -87,7 +87,8 @@ For the deep dive, see [touch-psychology](touch-psychology.md).
 ### React Native Critical Rules
 
 ```typescript
-// ✅ CORRECT: Memoized renderItem + React.memo wrapper
+// ✅ CORRECT without React Compiler: memoized renderItem + React.memo wrapper
+// (with React Compiler enabled, write both plain and let it memoize)
 const ListItem = React.memo(({ item }: { item: Item }) => (
   <View style={styles.item}>
     <Text>{item.title}</Text>
@@ -99,17 +100,23 @@ const renderItem = useCallback(
   []
 );
 
+const keyExtractor = useCallback((item: Item) => item.id, []); // Stable ID, NOT index
+
+const getItemLayout = useCallback(
+  (_data: ArrayLike<Item> | null | undefined, index: number) => ({
+    length: ITEM_HEIGHT,
+    offset: ITEM_HEIGHT * index,
+    index,
+  }),
+  []
+);
+
 // ✅ CORRECT: FlatList with all optimizations
 <FlatList
   data={items}
   renderItem={renderItem}
-  keyExtractor={(item) => item.id}  // Stable ID, NOT index
-  getItemLayout={(data, index) => ({
-    length: ITEM_HEIGHT,
-    offset: ITEM_HEIGHT * index,
-    index,
-  })}
-  removeClippedSubviews={true}
+  keyExtractor={keyExtractor}
+  getItemLayout={getItemLayout}
   maxToRenderPerBatch={10}
   windowSize={5}
 />
@@ -136,8 +143,8 @@ class MyWidget extends StatelessWidget {
 // ✅ CORRECT: Targeted state with ValueListenableBuilder
 ValueListenableBuilder<int>(
   valueListenable: counter,
-  builder: (context, value, child) => Text('$value'),
-  child: const ExpensiveWidget(), // Won't rebuild!
+  builder: (context, value, child) => Column(children: [Text('$value'), child!]),
+  child: const ExpensiveWidget(), // Won't rebuild! Shown only because builder places `child`
 )
 ```
 
@@ -147,34 +154,8 @@ ValueListenableBuilder<int>(
 GPU-accelerated (FAST):     CPU-bound (SLOW):
 ├── transform               ├── width, height
 ├── opacity                 ├── top, left, right, bottom
-└── (use these ONLY)        ├── margin, padding
+└── (use these FIRST)       ├── margin, padding
                             └── (AVOID animating these)
 ```
 
 For the complete guide, see [mobile-performance](mobile-performance.md).
-
----
-
-## 🔧 Framework Decision Tree
-
-```text
-WHAT ARE YOU BUILDING?
-        │
-        ├── Need OTA updates + rapid iteration + web team
-        │   └── ✅ React Native + Expo
-        │
-        ├── Need pixel-perfect custom UI + performance critical
-        │   └── ✅ Flutter
-        │
-        ├── Deep native features + single platform focus
-        │   ├── iOS only → SwiftUI
-        │   └── Android only → Kotlin + Jetpack Compose
-        │
-        ├── Existing RN codebase + new features
-        │   └── ✅ React Native (bare workflow)
-        │
-        └── Enterprise + existing Flutter codebase
-            └── ✅ Flutter
-```
-
-For the complete decision trees, see [decision-trees](decision-trees.md).

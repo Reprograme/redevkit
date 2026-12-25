@@ -61,8 +61,16 @@ If your code takes longer:
 
 ### FlatList Optimization Checklist
 
+Check for React Compiler first (`experiments.reactCompiler` in the Expo app config, as in the
+default template, or `babel-plugin-react-compiler` in the Babel config):
+
+- **Enabled:** write plain components and functions; the compiler memoizes them. Keep steps 4 and 5
+  and the stable key of step 3. Add `useCallback`/`useMemo` only for precise control (for
+  example a value used as an effect dependency).
+- **Not enabled:** apply all the steps below.
+
 ```tsx
-// ✅ CORRECT: All optimizations applied
+// ✅ CORRECT without React Compiler: all optimizations applied
 
 // 1. Memoize the item component
 const ListItem = React.memo(({ item }: { item: Item }) => {
@@ -84,7 +92,7 @@ const keyExtractor = useCallback((item: Item) => item.id, []);
 
 // 4. Provide getItemLayout for fixed-height items
 const getItemLayout = useCallback(
-  (data: Item[] | null, index: number) => ({
+  (_data: ArrayLike<Item> | null | undefined, index: number) => ({
     length: ITEM_HEIGHT, // Fixed height
     offset: ITEM_HEIGHT * index,
     index,
@@ -98,8 +106,7 @@ const getItemLayout = useCallback(
   renderItem={renderItem}
   keyExtractor={keyExtractor}
   getItemLayout={getItemLayout}
-  // Performance props
-  removeClippedSubviews={true} // Android: detach off-screen
+  // Performance props (removeClippedSubviews is already true on Android; leave it off on iOS)
   maxToRenderPerBatch={10} // Items per batch
   windowSize={5} // Render window (5 = 2 screens each side)
   initialNumToRender={10} // Initial items
@@ -111,11 +118,11 @@ const getItemLayout = useCallback(
 
 | Optimization | What It Prevents | Impact |
 |--------------|------------------|--------|
-| `React.memo` | Re-render on parent change | 🔴 Critical |
-| `useCallback renderItem` | New function every render | 🔴 Critical |
-| Stable `keyExtractor` | Wrong item recycling | 🔴 Critical |
+| Memoized items (React Compiler or `React.memo`) | Re-render on parent change | 🔴 Critical |
+| Stable `renderItem` (React Compiler or `useCallback`) | New function every render | 🔴 Critical |
+| Stable key (`keyExtractor`, or the default `item.key` / `item.id`) | Wrong item recycling | 🔴 Critical |
 | `getItemLayout` | Async layout calculation | 🟡 High |
-| `removeClippedSubviews` | Memory from off-screen | 🟡 High |
+| `removeClippedSubviews` | Main-thread work for off-screen views (they are detached, not freed: no real memory gain). Default on Android; can drop content, mostly on iOS | 🟢 Medium |
 | `maxToRenderPerBatch` | Blocking main thread | 🟢 Medium |
 | `windowSize` | Memory usage | 🟢 Medium |
 
@@ -156,15 +163,14 @@ Animated.timing(value, {
   useNativeDriver: true, // GOOD!
 }).start();
 
-// Native driver supports ONLY:
-// ├── transform (translate, scale, rotate)
-// └── opacity
-// 
-// Does NOT support:
-// ├── width, height
-// ├── backgroundColor
-// ├── borderRadius changes
-// └── margin, padding
+// Native driver supports non-layout properties:
+// ├── transform, opacity (cheapest: composited)
+// └── colors, borderRadius, elevation, shadowOpacity, zIndex (repaint each frame)
+//
+// Layout properties (width, height, flex, top, left, right, bottom, margin, padding, borderWidth):
+// ├── React Native 0.89+: supported by default
+// ├── older versions: not supported, they need `useNativeDriver: false`
+// └── every version: they recalculate layout on each frame, so prefer transform
 ```
 
 ### Reanimated for Complex Animations
@@ -228,15 +234,14 @@ useEffect(() => {
 ```markdown
 ## Before Every List
 - [ ] Using FlatList or FlashList (NOT ScrollView)
-- [ ] renderItem is useCallback memoized
-- [ ] List items are React.memo wrapped
+- [ ] renderItem and list items memoized (React Compiler enabled, or useCallback + React.memo)
 - [ ] keyExtractor uses stable ID (NOT index)
 - [ ] getItemLayout provided (if fixed height)
 
 ## Before Every Animation
 - [ ] useNativeDriver: true (if possible)
 - [ ] Using Reanimated for complex animations
-- [ ] Only animating transform/opacity
+- [ ] Animating transform/opacity first; no layout properties
 - [ ] Tested on low-end Android device
 
 ## Before Any Release
@@ -253,7 +258,7 @@ useEffect(() => {
 ### 🚫 The #1 AI Mistake: setState Overuse
 
 ```dart
-// ❌ WRONG: setState rebuilds ENTIRE widget tree
+// ❌ WRONG: setState here rebuilds this State's whole subtree
 class BadCounter extends StatefulWidget {
   @override
   State<BadCounter> createState() => _BadCounterState();
@@ -314,7 +319,7 @@ class _GoodCounterState extends State<GoodCounter> {
 ### Targeted State Management
 
 ```dart
-// ❌ setState rebuilds whole tree
+// ❌ setState rebuilds this State's whole subtree
 setState(() => _value = newValue);
 
 // ✅ ValueListenableBuilder: surgical rebuilds
@@ -329,7 +334,8 @@ class TargetedState extends StatelessWidget {
         // Only this rebuilds when counter changes
         ValueListenableBuilder<int>(
           valueListenable: counter,
-          builder: (context, value, child) => Text('$value'),
+          builder: (context, value, child) =>
+              Row(children: [Text('$value'), child!]), // place `child` here or it never shows
           child: const Icon(Icons.star), // Won't rebuild!
         ),
         const ExpensiveWidget(), // Never rebuilds
@@ -367,9 +373,8 @@ ListView(
 ListView.builder(
   itemCount: items.length,
   itemBuilder: (context, index) => ItemWidget(items[index]),
-  // Additional optimizations:
+  // Additional optimization:
   itemExtent: 56, // Fixed height = faster layout
-  cacheExtent: 100, // Pre-render distance
 )
 
 // ✅ EVEN BETTER: ListView.separated for dividers
@@ -392,8 +397,10 @@ CachedNetworkImage(
   width: 100,
   height: 100,
   fit: BoxFit.cover,
-  memCacheWidth: 200, // Cache at 2x for retina
-  memCacheHeight: 200,
+  // Physical pixels, ONE dimension only: setting both ignores the aspect ratio and distorts.
+  // With BoxFit.cover set the photo's shorter side: width for portrait, memCacheHeight for
+  // landscape. Unknown ratio: multiply by the widest ratio you accept (e.g. 16 / 9).
+  memCacheWidth: (100 * MediaQuery.devicePixelRatioOf(context)).round(),
   placeholder: (context, url) => const Skeleton(),
   errorWidget: (context, url, error) => const Icon(Icons.error),
 )
@@ -439,7 +446,7 @@ class _MyWidgetState extends State<MyWidget>
 
 ```markdown
 ## Before Every Widget
-- [ ] const constructor added (if no runtime args)
+- [ ] const constructor declared (all fields final), even when it takes parameters
 - [ ] const keywords on static children
 - [ ] Minimal setState scope
 - [ ] Using selectors for provider watches
@@ -472,11 +479,12 @@ Human eye detects:
 ├── < 24 fps → "Slideshow" (broken)
 ├── 24-30 fps → "Choppy" (uncomfortable)
 ├── 30-45 fps → "Noticeably not smooth"
-├── 45-60 fps → "Smooth" (acceptable)
+├── 45-60 fps → "Uneven" (investigate)
 ├── 60 fps → "Buttery" (target)
 └── 120 fps → "Premium" (ProMotion devices)
 
-NEVER ship < 60fps animations.
+Target 60 fps (120 on ProMotion where possible). A sustained drop below 60 is a defect: fix it
+before you ship.
 ```
 
 ### GPU vs CPU Animation
@@ -489,8 +497,9 @@ GPU-ACCELERATED (FAST):          CPU-BOUND (SLOW):
 ├── opacity                       ├── border-radius (animated)
 └── (Composited, off main)        └── box-shadow (animated)
 
-RULE: Only animate transform and opacity.
-Everything else causes layout recalculation.
+RULE: Animate transform and opacity first.
+Layout properties recalculate layout every frame; colors, radius and shadows only repaint
+(cheaper than layout, still not free).
 ```
 
 ### Animation Timing Guide
@@ -596,22 +605,26 @@ OLED screens: Black pixels = OFF = 0 power
 
 Dark mode savings:
 ├── True black (#000000) → Maximum savings
-├── Dark gray (#1a1a1a) → Slight savings
-├── Any color → Some power
+├── Near-black (#121212, #1a1a1a) → Almost the same savings
+├── Any color → Power grows with its luminance
 └── White (#FFFFFF) → Maximum power
 
-RULE: On dark mode, use the platform's dark background (iOS system background,
-Material #121212 / surface roles); true black only as an opt-in OLED theme.
+RULE: On dark mode, use the platform's dark background. iOS: the system background is
+already pure black. Android: the Material surface role; pure black only as an opt-in OLED theme.
 ```
 
 ### Background Task Guidelines
 
 ```text
 iOS:
-├── Background refresh: Limited, system-scheduled
-├── Push notifications: Use for important updates
-├── Background modes: Location, audio, VoIP only
-└── Background tasks: Max ~30 seconds
+├── Push notifications: Use for important updates; silent push (`remote-notification`) to sync
+├── UIBackgroundModes: declare only what you use (audio, location, voip, bluetooth-central,
+│   bluetooth-peripheral, external-accessory, fetch, processing, remote-notification,
+│   push-to-talk; full list in the UIBackgroundModes documentation)
+├── BGAppRefreshTask: Short refresh (~30 seconds), system-scheduled
+├── BGProcessingTask: Minutes, only while the device is idle
+└── BGContinuedProcessingTask (iOS 26+): Started by the user in the foreground, continues in
+    the background with visible progress
 
 Android:
 ├── WorkManager: System-scheduled, battery-aware
@@ -720,13 +733,13 @@ COMPRESS: Reduce payload size
 ### React Native Essentials
 
 ```jsx
-// List: Always use (callbacks hoisted to the component body, stable)
+// List: Always use (with React Compiler enabled, drop the useCallback wrappers and React.memo)
 const renderItem = useCallback(({ item }) => <MemoItem item={item} />, []);
 const keyExtractor = useCallback((item) => item.id, []);
 const getItemLayout = useCallback((_, i) => ({ length: H, offset: H * i, index: i }), []);
 <FlatList data={data} renderItem={renderItem} keyExtractor={keyExtractor} getItemLayout={getItemLayout} />
 
-// Animation: Always native
+// Animation: Native driver for every non-layout property
 Animated.timing(value, { toValue: 1, duration: 200, useNativeDriver: true }).start();
 
 // Cleanup: Always present
@@ -758,7 +771,7 @@ void dispose() {
 ### Animation Targets
 
 ```text
-Transform/Opacity only ← What to animate
+Transform/Opacity first ← What to animate (never layout)
 16.67ms per frame ← Time budget
 60fps minimum ← Target
 Low-end Android ← Test device

@@ -24,7 +24,8 @@ delivered on its own.
 
 - **[P]**: can run in parallel (files disjoint from the other tasks of the phase, no
   dependency on an unfinished task of the phase)
-- **[US1]**: the user story the task belongs to (only in user story phases)
+- **[US1]**: the user story the task belongs to (required in user story phases, optional in
+  appended phases, absent in Setup, Foundational and Polish)
 - **path**: the file or directory the task touches
 - **@persona**: who executes the task
 - **VERIFY**: the observable check that proves the task is done
@@ -51,9 +52,9 @@ delivered on its own.
 
 **Purpose**: project initialization and shared tooling
 
-- [ ] T001 Create project structure per plan — src/, tests/ — @backend-specialist — VERIFY: directories exist and the test command runs with 0 tests
-- [ ] T002 Initialize [language] project with [framework] dependencies — package.json — @backend-specialist — VERIFY: install finishes without errors
-- [ ] T003 [P] Configure linting and formatting — eslint.config.js — @backend-specialist — VERIFY: lint command exits 0 on the empty project
+- [ ] T001 Create project structure per plan — src/, tests/ — @backend-specialist — VERIFY: directories exist
+- [ ] T002 Initialize [language] project with [framework] dependencies — package.json — @backend-specialist — VERIFY: install finishes without errors and the test command starts the runner, which reports no tests yet (with any exit code)
+- [ ] T003 Configure linting and formatting — eslint.config.js, package.json — @backend-specialist — VERIFY: lint command exits 0 on the empty project
 
 ---
 
@@ -64,8 +65,8 @@ delivered on its own.
 **Critical**: no user story work starts before this phase is complete.
 
 - [ ] T004 Set up schema and migrations framework — src/db/ — @database-architect — VERIFY: migration command applies an empty migration
-- [ ] T005 [P] Set up error handling and logging — src/lib/errors.ts — @backend-specialist — VERIFY: unit test for the error formatter passes
-- [ ] T006 [P] Set up environment configuration — src/config.ts — @backend-specialist — VERIFY: app starts with `.env.example` values
+- [ ] T005 [P] Set up error handling and logging, with a unit test of the error formatter — src/lib/errors.ts, tests/unit/errors.test.ts — @backend-specialist — VERIFY: `[test command] tests/unit/errors.test.ts` passes
+- [ ] T006 [P] Set up environment configuration — src/config.ts, .env.example — @backend-specialist — VERIFY: the config module loads with the `.env.example` values
 
 **Checkpoint**: foundation ready; user stories can start.
 
@@ -85,7 +86,7 @@ delivered on its own.
 ### Implementation
 
 - [ ] T009 [P] [US1] Create [Entity1] model — src/models/[entity1].ts — @backend-specialist — VERIFY: type check passes
-- [ ] T010 [US1] Implement [Service] (depends on T009) — src/services/[service].ts — @backend-specialist — VERIFY: unit tests for [Service] pass
+- [ ] T010 [US1] Implement [Service] (depends on T009) — src/services/[service].ts — @backend-specialist — VERIFY: type check passes
 - [ ] T011 [US1] Implement [endpoint or screen] — src/[location]/[file].ts — @[persona] — VERIFY: T007 and T008 tests pass
 
 **Checkpoint**: US1 works and is tested on its own.
@@ -119,7 +120,7 @@ delivered on its own.
 
 **Purpose**: improvements that affect several stories
 
-- [ ] TXXX [P] Update documentation — docs/ — @documentation-writer — VERIFY: README describes the new behavior
+- [ ] TXXX [P] Update documentation — README.md, docs/ — @documentation-writer — VERIFY: README describes the new behavior
 - [ ] TXXX Clean up and refactor touched code — src/ — @[persona] — VERIFY: full test suite passes and lint exits 0
 - [ ] TXXX Validate quickstart scenarios — specs/[###-feature-name]/quickstart.md — @qa-automation-engineer — VERIFY: every quickstart step runs as written
 
@@ -131,13 +132,13 @@ delivered on its own.
 
 - **Setup**: no dependencies.
 - **Foundational**: after Setup; blocks every user story.
-- **User stories**: after Foundational; then in parallel or in priority order (P1 → P2 → P3).
+- **User stories**: after Foundational; one story phase at a time, in priority order (P1 → P2 → P3).
 - **Polish**: after the desired user stories.
 
 ### User Story Dependencies
 
 - **US1 (P1)**: starts after Foundational; no dependency on other stories.
-- **US2 (P2)**: starts after Foundational; may integrate with US1 but stays testable alone.
+- **US2 (P2)**: starts when the US1 phase is finished; may integrate with US1 but stays testable alone.
 
 ### Within Each User Story
 
@@ -148,7 +149,7 @@ delivered on its own.
 ### Parallel Opportunities
 
 - `[P]` tasks of the same phase can run together.
-- After Foundational, different stories can run in parallel.
+- Story phases do not run in parallel: each one starts when the previous one is finished.
 
 ## Parallel Example: US1
 

@@ -17,8 +17,10 @@ observed run.
 
 ## 2. Smoke Audit Script
 
-Run `.redevkit/audits/playwright_runner.py <url>` with the Python interpreter detected per
-`.redevkit/audits/README.md`:
+This is an audit, not a test of the suite: `verify_all.py` already runs it in the verify
+command's audit step, and `{{SKILL:lint-and-validate}}` › When Checks Run says when it may run
+alone. To run it, `.redevkit/audits/playwright_runner.py <url>` with the Python interpreter
+detected per `.redevkit/audits/README.md`:
 
 | Option | Purpose |
 | --- | --- |
@@ -33,7 +35,7 @@ Run `.redevkit/audits/playwright_runner.py <url>` with the Python interpreter de
 - No Python, no Playwright or no browser: record `SKIPPED (no Python)`, `SKIPPED (Playwright
   is not installed for this Python)` or `SKIPPED (no installed Chrome or Edge, and no
   Chromium that Playwright already has)` and use the project's own e2e command
-  (`npx playwright test`, Cypress...).
+  (`npx --no-install playwright test`, Cypress...).
 - A URL that answers with something other than HTML (an API's JSON or text) is
   `SKIPPED (the URL did not return an HTML page (content-type: <type>))`: there is no page to
   check, so it is neither a pass nor a failure.
@@ -90,7 +92,7 @@ Run `.redevkit/audits/playwright_runner.py <url>` with the Python interpreter de
 | Avoid implementation details | Test user behavior |
 | Keyboard-only pass on critical flows (Tab, Shift+Tab, Enter, Space, Esc) | Automated checks miss operability and obscured focus |
 | Treat an a11y audit (axe, Lighthouse) as a floor | A perfect score is not WCAG conformance: `{{SKILLDIR:frontend-architecture}}/references/accessibility.md` |
-| Newer platform features tested on both paths (native and fallback) | Engines without the feature get the fallback; DOM emulations lack many of these APIs, so run in a real browser |
+| Newer platform features tested on both paths (native and fallback) | Engines without the feature get the fallback; DOM emulations lack many of these APIs, so run in a real browser. To reach the fallback of a JavaScript API in Chrome or Edge, delete the API with `page.addInitScript` |
 | Form errors asserted after interaction: none on load or Tab-through; shown, `aria-invalid="true"` and described after edit plus blur or a failed submit; cleared on fix | `:user-invalid` timing is the contract; check it in a real browser |
 
 ## 6. Playwright Principles
@@ -127,7 +129,7 @@ for intentional changes. Check results against `DESIGN.md`.
 
 | Area | Tests |
 | --- | --- |
-| Status codes | 200, 400, 401/403, 404, 500 |
+| Status codes | 200, 400 (malformed), 401/403, 404, 422 (invalid data), 500; the contract's codes win |
 | Response shape | Matches schema or contract (`specs/NNN-name/contracts/`) |
 | Error messages | User-friendly, no internals |
 | Edge cases | Empty, large, special characters |
@@ -158,7 +160,7 @@ tests/
 | --- | --- |
 | Per file | Playwright default |
 | Sharding | Large suites |
-| Projects | Multiple browsers |
+| Projects | Chrome and Edge (both Chromium). Firefox and WebKit only when the CI image already ships Playwright's own builds, otherwise `SKIPPED` |
 
 ## 11. Anti-Patterns
 

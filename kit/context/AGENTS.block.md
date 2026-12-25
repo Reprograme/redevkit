@@ -47,20 +47,20 @@ In Codex invoke them as `$redevkit-<name>`.
 | `redevkit-post-quantum` | Audit cryptography against the NSA post-quantum actions and open a fix spec (only when the user invokes it) |
 
 Every command ends with a handoff: the next command and why. With `--auto` the chain
-new → plan → create/enhance → test → verify runs on its own. The test runs the active spec's
-tests (loop test → debug → test); the verify runs the whole suite and the full verification
+(new → plan → create, or enhance) → test → verify runs on its own. The test runs the active spec's
+tests (loop test → debug → test); the verify runs the whole suite and every check
 (loop verify → debug → verify) and only its `converged+verified` opens the deploy. A red test
-goes where its failure class says: a bug to debug, unbuilt behavior back to create; an
+follows its failure class: a bug to debug, unbuilt behavior back to create; an
 environment problem, a wrong-test question for the user or a blocked task stops the chain.
 It always stops at the gates: G1 constitution creation or amendment, G2 plan approval, G3
 constitution violation, G4 destructive or irreversible action, G5 loop limit (5 debug rounds
 in the spec loop; 3 debug rounds or 3 rounds without convergence in the global loop; rules in
-`redevkit-test` references/loops.md), G6 deploy (user only), G7 legacy memory choice. Outside
-the gates and the questions a command keeps for the user, adopt the recommendation and
-record it as an assumption.
+`redevkit-test` references/loops.md), G6 deploy (user only), G7 legacy memory choice. In `--auto`
+or non-interactive runs, adopt the recommendation and record it as an assumption, except at gates
+and for questions a command keeps for the user.
 
-Small, direct edits outside the pipeline are allowed; anything bigger goes through the commands
-so it leaves artifacts in `specs/NNN-name/`.
+Small, direct edits outside the pipeline are allowed; bigger ones go through the commands
+and leave artifacts in `specs/NNN-name/`.
 
 ## Routing and doubt
 
@@ -75,8 +75,8 @@ Subagents never ask the user; they return questions to the caller.
   amendment can waive it.
 - Evidence before claims: never say "done", "fixed" or "passing" without the command you ran and
   its observed result. A skipped check is reported as SKIPPED with the reason, never as PASS.
-- UI work reads `DESIGN.md` (project root) first and builds with its tokens. Purple Ban by
-  default (no purple/violet as primary color) unless `DESIGN.md` or the brand says otherwise.
+- UI work reads `DESIGN.md` (project root) first and builds with its tokens. Purple Ban:
+  no purple/violet primary color or default accent unless `DESIGN.md` or the brand says otherwise.
 - Clean code: small functions, clear names, no dead code, no speculative abstractions; follow the
   conventions in `.redevkit/memory/system.md`.
 - Never invent facts about the code, the tools or the results. Read before you write. Dates
@@ -98,8 +98,8 @@ Subagents never ask the user; they return questions to the caller.
 
 ## Git
 
-`redevkit-plan` offers a branch `NNN-name` (the preference is saved in memory). Never run
-`git init` on your own. Create commits only when the user asks.
+`redevkit-plan` offers a branch `NNN-name` (preference saved in memory). Never run
+`git init` yourself. Commit only when the user asks.
 
 ## Artifacts
 

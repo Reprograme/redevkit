@@ -6,8 +6,11 @@ commands record it in the **Code state** table of their report run; the verify c
 
 Two code states are the **same** when their **Tree fingerprint** is equal. The fingerprint is
 a hash of the contents of the project's files, so it changes whenever a file is added,
-removed, renamed or edited, tracked by git or not, and it does not depend on the shell, on the
-commit history or on git being present. A commit made after a run does not change it.
+removed, renamed or edited, tracked by git or not, and it does not depend on the shell or on the
+commit history. A commit made after a run does not change it. Two fingerprints are comparable only
+when both were computed the same way: the `Files hashed:` line of the script names it
+(`git ls-files …`, or `directory walk …` without git). After a `git init` the same files may give
+another fingerprint, which reads as different code.
 
 ## Scope
 
@@ -15,7 +18,8 @@ The fingerprint covers the project's code. It never covers `.redevkit/`, `specs/
 folders (`.claude/`, `.agents/`, `.codex/`) at the project root: reports and memory are written
 after a run and must not make the code look changed. Dependencies, build output and generated
 reports are left out too (what git ignores, plus the shared defaults in
-`.redevkit/audits/README.md`).
+`.redevkit/audits/README.md`), unless git tracks them. In a git repository a tracked file always
+counts, even when `.gitignore` matches it; an ignored file that is not tracked (`.env`) never does.
 
 - **Case of the reserved folders.** When the file system of the project folder ignores case
   (Windows, macOS by default; the script probes the folder instead of assuming it from the
@@ -32,9 +36,10 @@ reports are left out too (what git ignores, plus the shared defaults in
   submodule (a clone that was never added) counts like a checked-out submodule: with its own
   files (tracked plus untracked, not ignored), under its path, so an edit inside it changes
   the fingerprint. A folder whose files cannot be listed (a nested repository git cannot
-  read, a folder the script cannot open) is never left out in silence: the Tree fingerprint
-  is `n/a (code state unavailable: cannot list <folder>/ …)` and `--expect` prints
-  `Compare: DIFFERENT (code state unavailable: …)` (exit 1). Repair the folder, or add it to
+  read, a folder the script cannot open) or a file that cannot be read (locked, no permission) is
+  never left out in silence: the Tree fingerprint
+  is `n/a (code state unavailable: cannot list <folder>/ …)`, or `cannot read <file> …`, and `--expect` prints
+  `Compare: DIFFERENT (code state unavailable: …)` (exit 1). Free the file, repair the folder, or add it to
   `.gitignore` when it is not code, and run the script again.
 - **Executable bit.** A file whose git index mode is `100755` counts as executable (an
   untracked file, or any file without git: its execute bit, on a POSIX file system only;
@@ -60,7 +65,7 @@ Changed files and Tree fingerprint (`sha256:…`).
 - No commit yet: Commit (HEAD) is `none`.
 - No Python interpreter: the Tree fingerprint is `n/a (no Python interpreter)`. Fill Commit
   (HEAD), Branch and Working tree from `git rev-parse HEAD`, `git branch --show-current` and
-  `git status --porcelain` when git exists.
+  `git status --porcelain --untracked-files=normal` when git exists.
 
 ## Compare (verify step 1, status, deploy and the Unverified list)
 

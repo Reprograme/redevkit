@@ -23,7 +23,9 @@ HTTP and report the URL. The preview state is ephemeral: this command never writ
 - The project has something runnable (a dev script, a framework entry point or a static
   `index.html`). If not, say so and stop.
 - `.redevkit/tmp/` exists (create it if missing; it is ignored by git). Log:
-  `.redevkit/tmp/preview.log`. Process id, when known: `.redevkit/tmp/preview.pid`.
+  `.redevkit/tmp/preview.log`. Process id, when known: `.redevkit/tmp/preview.pid`. Port and
+  command of that process: `.redevkit/tmp/preview.json`
+  (`{ "port": 3000, "command": "npm run dev" }`).
 
 ## Memory phase 1
 
@@ -42,15 +44,37 @@ non-interactive runs adopt the recommendation and report it, except at gates.
 
 ### 1. Detect the command and port
 
-Follow [detection](references/detection.md): `tech.md`, then `package.json` scripts, then
-framework conventions, then ask. A port given in the input wins.
+For `start`, follow [detection](references/detection.md): `tech.md`, then `package.json`
+scripts, then framework conventions, then ask. A port given in the input wins.
+
+`status`, `stop` and `restart` act on the preview that was started: take its port and command
+from `.redevkit/tmp/preview.json`, never from the detection, which may name a port this preview
+does not use. Without that file (a preview of an older kit), detect them. A port given in the
+input is the one `status` checks and the new port of `restart`; for `stop`, a port that is not
+the recorded one belongs to a process this command did not start (G4).
+
+**Is it still the preview?** The system reuses process ids, so a live process with the recorded
+id proves nothing by itself. It is the preview only when it started no later than the pid file
+was written:
+
+- Windows (PowerShell), `True` when it is:
+  `$p = Get-Process -Id <pid> -ErrorAction SilentlyContinue; [bool]($p.StartTime -and $p.StartTime -le (Get-Item .redevkit/tmp/preview.pid).LastWriteTime)`
+- macOS and Linux: compare `ps -o lstart= -p <pid>` with the time of the file
+  (`stat -f %Sm .redevkit/tmp/preview.pid` on macOS, `stat -c %y .redevkit/tmp/preview.pid` on
+  Linux).
+
+No such process, a later start or a start time that cannot be read: the record is stale. The
+preview is stopped, and whatever holds the port is a process this command did not start. `start`
+and `stop` then delete `preview.pid` and `preview.json`; `status` changes nothing.
 
 ### 2. start
 
 #### Port check
 
-If the port already answers and `.redevkit/tmp/preview.pid` points to a live process, the preview is already running: report it (as in `status`) and stop. If another process holds the
-port, ask: start on the next free port (Recommended), stop the other process (G4, it was not
+If the process in `.redevkit/tmp/preview.pid` is still the preview (step 1) and its recorded port
+answers, the preview is already running: report it (as in `status`) and stop
+(`{{CMD:redevkit-verify}}` restarts it instead: its evidence needs a process started after the
+build). If another process holds the port, ask: start on the next free port (Recommended), stop the other process (G4, it was not
 started by this command) or give another port.
 
 #### Start in the background
@@ -81,6 +105,9 @@ nohup sh -c '<command>' > .redevkit/tmp/preview.log 2>&1 &
 echo $! > .redevkit/tmp/preview.pid
 ```
 
+Then write `.redevkit/tmp/preview.json` with the port and the exact command of this start (no
+secret values). When the log shows that the server chose another port, record that one.
+
 If the sandbox blocks background processes or local network access, ask the user to approve
 the command.
 
@@ -99,17 +126,20 @@ Check, without starting or stopping anything:
 
 - Port listening — Windows: `Get-NetTCPConnection -LocalPort <port> -State Listen`;
   macOS and Linux: `lsof -nP -iTCP:<port> -sTCP:LISTEN`.
-- The process in `.redevkit/tmp/preview.pid` alive.
+- The process in `.redevkit/tmp/preview.pid` alive and still the preview (step 1).
 - HTTP health as in start.
 
-Report running/stopped, URL, health, process id. Never claim a server is running without
+Report running/stopped, URL, health, process id. When the port answers but the process is not the
+preview, say that another process holds it, never that the preview is running. Never claim a server is running without
 these checks.
 
 ### 4. stop
 
-Stop the process tree recorded in `.redevkit/tmp/preview.pid` — Windows:
-`taskkill /PID <pid> /T /F`; macOS and Linux: `pkill -TERM -P <pid>; kill <pid>`. Then
-confirm the port is free and delete the pid file. `pkill -P` reaches direct children only:
+First check that the process in `.redevkit/tmp/preview.pid` is still the preview (step 1): with a
+stale record, kill nothing. Then stop its process tree — Windows (PowerShell):
+`taskkill /PID <pid> /T /F`; Windows (Git Bash, which rewrites `/PID` into a path):
+`taskkill //PID <pid> //T //F`; macOS and Linux: `pkill -TERM -P <pid>; kill <pid>`. Then
+confirm the recorded port is free and delete `preview.pid` and `preview.json`. `pkill -P` reaches direct children only:
 when the port is still in use, stop the process listening on it
 (`lsof -t -iTCP:<port> -sTCP:LISTEN`) when its command line is the dev command this command
 started; otherwise it is a process this command did not start (below). Stopping a process this command did not
@@ -119,7 +149,9 @@ URL and give the user the exact stop command to run.
 
 ### 5. restart
 
-`stop`, then `start` with the same command and port.
+Read `.redevkit/tmp/preview.json` first (`stop` deletes it); then `stop`, and `start` with that
+command and port. A port given in the input replaces the recorded one, also in the port flag of
+the command.
 
 ## Gates that apply
 
@@ -129,8 +161,8 @@ URL and give the user the exact stop command to run.
 
 ## Artifacts
 
-`.redevkit/tmp/preview.log` and `.redevkit/tmp/preview.pid` (ephemeral, ignored by git). No
-report, no memory.
+`.redevkit/tmp/preview.log`, `.redevkit/tmp/preview.pid` and `.redevkit/tmp/preview.json`
+(ephemeral, ignored by git). No report, no memory.
 
 ## Memory phase 3
 
@@ -144,6 +176,7 @@ observed; quote the status code. A failed start shows the log lines that explain
 
 ## Handoff
 
-- Preview healthy → the user checks the app; to prove the flows, `{{CMD:redevkit-verify}}`.
+- Preview healthy → the user checks the app; to prove the flows, `{{CMD:redevkit-verify}}` (it
+  restarts the preview and stops it at the end).
 - Start failed → `{{CMD:redevkit-debug}}` with the log excerpt.
 - The preview is not part of the `--auto` chain.

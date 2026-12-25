@@ -15,10 +15,10 @@ your call as a subagent: return it as a question. Support labels are as of 2026-
 
 **Runtimes.** Every replacement below except `Temporal` is Widely available in browsers. The
 copying array methods are Baseline 2023; `Object.groupBy`, `Map.groupBy`,
-`Promise.withResolvers` and `AbortSignal.any` are Baseline 2024: an older recorded policy
-keeps the legacy pattern. Node follows `engines` in `package.json`; first major per
-replacement: `structuredClone` 17, `findLast` 18, copying array methods 20, `AbortSignal.any`
-20.3, `Object.groupBy` 21, `Promise.withResolvers` 22.
+`Promise.withResolvers`, `AbortSignal.any` and `AbortSignal.timeout` are Baseline 2024: an older
+recorded policy keeps the legacy pattern. Node follows `engines` in `package.json`; first
+version per replacement: `structuredClone` 17, `AbortSignal.timeout` 17.3, `findLast` 18, copying
+array methods 20, `AbortSignal.any` 20.3, `Object.groupBy` 21, `Promise.withResolvers` 22.
 
 ## Legacy pattern, modern replacement, when to keep the old one
 
@@ -28,14 +28,16 @@ Modernize one pattern at a time, under tests: the last column lists where behavi
 | --- | --- | --- |
 | `JSON.parse(JSON.stringify(x))`, `_.cloneDeep(x)` | `structuredClone(x)`: keeps cycles, shared references, `Date`, `RegExp`, `Map`, `Set`, typed arrays, `BigInt`, `undefined`, `NaN`, `-0`; `{ transfer: [buffer] }` moves bytes | Callers rely on JSON normalization (dates to strings, `toJSON`, replacer or reviver, dropping `undefined`, functions and symbols, `NaN` to `null`, unshared references); the value holds functions, symbols, DOM nodes, promises, `WeakMap`, live objects (`FormData`, `Headers`) or a `Proxy` (Vue `reactive()`, MobX): `DataCloneError`; class prototypes, `#private` fields or getters must survive |
 | `[...a].sort(fn)`, `a.slice().sort(fn)` | `a.toSorted(fn)` | The receiver is a string, `Set`, `Map.keys()`, generator, `NodeList`, `HTMLCollection` or `arguments` (throws): convert once and sort that copy; sparse holes must survive; `[...typed].sort()` relied on string order |
-| `[...a].reverse()`, copy then `splice()` or `copy[i] = v` | `a.toReversed()`, `a.toSpliced()`, `a.with(i, v)` (negative `i` works) | Same receivers as above; typed arrays have no `toSpliced()` |
+| `[...a].reverse()`, copy then `splice()` or `copy[i] = v` | `a.toReversed()`, `a.toSpliced()`, `a.with(i, v)` (negative `i` works) | Same receivers as above; typed arrays have no `toSpliced()`; the index may be past the end (`with()` throws `RangeError`, the assignment grew the array) |
 | `[...a].reverse().find(fn)` | `a.findLast(fn)`, `a.findLastIndex(fn)` | Audit first: callbacks get original indexes and a miss is `-1`, so drop `length - 1 - i` math |
 | `reduce()` that pushes items into buckets | `Object.groupBy(items, fn)`; `Map.groupBy()` for object or non-string keys | The reducer transforms items, aggregates (sum, count, min, max) or pre-creates empty keys |
 | `let resolve; new Promise((r) => { resolve = r; })` | `const { promise, resolve, reject } = Promise.withResolvers()` | The work fits inside the executor; sync code moved out of it needs `try`/`catch` calling `reject` |
 | `AbortController` + `setTimeout(() => c.abort(), ms)` | `AbortSignal.timeout(ms)`; `AbortSignal.any([userSignal, AbortSignal.timeout(ms)])` | The timer slides (idle, debounce) or needs a custom abort reason |
 | `new Error("Failed: " + e.message)`, `err.cause = e` | `new Error(message, { cause: e })` | Never; keep `${e.message}` in the text when tests assert on it |
 | `split("&")`, `split("=")`, `decodeURIComponent` | `new URLSearchParams(query)`, `new URL(url, base).searchParams` | Semicolon lists (`document.cookie`), strict rejection of malformed escapes, or a literal `+` that must not become a space |
-| `String.fromCharCode(...bytes)`, `decodeURIComponent(escape(s))` | `new TextDecoder().decode(bytes)`, `new TextEncoder().encode(s)` | Building a binary string for `btoa()`: chunked `fromCharCode`, or `Buffer` in Node |
+| `String.fromCharCode(...bytes)` on UTF-8 text | `new TextDecoder().decode(bytes)` | The bytes are not UTF-8 text (binary, Latin-1, a string for `btoa()`): chunked `fromCharCode`, or `Buffer` in Node; `TextDecoder("latin1")` is windows-1252, not a substitute |
+| `decodeURIComponent(escape(s))` (`s` holds UTF-8 bytes, one per character) | `new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(Uint8Array.from(s, (c) => c.charCodeAt(0)))` | `s` may hold characters above `\xFF` (`escape` made them fail, `Uint8Array` cuts them) |
+| `unescape(encodeURIComponent(s))` | `new TextEncoder().encode(s)`: bytes, not a string | The consumer needs a binary string (`btoa()`), or relies on the `URIError` for a lone surrogate |
 | `el.innerHTML = ""`, `removeChild` loops | `el.replaceChildren(...nodes)` | Text or comment nodes must stay, chained assignment, `<object>`, `<embed>` |
 | `document.createEvent()`, `initEvent()`, `initCustomEvent()` | `new Event(type, init)`, `new CustomEvent(type, { detail })`, `new KeyboardEvent()` | Never |
 | `Date` arithmetic, ISO strings built by hand | `Temporal`: `{{SKILLDIR:i18n-localization}}/references/dates-times-temporal.md` | The browser policy does not allow `Temporal` and no polyfill is listed |

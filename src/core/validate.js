@@ -5,6 +5,7 @@ import path from "node:path";
 import { parse as tomlParse } from "smol-toml";
 import { measureCatalog } from "./catalog-budget.js";
 import { asList, parseFrontmatter } from "./frontmatter.js";
+import { listFiles, readText } from "./fsutil.js";
 import { LANGS, loadRuntimeEntries, renderAgentsBlock, renderAll, renderClaudePointer, TARGET_IDS } from "./render.js";
 
 export const NAMES = {
@@ -69,10 +70,34 @@ export const relativeLinks = (text) => {
   return out.filter(Boolean);
 };
 
+const QUOTED = /"(?:[^"\\]|\\(?:["\\/bfnrt]|u[0-9A-Fa-f]{4}))*"|'(?:[^']|'')*'/g;
+const Q = "\u0001"; // stands for a well-formed quoted string
+const PLAIN = /^(?![-?:](?:\s|$))[^\s,[\]{}#&*!|>'"%@`\u0001](?:(?!:\s|:$|\s#)[^\u0001])*$/;
+const isFlowList = (v) => /^\[.*\]$/.test(v) && (/^\[\s*\]$/.test(v) || v.slice(1, -1).split(",").every((s) => s.trim() === Q || (PLAIN.test(s.trim()) && !/^[-?:]|[[\]{}"':]/.test(s.trim()))));
+
+/**
+ * Frontmatter values the kit's tolerant parser reads but a strict YAML parser rejects or reads as
+ * something else (authoring guide §3: quote a value with `: `, `#`, `[`, `{` or a leading symbol).
+ */
+export const unsafeYamlValues = (text) => {
+  const m = /^\uFEFF?---[ \t]*\n([\s\S]*?)\n---[ \t]*(?:\n|$)/.exec(text.replace(/\r\n?/g, "\n"));
+  if (!m) return [];
+  const out = [];
+  m[1].split("\n").forEach((line, i) => {
+    const kv = /^\s*(?:- +)?([A-Za-z0-9_.-]+):(?:[ \t]+(.*))?$/.exec(line) ?? /^\s*(-) +(.*)$/.exec(line);
+    const value = (kv?.[2] ?? "").trim();
+    if (!value) return;
+    const bare = value.replace(QUOTED, Q);
+    if (bare !== Q && !isFlowList(bare) && !PLAIN.test(value)) out.push(`line ${i + 2}: quote the value of "${kv[1]}" with double quotes (strict YAML)`);
+  });
+  return out;
+};
+
 const issue = (level, file, message) => ({ level, file, message });
 
-const checkText = (rel, text, issues) => {
+const checkText = (rel, text, issues, { kitRules = true } = {}) => {
   if (text.includes("�")) issues.push(issue("error", rel, "invalid UTF-8 (replacement character found)"));
+  if (!kitRules) return;
   const legacy = LEGACY_OK.some((re) => re.test(rel));
   for (const f of FORBIDDEN) {
     if (f.legacyOk && legacy) continue;
@@ -100,6 +125,10 @@ export const validateSource = (kit) => {
   for (const n of personaNames) if (!NAMES.persona.includes(n)) issues.push(issue("error", "kit/personas", `unexpected persona "${n}"`));
 
   const checkPlaceholders = (rel, text) => {
+    // A placeholder in lower or mixed case is not replaced by the render either (JSX and Jinja braces are not one).
+    for (const m of text.matchAll(/\{\{\s*(cmd|skill|skilldir|persona|delegate|ask|args|lang|version)(?::[a-z0-9-]+)?\s*\}\}/gi)) {
+      if (!/^[A-Z]/.test(m[1])) issues.push(issue("error", rel, `unknown placeholder ${m[0]}`));
+    }
     for (const m of text.matchAll(/\{\{\s*([A-Z#/][^}\n]*?)\s*\}\}/g)) {
       const inner = m[1];
       if (/^[#/](claude|codex)$/.test(inner)) continue;
@@ -169,21 +198,27 @@ const CLAUDE_SKILL_KEYS = new Set(["name", "description", "argument-hint", "user
 const CODEX_SKILL_KEYS = new Set(["name", "description", "metadata"]);
 const CLAUDE_AGENT_KEYS = new Set(["name", "description", "tools", "model", "skills"]);
 
-/** Validate one rendered target (Map<rel, content>). */
-export const validateRendered = (files, targetId) => {
+/**
+ * Validate one rendered target (Map<rel, content>).
+ * `doctor` checks the files of a project, which the user may edit (CLI-06): it turns off `kitRules`,
+ * the maintainers' rules for the kit's own text (vocabulary, placeholders, frontmatter keys, size
+ * limits), and passes `onDisk(rel)`, so a link to a file of the user is not broken. What stops an
+ * agent from loading a file (frontmatter, TOML, a link to nothing) is an error in both.
+ */
+export const validateRendered = (files, targetId, { kitRules = true, onDisk = () => false } = {}) => {
   const issues = [];
   const keys = new Set(files.keys());
   for (const [rel, raw] of files) {
     if (!/\.(md|toml|yaml|json)$/.test(rel) && rel !== ".redevkit/.gitignore") continue;
     const text = String(raw);
-    const left = text.match(LEFTOVER);
+    const left = kitRules && text.match(LEFTOVER);
     if (left) issues.push(issue("error", rel, `leftover placeholder ${left[0]}`));
-    checkText(rel, text, issues);
+    checkText(rel, text, issues, { kitRules });
     if (rel.endsWith(".md")) {
       for (const link of relativeLinks(text)) {
         const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(rel), link));
         if (resolved.startsWith("..")) issues.push(issue("error", rel, `link leaves the project: ${link}`));
-        else if (!keys.has(resolved) && !keys.has(resolved.replace(/\/$/, "") + "/SKILL.md")) issues.push(issue("error", rel, `broken link: ${link}`));
+        else if (!keys.has(resolved) && !keys.has(resolved.replace(/\/$/, "") + "/SKILL.md") && !onDisk(resolved.replace(/\/$/, ""))) issues.push(issue("error", rel, `broken link: ${link}`));
       }
     }
     if (/^\.(claude|agents)\/skills\/[^/]+\/.+\/SKILL\.md$/.test(rel)) issues.push(issue("error", rel, "nested SKILL.md (RC3): sub-skills must be references/*.md"));
@@ -192,9 +227,9 @@ export const validateRendered = (files, targetId) => {
       if (!hasFrontmatter) issues.push(issue("error", rel, "missing frontmatter"));
       for (const e of errors) issues.push(issue("error", rel, `frontmatter: ${e}`));
       const allowed = targetId === "claude" ? CLAUDE_SKILL_KEYS : CODEX_SKILL_KEYS;
-      for (const k of Object.keys(data)) if (!allowed.has(k)) issues.push(issue("error", rel, `frontmatter key "${k}" not allowed for ${targetId}`));
+      if (kitRules) for (const k of Object.keys(data)) if (!allowed.has(k)) issues.push(issue("error", rel, `frontmatter key "${k}" not allowed for ${targetId}`));
       if (!data.name || !data.description) issues.push(issue("error", rel, "name and description are required"));
-      if (String(data.description ?? "").length > MAX_DESCRIPTION) issues.push(issue("error", rel, "description over 160 chars"));
+      if (kitRules && String(data.description ?? "").length > MAX_DESCRIPTION) issues.push(issue("error", rel, "description over 160 chars"));
     }
     if (targetId === "claude" && /^\.claude\/agents\/[^/]+\.md$/.test(rel)) {
       // M7: the subagent frontmatter is checked as fully as a SKILL.md's.
@@ -202,8 +237,8 @@ export const validateRendered = (files, targetId) => {
       if (!hasFrontmatter) issues.push(issue("error", rel, "missing frontmatter"));
       for (const e of errors) issues.push(issue("error", rel, `frontmatter: ${e}`));
       if (!data.name || !data.description) issues.push(issue("error", rel, "name and description are required"));
-      for (const k of Object.keys(data)) if (!CLAUDE_AGENT_KEYS.has(k)) issues.push(issue("error", rel, `agent key "${k}" not allowed`));
-      if (asList(data.skills).length > 3) issues.push(issue("error", rel, "more than 3 preloaded skills"));
+      if (kitRules) for (const k of Object.keys(data)) if (!CLAUDE_AGENT_KEYS.has(k)) issues.push(issue("error", rel, `agent key "${k}" not allowed`));
+      if (kitRules && asList(data.skills).length > 3) issues.push(issue("error", rel, "more than 3 preloaded skills"));
     }
     if (targetId === "codex" && /^\.codex\/agents\/[^/]+\.toml$/.test(rel)) {
       try {
@@ -220,16 +255,17 @@ export const validateRendered = (files, targetId) => {
   return { issues, budget };
 };
 
-export const validateAgentsBlock = (block) => {
+/** `kitRules` as in validateRendered: `doctor` turns the vocabulary rules off. */
+export const validateAgentsBlock = (block, { kitRules = true } = {}) => {
   const issues = [];
   // A final newline is not an extra line (M7): the same count as doctor, which passes the inner text.
   const lines = block.replace(/\n$/, "").split("\n").length;
   const bytes = Buffer.byteLength(block, "utf8");
   if (lines > AGENTS_BLOCK_MAX_LINES) issues.push(issue("error", "AGENTS.md block", `${lines} lines (max ${AGENTS_BLOCK_MAX_LINES})`));
   if (bytes > AGENTS_BLOCK_MAX_BYTES) issues.push(issue("error", "AGENTS.md block", `${bytes} bytes (max ${AGENTS_BLOCK_MAX_BYTES})`));
-  const left = block.match(LEFTOVER);
+  const left = kitRules && block.match(LEFTOVER);
   if (left) issues.push(issue("error", "AGENTS.md block", `leftover placeholder ${left[0]}`));
-  checkText("AGENTS.md block", block, issues);
+  checkText("AGENTS.md block", block, issues, { kitRules });
   return { issues, lines, bytes };
 };
 
@@ -267,6 +303,13 @@ export const validateKit = ({ kit, kitRoot, langs = ["pt-BR", "en"] }) => {
       blocks[k] = { lines: Math.max(r.lines, blocks[k]?.lines ?? 0), bytes: Math.max(r.bytes, blocks[k]?.bytes ?? 0) };
       for (const i of r.issues) push(i);
     }
+  }
+  // The render re-quotes the values, so only the source shows a frontmatter that is not strict YAML.
+  // The design.md template is out: its token maps follow the DESIGN.md format, not the kit subset.
+  for (const file of listFiles(kitRoot)) {
+    const rel = file.replace(/\\/g, "/");
+    if (!rel.endsWith(".md") || /^templates\/[^/]+\/design\.md$/.test(rel)) continue;
+    for (const e of unsafeYamlValues(readText(path.join(kitRoot, file)))) push(issue("error", `kit/${rel}`, `frontmatter: ${e}`));
   }
   // M7: the runtime entries and the CLAUDE.md pointers are kit files too (init reads them).
   try {

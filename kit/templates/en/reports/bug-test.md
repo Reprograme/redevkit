@@ -12,11 +12,13 @@ type: bug-test
 
 <!--
 Keep these tokens in English: verified, partial, failed, PASS, FAIL, SKIPPED, clean, dirty.
-verified: the original reproduction was exercised and no longer fails, the regression test
-passes and the relevant suite is green.
+verified: `fix.md` has the status applied, the original reproduction was exercised and no longer
+fails, the regression test passes and the relevant suite is green.
 partial: the symptom is gone but a check is inconclusive or skipped (including a reproduction
 that could not be exercised), or an unrelated regression appeared.
 failed: the symptom still reproduces, or the fix breaks the suite.
+A `fix.md` with the status partial or not-applied never ends verified: failed when the symptom
+reproduces or the fix breaks the suite, otherwise partial.
 -->
 
 ## Summary
@@ -28,7 +30,7 @@ failed: the symptom still reproduces, or the fix breaks the suite.
 | Check | Command or action | Result | Notes |
 | --- | --- | --- | --- |
 | Original reproduction (after the fix) | `[COMMAND OR STEPS]` | PASS / FAIL / SKIPPED ([REASON]) | [PASS = the symptom no longer occurs] |
-| Regression test | `[COMMAND]` | PASS / FAIL | [NOTE] |
+| Regression test | `[COMMAND]` | PASS / FAIL / SKIPPED ([REASON]) | [NOTE] |
 | Relevant suite | `[COMMAND]` | PASS / FAIL / SKIPPED ([REASON]) | [N passed, N failed, N skipped] |
 | Lint / type-check | `[COMMAND]` | PASS / FAIL / SKIPPED ([REASON]) | [NOTE] |
 

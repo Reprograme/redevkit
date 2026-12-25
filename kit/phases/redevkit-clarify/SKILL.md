@@ -1,6 +1,6 @@
 ---
 name: redevkit-clarify
-description: Resolve spec ambiguities: up to 5 questions, one at a time, with recommendations.
+description: "Resolve spec ambiguities: up to 5 questions, one at a time, with recommendations."
 ---
 
 # redevkit-clarify

@@ -67,6 +67,16 @@ class TestOrchestratorExitCodes(unittest.TestCase):
         self.assertEqual(code([self.result("skipped"), self.result("failed")]), 1)
         self.assertEqual(code([self.result("passed"), self.result("error")]), 1)
 
+    def test_stop_on_fail_stops_at_a_failure_or_an_error(self):
+        spec = validation_runner.CheckSpec("A", "a.py", "c")
+        for status, stops in (("failed", True), ("error", True), ("skipped", False), ("passed", False)):
+            with self.subTest(status), \
+                    mock.patch.object(validation_runner, "run_check", return_value=self.result(status)) as run, \
+                    mock.patch.object(validation_runner.CONSOLE, "header"):
+                results = validation_runner.execute_suite([spec, spec], Path(), Path(), None, stop_on_fail=True)
+            self.assertEqual(run.call_count, 1 if stops else 2)
+            self.assertEqual([item.status for item in results], [status, "skipped" if stops else status])
+
     def run_fake_suite(self, scripts, extra=()):
         specs = tuple(
             validation_runner.CheckSpec(name, script, "Fake", required=(name == "Required"))

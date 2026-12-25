@@ -71,7 +71,7 @@ class TestA07AllSkipped(unittest.TestCase):
                 self.assertEqual((result["tests_passed"], result["tests_skipped"]), (1, 1))
 
     def test_real_unittest_suite_with_only_a_skipped_test_is_skipped(self):
-        with mock.patch.object(test_runner, "python_module_available", return_value=False), TempProject() as project:
+        with TempProject() as project:
             project.write("requirements.txt", "")
             project.write("test_skip.py", SKIP_ONLY)
             code, out = run_main(test_runner, [str(project.root)])
@@ -82,7 +82,7 @@ class TestA07AllSkipped(unittest.TestCase):
         self.assertIn('"tests_skipped": 1', out)
 
     def test_real_mixed_unittest_suite_passes_and_reports_the_skipped_test(self):
-        with mock.patch.object(test_runner, "python_module_available", return_value=False), TempProject() as project:
+        with TempProject() as project:
             project.write("requirements.txt", "")
             project.write("test_mix.py", MIXED)
             code, out = run_main(test_runner, [str(project.root)])

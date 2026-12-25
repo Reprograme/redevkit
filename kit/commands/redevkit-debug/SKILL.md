@@ -29,6 +29,12 @@ outside a loop it asks. The loops and their limits are defined in
 - Memory initialized. If not, suggest `{{CMD:redevkit-new}}` and stop.
 - A symptom: the input, or a `FAIL` run in `test-report.md` or `verification.md`. If neither exists, ask for the
   error, the steps to reproduce and the expected vs actual behavior.
+- The behavior was approved. What exists only in content that waits for approval (`spec.md` has a
+  `pending` field, or reads as pending; `{{SKILL:redevkit-specify}}` › Approval and
+  `{{SKILL:redevkit-converge}}` step 3 say what it covers) is not a bug: no assessment, no fix, no
+  `- Debug:` line and no debug round. Name it, hand off to the command its `pending` field names
+  and stop, also in `--auto`: only the user approves it. Other failures of the same run go on.
+  When it shows only in step 2, the Verdict is `invalid`, with this reason and this handoff.
 - G5 check: if the Test cycle or the Correction cycle line names the active feature and says
   G5 was reached, present the G5 question before starting (answers at a precondition:
   `loops.md` § G5).
@@ -64,7 +70,10 @@ Short name of the symptom, following the slug rule of `{{SKILL:redevkit-assess-i
 **open bug** is one listed as `- Bug <slug>: open` in `active.md` › Known issues. When an open
 bug matches the symptom:
 
-- its folder lacks `fix.md` or `test.md` (an interrupted debug) → ask to continue it
+- its `assessment.md` says **Outcome** `undetermined` and it has no `fix.md` (never reproduced) →
+  continue it at step 2, never at step 3: reproduce again with what the input adds and update that
+  `assessment.md` in place, keeping what was already tried;
+- its folder lacks `fix.md` or `test.md` for another reason (an interrupted debug) → ask to continue it
   (Recommended) or open a new one; continuing resumes at the first missing file
   (`assessment.md` → step 2, `fix.md` → step 3, `test.md` → step 4) and never rewrites an
   existing one;
@@ -85,16 +94,20 @@ subagent: {{DELEGATE:debugger}}.
 - `assessment.md` links to the feature (`specs/NNN-short-name/spec.md`) and to the
   `test-report.md` run that exposed the problem.
 
-Cannot reproduce: record what was tried and ask for more information; do not guess a fix. In
+Cannot reproduce (Outcome `undetermined`): record what was tried and ask for more information; do
+not guess a fix. In
 `--auto` or a non-interactive run, stop the chain here with the question pending: no fix, no
 handoff. Memory: only `- Bug <slug>: open` in Known issues, no `- Debug:` line and no
-counter change (nothing was changed).
+counter change (nothing was changed). Tell the user the way out when no more information comes:
+the test and the verify commands always run a red suite again, so the one of the Failing scope
+shows whether the failure still happens.
 
-Verdict `invalid` (expected behavior, misuse, duplicate): stop. Write no `- Debug:` or
-`- Bug` line, report the reason and suggest `{{CMD:redevkit-status}}`; no handoff.
+Verdict `invalid` (expected behavior, misuse, duplicate): stop. Write no `- Debug:` line and no
+new `- Bug` line, report the reason and suggest `{{CMD:redevkit-status}}`; no handoff.
 
-Not a bug in the code (decide it here, before any fix, and write no `- Debug:` or `- Bug`
-line):
+Not a bug in the code (decide it here, before any fix, record it on the **Outcome** line of
+`assessment.md` as `test-defect`, `not-implemented` or `environment`, and write no `- Debug:` line
+and no new `- Bug` line):
 
 - **The test is wrong** (it contradicts the spec, or fails by its own error): stop and hand
   the test back, with the evidence (test name, spec scenario or error, also written to
@@ -108,8 +121,13 @@ line):
   `tasks.md`): stop and hand off to `{{CMD:redevkit-create}}`. With Failing scope `spec` or
   `global` this handoff counts as a debug round of that loop too, so a failure that keeps
   coming back through the create command still reaches G5.
-- **The suite cannot run** (missing dependency or tool, timeout, port in use): stop and name
-  what must be fixed in the environment.
+- **The suite cannot run** (missing dependency or tool, timeout, port in use), or the failure
+  comes from the environment (an ignored `.env`, an external service): stop and name what must be
+  fixed there; then run the command of the Failing scope again, which runs the suite anew.
+
+A bug closed here, `invalid` included, may already have a `- Bug <slug>: open` line from an
+earlier run that did not reproduce it: change it to `- Bug <slug>: closed (assessment: <outcome>)`
+in the memory save, or no later step would ever close it.
 
 ### 3. Fix
 
@@ -121,7 +139,9 @@ Read and follow `{{SKILL:redevkit-bug-fix}}`, which writes `fix.md`. Outline:
 3. Run the regression test; record that it passes.
 4. Add prevention (validation, guard, test) when the root cause can recur.
 
-A fix that would violate the constitution stops the run (G3). A destructive or irreversible
+A fix that would violate the constitution stops the run (G3), except for what a violation the
+user accepted in the feature's `plan.md` covers (`{{SKILLDIR:redevkit-plan}}/references/plan-stage.md`
+§ Accepted violation); this command never accepts a new one. A destructive or irreversible
 step (data migration, deleting data or files) needs explicit confirmation (G4).
 
 ### 4. Confirm
@@ -143,7 +163,7 @@ tests next (the spec tests, or the whole suite and the full verification).
 
 | Gate | Where |
 | --- | --- |
-| G3 | Step 3, the fix would violate the constitution |
+| G3 | Step 3, the fix would violate the constitution beyond what the user accepted in the plan |
 | G4 | Step 3, destructive or irreversible actions |
 | G5 | Preconditions, G5 reached and not answered yet |
 
@@ -154,14 +174,18 @@ tests next (the spec tests, or the whole suite and the full verification).
 
 ## Memory phase 3
 
-Save per `{{SKILL:redevkit-memanager}}`: `active.md` › Last results › Debug (active feature, bug
+Save per `{{SKILL:redevkit-memanager}}`: `active.md` › phase `debug` (only when a feature is
+active and this run wrote a fix), Last results › Debug (active feature, bug
 slug, date and time read from the system clock, `test.md` result, link to the bug folder),
 +1 debug round of the loop of the Failing scope on every handoff this run makes inside it, to
 the test, verify or create command, whatever it changed (Test cycle for `spec`, Correction
 cycle for `global`; rules in `loops.md`; delete
-an obsolete `- Verify pending:` line) and Known issues (`- Bug <slug>: open — .redevkit/bugs/<slug>/`; only a `converged+verified`
-verify of that feature closes it; a bug debugged with no active feature is closed by the user
-through `{{SKILL:redevkit-memanager}}`), `changelog.md`
+an obsolete `- Verify pending:` line) and Known issues (`- Bug <slug>: open — .redevkit/bugs/<slug>/`; besides the
+assessment that closes a bug in step 2, only a `converged+verified`
+verify of that feature that proves the fix closes it, by the rule of
+`{{SKILLDIR:redevkit-verify}}/references/execution.md` § Open bugs; a bug no verify can prove
+fixed (never reproduced, or debugged with no active feature) is closed by the user
+through `{{SKILL:redevkit-memanager}}`, as `- Bug <slug>: closed (user YYYY-MM-DD)`), `changelog.md`
 (Unreleased › Fixed, only when `test.md` says `verified`), `system.md` when the root cause
 reveals a pattern (a new invariant only after confirmation), `MEMORY.md`. Print
 `💾 Memory updated (files).`

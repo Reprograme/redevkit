@@ -16,6 +16,7 @@ Every process these tests start ends by itself within LIFETIME seconds.
 """
 from __future__ import annotations
 
+import ast
 import os
 import sys
 import time
@@ -35,6 +36,16 @@ CONVERTED = ("test_runner", "lint_runner", "type_coverage", "security_scan", "li
 
 def python(code: str) -> list:
     return [sys.executable, "-c", code]
+
+
+def imports_module(source: str, name: str) -> bool:
+    """True when the Python ``source`` imports ``name``, in any form and at any level."""
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import) and any(alias.name == name for alias in node.names):
+            return True
+        if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module == name:
+            return True
+    return False
 
 
 def beats(path: Path) -> int:
@@ -104,7 +115,8 @@ class TestS14RunExternal(unittest.TestCase):
 
     def test_command_runs_in_the_given_directory(self):
         with TempProject() as project:
-            done = audit_common.run_external(python("import os; print(os.getcwd())"), cwd=project.root, timeout=20)
+            done = audit_common.run_external(python("import os; print(os.getcwd())"), cwd=project.root, timeout=20,
+                                             env={"PYTHONIOENCODING": "utf-8"})  # the temporary folder may have an accent
             self.assertEqual(os.path.realpath(done.stdout.strip()), os.path.realpath(str(project.root)))
 
     def test_ansi_sequences_are_stripped(self):
@@ -115,10 +127,22 @@ class TestS14RunExternal(unittest.TestCase):
 class TestS14EveryAuditUsesTheHelper(unittest.TestCase):
     def test_no_direct_subprocess_call_is_left(self):
         for name in CONVERTED:
-            text = (AUDITS_DIR / f"{name}.py").read_text(encoding="utf-8")
             with self.subTest(name):
-                self.assertIn("run_external", text)
-                self.assertNotRegex(text, r"(?m)^import subprocess")
+                self.assertIn("run_external", (AUDITS_DIR / f"{name}.py").read_text(encoding="utf-8"))
+        # audit_common holds run_external; code_state only asks git, with its own limits.
+        importers = {path.stem for path in AUDITS_DIR.glob("*.py")
+                     if imports_module(path.read_text(encoding="utf-8"), "subprocess")}
+        self.assertEqual(importers, {"audit_common", "code_state"})
+
+    def test_every_import_form_of_subprocess_is_seen(self):
+        for source in ("import subprocess", "import os, subprocess", "import subprocess as sp",
+                       "from subprocess import run", "def f():\n    import subprocess"):
+            with self.subTest(source):
+                self.assertTrue(imports_module(source, "subprocess"))
+        for source in ("# import subprocess", 'TEXT = "import subprocess"', "from asyncio import subprocess_exec",
+                       "import subprocess_tee"):
+            with self.subTest(source):
+                self.assertFalse(imports_module(source, "subprocess"))
 
     def test_slow_linter_is_killed_at_its_limit(self):
         lint_runner = load_audit("lint_runner")

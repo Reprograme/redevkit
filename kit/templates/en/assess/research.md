@@ -38,11 +38,15 @@ Research collects evidence; it does not decide or design. Keep tokens in English
 
 - [NEEDS CLARIFICATION: QUESTION]
 
+## Assumptions
+
+- [ASSUMPTION: what was adopted without an answer, and why], or none
+
 ## Sources
 
 | Source (sanitized URL or path) | Host | Policy branch |
 | --- | --- | --- |
-| [SOURCE] | [HOST, or local] | allowlisted / confirmed-by-user / auto-refused: [REASON] / local |
+| [SOURCE] | [HOST, or local] | allowlisted / confirmed-by-user / auto-refused: [REASON] / search-snippet / local |
 
 ### Unverified
 

@@ -45,8 +45,9 @@ Analyze silently: no "I am analyzing your request" commentary, just the announce
 4. **Smallest coherent set.** Pick the fewest personas that cover the work; one owner who can do
    it safely means one persona.
 5. **Conflicting domains: ask, do not assume** (see below).
-6. **Too vague to route** ("make it better"): do not guess; hand the request back to the caller
-   for clarification (`{{SKILL:redevkit-clarify}}`).
+6. **Too vague to route** ("make it better"): do not guess; hand the request back to the caller,
+   which asks the user what it means. `{{SKILL:redevkit-clarify}}` fits only when the feature
+   already has a `spec.md`: it stops without one.
 7. **Precedence** when instructions collide (as in `AGENTS.md`): user request >
    `.redevkit/memory/constitution.md` > `AGENTS.md` > command skill > persona > knowledge
    skill. The user's request wins, but a request that conflicts with the constitution stops
@@ -104,7 +105,8 @@ page with a form and a dialog takes `{{SKILLDIR:frontend-architecture}}/referenc
 `{{SKILLDIR:frontend-architecture}}/references/form-validation.md`,
 `{{SKILLDIR:frontend-architecture}}/references/native-overlays.md` and
 `{{SKILLDIR:frontend-architecture}}/references/accessibility.md`. The plan's Domain Routing
-keeps them, and every brief for that part names them for the persona to read.
+keeps them, and every brief for that part names them for the persona to read. When no plan
+covers a task, `{{SKILL:redevkit-orchestrate}}` step 5 asks this phase for them.
 
 ## Assigning a persona to each task
 

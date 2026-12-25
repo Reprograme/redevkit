@@ -164,8 +164,11 @@ customElements.define("fav-toggle", FavToggle);
 ## In frameworks
 
 - React 19 sets matching properties on custom elements; React 18 passes strings, so set
-  objects and functions through a ref. Custom events: `addEventListener` on a ref.
-- TypeScript: declare the tag in `JSX.IntrinsicElements` by module augmentation, never `as any`.
+  objects and functions through a ref. Custom events: in React 19 a prop named `on` plus the
+  exact, case-sensitive event name adds the listener (`onspeak`, `onsay-hi`); in React 18,
+  `addEventListener` on a ref.
+- TypeScript: declare the tag, with its properties and `on…` event props, in
+  `JSX.IntrinsicElements` by module augmentation, never `as any`.
 - Vue: `compilerOptions.isCustomElement`; `.prop` forces a property binding.
 - Next: `customElements.define()` only on the client, guarded by `typeof customElements`.
 - Test in a real browser: DOM emulations lack form association, ARIA reflection and `:state()`.

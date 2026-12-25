@@ -133,8 +133,7 @@ class TestTR4UnittestReachesEveryTestFolder(unittest.TestCase):
             project.write("requirements.txt", "")
             project.write("tests/test_smoke.py", ok)
             project.write("tests/unit/test_core.py", bad)
-            with mock.patch.object(test_runner, "python_module_available", return_value=False), \
-                    mock.patch.object(test_runner, "project_python", return_value=sys.executable):
+            with mock.patch.object(test_runner, "project_python", return_value=sys.executable):
                 code, out = run_main(test_runner, [str(project.root)])
             self.assertEqual(code, test_runner.EXIT_FAIL, out)
             self.assertIn("test_bad", out)
@@ -144,6 +143,7 @@ class TestTR2BatchArguments(unittest.TestCase):
     def test_unquotable_arguments_are_found(self):
         self.assertEqual(audit_common.unsafe_batch_argument(["C:/x/run.cmd", "a.js", "t%PATH%x"]), "t%PATH%x")
         self.assertEqual(audit_common.unsafe_batch_argument(["run.BAT", 'say"hi']), 'say"hi')
+        self.assertEqual(audit_common.unsafe_batch_argument(["run.cmd", "a!b"]), "a!b")  # delayed expansion
         self.assertIsNone(audit_common.unsafe_batch_argument(["run.cmd", "t&ver", "a|b", "(x)"]))  # quoted
         self.assertIsNone(audit_common.unsafe_batch_argument(["node.exe", "t%PATH%x"]))  # no cmd.exe
 

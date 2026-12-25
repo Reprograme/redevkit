@@ -1,7 +1,8 @@
 # Frontend Design: Color and Theming
 
 > Part of the `frontend-design` skill. Read it when you wire color tokens, dark mode, a theme
-> toggle, contrast modes or the colors of native UI.
+> toggle, contrast modes or the colors of native UI. "Section N" refers to the section map in
+> the skill's `SKILL.md`.
 >
 > _Adapted from [Modern Web Guidance](https://github.com/GoogleChrome/modern-web-guidance)
 > 1.0.3 by GoogleChrome, licensed under
@@ -20,8 +21,8 @@ attributes, SSR guards, polyfills).
 Colors come from `DESIGN.md` tokens (examples use `var(--token)`); the Purple Ban and Section
 4.2 in [directives](directives.md) apply. `ux_audit.py` warns "Color variables without
 hsl()/oklch()/color-mix()" unless the file uses one of `hsl()`, `oklch()`, `oklab()`, `lab()`,
-`lch()`, `hwb()`, `color()` or `color-mix()`; a `light-dark()` palette of hex values still gets
-the warning, a known false positive (warning).
+`lch()`, `hwb()`, `color()` or `color-mix()`; a `light-dark()` palette of hex values in
+`--color-*`, `primary-*` or `secondary-*` names still gets the warning, a known false positive.
 
 ## Contrast and Color Use
 
@@ -42,17 +43,27 @@ the warning, a known false positive (warning).
 
 ## Dark Mode Setup (Every Strategy)
 
-Keep the token strategy of Section 8.A in [motion-performance](motion-performance.md) and add:
+Keep the token strategy of Section 8.A in [motion-performance](motion-performance.md) and add the
+steps below. A recorded single-mode design (Section 6.C there) writes only its scheme (`light` or
+`dark`) in steps 1 and 2 and skips step 3:
 
 1. `<meta name="color-scheme" content="light dark">` in `<head>`: the right canvas paints
    before CSS arrives (less white flash).
 2. `color-scheme: light dark` on `:root`, never only on `body`: the root sets the canvas, root
    scrollbars and native controls.
 3. Tokens built with `light-dark()` (Widely available) from raw `-light` and `-dark` custom
-   properties. Only a recorded policy older than that needs the media-query fallback below (with
-   a toggle, also flip those tokens under the meta selectors of Theme Toggle); otherwise keep
-   `color-scheme` on `:root` and the `light-dark()` tokens, without the media query and the
-   `@supports` wrapper:
+   properties:
+
+```css
+:root {
+  color-scheme: light dark;
+  --surface: light-dark(var(--surface-light), var(--surface-dark));
+  --text: light-dark(var(--text-light), var(--text-dark));
+}
+```
+
+Only a recorded policy older than `light-dark()` uses this media-query fallback instead (with a
+toggle, also flip those tokens under the meta selectors of Theme Toggle):
 
 ```css
 :root {
@@ -164,8 +175,9 @@ pre, .media-player {
 ## Tints and Mixing
 
 - Prefer a `DESIGN.md` token to a generated tint. Build palettes in `oklch()`.
-- Mix with `color-mix(in oklab, ...)`. Never `in oklch` with neutrals (chroma below 0.02):
-  Chromium resolves the powerless hue to 0deg and tints the result pink.
+- Mix with `color-mix(in oklab, ...)`. Never `in oklch` with neutrals (chroma below 0.02): a
+  neutral written in `oklch()` keeps its hue (0deg in `oklch(0.98 0 0)`), which mixes as a real
+  hue and pulls the result toward an unrelated color.
 - Do not only shift lightness (`oklch(from var(--accent) 0.9 c h)`): browsers do not gamut-map
   yet, so the result is unpredictable. Mixing with a neutral (the lightest for tints, the darkest
   for shades) stays in gamut but washes colors out; to balance both, mix the shifted color with

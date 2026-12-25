@@ -35,9 +35,9 @@ RED = "import unittest\nclass R(unittest.TestCase):\n    def test_red(self):\n  
 
 
 def run(project, *argv: str):
-    with mock.patch.object(test_runner, "python_module_available", return_value=False):  # force unittest
-        info = test_runner.detect_test_framework(project.root)
-        code, out = run_main(test_runner, [str(project.root), *argv])
+    # No pytest here, declared or used: unittest runs the project, with or without pytest installed.
+    info = test_runner.detect_test_framework(project.root)
+    code, out = run_main(test_runner, [str(project.root), *argv])
     return info, code, out
 
 
@@ -206,7 +206,7 @@ class TestB04EverySummaryCounts(unittest.TestCase):
         green_then_red = "".join(reversed(red_then_green.splitlines(keepends=True)))
         quiet = "1 passed, 1 skipped in 0.01s\n2 failed, 3 passed in 0.10s\n"
         self.assertEqual(counts(red_then_green), (True, 2, 1, 1, 0))
-        self.assertEqual(counts(quiet), (True, 6, 4, 2, 1))
+        self.assertEqual(counts(quiet), (True, 7, 4, 2, 1))
         self.assertEqual(verdict(0, red_then_green, "pytest"), ("failed", 2, 1, 1))
         self.assertEqual(verdict(0, green_then_red, "pytest"), ("failed", 2, 1, 1))
 
@@ -223,7 +223,7 @@ class TestB04EverySummaryCounts(unittest.TestCase):
 
     def test_one_summary_is_counted_once(self):
         self.assertEqual(counts("Tests:       1 failed, 2 passed, 1 skipped, 4 total\n"), (True, 4, 2, 1, 1))
-        self.assertEqual(counts("=== 1 failed, 2 passed, 1 skipped in 0.02s ===\n"), (True, 3, 2, 1, 1))
+        self.assertEqual(counts("=== 1 failed, 2 passed, 1 skipped in 0.02s ===\n"), (True, 4, 2, 1, 1))
         self.assertEqual(counts("Ran 4 tests in 0.002s\n\nFAILED (failures=1, skipped=1)\n"), (True, 4, 2, 1, 1))
 
     def test_cargo_surefire_and_dotnet_already_add_up(self):
@@ -236,7 +236,7 @@ class TestB04EverySummaryCounts(unittest.TestCase):
             "Failed!  - Failed:     1, Passed:     1, Skipped:     0, Total:     2, Duration: 5 ms - a.dll\n"
             "Passed!  - Failed:     0, Passed:     3, Skipped:     1, Total:     4, Duration: 5 ms - b.dll\n"
         )
-        self.assertEqual(counts(cargo), (True, 4, 3, 1, 1))
+        self.assertEqual(counts(cargo), (True, 5, 3, 1, 1))
         self.assertEqual(counts(surefire), (True, 5, 3, 1, 1))
         self.assertEqual(counts(dotnet), (True, 6, 4, 1, 1))
 

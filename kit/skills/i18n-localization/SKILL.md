@@ -88,12 +88,12 @@ locales/
 
 ### DO ✅
 
-- Use translation keys, not raw text
+- Use translation keys, not raw text (exception: in gettext the source text is the key, the `msgid`)
 - Namespace translations by feature
 - Support pluralization
 - Handle date/number formats per locale
 - Pick the date type by meaning (instant, zoned event, calendar date) and name time zones by IANA id: [dates-times-temporal](references/dates-times-temporal.md)
-- Let Enter confirm IME composition: custom Enter-to-submit handlers ignore it while `event.isComposing` (`{{SKILLDIR:frontend-architecture}}/references/forms.md`)
+- Let Enter confirm IME composition: custom Enter-to-submit handlers follow `{{SKILLDIR:frontend-architecture}}/references/forms.md` › Enter to submit with an IME
 - Plan for RTL from the start
 - Use ICU message format for complex strings
 
@@ -131,10 +131,13 @@ locales/
   padding-inline-end: 1rem;   /* Not padding-right */
 }
 
-[dir="rtl"] .icon {
-  transform: scaleX(-1);
+/* Only icons that point somewhere: back, forward, progress */
+.icon-directional:dir(rtl) {
+  scale: -1 1;
 }
 ```
+
+Never mirror clocks, checkmarks, logos or icons with text.
 
 ---
 
@@ -142,7 +145,7 @@ locales/
 
 Before shipping:
 
-- [ ] All user-facing strings use translation keys
+- [ ] All user-facing strings go through the translation function (a key, or the `msgid` in gettext)
 - [ ] Locale files exist for all supported languages
 - [ ] Date/number formatting uses Intl API
 - [ ] RTL layout tested (if applicable)
@@ -155,7 +158,7 @@ Before shipping:
 | --- | --- |
 | `i18n_checker.py` | Locale completeness and likely hardcoded user-facing strings |
 
-In the verify command's audit step (not during implementation), when its orchestrator did not already run it, run `.redevkit/audits/i18n_checker.py <project_path>` with the Python interpreter detected per
+In the verify command's audit step (not during implementation, unless the task's VERIFY names it), when its orchestrator did not already run it, run `.redevkit/audits/i18n_checker.py <project_path>` with the Python interpreter detected per
 `.redevkit/audits/README.md`. If no Python is available, the audit is `SKIPPED (no Python)`:
 say so and fall back to the project's own commands (i18n lint rules, missing-key reports of
 the i18n library, the test suite). Never report a skipped audit as PASS.

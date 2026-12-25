@@ -28,13 +28,13 @@ The steps are owned by `{{CMD:redevkit-enhance}}`; in short:
 
 ```text
 1. Analyze the existing project and architecture (code-archaeologist + memory)
-2. Record the change in specs/NNN-short-name/ (spec delta + tasks.md)
+2. Locate the feature in specs/. Existing feature: draft the spec delta and the tasks, written
+   on approval. No feature: create the lightweight spec now, the tasks on approval
 3. Big change (new story, data model, architecture, breaking contract, ~10+ tasks)? → redevkit-plan
-4. If UI is modified or added: check and align with DESIGN.md
-5. Present the change plan to the user and get approval (constitution check first, G3)
-6. Apply the changes with the specialist personas, failing tests first
-7. Light verification (build or type check, touched tests, lint) with evidence
-8. Hand off to redevkit-test
+4. Present the change plan to the user and get approval (constitution check first, G3)
+5. Apply the changes with the specialist personas, failing tests first; UI work follows DESIGN.md
+6. Light verification (build or type check, touched tests, lint) with evidence
+7. Hand off to redevkit-test
 ```
 
 ## Error Handling

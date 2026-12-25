@@ -3,12 +3,12 @@
 > Part of the `frontend-design` skill. "Section N" refers to the section map in the skill's
 > `SKILL.md`, which says which reference holds each section.
 
-The sections below are vendored reference content. They give the agent real install commands, real canonical doc links, and real working starter snippets for each design system named in Section 2. Use them to ground decisions in production reality, not training-data fiction.
+The sections below are vendored reference content. They give the agent real install commands and canonical doc links for the design systems named in Section 2, and one CSS skeleton (Liquid Glass approximation, Appendix C). Use them to ground decisions in production reality, not training-data fiction.
 
 ## Appendix A - Install Commands per Design System
 
 ```bash
-# Material Web (Material 3)
+# Material Web (Material 3; maintenance mode, no new components planned)
 npm install @material/web
 
 # Fluent UI React (v9)
@@ -27,7 +27,7 @@ npm install @radix-ui/themes
 npx shadcn@<version> init
 npx shadcn@<version> add button card badge separator input
 
-# Primer CSS (GitHub product/devtool UI)
+# Primer CSS (GitHub product/devtool UI; maintenance mode, existing utility classes only)
 npm install --save @primer/css
 
 # Primer Brand (GitHub marketing UI)
@@ -40,7 +40,7 @@ npm install govuk-frontend
 npm install @uswds/uswds
 
 # Atlassian Design System (Atlaskit)
-yarn add @atlaskit/css-reset @atlaskit/tokens @atlaskit/button @atlaskit/badge @atlaskit/section-message @atlaskit/card
+yarn add @atlaskit/css-reset @atlaskit/tokens @atlaskit/button @atlaskit/badge @atlaskit/section-message
 
 # Bootstrap 5.3
 npm install bootstrap
@@ -75,9 +75,7 @@ npm install bootstrap
 
 ### Shopify Polaris
 
-- <https://shopify.dev/docs/api/app-home/web-components>
-- <https://github.com/Shopify/polaris-react>
-- <https://polaris-react.shopify.com/components>
+- <https://shopify.dev/docs/api/app-home/web-components> (Polaris React is deprecated: do not start with it)
 
 ### Atlassian
 
@@ -253,4 +251,4 @@ under the toggle's meta selectors too, or build the colors with `light-dark()`
 
 ---
 
-**End of appendices.** Install commands above are reality anchors. The Apple Liquid Glass skeleton is a labeled approximation, not an Apple-issued package. For canonical docs per design system, consult the system's official docs (links in Section 2 plus Appendix B).
+**End of appendices.** Install commands above are reality anchors. The Apple Liquid Glass skeleton is a labeled approximation, not an Apple-issued package. For canonical docs per design system, consult the system's official docs (links in Appendix B).

@@ -51,19 +51,18 @@ OLED (Organic LED):
 ### Battery Savings with OLED
 
 ```text
-Color energy consumption (relative):
+Consumption follows emitted light (luminance), not the hex value. No fixed percentages:
+they depend on the panel, the brightness and the content.
 
-#000000 (True Black)  ████░░░░░░  0%
-#1A1A1A (Near Black)  █████░░░░░  ~15%
-#333333 (Dark Gray)   ██████░░░░  ~30%
-#666666 (Medium Gray) ███████░░░  ~50%
-#FFFFFF (White)       ██████████  100%
+#000000 (True Black)            Pixels off: lowest
+#121212, #1A1A1A (Near Black)   Almost the same as black
+#333333, #666666 (Grays)        Grows with luminance
+#FFFFFF (White)                 Highest
 
-Saturated colors also use significant power:
+Saturated colors also use power:
 ├── Green pixels: Most efficient
 ├── Red pixels: Medium
-├── Blue pixels: Least efficient
-└── Desaturated colors save more
+└── Blue pixels: Least efficient
 ```
 
 ### True Black vs Near Black
@@ -73,16 +72,16 @@ Saturated colors also use significant power:
 ├── Maximum battery savings
 ├── Can cause "black smear" on scroll
 ├── Sharp contrast (may be harsh)
-└── Used by Apple in pure dark mode
+└── The iOS dark system background (elevated views use a near black)
 
 #121212 or #1A1A1A (Near Black):
-├── Still good battery savings
+├── Almost the same battery savings
 ├── Smoother scrolling (no smear)
 ├── Slightly softer on eyes
-└── Material Design recommendation
+└── #121212 is the Material 2 dark gray; Material 3 uses its surface role
 
-RECOMMENDATION: the platform default first (iOS system background; Android #121212 /
-Material surface roles); #000000 only as an opt-in "true black" OLED theme
+RECOMMENDATION: the platform default first. iOS: the system background is already pure
+black. Android: the Material surface role; pure black only as an opt-in OLED theme
 ```
 
 ---
@@ -105,19 +104,16 @@ Users enable dark mode for:
 ```text
 LIGHT MODE                      DARK MODE
 ──────────                      ─────────
-Background: #FFFFFF      →      #000000 or #121212
+Background: #FFFFFF      →      #000000 (iOS) or Material surface role (Android)
 Surface:    #F5F5F5      →      #1E1E1E
 Surface 2:  #EEEEEE      →      #2C2C2C
 
 Primary:    #1976D2      →      #90CAF9 (lighter)
-Text:       #212121      →      #E0E0E0 (not pure white)
-Secondary:  #757575      →      #9E9E9E
+Text:       see the table below
 
 Elevation in dark mode:
 ├── Higher = slightly lighter surface
-├── 0dp →  0% overlay
-├── 4dp →  9% overlay
-├── 8dp →  12% overlay
+├── Material 3: surfaceContainer roles (Material 2 used white overlays)
 └── Creates depth without shadows
 ```
 
@@ -126,9 +122,15 @@ Elevation in dark mode:
 | Role | Light Mode | Dark Mode |
 |------|------------|-----------|
 | Primary | #000000 (Black) | #E8E8E8 (Not pure white) |
-| Secondary | #666666 | #B0B0B0 |
+| Secondary | #595959 | #B0B0B0 |
+| Tertiary | #707070 | #949494 |
 | Disabled | #9E9E9E | #6E6E6E |
 | Links | #1976D2 | #8AB4F8 |
+
+This is the only text color table of the skill, for custom palettes; system semantic colors come
+first. Primary, secondary and tertiary keep at least 4.5:1 on backgrounds from #FFFFFF to #F5F5F5
+(light) and from #000000 to #2C2C2C (dark). Disabled text is exempt from WCAG contrast: never use it
+for content. Recheck links on any background other than #FFFFFF.
 
 ### Color Inversion Rules
 
@@ -197,10 +199,14 @@ DO:
 
 | Semantic | Meaning | iOS Default | Android Default |
 |----------|---------|-------------|-----------------|
-| Error | Problems, destruction | #FF3B30 | #B3261E |
-| Success | Completion, positive | #34C759 | #4CAF50 |
-| Warning | Attention, caution | #FF9500 | #FFC107 |
-| Info | Information | #007AFF | #2196F3 |
+| Error | Problems, destruction | `systemRed` | `error` role |
+| Success | Completion, positive | `systemGreen` | Custom color (e.g. #2E7D32 light, #81C784 dark) |
+| Warning | Attention, caution | `systemOrange` | Custom color (e.g. #8A5000 light, #FFB74D dark) |
+| Info | Information | `systemBlue` | Custom color (e.g. #0B57D0 light, #90CAF9 dark) |
+
+Material has no success, warning or info role: define them as custom colors with light and dark
+variants, and check their contrast (the examples keep 4.5:1 as text on the backgrounds of the
+text color table in section 3). Never copy the iOS hex values: Apple changes them between releases.
 
 ### Semantic Color Rules
 
@@ -208,11 +214,10 @@ DO:
 NEVER use semantic colors for:
 ├── Branding (confuses meaning)
 ├── Decoration (reduces impact)
-├── Arbitrary styling
-└── Status indicators (use icons too)
+└── Arbitrary styling
 
 ALWAYS:
-├── Pair with icons (colorblind users)
+├── Pair status colors with icons or text (colorblind users)
 ├── Maintain across light/dark modes
 ├── Keep consistent throughout app
 └── Follow platform conventions
@@ -228,12 +233,11 @@ Error states need:
 ├── Clear text explanation
 
 iOS:
-├── Light: #FF3B30
-├── Dark: #FF453A
+└── systemRed (adapts to dark mode and Increase Contrast)
 
-Android:
+Android (Material `error` role, baseline scheme):
 ├── Light: #B3261E
-├── Dark: #F2B8B5
+└── Dark: #F2B8B5
 ```
 
 ---
@@ -267,10 +271,14 @@ val colorScheme = when {
     else -> lightColorScheme()
 }
 MaterialTheme(colorScheme = colorScheme) { content() }
-
-// React Native
-// Limited support - consider react-native-material-you
 ```
+
+React Native (Android 12+; below it, use your static scheme):
+
+- Expo Router: `Color.android.dynamic.primary` and the other Material 3 roles. Call
+  `useColorScheme()` in the component, or it may not re-render when the theme changes.
+- Without Expo Router: `PlatformColor('@android:color/system_accent1_600')`. It is a fixed tone:
+  pick the dark theme one yourself (`system_accent1_200`).
 
 ### Fallback Colors
 
@@ -399,20 +407,16 @@ Purple Ban: the single definition (scope and overrides) is in `{{SKILL:frontend-
 ### Dark Mode Backgrounds
 
 ```text
-True black (OLED max savings): #000000
-Near black (Material):         #121212
+True black (iOS base):         #000000
+Near black (Material 2):       #121212 (Material 3: surface role)
 Surface 1:                     #1E1E1E
 Surface 2:                     #2C2C2C
-Surface 3:                     #3C3C3C
+Surface 3:                     #3C3C3C (primary and secondary text only)
 ```
 
 ### Text on Dark
 
-```text
-Primary:   #E0E0E0 to #ECECEC
-Secondary: #A0A0A0 to #B0B0B0
-Disabled:  #606060 to #707070
-```
+See the table in section 3, "Text Colors in Dark Mode".
 
 ### Contrast Ratios
 

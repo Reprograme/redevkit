@@ -61,11 +61,14 @@ Every game needs a fun 30-second loop:
 
 ### Reward Schedules
 
-| Schedule | Effect | Use |
-|----------|--------|-----|
-| **Fixed** | Predictable | Milestone rewards |
-| **Variable** | Addictive | Loot drops |
-| **Ratio** | Effort-based | Grind games |
+Two axes: what is counted (ratio = actions, interval = time) and whether it is fixed or variable.
+
+| Schedule | Reward comes | Effect | Use |
+|----------|--------------|--------|-----|
+| **Fixed ratio** | After a set number of actions | Predictable effort, pause after each reward | Collect 10, craft, level up |
+| **Variable ratio** | After an unpredictable number of actions | Strongest pull, compulsive (gambling works this way) | Loot drops |
+| **Fixed interval** | After a set time | Activity peaks when the reward is due | Daily reward |
+| **Variable interval** | After an unpredictable time | Moderate, steady checking | Random world events |
 
 ---
 

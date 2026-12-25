@@ -195,7 +195,7 @@ Prefer server-side experiments (no flicker, nothing blocks). For a visual one in
   you control.
 - Load tracking and heavy logic separately with `async` or `defer`. Never `blocking="render"`
   on analytics or non-visual scripts, or outside `<head>`.
-- `blocking="render"` is Limited (no Firefox). Only when
+- `blocking="render"` is Newly available. Only when
   `Object.hasOwn(HTMLScriptElement.prototype, "blocking")` is false: hide the page with a class
   (`opacity: 0`) removed when the stub finishes or after a short timeout. Never both at once.
 - If Lighthouse lists the stub as render-blocking, that is expected: compare FCP and LCP with
@@ -211,9 +211,9 @@ Back/forward cache (bfcache):
   bfcache); pages that must be fresh use `no-cache` or `max-age=0`.
 - On `pageshow` with `event.persisted`, refresh data that may be stale.
 
-Speculation Rules prefetch or prerender the next page. Limited (Chromium only), ignored
-elsewhere: a partial gain on a page that works without them. Multi-page sites only; an SPA
-does not navigate documents (Next: `<Link>` prefetch; React: rule 2.5 of
+Speculation Rules prefetch or prerender the next page. Limited (no Firefox; Safari only
+prefetches), ignored elsewhere: a partial gain on a page that works without them. Multi-page
+sites only; an SPA does not navigate documents (Next: `<Link>` prefetch; React: rule 2.5 of
 `{{SKILL:nextjs-react-expert}}`).
 
 ```html

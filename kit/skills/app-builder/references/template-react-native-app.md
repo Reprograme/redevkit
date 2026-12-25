@@ -12,7 +12,7 @@
 | Navigation | Expo Router | File-based, Universal Links |
 | Styling | NativeWind | v5 (pre-release, Tailwind v4 CSS-first) |
 | State | Zustand + React Query | v5+ (Async State Management) |
-| Storage | Expo SecureStore | Encrypted local storage |
+| Storage | Expo SecureStore + AsyncStorage | SecureStore for secrets only (tokens, keys); AsyncStorage (or MMKV) for preferences and other non-sensitive data |
 
 ---
 
@@ -38,7 +38,8 @@ project-name/
 │   ├── hooks/           # Custom Hooks
 │   ├── lib/
 │   │   ├── api.ts       # Axios/Fetch client
-│   │   └── storage.ts   # SecureStore wrapper
+│   │   ├── secure-storage.ts # SecureStore wrapper (secrets only)
+│   │   └── storage.ts   # AsyncStorage wrapper (preferences)
 │   ├── store/           # Zustand stores
 │   └── constants/       # Colors, Theme config
 ├── assets/              # Fonts, Images
@@ -70,7 +71,9 @@ project-name/
 | react-native-reanimated | Smooth animations (runs on UI thread) |
 | @tanstack/react-query | Server state management, caching, pre-fetching |
 | zustand | Global state management (lighter than Redux) |
-| expo-image | Optimized image rendering for performance |
+| expo-image | Optimized image rendering for performance (already in the default template) |
+| expo-secure-store | Secrets in the Keychain / Keystore |
+| @react-native-async-storage/async-storage | Preferences and other non-sensitive data |
 
 ---
 
@@ -79,21 +82,24 @@ project-name/
 1. Initialize Project:
 
    ```bash
-   npx create-expo-app@<version> my-app --template default
-   cd my-app
+   npx create-expo-app@<version> <project-name> --template default --no-install
    ```
+
+   Then move it to the project root and install there (`SKILL.md`, Application Root).
 
 2. Install Core Dependencies:
 
    ```bash
-   npx expo install expo-router react-native-safe-area-context react-native-screens expo-linking expo-constants expo-status-bar
+   npx --no-install expo install expo-router react-native-safe-area-context react-native-screens expo-linking expo-constants expo-status-bar
+   npx --no-install expo install expo-secure-store @react-native-async-storage/async-storage
+   npm install zustand @tanstack/react-query
    ```
 
 3. Install NativeWind v5 (pre-release, Tailwind v4 CSS-first):
 
    ```bash
    npm install --save-exact nativewind@<version> react-native-css@<version>
-   npx expo install react-native-reanimated react-native-worklets react-native-safe-area-context
+   npx --no-install expo install react-native-reanimated react-native-worklets react-native-safe-area-context
    npm install -D --save-exact tailwindcss@<version> @tailwindcss/postcss@<version> postcss
    # v5 is on a pre-release dist-tag (npm view nativewind dist-tags); use the nativewind and
    # react-native-css pair, and any pins, that the NativeWind v5 installation page lists
@@ -109,7 +115,7 @@ project-name/
 5. Run Project:
 
    ```bash
-   npx expo start -c
+   npx --no-install expo start -c
    # Press 'i' for iOS simulator or 'a' for Android emulator
    ```
 

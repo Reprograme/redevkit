@@ -6,8 +6,11 @@ own build, test and lint commands; they add static checks on top of them.
 
 Every script uses only the Python standard library (Playwright is an optional import),
 runs on Python 3.9 or newer, writes UTF-8 to stdout, never uses `shell=True`, resolves
-Node executables with `shutil.which` (for example `npm.cmd` on Windows) and starts
-Python sub-processes with `sys.executable`. Output is line-buffered also when it goes to a
+executables in the absolute folders of `PATH` (for example `npm.cmd` on Windows; never in the
+current directory, where Windows looks first: an `npm.cmd` or `git.cmd` of the audited project
+does not replace the real one) and starts
+its own Python sub-processes with `sys.executable`; the project's tests and linters use its
+`.venv` or `venv` when there is one. Output is line-buffered also when it goes to a
 pipe, so every finished step is visible at once, and every external tool runs with a real
 time limit and without access to the terminal (see
 [External commands and time limits](#external-commands-and-time-limits)).
@@ -55,13 +58,16 @@ $PY = $null
 foreach ($candidate in @('python', 'py -3', 'python3')) {
   $exe, $rest = $candidate -split ' '
   if (-not (Get-Command $exe -ErrorAction SilentlyContinue)) { continue }
-  $out = Join-Path $env:TEMP 'redevkit-python-version.txt'
+  $out = [IO.Path]::GetTempFileName()  # a new file each time: sessions may detect at the same moment
   $argList = @(@($rest) + '--version' | Where-Object { $_ })
   $p = Start-Process -FilePath $exe -ArgumentList $argList -NoNewWindow -PassThru `
     -RedirectStandardOutput $out -RedirectStandardError "$out.err"
   $null = $p.Handle  # Windows PowerShell 5.1: without the handle ExitCode stays empty
-  if (-not $p.WaitForExit(10000)) { $p.Kill(); continue }
-  if ($p.ExitCode -eq 0 -and (Get-Content $out -Raw) -match '^Python 3\.(\d+)' -and [int]$Matches[1] -ge 9) {
+  $ended = $p.WaitForExit(10000)
+  if (-not $ended) { $p.Kill(); $null = $p.WaitForExit(2000) }  # the files are free once it is gone
+  $version = Get-Content $out -Raw
+  Remove-Item $out, "$out.err" -ErrorAction SilentlyContinue
+  if ($ended -and $p.ExitCode -eq 0 -and $version -match '^Python 3\.(\d+)' -and [int]$Matches[1] -ge 9) {
     $PY = $candidate; break
   }
 }
@@ -74,10 +80,10 @@ Run from the project root. `<PY>` is the interpreter chosen above.
 ```bash
 <PY> .redevkit/audits/checklist.py . --no-runtime          # fast suite
 <PY> .redevkit/audits/verify_all.py . --no-runtime         # full suite, no running app
-<PY> .redevkit/audits/verify_all.py . --url http://localhost:3000 --report verification.json
+<PY> .redevkit/audits/verify_all.py . --url http://localhost:3000 --report .redevkit/tmp/verification.json
 <PY> .redevkit/audits/verify_all.py . --no-runtime --no-tests --exclude "prototypes/"
 <PY> .redevkit/audits/security_scan.py . --output summary  # one audit
-<PY> .redevkit/audits/test_runner.py . --timeout 600 --log test-output.log
+<PY> .redevkit/audits/test_runner.py . --timeout 600 --log .redevkit/tmp/test-output.log
 <PY> .redevkit/audits/test_runner.py . --cmd "php vendor/bin/phpunit {paths}" --paths tests/Unit/UserTest.php
 <PY> .redevkit/audits/code_state.py .                        # code state of a test or verify run
 ```
@@ -89,11 +95,11 @@ Orchestrator options (identical in `checklist.py` and `verify_all.py`):
 | `project` | Project directory (default `.`) |
 | `--url URL` | Running app URL for Lighthouse and Playwright; without it they are SKIPPED. It must be an `http://` or `https://` URL without quotes or white space, otherwise the orchestrator exits `2` |
 | `--no-runtime` | Drop every URL-based runtime check (the only runtime flag) |
-| `--no-tests` | Do not run the project's test suite: the Test Runner check is `SKIPPED (test suite not run (--no-tests); ...)`. Use it when the suite already ran for the same code |
+| `--no-tests` | Do not run the project's test suite: the test check (Test Runner, or Test Suite in `verify_all.py`) is `SKIPPED (test suite not run (--no-tests); ...)`. Use it when the suite already ran for the same code |
 | `--exclude PATTERN` | Exclude paths in every audit that scans files (repeatable); see [Excluding paths](#excluding-paths) |
 | `--no-gitignore` | Audits that scan files do not read `.gitignore` |
-| `--stop-on-fail` | Stop after the first failed check |
-| `--report FILE` | Write a JSON report with commands, durations, output and status |
+| `--stop-on-fail` | Stop after the first failed check; the checks that did not run are listed as `SKIPPED (not run: --stop-on-fail ...)` |
+| `--report FILE` | Write a JSON report with commands, durations, output and status. A directory, or a path inside a file, is a usage error (exit `2`) before anything runs; a report that cannot be written afterwards prints `[WARN] Report not written: ...` and the exit code stays the verdict of the suite |
 
 The orchestrators find the audits next to themselves (`Path(__file__).parent`), so they
 work from any working directory. They forward `--exclude` and `--no-gitignore` only to
@@ -107,11 +113,11 @@ tools with their own configuration). Before each check they print
 | Option | Effect |
 | --- | --- |
 | `project` | Project directory (default `.`) |
-| `--cmd "COMMAND"` | The project's test command (`tech.md` › Dev environment › Test), any test suite, instead of detection; the time limit, log and verdict stay the same. A `{paths}` word marks where `--paths` files go (removed without `--paths`; without the word the whole suite runs, `paths_ignored`). The command runs without a shell: leading `NAME=value` words set environment variables; shell operators (`&&`, `\|`, `;`, redirections) and an empty command are a usage error (exit `2`), so put chained steps in a project script. An executable that is not found (PATH, then `node_modules/.bin` and `vendor/bin`) is SKIPPED (`command not found: …`). `--coverage` is then skipped: put the coverage flags in the command |
+| `--cmd "COMMAND"` | The project's test command (`tech.md` › Dev environment › Test), any test suite, instead of detection; the time limit, log and verdict stay the same. A `{paths}` word marks where `--paths` files go (removed without `--paths`; without the word the whole suite runs, `paths_ignored`). The command runs without a shell: leading `NAME=value` words set environment variables; shell operators (`&&`, `\|`, `;`, redirections) and an empty command are a usage error (exit `2`), so put chained steps in a project script, and so is a `{paths}` inside another word (`--filter={paths}`). `#` is an ordinary character (`mvn -Dtest=Class#method test`). An executable that is not found (PATH, then `node_modules/.bin` and `vendor/bin`) is SKIPPED (`command not found: …`). `--coverage` is then skipped: put the coverage flags in the command |
 | `--timeout SECONDS` | Time limit of the test command (default `300`): a finite number greater than 0 (`0`, `nan`, `inf` and values that overflow, such as `1e999`, are a usage error, exit `2`, before anything starts). When it expires the whole process tree is killed and the result is a timeout (see [Exit codes](#exit-codes)) |
-| `--log FILE` | Write the full combined output (stdout and stderr, in order) of the test command to `FILE`; the console shows only its last 40 lines |
-| `--paths FILE [FILE ...]` | Run only these test files (relative to the project): the spec scope of `redevkit-test`. Vitest, Jest (directly or through `npm test --`), a `node --test` script without positional arguments, pytest, unittest, Pest, PHPUnit (several files from PHPUnit 10, one before), RSpec, `rails test`, `go test` (the packages of the files) and a `--cmd` with `{paths}` take files; any other test command runs the whole suite and the output says `Scope: full suite (<reason>)` (JSON `"scope": "full suite"`, `"paths_ignored"`). A missing path or one outside the project is a usage error (exit `2`) |
-| `--coverage` | Collect coverage when the tool for it is installed (Vitest with `@vitest/coverage-v8` or `@vitest/coverage-istanbul`, Jest, pytest with `pytest-cov`, `go test -cover`). Otherwise the suite runs without coverage and one line says `SKIPPED (coverage provider not installed)` or `SKIPPED (coverage not supported for this test command)`; with `--cmd` it says `SKIPPED (coverage not supported for a declared command (add the coverage flags to --cmd))` |
+| `--log FILE` | Write the full combined output (stdout and stderr, in order) of the test command to `FILE`; the console shows only its last 40 lines. A folder is a usage error (exit `2`) before anything runs |
+| `--paths FILE [FILE ...]` | Run only these test files (relative to the project): the spec scope of `redevkit-test`. Vitest, Jest (directly, or through `npm test --` when the script is that one command; see [Test Runner verdict](#test-runner-verdict)), a `node --test` script without positional arguments, pytest, unittest, Django, Pest, PHPUnit (several files from PHPUnit 10.4, one before), RSpec, `rails test`, `go test` (the packages of the files; every package below a folder) and a `--cmd` with `{paths}` take files; any other test command runs the whole suite and the output says `Scope: full suite (<reason>)` (JSON `"scope": "full suite"`, `"paths_ignored"`). A missing path or one outside the project is a usage error (exit `2`) |
+| `--coverage` | Collect coverage when the tool for it is installed (Vitest with `@vitest/coverage-v8` or `@vitest/coverage-istanbul`, Jest, pytest with `pytest-cov`, `go test -cover`). With a `test` script it runs `npm test -- --coverage`, so the script keeps its configuration and its filters. Otherwise the suite runs without coverage and one line says `SKIPPED (coverage provider not installed)` or `SKIPPED (coverage not supported for this test command)`; with `--cmd` it says `SKIPPED (coverage not supported for a declared command (add the coverage flags to --cmd))` |
 
 ## Excluding paths
 
@@ -128,8 +134,22 @@ excluded by the **last** matching rule of, in order:
    `errors/`, e-mail templates, `public/`, `components/`, `layouts/`, `partials/`,
    `includes/`; UX: `ui/`; mobile: `ios/`,
    `android/`; i18n: tests and specs).
+   Below the project root, a folder called `build/`, `dist/`, `out/`, `coverage/` or `vendor/`
+   may be source code (`src/commands/build/`, `app/vendor/`). It is excluded only next to a
+   package manifest (`package.json`, `composer.json`, `go.mod`, `pyproject.toml`, `build.gradle`,
+   ...), inside a folder of served assets (`public/`, `static/`, `assets/`, `wwwroot/`) or when it
+   holds the index file of its tool (`vendor/autoload.php`, `coverage/lcov.info`,
+   `docs/build/html/objects.inv`). At the root the
+   name decides: include source code there with `!/build/` in `.redevkit/audit-ignore`.
+   Any other output below the root (`tests/out/`) is read, and changes the Tree fingerprint: put it
+   in `.gitignore`.
 2. **The project's `.gitignore` files**: the root one, nested ones (each relative to
    its own folder) and `.git/info/exclude`. Global git excludes are not read.
+   As in git, they do not apply to a file that git tracks: a `.env` committed before it was
+   ignored is read, and the other files of an ignored folder are not. Without git, or when git
+   cannot list the tracked files, they apply to every file (in a repository, the `Excluded:` line
+   says so). A `!` rule here includes again a folder of the shared defaults only when it names it
+   (`!dist/`, not `!*/`), and never `node_modules/`, `.git/`, `.venv/`, `venv/` or `site-packages/`.
    `--no-gitignore` turns this off.
 3. **Your patterns**: the file `.redevkit/audit-ignore` (one pattern per line, `#`
    comments), then every `--exclude PATTERN` on the command line.
@@ -175,7 +195,8 @@ a PHP view as a page only when it renders an `<h1>` and is not a layout or parti
 ## Code state
 
 `code_state.py` is not an audit: it prints the **code state** that the test and verify
-reports record, and compares it with a recorded one. It is read-only.
+reports record, and compares it with a recorded one. It is read-only: not even `.git/index`,
+which `git status` refreshes by default, is written.
 
 ```bash
 <PY> .redevkit/audits/code_state.py .                                  # Commit, Branch, Working tree, Changed files, Tree fingerprint
@@ -195,13 +216,14 @@ change when an untracked file was edited, which made a verify reuse a stale test
 | Nested repositories | An untracked folder with its own `.git` that is not a submodule (a clone never added) counts with its own files (tracked plus untracked, not ignored), under its path, like a checked-out submodule |
 | Files hashed without git | Every file that the shared defaults and the project's `.gitignore` files do not exclude. The same walk is used when the project lies inside another repository that ignores the project folder (`Commit (HEAD): n/a (ignored by the enclosing git repository)`), or when git lists no file at all for a project that is not the repository root: hashing nothing would leave the fingerprint unchanged after an edit |
 | Executable bit | A file whose git index mode is `100755` (an untracked file, or any file without git: an execute bit on a POSIX file system; Windows has none) is hashed as `<file sha256>+x  <path>`, so `chmod +x` or `git update-index --chmod=+x` changes the fingerprint. Other files keep the plain line: a project without executable files has the same fingerprint as before this rule |
-| A folder that cannot be listed | A nested repository git cannot read, or a folder the walk cannot open, is never left out in silence: `Tree fingerprint: n/a (code state unavailable: cannot list <folder>/ ...)`, and `--expect` prints `Compare: DIFFERENT (code state unavailable: ...)`, exit `1` |
+| A folder or a file that cannot be read | A nested repository git cannot read, a folder the walk cannot open, or a file that exists and cannot be read (locked, no permission) is never left out in silence: `Tree fingerprint: n/a (code state unavailable: cannot list <folder>/ ...)` or `(... cannot read <file> ...)`, and `--expect` prints `Compare: DIFFERENT (code state unavailable: ...)`, exit `1` |
 | Never hashed | `.redevkit/`, `specs/`, `.claude/`, `.agents/`, `.codex/` and `.git/` at the project root: reports and memory are written after a run and must not make the code look changed. When the project folder's file system ignores case (Windows, macOS by default; probed on the folder, not assumed from the OS) they match in any case, so `SPECs/` is excluded, and `Changed files` leaves it out too (`:(exclude,icase)`). On a case-sensitive file system `Specs/` is another folder than the `specs/` the kit writes, so it is code and stays hashed |
-| Independent of | The shell, the commit history and git being installed. A commit made after the run does not change it |
+| Independent of | The shell and the commit history. A commit made after the run does not change it. Two fingerprints are comparable only when both were computed the same way, which `Files hashed` names (`git ls-files` or `directory walk`): the lists differ, so the same files can give two values, and `--expect` then prints `DIFFERENT` |
 | Line endings | Hashed as they are on disk: a CRLF checkout of the same code is a different state |
 
 `HEAD`, `Branch` and `Working tree` are context for the reader; only the fingerprint decides
-whether two states are the same. Exit codes: `0` computed (with `--expect`: same), `1` with
+whether two states are the same. When `git status` fails or exceeds its limit, `Working tree`
+is `n/a (git status failed)` and `Changed files` is `n/a`, never `clean`. Exit codes: `0` computed (with `--expect`: same), `1` with
 `--expect`: different, `2` usage error. It never prints `SKIPPED`, and it is the only script
 here whose exit `1` is not a failure.
 
@@ -215,7 +237,8 @@ terminal input and a 60 s limit; Playwright is a Python library, not a command):
 - **Never interactive.** The command gets no terminal input (its stdin is the null
   device) and the environment `CI=1` (an existing `CI` value is kept), `NO_COLOR=1` and
   `FORCE_COLOR=0`. A test script such as `"test": "vitest"` runs once instead of entering
-  watch mode, nothing can wait for an answer, and the output carries no colour codes.
+  watch mode, nothing can wait for an answer, and the output carries no colour codes (the
+  ones a tool prints anyway are removed).
 - **A real time limit.** The command runs in its own process group. When the limit
   expires the whole process tree is killed (`taskkill /F /T` on Windows, where `npm.cmd`
   is a `cmd.exe` that starts `node`; the process group and every descendant elsewhere),
@@ -227,10 +250,10 @@ terminal input and a 60 s limit; Playwright is a Python library, not a command):
 | --- | --- |
 | `test_runner.py`: the test command | 300 s, or `--timeout SECONDS` |
 | `lint_runner.py`: each linter (at most 4) | 120 s |
-| `type_coverage.py`: `tsc` | 180 s for each `tsconfig.json`, 240 s for all of them |
+| `type_coverage.py`: `tsc`, `vue-tsc` or `svelte-check` | 180 s for each `tsconfig.json` or referenced project, 240 s for all of them |
 | `security_scan.py`: `npm audit` | 90 s |
 | `lighthouse_audit.py`: Lighthouse | 180 s, or `--timeout` |
-| Orchestrator check: Test Runner | 360 s |
+| Orchestrator check: Test Runner (Test Suite in `verify_all.py`) | 360 s |
 | Orchestrator check: Lint | 540 s |
 | Orchestrator check: Lighthouse | 240 s |
 | Orchestrator check: Playwright | 120 s |
@@ -301,33 +324,135 @@ and `success` (true only for exit `0`); each entry of `results` has its own `sta
 
 | Script | Checks | Skips when |
 | --- | --- | --- |
-| `security_scan.py` | Lock files, `npm audit`, hard-coded secrets (a quoted value with white space, such as `password: "Enter your password"`, is UI text, not a `Password`, `Token` or `API Key` secret), dangerous code (`eval`/`exec` builtins, `shell=True`, XSS sinks, SQL built from variables), risky config (CORS wildcard, quoted or bare, as in nginx `add_header Access-Control-Allow-Origin *;`; missing security headers; comments of configuration files are ignored). A `dangerouslySetInnerHTML` whose value is one `DOMPurify.sanitize(...)` call is not reported; headers set in Next.js `middleware.*` or `proxy.*` count | No source, configuration or dependency file to scan; `npm audit` alone is skipped when npm is missing, fails or times out |
-| `pqc_audit.py` | Post-quantum inventory per NSA action (PP-26-4956): quantum-vulnerable and broken algorithms, TLS versions and group lists, CAs, JWT algorithms, signing steps, private-key files not ignored by git, crypto libraries, runtime declarations; `--profile commercial\|cnsa2`, `--only`, `--report`, `--fail-on` (test files never fail it). Run only by `redevkit-post-quantum` and the tasks it planned, never by `verify_all.py` or `checklist.py` | No source, configuration, manifest or certificate file to scan |
-| `dependency_analyzer.py` | Unbounded or remote dependency versions, missing or duplicate lock files (a workspace package, npm, Cargo or uv, may use a lock file of a parent folder; a `package.json` without dependencies, or a `pyproject.toml` that only configures tools, needs none), unpinned Python requirements (offline) | No dependency manifest |
-| `lint_runner.py` | `npm run lint` or project-local `eslint`, project-local `tsc --noEmit` (`node_modules/.bin` of the project or of a parent folder), `ruff`, `mypy` (the project's `.venv`/`venv`, else `PATH`, else the current Python); a linter that exceeds 120 s fails with `[TIMEOUT]` | Each missing linter; all of them missing |
-| `type_coverage.py` | Explicit `any`, `@ts-ignore`, project-local `tsc`, Python annotation ratio | No TS or Python files; `tsc` missing or timed out (sub-check) |
-| `schema_validator.py` | Prisma naming, ids, `createdAt`, missing `@@index` (advisory). Drizzle files are only listed as "not validated" | No Prisma or Drizzle schema; Drizzle schemas only (nothing validated) |
-| `test_runner.py` | Any test suite: the declared `--cmd`, else a detected command: `npm test` or project-local vitest or jest; Pest or PHPUnit from `vendor/bin`, `composer test`; pytest or unittest with the project's `.venv`/`venv` interpreter when it exists, else `sys.executable`; `go test ./...`; `cargo test`; `dotnet test`; RSpec or `rails test`; Maven (see [Test Runner verdict](#test-runner-verdict)) | No test command (the `npm init` placeholder script counts as none), runner or declared framework not installed, no tests found, or exit 0 without any test result in the output |
-| `ux_audit.py` | UX laws, typography, color, motion and effect heuristics, also on PHP views | No frontend source files or PHP views |
-| `accessibility_checker.py` | Input and button labels, `<html lang>`, skip link (when the page has a `<nav>` or `<header>`), keyboard handlers (a click handler on a `<div>`, `<span>`, `<li>`, `<section>` or `<article>` needs an interactive role, `tabindex` and a key handler), positive `tabIndex` (comments ignored), also on PHP views | No HTML, JSX, TSX or PHP view files |
-| `seo_checker.py` | `<title>`, meta description, Open Graph (files with a `<head>`), single H1, image alt (a missing alt fails; `alt=""` is decorative and passes, except as the only content of a link), also on PHP views | No page files |
-| `geo_checker.py` | AI-citation readiness of public pages: headings, JSON-LD, author, dates, FAQ | No public pages |
-| `bundle_analyzer.py` | Size of built JS and CSS assets (raw and gzip) | No build output, or no JS/CSS asset in it; build first |
-| `react_performance_checker.py` | Possible await waterfalls, barrel imports, static imports of large components, `useEffect` fetching, memoization (advisory warnings), and `<img>` in Next.js projects (an info hint that never blocks, not even with `--fail-on-warnings`; none for SVG or `data:` sources, OG images, `images.unoptimized` or `output: 'export'`) | Not a React project |
-| `mobile_audit.py` | Touch targets (a size under 44 on a touchable widget or its style: `Pressable`, `Touchable*`, `IconButton`, `InkWell`, `GestureDetector`, Flutter buttons; never an icon or a spacer), gestures, haptics, performance and platform rules for React Native and Flutter | No mobile source files |
-| `i18n_checker.py` | Missing or extra locale keys (nested `locales/en/common.json` and flat `locales/pt-BR.json` layouts; a JSON outside the layout, such as `locales/config.json` or `data/id.json`, is not a language), hard-coded UI strings | No i18n setup or locale files |
-| `api_validator.py` | OpenAPI completeness (files named `openapi.*`, `swagger.*`, `*.openapi.*`; a missing version or `paths` fails); error handling, status codes and validation in route code (warnings) | No API files |
-| `lighthouse_audit.py` | Performance, accessibility, best practices and SEO scores against thresholds (needs `--url`) | Lighthouse CLI missing; on Windows, a URL with `%` or `!`, which `lighthouse.cmd` cannot receive (cmd.exe expands them even quoted) |
+| `security_scan.py` | Lock files, `npm audit`, hard-coded secrets in code, configuration, shell scripts, Dockerfiles, Terraform and Gradle (see [Secret scan](#secret-scan)), dangerous code in JavaScript and TypeScript (Vue and Svelte components included), Python, PHP, Ruby, Go and Java (`eval`/`exec` builtins, `shell=True`, `os.system`, `getoutput` and the `exec` functions of `child_process` with a variable, `spawn` with `shell: true` and a variable, `yaml.load` without a safe loader, TLS verification turned off, XSS sinks (`dangerouslySetInnerHTML`, `v-html` and `{@html}` are `high`; `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `setHTMLUnsafe`, `parseHTMLUnsafe`, `createContextualFragment`, `document.write` and `document.writeln` are `medium`), SQL built from variables, also over several lines or with `sprintf`, `util.format` and `format` (`medium` when the text reads as a sentence: `"Select items from the list: " + total`); a parameterised query and a tagged template such as `` sql`...` `` or `` $queryRaw`...` `` are not reported), risky config (CORS wildcard, quoted or bare, as in nginx `add_header Access-Control-Allow-Origin *;`, read only in configuration files, `next.config.*` and the Next.js middleware, never in `res.setHeader(...)` or `cors()` of application code; missing security headers in a web project, known by its JavaScript, Django, Flask, FastAPI, Rails, Sinatra, Laravel, Symfony, Spring or ASP.NET dependency or by its pages; comments of configuration files are ignored). String literals and comments are masked in the `snippet` of a finding, except the flag or the SQL text it is about, where the value of a password, secret or token column is masked too. A `dangerouslySetInnerHTML`, `v-html` or `{@html}` whose value is one `DOMPurify.sanitize(...)` call is not reported. Security headers of a web project count when they are set by a host or server file (`next.config.*`, `vercel.json`, `netlify.toml`, `_headers`, `staticwebapp.config.json`, `firebase.json`, nginx `.conf`, `.htaccess`, `Caddyfile`, `web.config`, a YAML of Kubernetes or Traefik), by a package that is imported and used (`helmet`, `@fastify/helmet`, `koa-helmet`, `hono/secure-headers`, `nuxt-security`), by a framework (Next.js `middleware.*` or `proxy.*`, Django `SecurityMiddleware`, Rails, Spring Security, ASP.NET `UseHsts`), by hand in the application code (in Next.js, only in a file that the middleware or `next.config.*` imports) or by a CSP `<meta>` tag. One of them is enough: which headers are set, and their values, are not checked | No source, configuration or dependency file to scan; `npm audit` alone is skipped when npm is missing, fails or times out |
+| `pqc_audit.py` | Post-quantum inventory per NSA action (PP-26-4956): quantum-vulnerable and broken algorithms, TLS versions and group lists, CAs, JWT algorithms, signing steps, private-key files not ignored by git (`.pem`, `.key`, `id_rsa`, `id_ed25519_sk`, `id_rsa_old`, ...), crypto libraries (Node, Python, PHP, Ruby, Go, Rust, Maven, Gradle and .NET manifests), runtime declarations. P-384, P-521 and RSA of 3072 bits or more are inventory (`PQ116`: `info`, or `low` under `cnsa2`), never a problem by themselves; `cnsa2` also reports AES-128, AES-192, SHA-256, ML-KEM-512, ML-KEM-768, ML-DSA-44, ML-DSA-65 and SLH-DSA. Comments are ignored, and so is what a configuration switches off (`!RC4` in a cipher list, `SSLProtocol all -TLSv1 -TLSv1.1`, `OP_NO_TLSv1`, `~SecurityProtocolType.Tls`, `disabledAlgorithms`); `SSLProtocol all` that keeps TLS 1.0 or 1.1 on is reported. `--profile commercial\|cnsa2`, `--only`, `--report` (exit `2` when the file cannot be written), `--fail-on` (test files never fail it). Run only by `redevkit-post-quantum` and the tasks it planned, never by `verify_all.py` or `checklist.py` | No source, configuration, manifest or certificate file to scan, or none that could be read (over 2 MB, binary): the reason names the file |
+| `dependency_analyzer.py` | Open versions (`*`, `""`, `x`, `>=0`, `latest`, `next`; not in `peerDependencies`, nor for a package of the same repository), remote versions (a git URL pinned to a commit passes; `owner/repo` or `github:` without a commit is `medium`), missing or duplicate lock files (a workspace package, npm, Cargo or uv, may use a lock file of a parent folder; a manifest that declares no dependency needs none: a `pyproject.toml` or `setup.cfg` that only configures tools, a `go.mod` without `require`, a Composer library; `Pipfile`, `Gemfile` and `Cargo.toml` are not parsed and always ask for their lock file), unpinned Python requirements in `requirements*.txt` and `requirements/*.txt` (offline). The manifests and lock files are one table in `audit_common.py`: npm, Python, Pipenv, Composer, Bundler, Cargo, Go. A missing lock file fails in the project folder, as in `security_scan.py`; for an ecosystem other than npm it is a warning in a subfolder | No dependency manifest |
+| `lint_runner.py` | `npm run lint` or project-local `eslint`; project-local `tsc --noEmit` (`node_modules/.bin` of the project or of a parent folder) on the `tsconfig.json` of the root or of a parent folder and on every project it references, or the [checker of a component framework](#type-check-of-vue-svelte-and-astro); `ruff` and `mypy`, each only when the project configures it, declares it (requirement or pre-commit hook) or has it in its `.venv`/`venv` (then: that environment, else `PATH`, else the current Python). A linter that exceeds 120 s fails with `[TIMEOUT]`. `tsc`, `ruff` and `mypy` write nothing in the project | Each linter that is not installed (a command of the `lint` script that is not found; a declared package is looked up in `node_modules/.bin` only; a step after `cd web` and a script such as `node scripts/lint.mjs` are not judged and run as declared), not used by the project, or without a `tsconfig.json`; all of them skipped |
+| `type_coverage.py` | Explicit `any` in a type position (`Record<string, any>`, `() => any`, `[string, any]`, ... in `.ts`, `.tsx`, `.mts`, `.cts`), `@ts-ignore`, project-local `tsc`, or the [checker of a component framework](#type-check-of-vue-svelte-and-astro), on each `tsconfig.json` and the projects it references (nothing is written in the project), Python annotation ratio; see [the thresholds](#thresholds-and-options-of-single-audits) | No TS or Python files; `tsc` missing or timed out, no `tsconfig.json`, or a project that imports from referenced projects that are not built or that references one outside the audited files (sub-check); Python files that need a newer Python (`requires-python`) than the one running the audit |
+| `schema_validator.py` | Prisma naming, ids, `createdAt`, missing `@@index` (advisory; a field with `@unique`, or first in an `@@index`, `@@id` or `@@unique`, needs none), in `schema.prisma` and every `.prisma` file below `prisma/` or `schema/`; the first 10 schema files, and the output says when there are more. Drizzle files are only listed as "not validated" | No Prisma or Drizzle schema; Drizzle schemas only (nothing validated) |
+| `test_runner.py` | Any test suite: the declared `--cmd`, else a detected command: `npm test` or project-local vitest or jest; Pest or PHPUnit from `vendor/bin`, `composer test`; pytest, Django's `manage.py test` or unittest with the project's `.venv`/`venv` interpreter when it exists, else `sys.executable`; `go test -v ./...`; `cargo test`; `dotnet test`; RSpec or `rails test`; Maven (see [Test Runner verdict](#test-runner-verdict)) | No test command (the `npm init` placeholder script counts as none), runner or declared framework not installed, no tests found, or exit 0 without any test result in the output |
+| `ux_audit.py` | UX laws, typography, color, motion and effect heuristics, also on PHP views. A strong purple fails, the default of the `frontend-design` skill for primary and accent colors: the script knows a purple by its hue (hex, `rgb()`, `hsl()`, `oklch()`, `oklab()`, a CSS color name, a Tailwind class or its variable, such as `var(--color-violet-600)`; not in a comment, a `url()` or an id such as `'#cafe'`) but not by its role, so an intended one, such as a chart series, is declared like a brand color. It passes when a `DESIGN.md` (in the project or a parent folder, up to the repository root) declares a purple hex color (not one it forbids: "don't use `#8b5cf6`", or a list of don'ts): then it is a warning, as a pale tint (`bg-purple-100`, `#ede9fe`) always is. GSAP without cleanup fails only in component files; `useGSAP`, `kill` and `revert` are cleanup. A scroll handler (`onScroll`, `window.onscroll`, `addEventListener('scroll', ...)`) fails when its own code writes `style.width`, `height`, `top` or `left`. A file with a form field that has no name of its own and no `<label>` at all fails (see [Names of form fields and buttons](#names-of-form-fields-and-buttons)) | No frontend source files or PHP views |
+| `accessibility_checker.py` | Names of `<input>`, `<select>`, `<textarea>` and `<button>` (see [Names of form fields and buttons](#names-of-form-fields-and-buttons)), `<html lang>`, skip link (when the page has a `<nav>` or `<header>` before its `<main>` or `<footer>`; any in-page link before it counts, and so does a `<SkipLink>` or `<SkipNav>` component), unmuted autoplay, keyboard handlers (a click handler, also `@click`, `x-on:click`, `wire:click` or `(click)`, on a `<div>`, `<span>`, `<li>`, `<section>` or `<article>` needs an interactive role, `tabindex` and a key handler), positive `tabIndex` (comments ignored), also on PHP views | No HTML, JSX, TSX or PHP view files |
+| `seo_checker.py` | `<title>`, meta description (an empty one is missing), Open Graph (files with a `<head>`, except when the framework writes it from elsewhere: a Next.js file that exports `metadata` or `generateMetadata`, `_document` and `_app`, an Inertia page, or a `<head>` with an injection point, such as `<Meta />`, `<HeadContent />`, `%sveltekit.head%`, `{props.headComponents}`, `wp_head()`, `@inertiaHead`, `@yield('meta')`, `{children}` or `<!--app-head-->`; one for styles or scripts only does not count), no more than one H1 shown at a time (those of alternative branches, `{a && ...}` and `{!a && ...}` included, count as one; a page without any is not reported), image alt (a missing alt fails; `alt=""` is decorative and passes, except as the only content of a link), also on PHP views | No page files |
+| `geo_checker.py` | AI-citation readiness of public pages: headings, JSON-LD, author, dates, FAQ, read in the page and in the local modules it imports (relative paths, `@/`, `~/` and the `paths` of `tsconfig.json` or `jsconfig.json`; when the page has exactly one `<h1>` of its own, those of the modules do not count). An HTML file that is the template of a component (`button.component.html`, or `button.html` next to `button.ts`) or the shell of an app (`<div id="root"></div>`, empty or with only a logo or a "Loading...", which the output names) is not a page, and a listing (`blog/page.tsx`, `blog/author/`, `blog/search`) is not an article. It analyzes the first 100 pages and says so when there are more | No public pages, or only the shell of an app |
+| `bundle_analyzer.py` | Size of built JS and CSS assets (raw and gzip) in `.next/static`, `out/_next/static`, `dist`, `build/static`, `build/assets`, `build/client` (React Router, Remix), `build/_app` (SvelteKit with `adapter-static`), `public/build` (Laravel Vite) and `.output/public` (Nuxt). A file that a Next.js static export copied from `.next/static` is counted once | No build output, or no JS/CSS asset in it; build first |
+| `react_performance_checker.py` | In `src/` and the root `app/` and `pages/` (the whole project without `src/`): possible await waterfalls, barrel imports (a local `index` file that re-exports two or more modules), static imports of large components, `useEffect` fetching (in the effect, or in a function of the file that it calls), memoization (advisory warnings), and `<img>` in Next.js projects (an info hint that never blocks, not even with `--fail-on-warnings`; none for SVG or `data:` sources, OG images, `images.unoptimized` or `output: 'export'`) | Not a React project, or no JS/TS source file in those folders |
+| `mobile_audit.py` | Touch targets (a size under 44 on a touchable widget or its style: `Pressable`, `Touchable*`, `IconButton`, `InkWell`, `GestureDetector`, Flutter buttons; never an icon, a spacer or a plain box named after a button; `hitSlop` counts as part of the target; 44 to 47, below Android's 48dp, is a warning, except in the `ios` part of a `Platform.select`), an index used as a list key (`key={index}`, or a `.map()` or `keyExtractor` whose key is only its index parameter), a `useEffect` that subscribes and returns no cleanup, tokens written to AsyncStorage (not ciphertext, a push or device token, nor the design tokens of a theme), `ScrollView` with a `.map()` that renders (not one in a prop such as `data`, in a call such as `Math.max()` or before `.join()`) and animated layout properties (these fail); gestures, haptics, typography, color and platform rules (warnings), for React Native and Flutter | No mobile source files |
+| `i18n_checker.py` | Missing or extra locale keys, against `en` or, without it, the English variant with the most keys (nested `locales/en/common.json`, at any depth, flat `locales/pt-BR.json`, and `messages.en.json`, `en.common.json` or `translation_en.json`; a JSON outside the layout, such as `locales/config.json` or `data/id.json`, is not a language). A plural form (`item_one`) is required only in the languages that have it, and a key that a regional variant (`en-GB`) leaves to its language (`en`) is not missing: a note counts them. Without `en`, the keys that another English variant lacks are a warning. Hard-coded UI strings, in any alphabet, also in files that already use `t()` | No i18n setup or locale files; `.po` files are not validated (sub-check), and the audit skips when they are all there is to check |
+| `api_validator.py` | OpenAPI completeness (files named `openapi.*`, `swagger.*`, `*.openapi.*`; a missing version or `paths` fails; from OpenAPI 3.1 on, `components` or `webhooks` is enough). In JSON specs an operation without `responses` also fails (before 3.1, where it is required); in YAML only the presence of the sections is checked. Error handling, status codes and validation in the first 15 route files (warnings; the output says when there are more) | No API files |
+| `lighthouse_audit.py` | Performance, accessibility, best practices and SEO scores against thresholds (needs `--url`). A page that does not load, or a category Lighthouse could not score, is `"status": "error"` with the cause (exit `1`), never a score of 0 | Lighthouse CLI missing; no installed Chrome; on Windows, a URL with `%` or `!`, which `lighthouse.cmd` cannot receive (cmd.exe expands them even quoted) |
 | `playwright_runner.py` | Smoke test of a URL: status, title, page errors, basic accessibility (needs `--url`) | Playwright missing, or no installed Chrome or Edge and no Chromium that Playwright already has (it never downloads a browser); a URL that answers with something other than HTML (an API's JSON) |
 | `checklist.py` | Fast suite: security, lint, types, schema, tests, UX, accessibility, SEO, runtime | - |
 | `verify_all.py` | Full suite: the fast suite plus dependencies, GEO, bundle, React, mobile, i18n, API | - |
 | `code_state.py` | Content fingerprint of the project's code for the test and verify reports (see [Code state](#code-state)); not an audit, not run by the orchestrators | - |
 | `validation_runner.py` | Shared runner imported by the two orchestrators (not run directly) | - |
-| `audit_common.py` | Shared path exclusion, PHP view reading and the external command runner (`run_external`) imported by the audits (not run directly) | - |
+| `audit_common.py` | Shared path exclusion, PHP view reading, the table of dependency manifests and lock files, the executable lookup (`which`) and the external command runner (`run_external`) imported by the audits (not run directly) | - |
 
 Every audit that scans files accepts `--exclude PATTERN` (repeatable) and
-`--no-gitignore`, walks the project once and applies the policy of
+`--no-gitignore` and applies the policy of
 [Excluding paths](#excluding-paths): by path segment, never by substring.
+
+### Names of form fields and buttons
+
+`accessibility_checker.py`, `ux_audit.py` and `playwright_runner.py` accept the names that a browser
+computes (HTML-AAM 1.0): `aria-labelledby`, `aria-label`, an associated or wrapping `<label>`, `title` and,
+for a field, `placeholder` as the last resort. Passing is not good design: a placeholder disappears while
+the user types, so keep a visible label.
+
+The first two read one source file at a time and do not fail what the file cannot show:
+
+- The name may come from a spread (`{...props}`), an object binding (`v-bind="$attrs"`), Blade's
+  `{{ $attributes }}` or a PHP block among the attributes (`<?= $attrs ?>`). So may the `alt` of an image,
+  in `seo_checker.py` and `ux_audit.py`.
+- An `id` lets a `<label for>` of another file name the field. `ux_audit.py` still fails it in a whole
+  page (a file with `<html>`) that has no label. A `name` attribute is no label, but
+  `accessibility_checker.py` accepts it.
+- An element that is hidden (`hidden`, `display: none`, the classes `hidden` and `d-none`) needs no name,
+  nor does a file input when the code of the file opens it with `.click()`. `md:hidden` and
+  `hidden md:block` are shown on some screens and need one.
+
+`playwright_runner.py` reads the page in the browser: an element needs a name when it is displayed at that
+moment and is not inside `aria-hidden="true"`.
+
+A button with only an `<svg>` or `<img>` without a text alternative, or only an empty element
+(`<i class="fa fa-trash"></i>`), has no name of its own, and an empty `aria-label=""` gives none. Text, an
+expression or a component inside it may be one. `data-id` is not an `id`.
+
+### Secret scan
+
+`security_scan.py` reads the code of the languages in the table above, `.astro` files, JSON, YAML, TOML,
+INI, `.conf`, `.cfg`, `.cnf` and `.properties` files, environment files (`.env*`, `prod.env`), shell
+scripts, Dockerfiles, Terraform (`.tf`, `.tfvars`), Gradle, Groovy and Kotlin scripts (`.gradle`, `.groovy`,
+`.kts`, `Jenkinsfile`) and `.npmrc`, in UTF-8 or in UTF-16 with a byte order mark. A file that cannot be
+opened is listed as `SKIPPED (<file>: could not be read)`. It finds a secret in two ways:
+
+- **By its own shape**: `AKIA...` and `ASIA...` keys, private-key headers, JWTs, Bearer tokens, Azure account keys
+  and shared access signatures, a database URL with a literal password (`redis://localhost:6379` is
+  only an address), and the published prefixes of Stripe (live keys and `whsec_`), GitHub, GitLab,
+  Slack (tokens and webhooks), npm, OpenAI, Anthropic, SendGrid and Supabase (`sb_secret_`), and the
+  `APP_KEY` of Laravel.
+- **By the name of its key and the shape of its value**: names that end in `password`, `token`,
+  `api_key`, `secret`, `secret_key`, `access_key` and similar, written as `NAME=value`,
+  `name: value`, `name = "value"`, `"name": "value"`, `'name' => 'value'`, or as a pair
+  (`- name: DB_PASSWORD` with `value: ...`, as in Kubernetes, Helm and ECS). The same test applies to
+  the value used when a variable is missing (`process.env.X || "value"`, `os.getenv("X", "value")`,
+  `${X:-value}`) and to the password inside a connection string (`Server=db;Password=...`, whatever
+  its first field: `Driver=`, `Provider=`, `DSN=`, `sslmode=`; `amqp://user:...@host`, JDBC). The value is not a
+  secret when it is empty, has white space (`password: "Enter your password"`), is a placeholder
+  (`changeme`, `your-...`), a variable or a call (`${DB_PASSWORD}`, `process.env.X`, `!Ref`), a path
+  or URL, a version range (`"generate-password": "^1.7.1"`), the name of the field or its label
+  (`password: "Passwort"`), a validation rule, a type or a column (`required|min:8`, `varchar(255)`,
+  `hashed`), a string of code with a hole in it (`"token=%s"`), or, in YAML, JSON and Terraform, the
+  name of a resource (`existingSecret: postgres-credentials-v2`).
+
+Severity of a secret found by its name:
+
+| Value | Severity |
+| --- | --- |
+| Shaped like a secret: letters with digits or symbols, letters in random case | `high` (`critical` for AWS, Azure and Google names) |
+| A word in code: `DB_PASSWORD = "supersecret"` | `high`; `medium` for a password of 4 or 5 characters (`"admin"`) and for a value that is the name of a key, an error or a screen (`ACCESS_TOKEN = "myapp_access_token"`) |
+| A word, or words joined by hyphens, in a configuration file, with or without quotes: `DB_PASSWORD=supersecret`, `POSTGRES_PASSWORD: postgres` | `medium`: the status is no longer `[OK] SECURE`, but a development default does not fail the scan (`--fail-on high`) |
+| A word as a fallback or in a connection string, in code too: `process.env.JWT_SECRET \|\| "secret"`, `amqp://guest:guest@localhost` | `medium` |
+| Any literal password, also a word, in a database URL (`postgres://`, `mysql://`, `mariadb://`, `mongodb://`, `redis://`, `sqlserver://`): `postgres://postgres:postgres@db` | `critical`: a local test database needs the marker described below |
+
+A Google API key (`AIza...`) is `medium` under a name that is no secret name, inside a Firebase configuration
+and under a name that says it goes to the browser (`GOOGLE_MAPS_KEY`, `NEXT_PUBLIC_...`): that key is public
+by design, so check its restrictions. A reCAPTCHA site key and an Analytics ID (`G-...`) are not secrets.
+
+**Limits of the secret scan.** `[OK] SECURE` says nothing about these:
+
+- Files it does not read: private-key files (`.pem`, `.key`, `id_rsa` and the other names of `ssh-keygen`,
+  with a suffix such as `_old` or `.bak` too; `pqc_audit.py` reports them as `PQ115`, and it runs only in
+  the post-quantum command), C#, Kotlin (`.kt`), Rust, Swift and Dart code, XML,
+  HTML, Markdown, notebooks, PowerShell, `.netrc`, `.pgpass`, keystores. A file the project's
+  `.gitignore` ignores is not read either, unless git tracks it: a local `.env` is not a finding and a
+  versioned one is (see [Excluding paths](#excluding-paths) for a project without git).
+- A word in an example file (`.env.example`, `.sample`, `.template`, `.dist`), in a translation file,
+  under a bare `secret:` of YAML, JSON or Terraform (the name of a resource), under an option such as
+  `showPassword` or, in code, as the token or secret of a quoted name
+  (`{"client_secret": "supersecret"}`; a password there is reported from 8 letters).
+- A secret under a name that says nothing (`AUTH`, `SALT`, `db: ...`) with no published prefix, a
+  password of up to three characters, a passphrase with spaces, a value of several lines, a connection
+  string written over several lines of one literal, a password passed as an argument
+  (`connect("host", "user", "...")`), written inside a command (`redis-server --requirepass ...`,
+  `run: DB_PASSWORD=... npm test`) or given as a default by a library
+  (`z.string().default("...")`), and `https://user:...@host`, which manuals use as an example.
+- Lock files are not searched by name.
+
+**Accepted value.** For a value that is no real secret (a fixture, a public key, a local default), write
+a marker in a comment **on the line of the finding**, with the reason beside it:
+
+```js
+const url = "postgres://app:app@localhost/app_test"; // redevkit: allow-secret (local test database)
+```
+
+- `redevkit: allow-secret` works anywhere in the line; `nosec` works when it opens a comment (`# nosec`,
+  `// nosec`, `/* nosec */`, `; nosec`).
+- A marker on another line has no effect, and it covers only the secret scan: never a dangerous
+  pattern, SQL or configuration finding.
+- JSON has no comments: move the value to an environment variable, or exclude the file (from every
+  audit) in `.redevkit/audit-ignore`.
+- Never mark a credential that works anywhere outside the developer's machine: remove it and rotate it.
 
 ### Thresholds and options of single audits
 
@@ -343,7 +468,7 @@ below; pass them when you run the script on its own. An invalid value is a usage
 | `lighthouse_audit.py` | `--min-performance`, `--min-accessibility`, `--min-best-practices`, `--min-seo SCORE` | Minimum score of each category, an integer from `0` to `100` (defaults `50`, `80`, `80`, `80`); a lower score fails and is listed in `failed_thresholds` |
 | `lighthouse_audit.py` | `--timeout SECONDS` | Time limit of Lighthouse, greater than `0` (default `180`) |
 | `i18n_checker.py` | `--strict` | Scan hard-coded UI strings even when no i18n framework or locale file is detected; without it such a project is SKIPPED |
-| `playwright_runner.py` | `--timeout-ms MS` | Time limit of the page navigation in milliseconds, greater than `0` (default `30000`) |
+| `playwright_runner.py` | `--timeout-ms MS` | Time limit of the page navigation (until the `load` event) in milliseconds, greater than `0` (default `30000`). The page then gets up to 5 s for its network to go quiet; one that never does, such as a page that polls, is checked as it is |
 
 ```bash
 <PY> .redevkit/audits/bundle_analyzer.py . --file-warn-kib 150 --file-fail-kib 500 --total-js-fail-kib 1024
@@ -352,28 +477,84 @@ below; pass them when you run the script on its own. An invalid value is a usage
 <PY> .redevkit/audits/playwright_runner.py http://localhost:3000 --timeout-ms 60000
 ```
 
+`type_coverage.py` has fixed limits. A count above the limit fails (`[X]`, exit `1`); below it,
+the count is a warning (`[!]`):
+
+| What | Fails when |
+| --- | --- |
+| Explicit `any` in TypeScript | More than 10 uses, or more than 25% of the number of TS files when that is higher |
+| `@ts-ignore`, `@ts-nocheck` | More than 3, or more than 5% of the number of TS files when that is higher |
+| Fully annotated Python functions | Under 40% (a warning from 40% to 64%, and always a warning in a project with fewer than 10 functions) |
+| `Any` in Python | More than 50 references, or more than 3 for each Python file when that is higher |
+| A TypeScript compiler error, a Python file that does not parse | Always |
+
+### Type check of Vue, Svelte and Astro
+
+Plain `tsc` cannot read `.vue`, `.svelte` and `.astro` files. `type_coverage.py` and
+`lint_runner.py` therefore use the checker that the nearest `package.json` names in a script or
+a dependency, from `node_modules/.bin`, and still write nothing in the project:
+
+| The project names | Check |
+| --- | --- |
+| `vue-tsc` | `vue-tsc --noEmit -p` on each `tsconfig.json` and the projects it references |
+| `svelte-check` | `svelte-check --tsconfig` on the configurations that include components, `tsc` on the others |
+| `svelte-check` with `@sveltejs/kit`, or `astro check` | SKIPPED: these write generated types; run the project's own type check |
+| None of them | `tsc`. When its only errors are imports of component files: `vue-tsc` if it is installed, else SKIPPED |
+
+A configuration that imports from referenced projects that are not built is not checked. The
+`SKIPPED` line names the errors that may be real, and neither audit passes the type check: build
+the references first (`tsc -b`).
+
+A checker that is not installed is SKIPPED, and so is a configuration that extends a generated
+file that is missing (`.svelte-kit/tsconfig.json`).
+
 ### Test Runner verdict
 
 `test_runner.py` decides from the exit code of the test command and from its output:
 
 | Result | When |
 | --- | --- |
-| PASS (`0`) | Exit 0 and the output shows that tests ran: a summary of unittest, pytest, Jest, Vitest, `node --test`, Mocha, PHPUnit, Pest, RSpec, minitest, cargo, Maven Surefire, `dotnet test` or a generic `N passed` with at least one passed test and no failed one, or, for a format it cannot count, any sign of executed tests (`12 specs`, `ok 1`, a check mark, `PASS file`), printed by the test script itself: what npm's `pretest` and `posttest` scripts print does not count, nor a build line such as `✓ 34 modules transformed`. The JSON then has `"counts_parsed": false` and zero counts |
-| SKIPPED (`3`) | No test command; the `--cmd` executable, the stack's tool (`npm`, `php`, `go`, …) or the declared framework is not installed (`vitest is not installed in node_modules/.bin (run the package install first)`, `phpunit is not installed in vendor/bin (run composer install first)`); the summary says zero tests ran (`node --test` without test files, `Ran 0 tests`) or that every test was skipped (0 passed, 0 failed and at least one skipped, pending, ignored, incomplete or todo test: `all tests were skipped (N skipped, 0 passed)`); Vitest or Jest found no test file; pytest or unittest exited 5; or the command exited 0 and printed no test result at all (`"test": "echo ok"`). Run the project's own test command and judge its output |
-| FAIL (`1`) | Any other non-zero exit code (exit 5 of a command that is not pytest or unittest included); a recognised summary with failed tests or errors even when the command exited 0 (a wrapper script that loses the exit code: the observed failures take precedence; every summary of the output is added up, so a red suite followed by a green one is still red); a failure line of any known runner in an output that exited 0 (`FAILURES!`, `FAILED (failures=1)`, `ℹ fail 1`, `1 failing`, `not ok 3`, `--- FAIL:`, `FAIL src/a.test.js`, …), even when the summary the runner parsed is green; and a timeout |
+| PASS (`0`) | Exit 0 and the output shows that tests ran: a summary of unittest, pytest, Jest, Vitest, `node --test`, Mocha, PHPUnit, Pest, RSpec, Jasmine, Bun, minitest, cargo, Maven Surefire, `dotnet test`, Playwright, `go test -v`, ExUnit, Bats, Catch2, CTest, Bazel, `prove`, Dart and Flutter, gotestsum, Twisted trial, shUnit2, Nette Tester, atoum, kaocha or a generic `N passed` with at least one passed test and no failed one, or, for a format it cannot count, a line that says a test passed (`ok 1`, a check mark, `PASS file`, `*** No errors detected` of Boost.Test) and none of a failed one. A bare count (`Running 12 tests`, `Total tests: 12`, `12 tests skipped`) says nothing about the result and is no sign. The summary or the sign must be printed by the test script itself: what npm's `pretest` and `posttest` scripts print does not count, nor the command line npm echoes, nor the lines of a build, a server or a linter such as `✓ 34 modules transformed`, `✓ Ready in 1200ms`, `✔ Generated Prisma Client` or `✔ No circular dependency found!`. For a format it cannot count, the JSON has `"counts_parsed": false` and zero counts |
+| SKIPPED (`3`) | No test command; the `--cmd` executable, the stack's tool (`npm`, `php`, `go`, …) or the declared framework is not installed (`vitest is not installed in node_modules/.bin (run the package install first)`, `phpunit is not installed in vendor/bin (run composer install first)`), or another tool of the `test` script or its hooks waits for the package install; on Windows, a runner inside a project folder whose path holds `%` or `!`; the summary says zero tests ran (`node --test` without test files, or with files that test nothing, `Ran 0 tests`, `[no tests to run]` of `go test`, `No test is available in` of `dotnet test`), that only expected failures (xfail) ran (`no test passed (N expected failure(s), …)`), or that every test was skipped (0 passed, 0 failed and at least one skipped, pending, ignored, incomplete or todo test: `all tests were skipped (N skipped, 0 passed)`); Vitest or Jest found no test file (when the command exits non-zero, only if the message names that exit code: `No tests found, exiting with code 0` followed by another step that fails is a FAIL); pytest or unittest exited 5; or the command exited 0 and printed no test result at all (`"test": "echo ok"`). Run the project's own test command and judge its output |
+| FAIL (`1`) | Any other non-zero exit code (exit 5 of a command that is not pytest or unittest included); a recognised summary with failed tests or errors even when the command exited 0 (a wrapper script that loses the exit code: the observed failures take precedence; every summary of the output is added up, so a red suite followed by a green one is still red); a failure line of any known runner in an output that exited 0 (`FAILURES!`, `FAILED (failures=1)`, `ℹ fail 1`, `1 failing`, `not ok 3`, `--- FAIL:`, `FAIL src/a.test.js`, `5 specs, 2 failures`, `Executed 5 of 5 (2 FAILED)`, …), even when the summary the runner parsed is green, or when `pretest` or `posttest` printed it; and a timeout |
 
 Details:
 
-- Detection (no `--cmd`) tries the stacks in order: Node, PHP, Python when it has test
-  modules or a pytest configuration, Go, Rust, .NET, Ruby, Java (Maven), then any other
-  Python project. A manifest without tests lets the next stack try: a Laravel
-  `package.json` without a test script does not hide PHPUnit, a helper `requirements.txt`
-  does not hide `go.mod`. Gradle is recognised but SKIPPED: it prints no test result by
+- Detection (no `--cmd`) tries the stacks in order: Node, PHP, Python when it has a manifest
+  (`pyproject.toml`, `requirements.txt`, `setup.py`, `setup.cfg`, `pytest.ini`, `tox.ini`,
+  `Pipfile`) and test modules, a pytest declaration or Django's `manage.py`, Go, Rust, .NET,
+  Ruby, Java (Maven), then any other Python project: one with only a manifest, or without one
+  but with test modules, a pytest declaration (`conftest.py`, `requirements-dev.txt`) or
+  Django's `manage.py`. A manifest without
+  tests lets the next stack try: a Laravel `package.json` without a test script does not hide
+  PHPUnit, a helper `requirements.txt` does not hide `go.mod`. Gradle is recognised but SKIPPED: it prints no test result by
   default, so declare a command whose output shows them. Several `.sln` (or several
   project files without a solution) at the root are SKIPPED: declare the command.
+- Detection runs one stack. When the project also has the tests of another one that the detected
+  command does not name (a Laravel or Django project whose `package.json` has a `test` script), the
+  run prints `SKIPPED (phpunit suite found, but the detected test command does not name it: ...)`,
+  the JSON lists it in `suites_not_run`, and the verdict covers only the command that ran. Declare
+  one command that runs every suite (`--cmd`, `tech.md`).
+- Go is detected as `go test -v`: without `-v`, `go test` prints `ok <package>` also when every test
+  called `t.Skip`. A declared `go test ./...` therefore passes such a package; put `-v` in it.
+- `node --test` reports a file that registers no test as one passed test with the name of the file.
+  The runner leaves it out of the counts when the file has no code that checks something
+  (`assert`, `expect`, a `throw` in a test file), by itself or through a file of the project that it
+  loads (`import "./suite.js"`) or calls (`check()`).
+- `prove` without `-v` and Bazel without `--test_summary=detailed` do not say which tests were skipped
+  inside a file or a target: it counts as passed.
 - `dotnet` prints its summary in the OS language; the runner sets
   `DOTNET_CLI_UI_LANGUAGE=en` and `VSLANG=1033` (a `NAME=value` word of `--cmd` overrides
-  them) so the counts stay readable.
+  them) so the counts stay readable. It also sets `npm_config_loglevel=notice`: npm 12 hides
+  the line that separates `pretest` from `test` when an `.npmrc` asks for less. With
+  `npm test --silent` that line is missing, and the output of the hooks counts. And it sets
+  `NX_DEFAULT_OUTPUT_STYLE=static`: otherwise Nx may show only how many tasks succeeded.
+  `PYTHONIOENCODING=utf-8` keeps the accents that Python tests print on Windows.
+- Task runners (Turborepo, Nx, Lerna, `pnpm -r`, concurrently, docker compose) put a name before
+  each line they relay (`web:test:`, `packages/web test:`, `[0]`, `web-1  |`). The names,
+  and time stamps, are removed and each script is read on its own; the counts are added up. Only
+  the test tasks show that tests ran: not the `build` that Turborepo runs before them, nor the
+  number of tasks (`Tasks: 2 successful`). When no package has a test, the run is SKIPPED.
 - PHPUnit exits 0 with `No tests executed!`: SKIPPED (`no tests found`).
 - Python: unittest discovery starts in every supported location that holds a `test*.py`:
   the root when it holds one or a package below it does (`tests/` with `__init__.py`,
@@ -382,43 +563,74 @@ Details:
   and failing tests would look like "no tests found"). One location runs `discover -v`
   (`-s tests` for a folder); several run one after the other, each `discover -v -s <start>
   -t <start>` in its own process (`Running: … -c "<unittest discover -s START, one process
-  per start>" . tests test`), so a start never imports the modules of another
+  per start>" . tests test`; the `<...>` label stands for a script of the runner, and `--cmd`
+  refuses it with exit `2`), so a start never imports the modules of another
   (`tests/helpers.py` and `test/helpers.py`). Each start prints its own summary and the
   counts are added up; the exit code is 1 when a start failed, 5 when no start ran a test.
   A folder below `tests/` or `test/` that holds a `test*.py` and that no start reaches (a
   `tests/unit/` without `__init__.py`) is a start of its own, so its tests are never skipped
   in silence (hidden folders, `__pycache__`, `node_modules` and `fixtures` are not entered).
+  With `--paths`, each file is imported as discovery imports it, from the closest folder above
+  it that is not a package (`import helpers` finds `tests/helpers.py`), one process per folder.
 - Windows: a `.cmd` or `.bat` command (`npm.cmd`, a project script) runs through cmd.exe, so
   every argument that holds `& | < > ^ ( )` is passed quoted (a test file named `t&ver` no
   longer runs `ver`), and an argument that holds `%`, `!`, `"` or a line break, which cmd.exe
-  expands even inside quotes, is a usage error (exit `2`) before anything runs.
+  expands even inside quotes, is a usage error (exit `2`) before anything runs. When the
+  command itself lies in a folder with such a character, the run is SKIPPED: no argument can
+  be corrected, the project folder has to be renamed.
 - pytest is the Python runner when the project declares it: `pytest.ini`, `conftest.py`,
   a pytest section (`[tool.pytest.ini_options]`, `[tool:pytest]` in `setup.cfg`, `[pytest]`
   in `tox.ini`), or `pytest` (or a `pytest-*` plugin) as a requirement in
   `requirements*.txt`, the `pyproject.toml` dependency lists (`project.dependencies`,
   `optional-dependencies`, `dependency-groups`, Poetry, PDM, Hatch, uv), `setup.cfg`
-  options or `tox.ini` `deps`. The word in a comment or in another tool's name
-  (`flake8-pytest-style`) does not count.
+  options, `tox.ini` `deps` or the `Pipfile` packages. The word in a comment or in another
+  tool's name (`flake8-pytest-style`) does not count. A test module that imports pytest
+  declares it too. Without a declaration the runner is unittest, whether pytest is installed or
+  not, with one exception: when some tests are invisible to unittest (test functions, `Test`
+  classes without a base, `*_test.py`, folders its discovery does not reach) and pytest is
+  installed, pytest runs them, with `python_files` widened to `test*.py *_test.py` so that it
+  leaves out nothing unittest would run.
+- Django: a root `manage.py` that names `DJANGO_SETTINGS_MODULE` (or imports `django`) in a
+  project that does not declare pytest runs `manage.py test --noinput`, which loads the settings
+  and creates the test database. It is SKIPPED when the project's interpreter has no Django.
+  `--paths polls/tests.py` becomes the label `polls.tests`.
+- Node: the `test` script decides which framework runs, not the dependency list (Jest may be
+  declared while the script is `node --test`, or Vitest only in the root of the workspace).
+  `npm run other` is followed. `--paths` and
+  `--coverage` use Vitest or Jest only when that is the one command of the script: in
+  `vitest run && node last.js` the files would go to `last.js`, so the whole suite runs. For
+  `--paths` the same holds for `vitest run src` and `vitest --run src`, which add the files to
+  the folder. A script that reaches the framework through `npm run other` without `--`, or that
+  turns coverage off, runs without coverage.
+- Numbers in the title of a passing test (`✔ shows 1 failed login`) or in a log line that goes
+  on as a sentence (`3 failed retries simulated`) are not results. A line such as `1 failed,
+  1 imported` may be either. It is a log line when a known runner printed its own summary in the
+  same script, with passed tests and no failed one: then only a line in the shape of a runner's
+  report is a failure (`2 failed, 1 passed`, `ℹ fail 1`, Playwright's `1 failed` above the list of
+  tests), and only of that runner when the command runs nothing else (`node --test`, `pytest`).
+  In every other case it is a failure.
 - An output with several summaries of the same runner (several unittest starts, a script
   that runs one suite after another) counts all of them: unittest, pytest, Jest/Vitest,
-  `node --test`, mocha, cargo, Maven Surefire and `dotnet` summaries are added up, so a failure
-  printed before a later green summary still makes the run FAIL.
+  `node --test`, mocha, Bun, PHPUnit, Pest, RSpec, Jasmine, minitest, cargo, Maven Surefire, `dotnet`,
+  Playwright, `go test -v`, ExUnit, Bats and generic (`N passed`, `N failed`) summaries are added up, so a failure printed before a
+  later green summary still makes the run FAIL.
 - Node: `node_modules/.bin` is also looked up in the parent folders (workspaces).
 - The console shows the last 40 lines of the output (failures and the summary are at the
   end); `--log FILE` keeps all of it.
 - The JSON at the end of the output has `status` (`passed`, `failed`, `skipped`,
   `timeout`), `timed_out`, `exit_code`, `duration_seconds`, `tests_run`, `tests_passed`,
-  `tests_failed`, `tests_skipped`, `counts_parsed`, `coverage`, `reason` (unless passed)
-  and `log` (with `--log`). A run skipped before any command started (no test command)
-  has the same keys, with `exit_code` null and zero counts. The `Tests:` line adds `, N skipped` when the runner reported
-  skipped tests; `tests_skipped` counts the skipped, pending, ignored, incomplete and todo
-  tests, which are never counted as passed.
+  `tests_failed`, `tests_skipped`, `counts_parsed`, `coverage`, `scope`, `reason` (unless
+  passed), `suites_not_run` (only when there are any) and `log` (with `--log`). `tests_run` is the
+  total: passed, failed, skipped and expected failures, in every format. A run skipped before any command started (no test command)
+  has the same keys, with `exit_code` and `scope` null and zero counts. The `Tests:` line adds
+  `, N skipped` when the runner reported skipped tests; `tests_skipped` counts
+  the skipped, pending, ignored, incomplete and todo tests, which are never counted as passed.
 
 ## Tests
 
 The regression tests live in `test-audits/` of the
-[REDEVKIT repository](https://github.com/Reprograme/redevkit), one module per fixed bug
-(`test_<bug-id>_*.py`) with fixtures in `test-audits/fixtures/<bug-id>/`:
+[REDEVKIT repository](https://github.com/Reprograme/redevkit): one module per fixed bug or review
+round (`test_<id>_*.py`), with fixtures, when needed, in `test-audits/fixtures/<id>/`:
 
 ```bash
 python -m unittest discover -s test-audits -v

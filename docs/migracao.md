@@ -14,9 +14,10 @@ procurar; o kit instalado não os usa.
    redevkit init --dry-run
    ```
 
-   Ela lista os arquivos novos, os conflitos, a migração do `CLAUDE.md` (com o diff) e as
-   entradas de config, sem gravar nada. A memória legada encontrada é só informada: quem a
-   importa é o comando `redevkit-new`, depois do `init`.
+   Ela mostra quantos arquivos são novos (a lista sai com `--verbose`), os conflitos, a
+   migração do `CLAUDE.md` (com o diff) e quantas entradas de config entram, sem gravar nada.
+   A memória legada encontrada é só informada: quem a importa é o comando `redevkit-new`,
+   depois do `init`.
 3. Entenda como a CLI trata arquivos que já existem:
    - Um arquivo seu no mesmo caminho de um arquivo do kit, com conteúdo diferente, é um
      **conflito**: o seu fica intacto e a versão do kit vai para `.redevkit/conflicts/`.
@@ -25,6 +26,9 @@ procurar; o kit instalado não os usa.
    - Arquivos que o kit não instala nunca são tocados pela CLI.
    - Um `AGENTS.md` existente só recebe o bloco gerenciado (`<!-- REDEVKIT:BEGIN … -->` …
      `<!-- REDEVKIT:END -->`), inserido no topo; o resto do arquivo é preservado.
+   - Um `AGENTS.md`, `CLAUDE.md`, `.claude/settings.json` ou `.codex/config.toml` que não está em
+     UTF-8 (Windows-1252 ou UTF-16, por exemplo) para o `init` sem alterar nada: converta o arquivo
+     e repita.
 
 Ordem geral: `init` → `/redevkit-new` (ou `$redevkit-new`) escolhendo **projeto existente**
 → escolha da importação de memória (gate G7) → revisão da constituição (gate G1) → limpeza
@@ -204,8 +208,9 @@ Se você recusar, o `CLAUDE.md` fica como está e a CLI avisa que o Claude Code 
 `AGENTS.md` enquanto o `CLAUDE.md` não apontar para ele. O `redevkit update` nunca faz essa
 migração. O `redevkit target add claude` faz: num terminal, mostra a diferença e pergunta,
 como o `init`; com `--yes`, migra sem perguntar; sem terminal e sem `--yes`, não migra e
-indica `redevkit init --yes`. O `redevkit doctor` avisa quando o
-`CLAUDE.md` tem conteúdo além do ponteiro. O `CLAUDE.local.md` nunca é tocado.
+indica `redevkit init --yes`. O `redevkit doctor` dá erro quando o `CLAUDE.md` não importa o
+`AGENTS.md` e avisa quando ele tem conteúdo além do ponteiro. O `CLAUDE.local.md` nunca é
+tocado.
 
 Daí em diante, escreva as instruções do projeto no `AGENTS.md`, fora do bloco `REDEVKIT`
 (a CLI reescreve o bloco a cada `update`). Assim elas valem para o Claude Code, para o Codex

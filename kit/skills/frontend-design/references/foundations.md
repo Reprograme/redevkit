@@ -12,13 +12,13 @@ Once you have the design read (Section 0) and dials (Section 1), pick the right 
 | Brief reads as… | Reach for | Why |
 |---|---|---|
 | Microsoft / enterprise SaaS / dashboards | `@fluentui/react-components` or `@fluentui/web-components` | Official Fluent UI, Microsoft tokens, accessibility done |
-| Google-ish UI, Material-flavored product | `@material/web` + Material 3 tokens | Official, theme-able via Material Theming |
+| Google-ish UI, Material-flavored product | `@material/web` + Material 3 tokens | Official, theme-able via Material Theming; maintenance mode (no new components planned) |
 | IBM-style B2B / enterprise analytics | `@carbon/react` + `@carbon/styles` | Official Carbon, mature data-density patterns |
-| Shopify app surfaces | `polaris.js` web components / Polaris React | Required for Shopify admin UI |
+| Shopify app surfaces | Polaris web components (`polaris.js`) | Required for Shopify admin UI; Polaris React is deprecated |
 | Atlassian / Jira-style product | `@atlaskit/*` + `@atlaskit/tokens` | Official Atlassian DS |
-| GitHub-style devtool / community page | `@primer/css` or `@primer/react-brand` | Official Primer; Brand variant for marketing |
+| GitHub-style devtool / community page | `@primer/react-brand` (marketing) or `@primer/css` | Official Primer; `@primer/css` is in maintenance mode (existing utility classes only) |
 | Public-sector UK service | `govuk-frontend` | Legally / regulatorily expected |
-| US public-sector / trust-first | `uswds` | Same |
+| US public-sector / trust-first | `@uswds/uswds` | Same |
 | Fast local-business / agency MVP | Bootstrap 5.3 | Boring, fast, works |
 | Modern accessible React foundation | `@radix-ui/themes` | Primitives + polished theme |
 | Modern SaaS where you own the components | shadcn/ui (`npx shadcn@<version> add ...`) | You own the code, easy to customise; never ship default state |
@@ -53,7 +53,7 @@ Unless the design read picks a real design system (Section 2.A), these are the d
   - **RSC SAFETY:** Global state works ONLY in Client Components. In Next.js, wrap providers in a `"use client"` component.
   - **INTERACTIVITY ISOLATION:** Any component using Motion, scroll listeners, or pointer physics MUST be an isolated leaf with `'use client'` at the top. Server Components render static layouts only.
 - **Styling:** **Tailwind v4** (default). Tailwind v3 only if the existing project demands it.
-  - For v4: do NOT use `tailwindcss` plugin in `postcss.config.js`. Use `@tailwindcss/postcss` or the Vite plugin.
+  - For v4: do NOT use `tailwindcss` plugin in `postcss.config.js`. Use the integration of the bundler: `@tailwindcss/turbopack` in `turbopack.rules` for Next.js with Turbopack (what `create-next-app` sets up), `@tailwindcss/vite` for Vite, `@tailwindcss/postcss` for webpack, Rspack and other PostCSS builds. Keep the one an existing project already has.
 - **Animation:** **Motion** when `DESIGN.md` or `plan.md` lists it (Section 5); otherwise the native platform path. Motion is the library formerly known as Framer Motion. Import from `motion/react` (`import { motion } from "motion/react"`). The `framer-motion` package still works as a legacy alias - prefer `motion/react` in new code.
 - **Fonts:** Always use `next/font` (Next.js) or self-host with `@font-face` + `font-display: swap`. Never link Google Fonts via `<link>` in production. The swap jump shrinks with a fallback `@font-face` tuned with `size-adjust`, or a numeric `font-size-adjust` ([type-rendering](type-rendering.md)).
 
@@ -65,11 +65,11 @@ Unless the design read picks a real design system (Section 2.A), these are the d
 
 ### 3.C Icons
 
-- **Allowed libraries (priority order):** `@phosphor-icons/react`, `hugeicons-react`, `@radix-ui/react-icons`, `@tabler/icons-react`.
+- **Allowed libraries (priority order):** `@phosphor-icons/react`, `@hugeicons/react` with `@hugeicons/core-free-icons`, `@radix-ui/react-icons`, `@tabler/icons-react`.
 - **Discouraged:** `lucide-react`. Acceptable only when the user explicitly asks for it or the project already depends on it.
 - **NEVER hand-roll SVG icons.** If a glyph is missing, compose from primitives of the installed library or return the gap (a second library is installed only when `plan.md` or `tasks.md` lists it) - do not draw icon paths from scratch.
 - **One family per project.** Do not mix Phosphor with Lucide in the same component tree.
-- **Standardize `strokeWidth` globally** (e.g. `1.5` or `2.0`).
+- **Standardize the stroke globally:** one `weight` in Phosphor (e.g. `regular`), one `strokeWidth` (e.g. `1.5` or `2`) where the library has that prop.
 - **Icon accessibility.** A decorative icon next to a text label is hidden from assistive
   technology (`aria-hidden="true"`; check whether the library already sets it). An icon-only
   control gets its accessible name on the control (`aria-label="Delete item"` on the
@@ -86,7 +86,7 @@ Discouraged by default in code, markup, and visible text. Replace symbols with i
 
 - Standardize breakpoints (`sm 640`, `md 768`, `lg 1024`, `xl 1280`, `2xl 1536`).
 - Contain page layouts using `max-w-[1400px] mx-auto` or `max-w-7xl`.
-- **Viewport Stability:** NEVER use `h-screen` for full-height Hero sections. ALWAYS use `min-h-[100dvh]` to prevent layout jumping on mobile (iOS Safari address bar).
+- **Viewport Stability:** NEVER use `h-screen` for full-height Hero sections (`100vh` runs under the mobile browser bars). Use `min-h-svh`, which stays the same while the bars move. `dvh` resizes with them: keep it for an app shell or panel that must fill the visible area, never for a hero or a pinned section.
 - **Grid over Flex-Math:** NEVER use complex flexbox percentage math (`w-[calc(33%-1rem)]`). ALWAYS use CSS Grid (`grid grid-cols-1 md:grid-cols-[2fr_1fr] gap-6`).
 
 ### 3.F Dependency Verification (mandatory)

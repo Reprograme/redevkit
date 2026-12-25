@@ -19,8 +19,6 @@ export const managedDrift = (projectDir, manifest) => {
   return { modified, missing };
 };
 
-export { versionRelation }; // lives in core/semver.js, shared with the downgrade guard (A14)
-
 export const runStatus = async (opts, { log = console.log, projectDir = process.cwd() } = {}) => {
   const manifest = requireManifest(projectDir);
   const cliVersion = packageVersion();
@@ -58,8 +56,10 @@ export const fetchLatest = async ({ timeoutMs = 4000, fetchImpl = globalThis.fet
     if (res.status === 404) return { ok: false, reason: "not-published" };
     if (!res.ok) return { ok: false, reason: `http-${res.status}` };
     const data = await res.json();
+    if (typeof data?.version !== "string") return { ok: false, reason: "invalid-response" };
     return { ok: true, version: data.version };
   } catch (err) {
+    if (err instanceof SyntaxError) return { ok: false, reason: "invalid-response" }; // a proxy or login page, not JSON
     return { ok: false, reason: err.name === "AbortError" ? "timeout" : "offline" };
   } finally {
     clearTimeout(timer);
@@ -78,6 +78,7 @@ export const runVersion = async (opts, { log = console.log, fetchImpl, projectDi
     const msg = {
       offline: L("Não foi possível consultar o npm (sem rede). A versão mais recente é desconhecida.", "Could not reach npm (offline). The latest version is unknown."),
       timeout: L("O npm não respondeu a tempo. A versão mais recente é desconhecida.", "npm did not answer in time. The latest version is unknown."),
+      "invalid-response": L("O npm (ou um proxy no caminho) respondeu com algo que não é a informação do pacote. A versão mais recente é desconhecida.", "npm (or a proxy on the way) answered with something that is not the package information. The latest version is unknown."),
       "not-published": L("O pacote ainda não está publicado no npm.", "The package is not published on npm yet."),
     }[latest.reason] ?? L(`Falha ao consultar o npm (${latest.reason}).`, `npm query failed (${latest.reason}).`);
     log(msg);

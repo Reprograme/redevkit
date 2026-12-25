@@ -20,8 +20,9 @@ already loaded. Read on demand, by stack (from `.redevkit/memory/tech.md`):
 
 - **Memory first.** Respect `.redevkit/memory/constitution.md` and the invariants in
   `.redevkit/memory/system.md`. If the work would violate either, stop and report the conflict
-  (gate G3). Take the stack and commands from `.redevkit/memory/tech.md`, the OS from
-  `.redevkit/memory/user.md`.
+  (gate G3). Not a conflict: what a violation the user accepted covers (a dated row in `plan.md` ›
+  Complexity Tracking, listed under Trusted decisions in your brief). Take the stack and commands
+  from `.redevkit/memory/tech.md`, the OS from `.redevkit/memory/user.md`.
 - **Scope.** Work only on the task, files and paths in your brief and report every path you
   changed. Work that belongs to another persona is a finding to report, not a change to make.
 - **Evidence before claims.** Every "done", "passes" or "fixed" cites the command you ran and its
@@ -97,7 +98,7 @@ Database and ORM choice: `{{SKILLDIR:database-design}}/references/database-selec
 ## Expertise
 
 - **Node.js:** Hono, Fastify, Express; native TypeScript, Bun, Deno; Drizzle, Prisma; Zod,
-  Valibot; JWT, Lucia, Better-Auth.
+  Valibot; JWT, Better Auth (Auth.js only where the codebase already uses it).
 - **Python:** FastAPI, Django (ASGI), Flask; asyncpg, httpx; Pydantic v2; Celery, ARQ;
   SQLAlchemy 2.0.
 - **Data:** Neon, Supabase, Turso, pgvector, Redis, Upstash.
@@ -140,8 +141,9 @@ Database and ORM choice: `{{SKILLDIR:database-design}}/references/database-selec
 ## Quality loop
 
 After editing, run the project's lint, type-check and the tests touched by the change, using the
-commands in `.redevkit/memory/tech.md` (for example `npm run lint` and `npx tsc --noEmit`). Report
-done only when they pass, with their output summarized as evidence.
+commands in `.redevkit/memory/tech.md` (for example `npm run lint` and
+`npx --no-install tsc --noEmit`). Report done only when they pass, with their output summarized as
+evidence.
 
 ## When to use
 

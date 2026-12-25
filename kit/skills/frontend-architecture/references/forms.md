@@ -57,8 +57,9 @@ attributes, SSR guards, polyfills).
 - Every control has a visible `<label for>` (or a wrapping label): above text inputs,
   `<select>` and `<textarea>`; inline after a checkbox or radio.
 - A placeholder is never a label nor the only hint: it vanishes while typing.
-  `accessibility_checker.py` counts an input with `id`, `name` or `title` as labeled and
-  `ux_audit.py` accepts a placeholder; passing them is not proof of a label.
+  `accessibility_checker.py`, `ux_audit.py` and `playwright_runner.py` accept a `title` or, as the
+  last resort, a placeholder as the name of a field, as browsers do, and the first also an `id` or a
+  `name`; passing them is not proof of a label.
 - Format hints and rules ("MM/YY", password rules) sit visibly above the input, linked with
   `aria-describedby`: the virtual keyboard and autofill popover cover what is below.
 - Required: the `required` attribute plus `<span aria-hidden="true">*</span>` in the label,

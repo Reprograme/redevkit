@@ -6,7 +6,7 @@
 
 | Component | Technology |
 |-----------|------------|
-| Runtime | Node.js 24 (Krypton LTS) |
+| Runtime | Node.js Active LTS (26 as of 2026-12) |
 | Language | TypeScript (ESM) |
 | CLI Framework | Commander.js (v15, needs Node ≥22.12) |
 | Prompts | @inquirer/prompts (modular) |
@@ -25,7 +25,7 @@ project-name/
 │   ├── lib/             # Core logic (framework-agnostic, testable)
 │   ├── utils/           # logger (chalk/ora), prompt wrappers
 │   └── config.ts        # cosmiconfig loader
-├── dist/                # Build output (tsup/tsc)
+├── dist/                # Build output (tsc/tsdown)
 └── package.json         # "type":"module", "bin":{...}
 ```
 
@@ -58,10 +58,27 @@ project-name/
 
 1. Create project directory
 2. `npm init -y` then set `"type": "module"`
-3. Install deps: `npm install commander @inquirer/prompts chalk ora cosmiconfig`, then
-   `npm install -D typescript @types/node` and a `build` script (`tsc`, `outDir: "dist"` in `tsconfig.json`)
-4. Point `bin` at compiled `./dist/index.js`, keep `#!/usr/bin/env node` shebang; run `npm run build` first
-5. `npm link` for local testing
+3. Install deps: `npm install commander @inquirer/prompts chalk ora cosmiconfig zod`, then
+   `npm install -D typescript @types/node`
+4. Add the script `"build": "tsc"` and this `tsconfig.json`. Relative imports end in `.js`. Since
+   TypeScript 6, `types` is empty and `rootDir` is the project folder unless they are set: `process`
+   would not type-check and the output would go to `dist/src/`
+
+   ```json
+   {
+     "compilerOptions": {
+       "module": "nodenext",
+       "rootDir": "src",
+       "outDir": "dist",
+       "types": ["node"],
+       "strict": true
+     },
+     "include": ["src"]
+   }
+   ```
+
+5. Point `bin` at compiled `./dist/index.js`, keep `#!/usr/bin/env node` shebang; run `npm run build` first
+6. `npm link` for local testing
 
 ---
 

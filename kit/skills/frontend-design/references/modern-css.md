@@ -1,7 +1,8 @@
 # Frontend Design: Modern CSS
 
 > Part of the `frontend-design` skill. Read it when writing CSS by hand: layers, `:has()`,
-> `@scope`, style queries, new functions, `@supports`.
+> `@scope`, style queries, new functions, `@supports`. "Section N" refers to the section map in
+> the skill's `SKILL.md`.
 >
 > _Adapted from [Modern Web Guidance](https://github.com/GoogleChrome/modern-web-guidance)
 > 1.0.3 by GoogleChrome, licensed under
@@ -174,7 +175,7 @@ without `:nth-child()` chains. Staggered animation: [platform-motion](platform-m
 
 ## Custom Functions and `if()`
 
-- `@function` (Limited, Chromium only) names a reusable value: dashed name and parameters,
+- `@function` (Limited, no Firefox) names a reusable value: dashed name and parameters,
   optional types and defaults, the value in `result`. Inside conditional blocks the last
   matching `result` wins, so write the default first.
 - `if()` (Limited) picks a value inline from `style()`, `media()` or `supports()` tests. End
@@ -204,7 +205,7 @@ without `:nth-child()` chains. Staggered animation: [platform-motion](platform-m
 | Property or value in a block | `@supports (prop: value)` | Base rule outside, enhancement inside |
 | Selector | `@supports selector(:has(*))` | `@supports not selector(...)` for the fallback |
 | Container query type | `@supports (container-type: scroll-state)` or `(container-type: anchored)` | Static default outside |
-| At-rule by name | `@supports at-rule(@name)` (Limited, no Safari) | Name only, no preludes or descriptors |
+| At-rule by name | `@supports at-rule(@name)` (Newly available) | Name only, no preludes or descriptors |
 | Anything else | JS: an interface (`"CSSFunctionRule" in globalThis`) | Set a class on `<html>`, branch in CSS |
 
 - `at-rule()` is false wherever `at-rule()` itself is missing: use it only for at-rules newer

@@ -77,7 +77,7 @@ flowchart LR
 | --- | --- |
 | **Node.js ≥ 20** | Executar a CLI. |
 | **Claude Code** e/ou **OpenAI Codex CLI** | Executar as skills depois da instalação. |
-| **Python ≥ 3.9** (opcional) | As auditorias em `.redevkit/audits/`. Sem ele, as auditorias ficam `SKIPPED` com o motivo e os comandos usam o build, os testes e o lint do próprio projeto. |
+| **Python ≥ 3.9** (opcional) | As auditorias em `.redevkit/audits/`. Sem ele, as auditorias ficam `SKIPPED` com o motivo e os comandos usam o build, os testes e o lint do próprio projeto; o deploy fica `BLOCKED`, porque o estado do código não pode ser calculado, e só passa como `OVERRIDDEN`, com o seu motivo. |
 | **git** (opcional, recomendado) | Versionar código, specs e memória. O kit nunca roda `git init` e só faz commit quando você pede. |
 
 ## Início rápido
@@ -100,31 +100,34 @@ redevkit init meu-app
 | --- | --- |
 | Ver a versão publicada mais recente | `redevkit version --check` ou `npm view redevkit version` |
 | Atualizar a CLI global | `npm install -g redevkit@latest` |
-| Usar uma versão específica sem instalar | `npx redevkit@1.5.0 init --here` |
+| Usar uma versão específica sem instalar | `npx redevkit@<versão> init --here` |
 | Remover a CLI global | `npm uninstall -g redevkit` |
 
 Atualizar a CLI não altera os seus projetos; rode `redevkit update` em cada um (ver
 [Atualização e recuperação](#atualização-e-recuperação)).
 
 Num terminal interativo, o `init` pergunta o alvo (padrão `both`) e o idioma dos artefatos
-(padrão `pt-BR`). Sem terminal interativo, exige `--yes` e usa esses padrões, a menos que
-`--target` e `--lang` sejam informados. O `init` não acessa a rede: o kit vem dentro do pacote.
+(padrão `pt-BR`). Sem terminal interativo, exige `--yes`, exceto com `--dry-run`, e usa esses
+padrões, a menos que `--target` e `--lang` sejam informados. O `init` não acessa a rede: o kit
+vem dentro do pacote.
 
 | Opção do `init` | Efeito |
 | --- | --- |
 | `[dir]` | Diretório do projeto; sem ele, usa o diretório atual |
-| `--here` | Usa o diretório atual (tem precedência sobre `[dir]`) |
-| `--target <alvo>` | `claude`, `codex` ou `both` |
+| `--here` | Usa o diretório atual; não pode ser combinado com `[dir]` (erro de uso, código de saída 2) |
+| `--target <alvo>` | `claude`, `codex` ou `both`; num projeto instalado, substitui os alvos e remove os arquivos do omitido (para acrescentar um, use `redevkit target add`) |
 | `--lang <idioma>` | Idioma dos artefatos: `pt-BR` ou `en` |
 | `--dry-run` | Mostra o que mudaria, sem gravar nada |
-| `-y, --yes` | Aceita padrões e confirmações, inclusive a migração de um `CLAUDE.md` existente (obrigatório sem terminal interativo) |
-| `--force` | Sobrescreve arquivos em conflito e restaura arquivos gerenciados ausentes (depois do backup) |
+| `-y, --yes` | Aceita padrões e confirmações, inclusive a migração de um `CLAUDE.md` existente (obrigatório sem terminal interativo, exceto com `--dry-run`) |
+| `--force` | Sobrescreve arquivos em conflito, restaura arquivos gerenciados ausentes e devolve as entradas de config removidas (depois do backup) |
 | `--verbose` | Lista cada ação por arquivo |
+| `--allow-downgrade` | Permite regravar uma instalação feita por uma CLI mais nova |
 
 Rodar o `init` de novo num projeto já instalado reaproveita os alvos e o idioma do manifesto,
-sem perguntar, e funciona como um `redevkit update`; `--target` ou `--lang` trocam esses
-valores, e `--force` resolve os conflitos e restaura os arquivos gerenciados ausentes, depois
-do backup.
+sem perguntar, e funciona como um `redevkit update`. O `--lang` troca o idioma. O `--target`
+substitui os alvos: os arquivos do omitido são removidos, depois do backup (num terminal, a CLI
+pergunta antes, salvo com `--yes`). O `--force` resolve os conflitos, restaura os arquivos
+gerenciados ausentes e devolve as entradas de config que você removeu, depois do backup.
 
 ### 2. Comece no agente
 
@@ -151,9 +154,9 @@ flowchart TD
     Q -->|sim| BS["brainstorm<br/>avalia a ideia"]
     BS -->|go| PLAN
     Q -->|não| PLAN["plan<br/>spec, roteamento por domínio, plano,<br/>DESIGN.md, tarefas com TDD, análise"]
-    PLAN -->|"G2: aprovação do plano"| KIND{"Feature nova ou mudança?"}
-    KIND -->|nova| CR["create"]
-    KIND -->|mudança| EN["enhance"]
+    PLAN -->|"G2: aprovação do plano"| CR["create"]
+    CHG(["Mudança em algo existente"]) --> EN["enhance<br/>delta na spec, G2: aprovação da mudança,<br/>implementação"]
+    EN -.->|"mudança grande"| PLAN
     CR --> TS["test · escopo da spec<br/>os testes da spec ativa"]
     EN --> TS
     TS -->|"PASS"| VF["verify · escopo global<br/>suíte inteira, convergência,<br/>execução, auditorias"]
@@ -161,7 +164,8 @@ flowchart TD
     TS -->|"FAIL · bug"| DBS["debug"]
     DBS -->|"laço da spec"| TS
     TS -->|"FAIL · ainda não construído"| CR
-    VF -->|gaps| KIND
+    VF -->|gaps| CR
+    VF -.->|"lacuna que pede mudança na spec"| EN
     VF -->|"failed · bug"| DBG["debug"]
     DBG -->|"laço global"| VF
     VF -->|converged+verified| READY["pronto"]
@@ -181,20 +185,22 @@ convergência, execução e auditorias, e só o `converged+verified` dele libera
 feature que você deixa sem verify entra na lista Unverified (a menos que o plano dela nunca
 tenha sido aprovado), e o próximo verify a cobre.
 
-Com `--auto`, a cadeia segue sozinha: new → plan → create/enhance → test → verify. O teste
-vermelho vai para onde a classe da falha indica: um bug vai para o debug e volta ao test (laço
-da spec), um comportamento que não foi construído volta para o create, e um problema de
-ambiente, uma tarefa bloqueada ou um teste errado que depende da sua resposta param a cadeia.
-Um verify `failed` vai para o debug e volta ao verify (laço global). Ela sempre para nos
-gates, e o deploy nunca faz parte da cadeia:
+Com `--auto`, a cadeia segue sozinha: new → plan → create → test → verify ou, para mudar algo
+existente, enhance → test → verify (uma mudança grande vai para o plan). O teste vermelho vai
+para onde a classe da falha indica: um bug vai para o debug e volta ao test (laço da spec), um
+comportamento que não foi construído volta para o create, e um problema de ambiente, uma tarefa
+bloqueada ou um teste errado que depende da sua resposta param a cadeia. Um verify `failed` segue
+as mesmas classes: um defeito de código vai para o debug e volta ao verify (laço global), um
+comportamento que não foi construído vai para o create, e o resto para a cadeia. Ela sempre para
+nos gates, e o deploy nunca faz parte da cadeia:
 
 | Gate | Quando a cadeia para |
 | --- | --- |
 | G1 | Criação ou emenda da constituição |
-| G2 | Aprovação do plano (fim do `redevkit-plan`) |
-| G3 | Violação da constituição detectada |
+| G2 | Aprovação do plano (fim do `redevkit-plan`) ou da mudança no `redevkit-enhance` |
+| G3 | Violação da constituição que você não aceitou no plano |
 | G4 | Ação destrutiva ou irreversível |
-| G5 | Um laço de teste chegou ao limite: 5 rodadas de debug no laço da spec, ou 3 rodadas de debug ou 3 verify sem `converged+verified` no laço global ([regras](docs/metodo.md#laços-de-teste-e-g5)) |
+| G5 | Um laço de teste chegou ao limite: 5 rodadas de debug no laço da spec, ou 3 rodadas de debug ou 3 rodadas sem convergir no laço global ([regras](docs/metodo.md#laços-de-teste-e-g5)) |
 | G6 | Deploy (só você dispara) |
 | G7 | Escolha sobre memória legada |
 
@@ -213,7 +219,7 @@ Chame como `/redevkit-<nome>` no Claude Code e `$redevkit-<nome>` no Codex.
 | `redevkit-enhance` | Muda algo existente: delta na spec e tarefas anexadas; mudança grande vai para o `redevkit-plan` |
 | `redevkit-test` | Mapeia cenários para testes, gera os que faltam, roda os testes da spec ativa e grava o `test-report.md` |
 | `redevkit-debug` | Reproduz, acha a causa raiz, escreve o teste de regressão primeiro, corrige e registra o bug |
-| `redevkit-verify` | Roda a suíte inteira (ou reaproveita um run sobre o mesmo estado do código), confere a convergência com a spec, executa a aplicação, roda as auditorias e dá o veredito que o deploy exige |
+| `redevkit-verify` | Roda a suíte inteira (ou reaproveita um run verde sobre o mesmo estado do código), confere a convergência com a spec, executa a aplicação, roda as auditorias e dá o veredito que o deploy exige |
 | `redevkit-preview` | Sobe, para ou checa o servidor de desenvolvimento local |
 | `redevkit-deploy` | Só por invocação sua: exige um verify `converged+verified` sobre o código atual, plano de rollback, confirmação e smoke test |
 | `redevkit-status` | Só fatos: feature ativa, progresso, último test e verify, bugs, git |
@@ -287,29 +293,40 @@ O REDEVKIT **não instala hooks nem deny-list**. A proteção vem de três camad
 Confiança no projeto:
 
 - **Claude Code** aplica as entradas de `permissions.allow` gravadas em `.claude/settings.json`
-  (git somente leitura, executores de teste e as auditorias) só depois que você marca o projeto
-  como confiável. Elas nunca incluem escrita de arquivos, instalação de pacotes ou deploy. Não
-  são livres de rede: `npm test` roda o que o seu `package.json` definir, e a auditoria de
-  segurança pode rodar `npm audit`, que consulta o registro do npm. Remova entradas se preferir.
+  (git somente leitura, os executores de teste e as auditorias que só leem arquivos) só depois que
+  você marca o projeto como confiável. Elas não são um sandbox: um executor de teste roda o código
+  e os scripts do seu projeto (`npm test` roda o que o seu `package.json` definir), e algumas
+  opções dele rodam um programa ou gravam um arquivo (`go test -exec`, um relatório do `pytest`),
+  tudo sem perguntar. Nenhuma entrada é, por si, um comando de escrita no git, de instalação de pacotes
+  ou de deploy. As auditorias que rodam comandos, gravam um arquivo que você indica ou abrem uma
+  URL ficam fora da lista, então o Claude Code pergunta: `test_runner.py`, `checklist.py`,
+  `verify_all.py`, `validation_runner.py`, `lint_runner.py`, `type_coverage.py`, `pqc_audit.py`,
+  `lighthouse_audit.py` e `playwright_runner.py`. As entradas não são livres de rede: as de
+  `npx` nunca instalam pacote, mas podem consultar o registro do npm, e a auditoria de segurança
+  pode rodar `npm audit`, que também o consulta. `git diff`, `git log` e `git show` ficam fora da
+  lista porque uma opção deles grava a saída num arquivo; o Claude Code já roda as formas de
+  leitura sem perguntar. Remova entradas se preferir: o `update` não as recoloca, e o
+  `redevkit update --restore` as traz de volta.
 - **Codex** aplica `.codex/config.toml` e `.codex/agents/` só com o projeto marcado como
   confiável (*trusted*); sem isso, o orquestrador aplica as personas inline, lendo o TOML. A CLI
   grava só duas chaves do Codex, `features.default_mode_request_user_input = true` e
-  `skills.max_context_tokens = 10000`, e um valor que você já tenha definido prevalece. O
-  `redevkit doctor` avisa quando o projeto não é confiável.
+  `skills.max_context_tokens = 10000`. Um valor seu, definido antes ou depois da instalação,
+  prevalece, e uma chave que você remover só volta com `update --restore`. O `redevkit doctor`
+  avisa quando o projeto não é confiável.
 
 ## Referência da CLI
 
 | Comando | Opções | O que faz |
 | --- | --- | --- |
 | `redevkit init [dir]` | `--here`, `--target`, `--lang`, `--dry-run`, `--yes`, `--force`, `--verbose`, `--allow-downgrade` | Instala o kit: renderiza os alvos, grava o bloco do `AGENTS.md`, migra o `CLAUDE.md`, faz merge da config e cria o manifesto |
-| `redevkit update` | `--dry-run`, `--no-backup`, `--restore`, `--conflict-report <arq>`, `--verbose`, `--allow-downgrade` | Atualização em 3 vias dos arquivos gerenciados (ver [Atualização e recuperação](#atualização-e-recuperação)); `--restore` recria os arquivos gerenciados que estão ausentes. Nunca toca memória, specs ou `DESIGN.md`. Recusa uma instalação feita por CLI mais nova, salvo com `--allow-downgrade` |
+| `redevkit update` | `--dry-run`, `--no-backup`, `--restore`, `--conflict-report <arq>`, `--verbose`, `--allow-downgrade` | Atualização em 3 vias dos arquivos gerenciados (ver [Atualização e recuperação](#atualização-e-recuperação)); `--restore` recria os arquivos gerenciados e as entradas de config que estão ausentes. Nunca toca memória, specs ou `DESIGN.md`. Recusa uma instalação feita por CLI mais nova, salvo com `--allow-downgrade` |
 | `redevkit rollback` | `--backup <id>`, `--list`, `--dry-run` | Restaura um backup, salvando antes o estado atual |
 | `redevkit status` | `--quiet`, `--json` | Versão instalada, alvos, idioma e arquivos gerenciados alterados ou ausentes; funciona offline |
 | `redevkit doctor` | `--json` | Confere ferramentas, instalação, `AGENTS.md`, `CLAUDE.md`, memória, numeração de `specs/`, config e confiança no Codex; sai com código diferente de zero se houver erro |
 | `redevkit target add <claude\|codex>` | `--dry-run`, `--yes`, `--verbose`, `--allow-downgrade` | Adiciona um alvo (com `--yes`, aceita a migração do `CLAUDE.md`) |
 | `redevkit target remove <claude\|codex>` | `--dry-run`, `--verbose`, `--allow-downgrade` | Remove um alvo; `AGENTS.md` e `CLAUDE.md` ficam. Recusa remover o último alvo |
 | `redevkit version` | `--check` | Mostra a versão; `--check` consulta a mais recente no npm |
-| `redevkit uninstall` | `--dry-run`, `--yes`, `--force` | Remove os arquivos e as entradas de config gerenciados, depois do backup. Preserva `.redevkit/memory/`, `specs/`, `DESIGN.md`, suas notas do `AGENTS.md` e o `CLAUDE.md`; arquivos gerenciados que você alterou ficam, salvo com `--force`. Sem terminal interativo, exige `--yes` |
+| `redevkit uninstall` | `--dry-run`, `--yes`, `--force` | Remove os arquivos e as entradas de config gerenciados, depois do backup. Preserva `.redevkit/memory/`, `specs/`, `DESIGN.md`, suas notas do `AGENTS.md` e o `CLAUDE.md`; arquivos gerenciados que você alterou ficam, salvo com `--force`. Sem terminal interativo, exige `--yes`, exceto com `--dry-run` |
 
 - Todos os comandos, exceto o `init`, agem no diretório atual: rode-os na raiz do projeto.
 - O comando de terminal `redevkit status` inspeciona a instalação; o comando de agente
@@ -333,12 +350,22 @@ redevkit doctor
 
 O merge em 3 vias compara a base instalada, a sua cópia e o kit novo. Um arquivo que só você
 alterou é preservado. Um arquivo alterado por você e pelo kit é um conflito: o seu fica e a
-versão nova vai para `.redevkit/conflicts/<id>/`. Fim de linha não é alteração: um checkout
-que regrava os arquivos com CRLF (`core.autocrlf=true`) não aparece como alterado.
+versão nova vai para `.redevkit/conflicts/<id>/`. Edite o seu arquivo (junte o que quiser da
+versão nova) e o conflito está resolvido: daí em diante ele conta como um arquivo que só você
+alterou. Até lá, o `update` lista o conflito como em aberto, sem novas cópias nem backups. Fim de
+linha não é alteração: um checkout que regrava os arquivos com CRLF (`core.autocrlf=true`) não
+aparece como alterado.
+
+O `--conflict-report <arq>` grava o plano em JSON num arquivo novo, ou sobre um relatório
+anterior. Um caminho em `.redevkit/`, um arquivo do kit, o `AGENTS.md`, o `CLAUDE.md`, um arquivo
+de configuração ou qualquer outro arquivo existente é recusado (código de saída 2).
 
 Um arquivo gerenciado que você apagou continua apagado: o `update` diz quantos estão ausentes e
 o `redevkit update --restore` os traz de volta sem tocar nos arquivos que você alterou (o
 `init --force` também os traz, mas sobrescreve os arquivos em conflito, depois do backup).
+Os dois também devolvem as entradas de config que você removeu.
+Quando o kit muda um arquivo que você apagou, um `update` avisa e salva a versão nova em
+`.redevkit/conflicts/<id>/`.
 O `redevkit doctor` trata como erro a falta de um arquivo do pipeline (uma skill `redevkit-*`,
 uma auditoria ou um template) e como aviso a falta de uma skill de conhecimento ou de uma
 persona.
@@ -352,31 +379,64 @@ redevkit rollback --dry-run    # mostra o que seria restaurado
 redevkit rollback              # desfaz a última operação
 ```
 
+Um primeiro `init` que não alterou nenhum arquivo seu não cria backup, então o `rollback` não
+tem o que desfazer: use `redevkit uninstall` (o `CLAUDE.md`, o `AGENTS.md` para o qual ele aponta
+e o backup da remoção ficam).
+
 Sem `--backup`, o `rollback` desfaz a última operação (o backup que ela criou). Com
 `--backup <id>` de uma operação mais antiga, desfaz em cadeia, da mais recente até ela; se um
 elo não tiver backup (uma execução com `--no-backup`), nada é alterado. Todos os backups da
 cadeia são conferidos antes de qualquer escrita (um backup incompleto é recusado) e, depois de
 restaurar, todo arquivo do manifesto restaurado precisa existir. Antes de restaurar, o
 `rollback` salva o estado atual como `pre-rollback-<id>`; para desfazer um rollback, rode
-`redevkit rollback --backup pre-rollback-<id>`.
+`redevkit rollback --backup pre-rollback-<id>`. Uma operação já desfeita não é desfeita de novo:
+`rollback` repetidos voltam uma operação por vez e param na primeira.
+
+Quando uma gravação falha no meio (arquivo em uso, disco cheio), o comando repõe tudo o que já
+tinha alterado e sai com 1. Se algum arquivo não puder ser reposto, a mensagem diz qual é e o
+comando que o recupera. Se o próprio processo for morto, rode `redevkit rollback`: ele desfaz a
+operação interrompida (o `--list` a mostra como `pending`), mesmo depois de você repetir o
+comando; um `rollback` interrompido só precisa ser rodado de novo. Um comando morto enquanto ainda
+fazia o backup não tinha alterado nada (o `--list` mostra `preparing`, ou `unreadable` quando o registro do backup
+está danificado): o `rollback` avisa e diz
+qual backup desfaz a operação anterior. Uma execução interrompida sem
+backup (`--no-backup`, ou um primeiro `init` que não alterou nenhum arquivo seu) não tem o que
+restaurar: repita o comando.
+
+As versões até a 1.5.2 não registravam se uma operação terminou nem os arquivos que ela criou: o
+`rollback` descobre o resultado pelos backups e pelos arquivos do projeto. Quando eles não
+permitem saber, ele não altera nada e mostra o comando para cada escolha. Os arquivos que uma
+operação interrompida dessas versões já tinha criado continuam no projeto.
+
+`.redevkit/backups/` e `.redevkit/conflicts/` se ignoram sozinhos no git, porque um backup pode
+ter uma cópia do seu `.claude/settings.json`. A CLI mantém as permissões dos arquivos que
+regrava. No Windows, a cópia no backup, e um arquivo restaurado depois de apagado, ficam com as
+permissões da pasta em que estão. Um arquivo que é um hard link (`mklink /H`) é trocado por um
+arquivo separado: o conteúdo no outro nome não muda e, no Windows, o arquivo novo também fica com
+as permissões da pasta.
 
 `init`, `update`, `target`, `rollback` e `uninstall` usam a trava `.redevkit/redevkit.lock`:
 um segundo comando no mesmo projeto espera até 15 s (`REDEVKIT_LOCK_WAIT_MS`) e depois falha
 sem alterar nada; uma trava órfã (processo encerrado, ou sem atividade há 5 min) é removida.
 `--dry-run`, `status` e `doctor` não usam a trava. O campo `targets` do manifesto precisa
 listar `claude` e/ou `codex`. Com o bloco REDEVKIT do `AGENTS.md` malformado, o `uninstall`
-(inclusive em `--dry-run`) para antes de remover qualquer arquivo.
+(inclusive em `--dry-run`) para antes de remover qualquer arquivo. O `init`, o `update`, o
+`target` e o `uninstall` também param, sem alterar nada, quando precisariam gravar o `AGENTS.md`, o
+`CLAUDE.md`, o `.claude/settings.json` ou o `.codex/config.toml` e o arquivo não está em UTF-8
+(Windows-1252 ou UTF-16, por exemplo): converta-o e repita o comando. Um arquivo que eles não
+precisam gravar só gera um aviso.
 
 ## Solução de problemas
 
 | Sintoma | Como resolver |
 | --- | --- |
 | `redevkit` não é reconhecido | Use `npx redevkit …`, ou confira a instalação global do npm e o `PATH`; reabra o terminal. |
-| A execução sem terminal interativo pede confirmação | Acrescente `--yes`, e também `--target` e `--lang` para deixar as escolhas explícitas. Vale inclusive com `--dry-run`. |
+| A execução sem terminal interativo pede confirmação | Acrescente `--yes`, e também `--target` e `--lang` para deixar as escolhas explícitas. Um `--dry-run` não interativo dispensa o `--yes`. |
 | As skills não aparecem | Confira o alvo instalado, abra no agente a própria pasta do projeto e reinicie a sessão. |
 | O Codex ignora a config ou as personas | Marque o projeto como confiável e rode `redevkit doctor`. Sem confiança, as personas ainda rodam inline. |
+| O Claude Code recusa uma auditoria ou o executor de testes em `claude -p` | Ali ninguém pode responder ao pedido de permissão. Libere os scripts que você quer para aquela execução ou no seu próprio `permissions.allow`; uma regra para o `test_runner.py` aprova qualquer programa que ele receber. |
 | Auditorias aparecem como `SKIPPED` | Leia o motivo: pode faltar Python, uma ferramenta externa, a URL da aplicação ou o projeto não ter o que auditar. |
-| O `update` reportou conflitos | Compare o seu arquivo com a versão nova em `.redevkit/conflicts/` e faça o merge à mão. |
+| O `update` reportou conflitos | Compare o seu arquivo com a versão nova em `.redevkit/conflicts/` e faça o merge à mão; o próximo `update` considera resolvido o arquivo editado. |
 | O projeto tem `CLAUDE.md`, `memory-bank/` ou outro kit | Leia o [guia de migração](docs/migracao.md) e rode `init --dry-run` antes. |
 
 `redevkit status --json` e `redevkit doctor --json` ajudam a diagnosticar a instalação; revise
@@ -412,7 +472,7 @@ Checks (os mesmos que a [CI](.github/workflows/ci.yml) roda no Linux, Windows e 
 npm test                  # testes unitários
 npm run validate          # validação do kit
 npm run test:audits       # testes das auditorias Python
-npm run lint:md           # lint do Markdown
+npm run lint:md           # lint do Markdown (Node.js ≥ 22)
 node test/pack-check.mjs  # allowlist do pacote
 ```
 

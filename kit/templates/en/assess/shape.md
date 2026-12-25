@@ -7,6 +7,7 @@ type: assess-shape
 - **Slug**: [SLUG]
 - **Created**: [YYYY-MM-DD]
 - **Recommended option**: [OPTION NAME | none]
+- **Chosen option**: [OPTION NAME | none]
 - **Chosen by**: [user / ASSUMPTION (auto mode, recommendation adopted)]
 
 <!--
@@ -56,10 +57,10 @@ models, APIs or tasks. Appetite is a budget, not an estimate. Keep tokens in Eng
 [Which option and why, tied to the goals and success metrics in definition.md; or recommend
 not proceeding, with the reason.]
 
-## Out of scope for the recommended option
+## Out of scope for the chosen option
 
 - [EXCLUDED, inherited from the non-goals or newly excluded]
 
 ## Assumptions to validate
 
-- [ASSUMPTION THE RECOMMENDATION DEPENDS ON]
+- [ASSUMPTION THE CHOICE DEPENDS ON]

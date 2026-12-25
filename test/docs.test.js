@@ -1,7 +1,9 @@
 // Documentation consistency (PLANO §13.4 rows D2–D8, §14 F9).
 // - docs/metodo.md may only use spec-driven method terms that exist in kit/templates/.
 // - Every relative Markdown link in the READMEs and docs/*.md resolves to an existing file.
-// - Command names and CLI options cited in the docs exist in the kit and in the CLI.
+// - The redevkit-* skills cited in the docs exist in the kit.
+// - Every `redevkit <command> --option` in the docs exists in the CLI. Only in the READMEs is every other
+//   option checked too: the other docs also cite options of the audits and of other programs.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -160,18 +162,13 @@ test("redevkit-* skills cited in the docs exist in the kit", () => {
   assert.deepEqual(unknown, [], `unknown skill names:\n${unknown.join("\n")}`);
 });
 
-test("CLI commands and options in the READMEs exist in the CLI", () => {
-  const program = buildProgram();
+test("options in the READMEs exist in the CLI or in a command skill", () => {
   const options = new Set();
-  const commands = new Set();
   const walk = (cmd) => {
     for (const o of cmd.options) if (o.long) options.add(o.long);
-    for (const sub of cmd.commands) {
-      commands.add(sub.name());
-      walk(sub);
-    }
+    for (const sub of cmd.commands) walk(sub);
   };
-  walk(program);
+  walk(buildProgram());
   // Command-skill flags come from the argument-hint of each command.
   for (const dir of fs.readdirSync(path.join(ROOT, "kit", "commands"))) {
     const skill = read(`kit/commands/${dir}/SKILL.md`);
@@ -181,6 +178,40 @@ test("CLI commands and options in the READMEs exist in the CLI", () => {
   const readme = READMES.map(read).join("\n");
   const unknownOptions = [...new Set([...readme.matchAll(/(?<![\w-])--[a-z][a-z-]*/g)].map((m) => m[0]))].filter((o) => !options.has(o));
   assert.deepEqual(unknownOptions, [], `the READMEs cite options the CLI and the commands do not have: ${unknownOptions.join(", ")}`);
-  const unknownCommands = [...readme.matchAll(/`redevkit ([a-z-]+)/g)].map((m) => m[1]).filter((c) => !commands.has(c));
-  assert.deepEqual(unknownCommands, [], `the READMEs cite CLI commands that do not exist: ${unknownCommands.join(", ")}`);
+});
+
+/**
+ * CLI calls in the code of a doc (fenced blocks and code spans), as { line, command, options }. The
+ * package may be called through npx, with a version, or by its file in the repository.
+ */
+const citedCalls = (text) => {
+  const out = [];
+  let fenced = false;
+  text.split(/\r?\n/).forEach((line, i) => {
+    if (/^\s*(?:```|~~~)/.test(line)) {
+      fenced = !fenced;
+      return;
+    }
+    const codes = fenced ? [line.replace(/(^|\s)#.*$/, "")] : [...line.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+    for (const code of codes) {
+      for (const m of code.matchAll(/(?:^|\s)(?:redevkit(?:@\S+)?|\S*bin\/redevkit\.js)\s+([a-z][a-z-]*)([^;&|]*)/g)) {
+        out.push({ line: i + 1, command: m[1], options: m[2].match(/(?<![\w-])--[a-z][a-z-]*/g) ?? [] });
+      }
+    }
+  });
+  return out;
+};
+
+test("every CLI call in the docs uses a command that exists, with options of that command (TST-08)", () => {
+  const program = buildProgram();
+  const longs = (cmd) => [...cmd.options.map((o) => o.long), ...cmd.commands.flatMap(longs)];
+  const known = new Map(program.commands.map((c) => [c.name(), new Set(["--help", ...program.options.map((o) => o.long), ...longs(c)])]));
+  const problems = (text, rel) =>
+    citedCalls(text).flatMap((c) => (known.has(c.command) ? c.options.filter((o) => !known.get(c.command).has(o)).map((o) => `${rel}:${c.line}: redevkit ${c.command} has no ${o}`) : [`${rel}:${c.line}: no command ${c.command}`]));
+  // The detector itself: another command's option, an unknown command, and text that is not a call.
+  assert.deepEqual(problems("`redevkit status --yes`\n```bash\nnpx redevkit@1.5.0 instal --here # comment\n```", "x"), ["x:1: redevkit status has no --yes", "x:3: no command instal"]);
+  assert.deepEqual(problems("redevkit is a kit; `npx redevkit init app --yes && npm run x --y`, `redevkit-plan --auto`, `redevkit/`", "x"), []);
+  const calls = DOCS.map((rel) => citedCalls(read(rel)).length).reduce((a, b) => a + b, 0);
+  assert.ok(calls > 50, `${calls} calls found`);
+  assert.deepEqual(DOCS.flatMap((rel) => problems(read(rel), rel)), []);
 });

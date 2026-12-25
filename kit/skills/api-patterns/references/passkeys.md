@@ -15,8 +15,8 @@ your call as a subagent: return it as a question. Support labels are as of 2026-
 
 ## Ground Rules
 
-- **Scope.** Scaffolding with Auth.js passkeys (the Next SaaS template in
-  `{{SKILLDIR:app-builder}}/references/template-nextjs-saas.md`) stays valid. This file is for
+- **Scope.** Passkeys from an auth library (the Better Auth plugin of the Next SaaS template in
+  `{{SKILLDIR:app-builder}}/references/template-nextjs-saas.md`) stay valid. This file is for
   a hand-written flow: native `navigator.credentials` calls on the client, no client wrapper.
 - **Secure context.** HTTPS in production, `http://localhost` in development.
 - **RP ID.** A server constant: the host or a registrable parent of it (`example.com` serves
@@ -29,8 +29,11 @@ your call as a subagent: return it as a question. Support labels are as of 2026-
   included: `[A-Za-z0-9_-]`, no `=`, `length % 4 !== 1`. Browsers throw `TypeError` on others.
 - **AAGUID.** UI hint only (provider name and icon, from a vendored community registry), never
   a security decision: platform passkeys do not attest it. All zeros: "Unknown provider".
-- **Algorithms.** `pubKeyCredParams` lists COSE `-7` and `-257`. WebAuthn has no post-quantum
-  option today: a post-quantum audit classifies them `TRACK_ONLY`
+- **Algorithms.** `pubKeyCredParams` lists COSE `-7` and `-257`. When the server library and its
+  runtime verify ML-DSA, put the ML-DSA IDs they verify first (`-49`, `-48`, `-50`) and keep the
+  classical ones: few authenticators create ML-DSA passkeys as of 2026-12. Verification accepts the
+  same list, and the public key column must fit about 3.6 KB. A post-quantum audit classifies
+  passkeys `TRACK_ONLY` while the server library cannot verify ML-DSA
   (`{{SKILLDIR:vulnerability-scanner}}/references/post-quantum.md`).
 
 Store per credential: `id`, user ID, public key, `counter`, `transports`, device type, backup
@@ -80,6 +83,10 @@ async function registerPasskey(promotion = false) {
   const encoded = credential.toJSON();
   const response = await postRegistration(encoded).catch(reportError); // network error: logged
   if (response?.ok) return showMessage("Passkey saved.");
+  // No answer or a 5xx: the server may have stored the key, so do not signal it as unknown.
+  if (!response || response.status >= 500) {
+    return showMessage("We could not confirm the passkey. Check your passkey list before trying again.");
+  }
   if ("signalUnknownCredential" in PublicKeyCredential) {
     try {
       await PublicKeyCredential.signalUnknownCredential({ rpId: publicKey.rp.id, credentialId: encoded.id });
@@ -91,7 +98,9 @@ async function registerPasskey(promotion = false) {
 }
 ```
 
-A failed server verification is never silent: tell the user, log it, signal the credential.
+A failed registration is never silent: tell the user and log it. Signal the credential only when the
+server refused it (4xx). After a lost answer or a 5xx, a credential the server did not store is
+signaled by the `404` of its first sign-in.
 
 ## Sign-In
 
@@ -163,7 +172,7 @@ async function finishSignIn(publicKey, credential) {
   throw `ConstraintError`); call `create({ publicKey, mediation: "conditional" })`.
 - Ignore only `InvalidStateError`, `NotAllowedError` and `AbortError`, with a comment, and show
   no error UI: the user did not ask. Log other errors and failed server verifications, and
-  signal the orphaned credential.
+  signal the credential the server refused (4xx).
 
 ## Step-Up Reauthentication
 
@@ -234,7 +243,8 @@ shows local passkeys and saved passwords and fails fast with `NotAllowedError` i
 
 ## States to Test
 
-- Registration: duplicate, cancel (no error UI), server rejection (signal and message).
+- Registration: duplicate, cancel (no error UI), server rejection (signal and message),
+  network error and 5xx (message, no signal).
 - A reused or foreign challenge is rejected; an unknown credential gives `404` and a signal.
 - Step-up with another account's valid passkey is rejected.
 - User presence is relaxed only for conditional create; another user's credential ID gives

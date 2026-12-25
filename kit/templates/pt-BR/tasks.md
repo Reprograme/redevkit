@@ -24,7 +24,8 @@ possa ser construída, testada e entregue sozinha.
 
 - **[P]**: pode rodar em paralelo (arquivos disjuntos das outras tarefas da fase, sem
   depender de tarefa inacabada da fase)
-- **[US1]**: a história de usuário à qual a tarefa pertence (só nas fases de história)
+- **[US1]**: a história de usuário à qual a tarefa pertence (obrigatório nas fases de história,
+  opcional nas fases acrescentadas depois, ausente em Setup, Fundação e Polimento)
 - **caminho**: o arquivo ou diretório que a tarefa altera
 - **@persona**: quem executa a tarefa
 - **VERIFY**: a checagem observável que prova que a tarefa está pronta
@@ -51,9 +52,9 @@ possa ser construída, testada e entregue sozinha.
 
 **Objetivo**: inicializar o projeto e as ferramentas compartilhadas
 
-- [ ] T001 Criar a estrutura do projeto conforme o plano — src/, tests/ — @backend-specialist — VERIFY: os diretórios existem e o comando de teste roda com 0 testes
-- [ ] T002 Inicializar o projeto [linguagem] com as dependências de [framework] — package.json — @backend-specialist — VERIFY: a instalação termina sem erros
-- [ ] T003 [P] Configurar lint e formatação — eslint.config.js — @backend-specialist — VERIFY: o comando de lint sai com 0 no projeto vazio
+- [ ] T001 Criar a estrutura do projeto conforme o plano — src/, tests/ — @backend-specialist — VERIFY: os diretórios existem
+- [ ] T002 Inicializar o projeto [linguagem] com as dependências de [framework] — package.json — @backend-specialist — VERIFY: a instalação termina sem erros e o comando de teste inicia o executor, que ainda não encontra testes (com qualquer código de saída)
+- [ ] T003 Configurar lint e formatação — eslint.config.js, package.json — @backend-specialist — VERIFY: o comando de lint sai com 0 no projeto vazio
 
 ---
 
@@ -64,8 +65,8 @@ possa ser construída, testada e entregue sozinha.
 **Crítico**: nenhuma história começa antes de esta fase terminar.
 
 - [ ] T004 Configurar o schema e o framework de migrations — src/db/ — @database-architect — VERIFY: o comando de migration aplica uma migration vazia
-- [ ] T005 [P] Configurar tratamento de erros e logs — src/lib/errors.ts — @backend-specialist — VERIFY: o teste unitário do formatador de erros passa
-- [ ] T006 [P] Configurar as variáveis de ambiente — src/config.ts — @backend-specialist — VERIFY: o app sobe com os valores de `.env.example`
+- [ ] T005 [P] Configurar tratamento de erros e logs, com um teste unitário do formatador de erros — src/lib/errors.ts, tests/unit/errors.test.ts — @backend-specialist — VERIFY: `[comando de teste] tests/unit/errors.test.ts` passa
+- [ ] T006 [P] Configurar as variáveis de ambiente — src/config.ts, .env.example — @backend-specialist — VERIFY: o módulo de configuração carrega com os valores de `.env.example`
 
 **Checkpoint**: fundação pronta; as histórias de usuário podem começar.
 
@@ -85,7 +86,7 @@ possa ser construída, testada e entregue sozinha.
 ### Implementação
 
 - [ ] T009 [P] [US1] Criar o modelo [Entidade1] — src/models/[entidade1].ts — @backend-specialist — VERIFY: a checagem de tipos passa
-- [ ] T010 [US1] Implementar [Serviço] (depende de T009) — src/services/[servico].ts — @backend-specialist — VERIFY: os testes unitários de [Serviço] passam
+- [ ] T010 [US1] Implementar [Serviço] (depende de T009) — src/services/[servico].ts — @backend-specialist — VERIFY: a checagem de tipos passa
 - [ ] T011 [US1] Implementar [endpoint ou tela] — src/[local]/[arquivo].ts — @[persona] — VERIFY: os testes de T007 e T008 passam
 
 **Checkpoint**: a US1 funciona e está testada sozinha.
@@ -119,7 +120,7 @@ possa ser construída, testada e entregue sozinha.
 
 **Objetivo**: melhorias que afetam várias histórias
 
-- [ ] TXXX [P] Atualizar a documentação — docs/ — @documentation-writer — VERIFY: o README descreve o novo comportamento
+- [ ] TXXX [P] Atualizar a documentação — README.md, docs/ — @documentation-writer — VERIFY: o README descreve o novo comportamento
 - [ ] TXXX Limpar e refatorar o código alterado — src/ — @[persona] — VERIFY: a suíte completa passa e o lint sai com 0
 - [ ] TXXX Validar os cenários do quickstart — specs/[###-nome-da-feature]/quickstart.md — @qa-automation-engineer — VERIFY: cada passo do quickstart roda como está escrito
 
@@ -131,13 +132,13 @@ possa ser construída, testada e entregue sozinha.
 
 - **Setup**: sem dependências.
 - **Fundação**: depois do Setup; bloqueia todas as histórias.
-- **Histórias de usuário**: depois da Fundação; em paralelo ou em ordem de prioridade (P1 → P2 → P3).
+- **Histórias de usuário**: depois da Fundação; uma fase de história por vez, em ordem de prioridade (P1 → P2 → P3).
 - **Polimento**: depois das histórias desejadas.
 
 ### Dependências entre histórias
 
 - **US1 (P1)**: começa depois da Fundação; não depende de outras histórias.
-- **US2 (P2)**: começa depois da Fundação; pode integrar com a US1, mas continua testável sozinha.
+- **US2 (P2)**: começa quando a fase da US1 termina; pode integrar com a US1, mas continua testável sozinha.
 
 ### Dentro de cada história
 
@@ -148,7 +149,7 @@ possa ser construída, testada e entregue sozinha.
 ### Oportunidades de paralelismo
 
 - Tarefas `[P]` da mesma fase podem rodar juntas.
-- Depois da Fundação, histórias diferentes podem rodar em paralelo.
+- Fases de história não rodam em paralelo: cada uma começa quando a anterior termina.
 
 ## Exemplo de Paralelismo: US1
 

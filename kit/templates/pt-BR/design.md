@@ -1,11 +1,12 @@
 ---
 type: design
-version: "[VERSAO_DO_DESIGN, ex.: 1.0.0]"
+version: alpha
 created: "[DATA]"
 updated: "[DATA]"
 name: "[NOME_DO_PROJETO]"
+# `version` é a versão do formato DESIGN.md, não deste documento.
 # Tokens de design (normativos; as tabelas abaixo espelham estes valores, veja design-spec).
-# Elevação e movimento não são tokens YAML: ficam nas suas tabelas.
+# Elevação não é token YAML: fica na sua tabela.
 colors:
   primary: "[#RRGGBB]"
   on-primary: "[#RRGGBB]"
@@ -20,14 +21,14 @@ colors:
 typography:
   display: { fontFamily: "[FONTE_DOS_TITULOS]", fontSize: "[48px]", fontWeight: "[700]", lineHeight: "[1.1]", letterSpacing: "[-0.02em]" }
   headline-lg: { fontFamily: "[FONTE_DOS_TITULOS]", fontSize: "[32px]", fontWeight: "[600]", lineHeight: "[1.2]", letterSpacing: "[-0.01em]" }
-  headline-md: { fontFamily: "[FONTE_DOS_TITULOS]", fontSize: "[24px]", fontWeight: "[600]", lineHeight: "[1.3]", letterSpacing: "[0]" }
-  body-lg: { fontFamily: "[FONTE_DO_TEXTO]", fontSize: "[18px]", fontWeight: "[400]", lineHeight: "[1.6]", letterSpacing: "[0]" }
-  body-md: { fontFamily: "[FONTE_DO_TEXTO]", fontSize: "[16px]", fontWeight: "[400]", lineHeight: "[1.6]", letterSpacing: "[0]" }
-  body-sm: { fontFamily: "[FONTE_DO_TEXTO]", fontSize: "[14px]", fontWeight: "[400]", lineHeight: "[1.5]", letterSpacing: "[0]" }
+  headline-md: { fontFamily: "[FONTE_DOS_TITULOS]", fontSize: "[24px]", fontWeight: "[600]", lineHeight: "[1.3]", letterSpacing: "[0px]" }
+  body-lg: { fontFamily: "[FONTE_DO_TEXTO]", fontSize: "[18px]", fontWeight: "[400]", lineHeight: "[1.6]", letterSpacing: "[0px]" }
+  body-md: { fontFamily: "[FONTE_DO_TEXTO]", fontSize: "[16px]", fontWeight: "[400]", lineHeight: "[1.6]", letterSpacing: "[0px]" }
+  body-sm: { fontFamily: "[FONTE_DO_TEXTO]", fontSize: "[14px]", fontWeight: "[400]", lineHeight: "[1.5]", letterSpacing: "[0px]" }
   label-md: { fontFamily: "[FONTE_DO_TEXTO]", fontSize: "[14px]", fontWeight: "[600]", lineHeight: "[1.2]", letterSpacing: "[0.01em]" }
   label-sm: { fontFamily: "[FONTE_DO_TEXTO]", fontSize: "[12px]", fontWeight: "[600]", lineHeight: "[1.2]", letterSpacing: "[0.02em]" }
 rounded:
-  none: "[0]"
+  none: "[0px]"
   sm: "[4px]"
   md: "[8px]"
   lg: "[16px]"
@@ -38,6 +39,10 @@ spacing:
   md: "[16px]"
   lg: "[24px]"
   xl: "[48px]"
+motion:
+  state-change: { duration: "[120ms]", timingFunction: "[ease-out]" }
+  surface-enter: { duration: "[320ms]", timingFunction: "[cubic-bezier(0.2, 0, 0, 1)]" }
+  surface-exit: { duration: "[200ms]", timingFunction: "[ease-in]" }
 components:
   button-primary: { backgroundColor: "{colors.primary}", textColor: "{colors.on-primary}", typography: "{typography.label-md}", rounded: "{rounded.md}", padding: "{spacing.md}" }
   input: { backgroundColor: "{colors.surface}", textColor: "{colors.on-surface}", rounded: "{rounded.sm}" }
@@ -68,8 +73,10 @@ components:
 
 **Plataformas**: [web | iOS | Android | desktop | canvas de jogo]
 
-**Política de cor (Purple Ban)**: LIGADA por padrão. Tons de roxo e violeta, e degradês
-roxo-azulados de "brilho de IA", não são usados, a menos que a marca diga o contrário.
+**Política de cor (Purple Ban)**: LIGADA por padrão. Roxo e violeta não são a cor primária nem o
+destaque padrão, inclusive em degradês roxo-azulados de "brilho de IA", a menos que a marca diga o
+contrário. O `ux_audit.py` reprova todo roxo forte no código até este arquivo declarar um com o hex:
+dê a um roxo intencional de outro papel (uma série de gráfico) um token próprio abaixo.
 Exceção da marca: [nenhuma | "a cor da marca é roxa: proibição suspensa só para colors.primary"]
 
 ## Cores
@@ -97,10 +104,10 @@ Exceção da marca: [nenhuma | "a cor da marca é roxa: proibição suspensa só
 | --- | --- | --- | --- | --- | --- |
 | `typography.display` | [48px] | [700] | [1.1] | [-0.02em] | Títulos de destaque |
 | `typography.headline-lg` | [32px] | [600] | [1.2] | [-0.01em] | Títulos de página |
-| `typography.headline-md` | [24px] | [600] | [1.3] | [0] | Títulos de seção |
-| `typography.body-lg` | [18px] | [400] | [1.6] | [0] | Parágrafos de abertura |
-| `typography.body-md` | [16px] | [400] | [1.6] | [0] | Texto corrido |
-| `typography.body-sm` | [14px] | [400] | [1.5] | [0] | Texto secundário |
+| `typography.headline-md` | [24px] | [600] | [1.3] | [0px] | Títulos de seção |
+| `typography.body-lg` | [18px] | [400] | [1.6] | [0px] | Parágrafos de abertura |
+| `typography.body-md` | [16px] | [400] | [1.6] | [0px] | Texto corrido |
+| `typography.body-sm` | [14px] | [400] | [1.5] | [0px] | Texto secundário |
 | `typography.label-md` | [14px] | [600] | [1.2] | [0.01em] | Botões, rótulos |
 | `typography.label-sm` | [12px] | [600] | [1.2] | [0.02em] | Tags, legendas |
 
@@ -133,7 +140,7 @@ Exceção da marca: [nenhuma | "a cor da marca é roxa: proibição suspensa só
 
 | Token | Valor | Usar em |
 | --- | --- | --- |
-| `rounded.none` | [0] | Tabelas, mídia de borda a borda |
+| `rounded.none` | [0px] | Tabelas, mídia de borda a borda |
 | `rounded.sm` | [4px] | Inputs, tags |
 | `rounded.md` | [8px] | Botões, cards |
 | `rounded.lg` | [16px] | Modais, painéis grandes |
@@ -143,9 +150,9 @@ Exceção da marca: [nenhuma | "a cor da marca é roxa: proibição suspensa só
 
 | Token | Duração | Easing | Usar em |
 | --- | --- | --- | --- |
-| `motion.fast` | [120ms] | [ease-out] | Feedback de hover e clique |
-| `motion.base` | [200ms] | [ease-in-out] | Expandir, recolher, fades |
-| `motion.slow` | [320ms] | [cubic-bezier(0.2, 0, 0, 1)] | Transições de página e de modal |
+| `motion.state-change` | [120ms] | [ease-out] | Feedback de hover, clique e alternância |
+| `motion.surface-enter` | [320ms] | [cubic-bezier(0.2, 0, 0, 1)] | Entrada de modais, menus, páginas e conteúdo expandido |
+| `motion.surface-exit` | [200ms] | [ease-in] | Saída das mesmas superfícies |
 
 **Movimento reduzido**: quando o usuário prefere menos movimento, [desligar animações não
 essenciais; manter mudanças de opacidade abaixo de 120ms].
@@ -172,8 +179,8 @@ essenciais; manter mudanças de opacidade abaixo de 120ms].
 
 - Faça: use só os tokens deste arquivo; crie o token aqui antes de usar um valor novo.
 - Faça: mantenha uma única ação principal por tela.
-- Não faça: usar roxo ou violeta, a menos que a Política de cor acima suspenda o Purple Ban.
-- Não faça: misturar cantos arredondados e retos na mesma tela.
+- Não faça: usar roxo ou violeta como cor primária ou destaque padrão, a menos que a Política de cor acima suspenda o Purple Ban.
+- Não faça: fugir da tabela de Formas; cada tipo de componente usa um só raio em todas as telas.
 - [Regra específica do projeto]
 
 ## Histórico de Mudanças

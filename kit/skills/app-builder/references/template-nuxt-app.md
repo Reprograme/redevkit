@@ -10,7 +10,7 @@
 | UI Engine | Vue | v3 (stable) |
 | Language | TypeScript | v5+ (Strict Mode) |
 | State | Pinia | v3+ (setup store syntax) |
-| Database | PostgreSQL | Prisma ORM |
+| Database | PostgreSQL | Prisma 7 with the `pg` driver adapter (major pinned) |
 | Styling | Tailwind CSS | v4 (@tailwindcss/vite plugin) |
 | UI Lib | Nuxt UI | v4, optional: install only if the plan lists it (its module sets up Tailwind v4 itself) |
 | Validation | Zod | Schema validation |
@@ -38,10 +38,12 @@ project-name/
 ├── server/               # Nitro server engine
 │   ├── api/              # API routes (e.g. /api/users)
 │   ├── routes/           # Server routes
-│   └── utils/            # Server-only helpers (Prisma client)
+│   ├── generated/prisma/ # Written by `prisma generate` (git-ignored)
+│   └── utils/            # Server-only helpers (db.ts: Prisma client)
 ├── shared/               # Isomorphic code (types, Zod schemas)
 ├── prisma/
 │   └── schema.prisma
+├── prisma7.config.ts     # Prisma CLI config, created by `prisma init`
 ├── public/
 ├── nuxt.config.ts
 └── package.json
@@ -66,7 +68,7 @@ project-name/
 | Variable | Purpose |
 |----------|---------|
 | DATABASE_URL | Prisma connection string (PostgreSQL) |
-| NUXT_PUBLIC_APP_URL | Canonical URL |
+| NUXT_PUBLIC_APP_URL | Canonical URL; overrides `runtimeConfig.public.appUrl`, which must exist in `nuxt.config.ts` |
 | NUXT_SESSION_PASSWORD | Session encryption key (`nuxt-auth-utils`, if used) |
 
 ---
@@ -76,15 +78,20 @@ project-name/
 1. Initialize project:
 
    ```bash
-   npm create nuxt@<version> my-app
+   npm create nuxt@<version> <project-name> -- --template minimal --packageManager npm --no-modules --no-install --no-gitInit
    ```
+
+   Then move it to the project root and install there (`SKILL.md`, Application Root).
 
 2. Install core deps:
 
    ```bash
-   npm install @pinia/nuxt @prisma/client @prisma/adapter-pg zod   # Prisma 7 needs the driver adapter
-   npm install -D prisma
+   npm install @pinia/nuxt @prisma/client@7 @prisma/adapter-pg@7 zod   # Prisma 7 needs the driver adapter
+   npm install -D prisma@7 dotenv
    ```
+
+   Keep the `@7` on the three Prisma packages: an unpinned install brings the Prisma 8 CLI, which
+   does not read `schema.prisma` and has no `db push` or `generate`.
 
 3. Setup Tailwind v4 (first-party Vite plugin, NOT @nuxtjs/tailwindcss):
 
@@ -98,6 +105,7 @@ project-name/
    import tailwindcss from '@tailwindcss/vite'
    export default defineNuxtConfig({
      modules: ['@pinia/nuxt'],
+     runtimeConfig: { public: { appUrl: '' } }, // filled by NUXT_PUBLIC_APP_URL
      vite: { plugins: [tailwindcss()] },
      css: ['~/assets/css/main.css']
    })
@@ -112,7 +120,32 @@ project-name/
    }
    ```
 
-5. Run development:
+5. Set up the database:
+
+   ```bash
+   npx --no-install prisma init --datasource-provider postgresql --output ../server/generated/prisma --no-skills
+   # Set DATABASE_URL in .env, then write prisma/schema.prisma
+   npx --no-install prisma db push
+   npx --no-install prisma generate   # after every schema change: db push does not run it
+   ```
+
+   `prisma init` writes `prisma7.config.ts` (`prisma.config.ts` before 7.10), which loads `.env` with
+   `dotenv`. Create the client in `server/utils/db.ts`:
+
+   ```ts
+   import { PrismaPg } from '@prisma/adapter-pg'
+   import { PrismaClient } from '../generated/prisma/client'
+
+   export const db = new PrismaClient({
+     adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL })
+   })
+   ```
+
+   Change the scaffold's script to `"postinstall": "prisma generate && nuxt prepare"`: the client is
+   git-ignored, so a fresh clone, CI and the deploy build need it (a Dockerfile copies `prisma/` and
+   `prisma7.config.ts` before `npm ci`).
+
+6. Run development:
 
    ```bash
    npm run dev

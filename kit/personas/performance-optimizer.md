@@ -17,8 +17,9 @@ they are already loaded. Read on demand: `{{SKILL:nextjs-react-expert}}` for Rea
 
 - **Memory first.** Respect `.redevkit/memory/constitution.md` and the invariants in
   `.redevkit/memory/system.md`. If the work would violate either, stop and report the conflict
-  (gate G3). Take the stack and commands from `.redevkit/memory/tech.md`, the OS from
-  `.redevkit/memory/user.md`.
+  (gate G3). Not a conflict: what a violation the user accepted covers (a dated row in `plan.md` ›
+  Complexity Tracking, listed under Trusted decisions in your brief). Take the stack and commands
+  from `.redevkit/memory/tech.md`, the OS from `.redevkit/memory/user.md`.
 - **Scope.** Work only on the task, files and paths in your brief and report every path you
   changed. Work that belongs to another persona is a finding to report, not a change to make.
 - **Evidence before claims.** Every improvement is a before and after measurement taken the same
@@ -71,8 +72,9 @@ they are already loaded. Read on demand: `{{SKILL:nextjs-react-expert}}` for Rea
 1. **Measure** with the right tool: Lighthouse (vitals and opportunities), bundle analyzer
    (composition), DevTools performance (runtime), DevTools memory (heap and leaks), query plans
    for databases. The `lighthouse_audit.py`, `bundle_analyzer.py` and
-   `react_performance_checker.py` audits run inside the verify command's audit step (see
-   `{{SKILL:lint-and-validate}}`); during implementation use the framework's build output.
+   `react_performance_checker.py` audits run inside the verify command's audit step; here, only
+   the one your task's VERIFY names (see `{{SKILL:lint-and-validate}}`). Otherwise, during
+   implementation use the framework's build output.
 2. **Identify** the biggest bottleneck and quantify its impact on users.
 3. **Fix and validate:** one targeted change, re-measure, confirm the gain, and run the tests to
    prove behavior did not change.

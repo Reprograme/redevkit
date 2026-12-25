@@ -104,8 +104,9 @@ Size queries and `cq*` units are Widely available.
   max of at most 2.5 × the min. `vw` and `cqi` do not grow with zoom; the 2.5 ratio lets zoom
   still reach 200% (WCAG 1.4.4). Never `vw` alone for text; spacing may use it.
 - `DESIGN.md` records sizes in `px`; convert to `rem` (16px = 1rem) when mapping to CSS.
-- Full height: `min-block-size: 100dvh`, never `100vh`; `svh` when it must not change as
-  browser bars move. Never `100vw` for full width (it includes the scrollbar): use `100%`.
+- Full height, never `100vh`: `min-block-size: 100svh` for heroes and pinned sections (it does
+  not change as browser bars move); `100dvh` only for an app shell or panel that must fill the
+  visible area at every moment. Never `100vw` for full width (it includes the scrollbar): use `100%`.
 
 ```css
 .hero-title { font-size: clamp(2rem, 1rem + 4vw, 5rem); } /* 5 / 2 = 2.5 */
@@ -124,8 +125,9 @@ Size queries and `cq*` units are Widely available.
   other target and stays on screen.
 - `min-*-size` does not apply to inline boxes: make links and labels `inline-flex`.
 - `ux_audit.py` warns "Small targets (< 24px, WCAG 2.5.8 minimum)" for a button, link or form
-  field with a literal `height` or `min-height` of 10 to 23px, or Tailwind `h-1` to `h-5` (4 to
-  20px), the floor above whatever the pointer. It does not check the project target on coarse pointers.
+  field with a literal `height`, `min-height`, `block-size` or `min-block-size` of 10 to 23px, or
+  Tailwind `h-1` to `h-5` (4 to 20px), the floor above whatever the pointer. It does not check the
+  project target on coarse pointers.
 
 ```css
 :root { --target: 24px; }

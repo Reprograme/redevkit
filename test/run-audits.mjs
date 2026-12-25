@@ -1,13 +1,16 @@
-// Runs the Python audit tests (test-audits/) with the first Python 3 found: python, python3, then
-// py -3 on Windows. `python` alone is missing on many Linux and macOS systems (B8).
+// Runs the Python audit tests (test-audits/) with the interpreter the kit's own detection finds
+// (kit/audits/README.md, "Interpreter detection protocol"): python, py -3 on Windows, then python3,
+// the first one that runs and is new enough. `python` alone is missing on many systems (B8).
 import { spawnSync } from "node:child_process";
+import { detectPython, PYTHON_MIN, spawnArgs, which } from "../src/commands/doctor.js";
 
-const candidates = [["python", []], ["python3", []], ...(process.platform === "win32" ? [["py", ["-3"]]] : [])];
-const found = candidates.find(([cmd, pre]) => /^Python 3/.test(spawnSync(cmd, [...pre, "--version"], { encoding: "utf8" }).stdout ?? ""));
-if (!found) {
-  console.error("No Python 3 interpreter found (tried python, python3, py -3).");
+const { python, incompatible } = detectPython();
+if (!python) {
+  const old = incompatible.map((p) => `${p.command}: ${p.version}`).join(", ");
+  console.error(`No Python ${PYTHON_MIN.join(".")} or newer found (tried python, py -3, python3${old ? `; too old: ${old}` : ""}).`);
   process.exit(1);
 }
-const [cmd, pre] = found;
-const r = spawnSync(cmd, [...pre, "-m", "unittest", "discover", "-s", "test-audits", "-v", ...process.argv.slice(2)], { stdio: "inherit" });
+const [name, ...pre] = python.command.split(" ");
+const [cmd, args, options] = spawnArgs(which(name), [...pre, "-m", "unittest", "discover", "-s", "test-audits", "-v", ...process.argv.slice(2)]);
+const r = spawnSync(cmd, args, { ...options, stdio: "inherit" });
 process.exitCode = r.status ?? 1;

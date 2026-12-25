@@ -8,7 +8,8 @@ paths: "**/*.css, **/*.html, **/*.jsx, **/*.tsx, **/*.vue, **/*.svelte"
 
 > Modern utility-first CSS with CSS-native configuration.
 > Design tokens come from `DESIGN.md` at the project root (the design source of truth): map
-> its colors, type and spacing into `@theme` instead of inventing values.
+> its colors and type into `@theme` and its named spacing into `:root` (Section 2) instead of
+> inventing values.
 
 ---
 
@@ -19,10 +20,10 @@ paths: "**/*.css, **/*.html, **/*.jsx, **/*.tsx, **/*.vue, **/*.svelte"
 | v3 (Legacy) | v4 (Current) |
 |-------------|--------------|
 | `tailwind.config.js` | CSS-based `@theme` directive |
-| PostCSS plugin | Oxide engine (full builds ~5x, incremental >100x) |
+| `tailwindcss` as the PostCSS plugin | `@tailwindcss/vite`, `@tailwindcss/turbopack` (Next.js with Turbopack) or `@tailwindcss/postcss`, on the Oxide engine (full builds ~5x, incremental >100x) |
 | JIT mode | Native, always-on |
 | Plugin system | CSS-native features |
-| `@apply` directive | Still works, discouraged |
+| `@apply` directive | Still works, discouraged; CSS Modules and Vue, Svelte or Astro `<style>` blocks need `@reference "<path to the main CSS file>";` first |
 
 ### v4 Core Concepts
 
@@ -46,17 +47,24 @@ paths: "**/*.css, **/*.html, **/*.jsx, **/*.tsx, **/*.vue, **/*.svelte"
   --color-surface: oklch(0.98 0 0);
   --color-surface-dark: oklch(0.15 0 0);
   
-  /* Spacing scale */
-  --spacing-xs: 0.25rem;
-  --spacing-sm: 0.5rem;
-  --spacing-md: 1rem;
-  --spacing-lg: 2rem;
-  
   /* Typography */
   --font-sans: 'Geist', system-ui, sans-serif; /* the DESIGN.md font */
   --font-mono: 'JetBrains Mono', monospace;
 }
+
+/* DESIGN.md spacing: outside @theme, used as p-(--spacing-md), gap-(--spacing-sm) */
+:root {
+  --spacing-xs: 0.25rem;
+  --spacing-sm: 0.5rem;
+  --spacing-md: 1rem;
+  --spacing-lg: 2rem;
+}
 ```
+
+Never put `--spacing-xs` to `--spacing-xl` in `@theme`: width utilities read `--spacing-*` before
+`--container-*`, so `max-w-md` would drop from 28rem to 1rem (`w-md`, `min-w-lg` and `basis-md`
+too). A named spacing token inside `@theme` needs a name the container scale does not use
+(`--spacing-gutter` gives `p-gutter`).
 
 ### When to Extend vs Override
 
@@ -124,7 +132,7 @@ installed Tailwind version.
 | --- | --- |
 | Container size queries | `@container` or `@container/name` on the parent; `@sm:`, `@max-md:`, `@md/name:` on descendants. The variant never styles the `@container` element itself |
 | `@supports` | `supports-[display:grid]:`; negation `not-supports-[display:grid]:` (confirm in the installed version) |
-| Reduced motion | `motion-safe:` on every `animate-*` and moving transition; `motion-reduce:` for the reduced alternative. Activity indicators (`animate-spin`) never stop: under `motion-reduce:` they spin slower |
+| Reduced motion | `motion-safe:` on every decorative `animate-*` and moving transition; `motion-reduce:` for the reduced alternative. Activity indicators (`animate-spin`) never stop: under `motion-reduce:` they spin slower |
 | Forced colors | `forced-colors:` with system colors only (`{{SKILLDIR:frontend-design}}/references/color-theming.md`) |
 | More contrast | `contrast-more:` (and `contrast-less:`) |
 | `:user-invalid` / `:user-valid` | `user-invalid:`, `user-valid:` (v4.1+, confirm in the installed version; otherwise `[&:user-invalid]:`) |
@@ -152,7 +160,8 @@ and `@custom-variant dark (...)` in the CSS replaces it.
 | Text | `text-zinc-900` | `dark:text-zinc-100` |
 | Borders | `border-zinc-200` | `dark:border-zinc-700` |
 
-Whatever the strategy, add `<meta name="color-scheme" content="light dark">` and keep
+A recorded single-mode design (Section 6.C of `{{SKILL:frontend-design}}`) declares only its scheme
+and needs no `dark:` variant. Otherwise, whatever the strategy, add `<meta name="color-scheme" content="light dark">` and keep
 `color-scheme` in step with the `dark:` colors, so native controls and scrollbars match:
 
 - **No toggle:** the default (media query) strategy and `color-scheme: light dark` on the root. The page
@@ -268,7 +277,9 @@ are in Section 4.1 of `{{SKILL:frontend-design}}`). Examples, each with a fallba
 | `animate-pulse` | Subtle opacity pulse |
 | `animate-bounce` | Bouncing effect |
 
-Write each as `motion-safe:animate-*` (row Reduced motion in Section 4). A loop that runs more
+Write each as `motion-safe:animate-*`, except `animate-spin` on an activity indicator, which slows
+down instead of stopping: `animate-spin motion-reduce:animate-[spin_3s_linear_infinite]` (row
+Reduced motion in Section 4). A loop that runs more
 than 5 seconds beside other content needs a pause control (Section 6.B of
 `{{SKILL:frontend-design}}`).
 

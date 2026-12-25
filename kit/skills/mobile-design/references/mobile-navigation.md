@@ -19,15 +19,17 @@ WHAT TYPE OF APP?
         │       Examples: Settings, Email folders
         │
         ├── Many destinations (>5 top-level)
-        │   └── ✅ Drawer Navigation
-        │       Examples: Gmail, complex enterprise
+        │   └── ✅ Up to 4 main ones as tabs, the rest under a last tab ("More")
+        │       Large screens: sidebar (iPadOS) / expanded navigation rail (Android)
+        │       Long secondary lists (mail folders, workspaces): drawer in existing apps;
+        │       new apps: modal expanded rail (Android), sidebar (iPadOS); see section 4
         │
         ├── Single linear flow
         │   └── ✅ Stack only (wizard/onboarding)
         │       Examples: Checkout, Setup flow
         │
         └── Tablet/Foldable
-            └── ✅ Navigation Rail + List-Detail
+            └── ✅ Sidebar (iPadOS) / Navigation Rail (Android) + List-Detail
                 Examples: Mail, Notes on iPad
 ```
 
@@ -46,7 +48,7 @@ WHAT TYPE OF APP?
 └── App is used in short sessions
 
 ❌ AVOID Tab Bar when:
-├── More than 5 destinations
+├── It would need more than 5 tabs (see section 1 for 6+ destinations)
 ├── Destinations have clear hierarchy
 ├── Tabs would be used very unequally
 └── Content flows in a sequence
@@ -56,14 +58,14 @@ WHAT TYPE OF APP?
 
 ```text
 iOS Tab Bar:
-├── Height: 49pt (83pt with home indicator)
+├── Height: The system's; it floats over the content (iOS 26+), so lay out with the safe area
 ├── Max items: 5
 ├── Icons: SF Symbols, 25×25pt
 ├── Labels: Always show (accessibility)
 ├── Active indicator: Tint color
 
 Android Bottom Navigation:
-├── Height: 80dp
+├── Height: 80dp (M3 Expressive: 64dp)
 ├── Max items: 5 (3-5 ideal)
 ├── Icons: Material Symbols, 24dp
 ├── Labels: Always show
@@ -126,7 +128,8 @@ iOS:
 Android:
 ├── System back button/gesture
 ├── Up button in toolbar (optional, for drill-down)
-├── Predictive back animation (Android 14+)
+├── Predictive back: Android 15+ for opted-in apps, on by default with targetSdk 36 on Android 16+
+│   (onBackPressed() is then never called: see platform-android, "Back Navigation")
 └── Must handle back correctly (Activity/Fragment)
 
 Cross-Platform Rule:
@@ -143,16 +146,20 @@ Cross-Platform Rule:
 ### When to Use
 
 ```text
-✅ USE Drawer when:
-├── More than 5 top-level destinations
-├── Less frequently accessed destinations
-├── Complex app with many features
-├── Need for branding/user info in nav
-└── Tablet/large screen with persistent drawer
+✅ USE Drawer when (existing apps):
+├── The app already has one and its users know it
+└── It holds long lists of secondary destinations (mail folders, workspaces, accounts), less
+    frequently accessed, with the main ones already in tabs
+
+In a NEW app, those long secondary lists go to:
+├── Android: the modal expanded navigation rail. Material 3 is deprecating the navigation drawer
+│   (Compose: ModalWideNavigationRail; WideNavigationRail on large screens)
+├── iPadOS: the sidebar
+└── iPhone: a list screen in the stack
 
 ❌ AVOID Drawer when:
 ├── 5 or fewer destinations (use tabs)
-├── All destinations equally important
+├── Many destinations of equal importance (tabs + "More", or a rail/sidebar on large screens)
 ├── Mobile-first simple app
 └── Discoverability is critical (drawer is hidden)
 ```
@@ -170,13 +177,13 @@ Permanent Drawer:
 ├── Always visible (large screens)
 ├── Content shifts over
 ├── Good for productivity apps
-└── Tablets, desktops
+└── Tablets, desktops (iPadOS: sidebar; Android: expanded navigation rail)
 
 Navigation Rail (Android):
-├── Narrow vertical strip
-├── Icons + optional labels
-├── For tablets in portrait
-└── 80dp width
+├── Narrow vertical strip, expandable to show labels beside the icons
+├── Icons + labels
+├── For tablets, foldables and larger windows
+└── 80dp width (M3 Expressive: 96dp collapsed)
 ```
 
 ---
@@ -256,11 +263,11 @@ Examples:
 ├── myapp://checkout?promo=SAVE20
 ├── myapp://tab/profile/settings
 
-Hierarchy should match navigation:
+One canonical URL per screen, whatever screen the user came from:
 ├── myapp://home
-├── myapp://home/product/123
-├── myapp://home/product/123/reviews
-└── URL path = navigation path
+├── myapp://product/123
+├── myapp://product/123/reviews
+└── The navigator, not the URL, supplies the parent screens (rule 1 below)
 ```
 
 ### Deep Link Navigation Rules
@@ -314,16 +321,52 @@ SHOULD NOT persist:
 
 ### Implementation
 
+Expo Router projects (the kit's React Native template): do not add a `NavigationContainer`, the
+router owns it, and since SDK 56 do not import from `@react-navigation/*`. Deep links and the
+initial route come from the file routes. The snippet below is for apps that use React Navigation
+directly.
+
 ```javascript
 // React Navigation - State Persistence
+// `Linking` comes from react-native. Notifications here: @react-native-firebase/messaging; without
+// push, readInitialURL only returns Linking.getInitialURL().
+const readInitialURL = async () =>
+  (await Linking.getInitialURL()) ??
+  (await getInitialNotification(getMessaging()))?.data?.url;
+
+// Outside the component. loadState and the container both call getInitialURL, and Firebase hands the
+// notification over only once: keep the first answer.
+let firstURL;
+const linking = {
+  prefixes, // your deep link configuration
+  config,
+  getInitialURL: () => (firstURL ??= readInitialURL()),
+  subscribe: (listener) => {
+    const link = Linking.addEventListener('url', ({ url }) => listener(url));
+    const stopPush = onNotificationOpenedApp(getMessaging(), ({ data }) => {
+      if (data?.url) listener(data.url);
+    });
+    return () => {
+      link.remove();
+      stopPush();
+    };
+  },
+};
+
+// Inside the component
 const [isReady, setIsReady] = useState(false);
 const [initialState, setInitialState] = useState();
 
 useEffect(() => {
   const loadState = async () => {
     try {
-      const savedState = await AsyncStorage.getItem('NAV_STATE');
-      if (savedState) setInitialState(JSON.parse(savedState));
+      // initialState beats the link, so restore only when no link or notification opened the app.
+      // Ask the same function the container uses: a custom linking.getInitialURL, if you have one.
+      const initialUrl = await (linking.getInitialURL?.() ?? Linking.getInitialURL());
+      if (initialUrl == null) {
+        const savedState = await AsyncStorage.getItem('NAV_STATE');
+        if (savedState) setInitialState(JSON.parse(savedState));
+      }
     } catch {
       // corrupt or unreadable state: start from the default route
     } finally {
@@ -341,6 +384,7 @@ if (!isReady) return null; // initialState is read only on the first render
 
 return (
   <NavigationContainer
+    linking={linking}
     initialState={initialState}
     onStateChange={handleStateChange}
   >
@@ -348,6 +392,10 @@ return (
   </NavigationContainer>
 );
 ```
+
+A tap on a push notification does not always arrive as a system URL. Return its URL from
+`linking.getInitialURL` (and `linking.subscribe` while the app runs), or the saved state wins over it.
+With another push library, change only how the two functions read the notification.
 
 ---
 
@@ -376,7 +424,7 @@ When to custom:
 ├── Brand identity requires it
 ├── Shared element connections
 ├── Special reveal effects
-└── Keep it subtle, <300ms
+└── Keep it subtle, ≤ 400ms
 
 When to use default:
 ├── Most of the time
@@ -428,7 +476,7 @@ AI tends to:
 ├── Skip deep linking (wrong)
 ├── Override platform back behavior (wrong)
 ├── Reset stack on tab switch (wrong)
-└── Ignore predictive back (Android 14+)
+└── Ignore predictive back (default with targetSdk 36)
 
 RULE: Use platform navigation patterns.
 Don't reinvent navigation.
@@ -460,7 +508,7 @@ Don't reinvent navigation.
 - [ ] Back button works everywhere
 - [ ] Tab states preserved correctly
 - [ ] Edge swipe back works (iOS)
-- [ ] Predictive back works (Android 14+)
+- [ ] Predictive back works (Android 15+ opt-in, default with targetSdk 36 on Android 16+)
 - [ ] Universal/App links configured
 - [ ] Push notification deep links work
 

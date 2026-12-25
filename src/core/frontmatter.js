@@ -1,6 +1,7 @@
 // Tolerant frontmatter parser for the small YAML subset used by the kit (H5: CRLF safe).
 // Supports: `key: value`, quoted strings, flow lists `[a, b]`, block lists (`- item`),
-// one level of nested maps (`metadata:` + indented `key: value`), comments and booleans/numbers.
+// one level of nested maps (`metadata:` + indented `key: value`), comments, booleans/numbers and values
+// that go on in the next lines.
 
 const FENCE = /^---[ \t]*$/;
 
@@ -69,9 +70,29 @@ const scalar = (raw) => {
   return unquote(v);
 };
 
+/** `key: value` or `key:`, with a plain or quoted key. A plain key holds no ": " and starts with no indicator. */
+const PAIR = /^("[^"]*"|'[^']*'|(?:[^\s"'#&*!|>%@`{}[\],?:-]|[?:-](?=\S))(?:(?!:\s|\s#).)*?)\s*:(?:\s+(.*)|\s*)$/;
+const ITEM = /^-(?:\s+(.*)|\s*)$/;
+/** Block scalar indicator with its optional chomping and indentation marks: "|", ">-", "|2+". */
+const BLOCK = /^[|>](?:[-+]?[1-9]?|[1-9][-+])$/;
+
+const indentOf = (line) => /^\s*/.exec(line)[0].length;
+
+/** True while a quoted string or a flow list/map that starts the value is still open: it goes on in the next line. */
+const isOpenValue = (raw) => {
+  if (raw.startsWith('"')) return /^"(?:[^"\\]|\\.)*$/.test(raw);
+  if (raw.startsWith("'")) return /^'(?:[^']|'')*$/.test(raw);
+  if (!/^[[{]/.test(raw)) return false;
+  const bare = raw.replace(/"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'/g, "");
+  return (bare.match(/[[{]/g) ?? []).length > (bare.match(/[\]}]/g) ?? []).length;
+};
+
 /**
  * Split a Markdown document into frontmatter data and body.
  * Returns { data, body, hasFrontmatter, errors }.
+ * A value may go on in the next lines, as in YAML (`doctor` reads files the user wrote): a quoted or
+ * flow value until it closes, a plain one while the lines are more indented than its key. A more
+ * indented `key: value` after a plain value is not valid YAML and stays an error.
  */
 export const parseFrontmatter = (text) => {
   const src = (text.charCodeAt(0) === 0xfeff ? text.slice(1) : text).replace(/\r\n?/g, "\n");
@@ -89,56 +110,98 @@ export const parseFrontmatter = (text) => {
   const data = {};
   const errors = [];
   let currentKey = null; // key whose value continues on indented lines
-  for (let i = 1; i < end; i += 1) {
+  let last = null; // the last value read, { raw, indent, put }, which the next line may continue
+  let i = 1;
+  const read = (raw, indent, put) => {
+    const value = raw.trim();
+    if (BLOCK.test(stripComment(value))) {
+      // Block scalar: collect the more indented lines verbatim.
+      const block = [];
+      while (i + 1 < end && (indentOf(lines[i + 1]) > indent || lines[i + 1].trim() === "")) {
+        i += 1;
+        block.push(lines[i].replace(/^\s{2}/, ""));
+      }
+      put(value.startsWith("|") ? block.join("\n").trimEnd() : block.join(" ").replace(/\s+/g, " ").trim());
+      last = null;
+      return;
+    }
+    last = { raw: /^[[{]/.test(value) ? stripComment(value) : value, indent, put };
+    put(scalar(value));
+  };
+  /** Adds `line` to the last value when it goes on there. */
+  const continues = (line) => {
+    if (!last) return false;
+    const t = line.trim();
+    const closed = !isOpenValue(last.raw);
+    // A comment ends a plain value, and a closed quoted or flow value has nothing after it.
+    if (closed && (indentOf(line) <= last.indent || !last.raw || /^["'[{]/.test(last.raw) || stripComment(last.raw) !== last.raw || /:(\s|$)/.test(stripComment(t)))) return false;
+    last.raw += ` ${/^[[{]/.test(last.raw) ? stripComment(t) : t}`;
+    last.put(scalar(last.raw));
+    return true;
+  };
+  for (; i < end; i += 1) {
     const line = lines[i];
-    if (!line.trim() || line.trim().startsWith("#")) continue;
-    const indented = /^\s+/.test(line);
-    if (indented && currentKey) {
-      const t = line.trim();
-      if (t.startsWith("- ")) {
+    const t = line.trim();
+    if (!t) continue;
+    if (last && isOpenValue(last.raw)) {
+      if ((indentOf(line) > 0 || /^[[{]/.test(last.raw)) && continues(line)) continue;
+      errors.push(`line ${i + 1}: the value before this line is not closed`);
+      last = null;
+    }
+    if (t.startsWith("#")) {
+      last = null;
+      continue;
+    }
+    const indent = indentOf(line);
+    // The items of a list may start in the column of their key.
+    const item = ITEM.exec(t);
+    if (currentKey !== null && (indent > 0 || (item && (data[currentKey] === null || Array.isArray(data[currentKey]))))) {
+      if (item) {
         if (!Array.isArray(data[currentKey])) data[currentKey] = [];
-        data[currentKey].push(scalar(t.slice(2)));
+        const list = data[currentKey];
+        const at = list.length;
+        read(item[1] ?? "", indent, (v) => (list[at] = v));
         continue;
       }
-      const m = /^([A-Za-z0-9_.-]+):\s*(.*)$/.exec(t);
+      const m = PAIR.exec(t);
       if (m) {
         if (typeof data[currentKey] !== "object" || data[currentKey] === null || Array.isArray(data[currentKey])) data[currentKey] = {};
-        data[currentKey][m[1]] = scalar(m[2]);
+        const map = data[currentKey];
+        read(m[2] ?? "", indent, (v) => (map[unquote(m[1])] = v));
+        continue;
+      }
+      if (continues(line)) continue;
+      if (data[currentKey] === null) {
+        const key = currentKey;
+        read(t, 0, (v) => (data[key] = v)); // the value starts in the line after its key
         continue;
       }
       errors.push(`line ${i + 1}: cannot parse "${t}"`);
       continue;
     }
-    const m = /^([A-Za-z0-9_.-]+):(?:\s+(.*)|\s*)$/.exec(line);
+    if (indent > 0 && continues(line)) continue;
+    const m = PAIR.exec(line);
     if (!m) {
       errors.push(`line ${i + 1}: expected "key: value"`);
       currentKey = null;
+      last = null;
       continue;
     }
-    const [, key, raw = ""] = m;
+    const key = unquote(m[1]);
     if (Object.prototype.hasOwnProperty.call(data, key)) errors.push(`line ${i + 1}: duplicate key "${key}"`);
     // M10: "key:  # note" opens a map or list like "key:"; "|-", "|+", ">-", ">+" are block scalars
     // too (the chomping indicator is accepted; the value is trimmed at the end either way).
-    const rest = stripComment(raw).trim();
-    const blockScalar = /^[|>][-+]?$/.test(rest);
-    if (rest === "" || blockScalar) {
-      data[key] = rest === "" ? null : "";
+    const raw = m[2] ?? "";
+    if (stripComment(raw).trim() === "") {
+      data[key] = null;
       currentKey = key;
-      if (blockScalar) {
-        // Block scalar: collect indented lines verbatim.
-        const block = [];
-        while (i + 1 < end && (/^\s+/.test(lines[i + 1]) || lines[i + 1].trim() === "")) {
-          i += 1;
-          block.push(lines[i].replace(/^\s{2}/, ""));
-        }
-        data[key] = rest.startsWith("|") ? block.join("\n").trimEnd() : block.join(" ").replace(/\s+/g, " ").trim();
-        currentKey = null;
-      }
+      last = null;
     } else {
-      data[key] = scalar(rest);
+      read(raw, 0, (v) => (data[key] = v));
       currentKey = null;
     }
   }
+  if (last && isOpenValue(last.raw)) errors.push(`line ${end + 1}: the value before this line is not closed`);
   const body = lines.slice(end + 1).join("\n");
   return { data, body, hasFrontmatter: true, errors };
 };

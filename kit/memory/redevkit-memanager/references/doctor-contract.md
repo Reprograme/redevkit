@@ -15,14 +15,28 @@ in phase 3, following the write policy (deletions need confirmation).
 | Index size (error) | `MEMORY.md` has at most 256 lines | Merge entries, move detail into topics (**prune**) |
 | File size (warning) | Every other `.md` outside `archive/` has at most 256 lines; `changelog.md` at most 512 | Consolidate the file, or rotate `changelog.md` into `archive/changelog-YYYY-MM.md` (**prune**) |
 | Index links | Every entry target (`→ file.md`) exists, relative to `.redevkit/memory/` or, for a target outside it, from the project root (`specs/NNN-name/spec.md`) | Correct the path; if the target is gone, ask before removing the line |
-| Invariants | `system.md` has the heading `## Invariants` when `lang` in `.redevkit/manifest.json` is `en`, or `## Invariantes` when it is `pt-BR` | Restore the heading; an empty section is valid |
+| Invariants | `system.md` has the heading `## Invariants` or `## Invariantes`; either one is valid in any project language, because `redevkit init --lang` does not change the memory | Restore the heading, in the language of the file, only when neither exists; an empty section is valid |
 | Active feature | When `active.md` › Active feature names `specs/NNN-name`, that directory exists | Point to the real feature, or set none, and report it |
-| Secrets | No basic secret pattern in any file, `archive/` included | Report at once, propose the redaction (a deletion, so ask) and recommend rotating the secret: git history keeps it |
+| Secrets | No basic secret pattern in any `.md` file, `archive/` included | Report at once, propose the redaction (a deletion, so ask) and recommend rotating the secret: git history keeps it |
 
-Basic secret patterns, at least: private key blocks (`-----BEGIN ... PRIVATE KEY-----`), cloud
-access key IDs (`AKIA` + 16 characters), provider tokens (`ghp_`, `github_pat_`, `sk-`,
-`xoxb-`), long JWT-like strings (`eyJ...`), credentials in URLs (`://user:password@host`), and
-assignments such as `password=`, `secret:`, `api_key=` or `token=` followed by a value.
+Basic secret patterns, each an error: private key blocks (`-----BEGIN ... PRIVATE KEY-----`), cloud
+access key IDs (`AKIA` + 16 characters), provider tokens (`ghp_`, `github_pat_`, `sk-`, `xoxb-`,
+`xoxp-`), long JWT-like strings (`eyJ...`), credentials in URLs (`://user:password@host`) and
+assignments.
+
+Assignments: `password`, `passwd`, `secret`, `token`, `api_key`, `access_key`, `account_key`,
+`private_key` or `secret_key` (also with `-` or nothing for the `_`), in any case, then `=` or `:` and a
+value of 8 characters or more (letters, digits, `_-+/=`); name and value may be quoted. The name may
+end a longer one: `DB_PASSWORD`, `client_secret` and `AWS_SECRET_ACCESS_KEY` count,
+`private_key_path` does not. A value with a digit in it is an error; without a digit, or when the
+value is only the name of an algorithm (`argon2id`, `aes-256-gcm`) or a system path
+(`/etc/ssl/server1/key`), a warning: check that it is only text. The list is a minimum: a secret it
+does not cover is still never written.
+
+Quotes and Markdown marks (`**`, backticks) around the name or the value do not hide it, a space may
+replace the `_`, and a table cell counts when the next one is only the value. A date, a duration or a
+plain name (`id_ed25519`, `s3-prod-key1`) is a warning too; a design token (`--color-primary-500`) is
+not reported.
 
 ## Formats the doctor parses
 
@@ -30,7 +44,8 @@ assignments such as `password=`, `secret:`, `api_key=` or `token=` followed by a
   or `reference` and the target is the last token after `→`.
 - Active feature, in `active.md` › Active feature: a line `- Feature: specs/NNN-name`. No
   active feature: `- Feature: none` (`en`) or `- Feature: nenhuma` (`pt-BR`). The doctor takes
-  the first `specs/NNN-...` path in that section.
+  the first `- Feature: specs/NNN-...` line of the whole file (it also reads the labels `Feature
+  ativa` and `Funcionalidade`); a path without that label is not checked, so check it yourself.
 - Frontmatter: one `key: value` per line; dates may be quoted.
 
 ## Not checked by the doctor

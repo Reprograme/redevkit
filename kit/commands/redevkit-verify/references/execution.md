@@ -2,7 +2,7 @@
 
 Steps 3 and 4 of redevkit-verify. The test suite is not part of this reference: step 1 of
 redevkit-verify runs the whole suite through the test procedure in the global scope (or
-reuses a run on the same code, under the rules of its step 1). The **features in scope** are the active feature and every
+reuses a `PASS` run on the same code, under the rules of its step 1). The **features in scope** are the active feature and every
 feature on the `- Unverified:` line of `active.md`. Principle: code that exists is not code that works. Verify
 by running it; never by inspection or assumption.
 
@@ -34,7 +34,34 @@ folders after a debug).
    start procedure describes, wait for the HTTP health check, walk the critical flows of
    `quickstart.md` of each feature in scope (happy path and at least one error path), and
    keep it running until the audits of step 4 end: they take its URL.
+   Flows and runtime audits run only against a process this run started, after the build. The
+   start procedure stops at a preview that is already running; here it does not count, because a
+   server without reload (`node server.js`, `next start`, `vite preview`) still serves the old
+   code:
+   - A preview that is already running is stopped and started again (the preview command's stop
+     and start procedures). After the audits it stops like any application this run started, and
+     the answer says how to start it again (`{{CMD:redevkit-preview}}` `start`).
+   - The port is held by a process the preview command did not start: never stop it: use the next
+     free port, and give the flows and the audits that URL.
 3. Anything that cannot be automated goes to **Not verified**, with the reason.
+
+### 4. Open bugs
+
+Reproduce the original scenario of every `- Bug <slug>: open` of the features in scope whose
+`fix.md` has the status `applied`. A reproduction that is an audit waits for step 4, which runs
+that audit once. A verdict of `converged+verified` closes an open bug only when
+this verify proved the fix:
+
+- its `fix.md` has the status `applied`, and its original reproduction ran in this verify (here,
+  in the step 1 suite when the reproduction is one of its tests, or in the step 4 audits when it
+  is one of them: that finding is gone from its output) and no longer fails; or
+- a later bug that names it under **Related bug**, directly or through another one, was closed
+  that way.
+
+Any other open bug (never reproduced, no `fix.md`, status `partial` or `not-applied`, a
+reproduction that could not run here) stays `open` and is listed under **Not verified** with the
+reason: a green suite says nothing about a bug no test covers. It does not change the verdict. A
+reproduction that still fails is a broken flow (`failed`).
 
 ### Checklist by Project Type
 
@@ -81,7 +108,17 @@ folders after a debug).
    | --- | --- | --- |
    | In scope | Files the features in scope created or changed: the paths of their `tasks.md` tasks, the files changed by their bug fixes (`fix.md` of their bugs), the tests listed as generated or corrected in their `test-report.md` and, in a git repository, the files `git status` and `git diff` show as changed | The fix policy below applies |
    | Baseline | Any other file the project owns | Never a task, never `failed`. Notes: `baseline (pre-existing): N findings in M files` |
-   | Out of scope | Code the project does not own: installed dependencies, vendored or third-party libraries, framework core files kept in the repository, generated, minified or build output, and files the project's `.gitignore` ignores | Never a task, never `failed`. Notes: `out of scope (third-party/generated): <paths>` |
+   | Out of scope | Code the project does not own: installed dependencies, vendored or third-party libraries, framework core files kept in the repository, generated, minified or build output, and files that the project's `.gitignore` ignores and git does not track | Never a task, never `failed`. Notes: `out of scope (third-party/generated): <paths>` |
+
+   A finding that names no file (`npm audit`, a missing configuration such as the security
+   headers) is in scope when a feature in scope created or changed the manifest, lockfile or
+   configuration it is about, or created the application that lacks it; otherwise it is baseline.
+
+   A secret finding on a value that is no credential (a fixture, a public key, a local default)
+   is still in scope: its fix is a placeholder or an environment variable, or the marker
+   `redevkit: allow-secret` with the reason in a comment on that same line
+   (`.redevkit/audits/README.md` › Secret scan). The marker covers only the secret scan. Never
+   mark a real credential: it is removed and rotated.
 
    Keep the audit's real result (`PASS`, `FAIL`) in the table. An audit whose findings are
    all baseline or out of scope does not count as an audit `FAIL` for the verdict. A baseline
@@ -91,7 +128,7 @@ folders after a debug).
    `[ ]` or blocked `[!]` Convergence task already covers is cited with that task ID, not
    appended again. The audits already skip
    dependency folders, build output, generated reports, minified files and what `.gitignore`
-   ignores; for any other out-of-scope path (prototypes, framework stock pages), suggest
+   ignores and git does not track; for any other out-of-scope path (prototypes, framework stock pages), suggest
    that the user add a gitignore-style pattern to `.redevkit/audit-ignore` (one per line),
    which every audit reads, or pass `--exclude PATTERN` for a single run. Never create or
    edit that file without the user's approval.
@@ -106,18 +143,44 @@ Lighthouse/E2E.
 
 ## Fix policy
 
-The verify command does not edit application code. Failures (for audits, in-scope findings
-only: Audits step 6; baseline and out-of-scope findings never count) become either:
+The verify command does not edit application code.
 
-- **gaps** — non-critical audit findings and missing behavior: appended as tasks to this
+**Which audit findings count** (the single rule; the verdict and the report follow it). Baseline
+and out-of-scope findings never do (Audits step 6). In scope:
+
+- A finding **counts** when it makes its audit exit `1`: at or above the severity the audit
+  fails on (`high` in the orchestrators), or over the script's own limit. It blocks, or it gets
+  or cites a task, as listed below.
+- Every other in-scope finding is **advisory**: a warning, any finding of an audit that passed,
+  and one below that severity in an audit that failed for another finding. Whatever its severity,
+  it follows the round rule of a LOW convergence finding (`{{SKILL:redevkit-converge}}` step 6,
+  with the round the verify decided in its step 2): a task in the first convergence round only; in
+  a later round it is listed under Polish (not blocking), gets no task and does not change the
+  verdict. So a finding that comes back in every run never keeps the loop going.
+  - Its task may group the advisory findings of one audit. The audit may already exit `0`, so the
+    VERIFY is that the finding is gone from its output.
+  - A finding the project's code cannot resolve (security headers that the host sets) does not
+    block its task: it ends `[X]` with a `MANUAL` note and the evidence, never `[!]`
+    (`{{SKILLDIR:redevkit-tasks}}/references/task-format.md` › Advisory audit findings).
+  - Report it in the audit's Notes too (`advisory: N findings`, with what they say). While an
+    advisory finding of the Security Scan is still reported, list it also under **Not verified**, as
+    a known risk.
+
+Failures become either:
+
+- **gaps** — missing behavior, every audit finding that counts and is not under **failed**
+  below and, in the first convergence round, every advisory one: appended as tasks to this
   run's `## Phase N: Convergence` in the active feature's `tasks.md` (the one step 2
   appended, otherwise a new one; a finding in an Unverified feature's file cites that
-  feature), same grammar as the other tasks. An in-scope audit finding of `low` severity
-  follows the round rule of a LOW convergence finding (`{{SKILL:redevkit-converge}}` step 6,
-  with the round the verify decided in its step 2): a task in the first convergence round only; in a later round it is listed under Polish (not
-  blocking), gets no task and does not change the verdict; or
+  feature), same grammar as the other tasks; the VERIFY of such a task may re-run the one
+  audit that reported the finding, never an orchestrator
+  (`{{SKILL:lint-and-validate}}` › When Checks Run). One that counts and is LOW (when the audit
+  gives no severity, rate it by the scale of `{{SKILL:redevkit-converge}}` step 4)
+  follows the same round rule as an advisory one; or
 - **failed** — a `FAIL` test run (step 1), build failure, application that does not start,
-  broken critical flow, or a Security or Lint failure of error severity. The handoff follows
+  broken critical flow, or a **blocking audit**: an in-scope Security Scan finding of `high` or
+  `critical` severity (the ones that make the scan exit 1), or a Lint Check `FAIL` (exit 1)
+  with errors in in-scope files. No other audit blocks. The handoff follows
   the cause, as the verify command's Handoff lists it (the first that applies wins): a test
   run that failed by `environment` → no command, fixed outside the code, then the verify
   again; by `test-defect` → no command, the question for the user is pending, then the verify
@@ -132,8 +195,8 @@ only: Audits step 6; baseline and out-of-scope findings never count) become eith
 
 | Verdict | When |
 | --- | --- |
-| `converged+verified` | Test run `PASS`, no convergence gaps (a Polish list is not a gap), every executed step passed, no audit `FAIL` with in-scope findings (baseline, out-of-scope and later-round `low` polish findings do not count) |
-| `gaps` | Test run `PASS` and execution passed, but convergence left gaps (`tasks_appended`, or `tasks_open`: gaps already covered by open tasks) or non-critical in-scope audit findings appended or cited tasks |
+| `converged+verified` | Test run `PASS`, no convergence gaps (a Polish list is not a gap), every executed step passed, no in-scope audit finding appended or cited a task in this run (baseline and out-of-scope findings never do, nor do the advisory and LOW ones that a later round lists as Polish) |
+| `gaps` | Test run `PASS` and execution passed, but convergence left gaps (`tasks_appended`, or `tasks_open`: gaps already covered by open tasks) or in-scope audit findings, none of them blocking, appended or cited tasks |
 | `failed` | Any condition listed under **failed** above |
 
 `SKIPPED` items never upgrade a verdict; they are listed so the user sees what was not

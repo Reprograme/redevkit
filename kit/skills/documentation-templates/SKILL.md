@@ -50,6 +50,10 @@ Brief one-line description.
 - API reference: `docs/api.md`
 - Architecture: `docs/architecture.md`
 
+## Contributing
+
+[How to report issues and propose changes]
+
 ## License
 
 MIT
@@ -131,21 +135,8 @@ Get a user by ID.
 
 ## 5. Architecture Decision Record (ADR)
 
-```markdown
-# ADR-001: [Title]
-
-## Status
-Accepted / Deprecated / Superseded
-
-## Context
-Why are we making this decision?
-
-## Decision
-What did we decide?
-
-## Consequences
-What are the trade-offs?
-```
+The template and where to save the file are in
+`{{SKILLDIR:architecture}}/references/trade-off-analysis.md` (ADR Template, ADR Storage).
 
 ---
 
@@ -174,9 +165,9 @@ Key concepts:
 
 Free text goes before the first H2; each H2 section is a list of links (llms.txt format).
 
-### MCP-Ready Documentation
+### Retrieval-Ready Documentation (RAG)
 
-For RAG indexing:
+For indexing and retrieval:
 
 - Clear H1-H3 hierarchy
 - JSON/YAML examples for data structures

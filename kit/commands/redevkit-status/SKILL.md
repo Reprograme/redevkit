@@ -42,19 +42,19 @@ Collect each fact from its source; show the source when it is not obvious.
 | Last memory entry | The date of the 📖 line, as `{{SKILL:redevkit-memanager}}` defines it (the newest event in `active.md` › Recent events, else its `updated` value, else `n/a`) |
 | Active feature and phase | `.redevkit/memory/active.md` line `- Feature: specs/NNN-short-name` (or `none` / `nenhuma`); check that the path exists |
 | Task progress per phase | `tasks.md`: per `## Phase N:` heading (`## Fase N:` in pt-BR artifacts), count `- [X]`/`- [x]` over all task lines; list blocked `- [!]` tasks with their `BLOCKED` note; count and list the `- MANUAL` and `- SKIPPED` notes under `[X]` tasks as pending checks (a person's, or a missing tool with its install command; the task stays counted as done) |
-| Plan approval | `active.md` › Active feature › `- Plan approved:` (date, or `no`) |
+| Plan approval | `active.md` › Active feature › `- Plan approved:` (date, or `no`); also list the other features whose `spec.md` front matter has a `pending:` field (a change waiting for approval) |
 | Last test | Latest dated run in `test-report.md`: date, verdict, failure classes on `FAIL`, failing count, run by, scope (`spec`, `spec (full suite)` or `global`) |
 | Last verify | Latest dated run in `verification.md`: date, verdict; `invalidated` when a `test-report.md` run after the test run it used is `FAIL` (`active.md` › `- Verify:` carries the marker; rule in `{{SKILLDIR:redevkit-test}}/references/code-state.md` § Deploy reference run) |
 | Last debug and loops | `active.md` › Last results › Debug, Failing scope, Test cycle and Correction cycle (counters, G5 reached), as `{{SKILLDIR:redevkit-test}}/references/loops.md` defines them |
 | Unverified features | `active.md` › Last results › `- Unverified:` (they block the deploy until a verify covers them) |
 | Code changed since last test and since last verify | Compare the Tree fingerprint of the latest test run and of the latest verify run with the current code per `{{SKILLDIR:redevkit-test}}/references/code-state.md` § Compare (read-only script); `unknown (reason)` when it cannot be computed |
-| Open bugs | `active.md` › Known issues lines `- Bug <slug>: open` (a fact; they close at the next `converged+verified` verify); also list `.redevkit/bugs/<slug>/` folders without `test.md` as interrupted debugs |
-| Pending assessments | `.redevkit/assessments/<slug>/` without `decision.md`, or with `needs-clarification` |
+| Open bugs | `active.md` › Known issues lines `- Bug <slug>: open` (a fact; a `converged+verified` verify closes only the ones whose fix it proved); also list `.redevkit/bugs/<slug>/` folders without `test.md` as interrupted debugs, except the bugs closed at the assessment (`{{SKILL:redevkit-bug-assess}}` › Outcome) |
+| Pending assessments | `.redevkit/assessments/<slug>/` without `decision.md`, or whose current verdict there is `needs-clarification` (the two cases `{{CMD:redevkit-brainstorm}}` resumes) |
 | Parked post-quantum audits | `.redevkit/post-quantum/*.md` whose Feature line is `parked` and that have no `- **Superseded by**:` line (a planned one was moved into its feature folder; `none` means nothing to fix) |
 | Pending interview markers | Count of `<PENDING INTERVIEW` / `<PENDENTE DE ENTREVISTA` per file in `.redevkit/memory/` |
-| Latest deploy | Newest file in `.redevkit/deploys/`: date, environment, verdict |
+| Latest deploy | The report in `.redevkit/deploys/` with the greatest **Started** value in its header (not the last file name): date, environment, outcome |
 | Branch | `git branch --show-current` |
-| Uncommitted changes | `git status --porcelain` (count of paths) |
+| Uncommitted changes | `git status --porcelain --untracked-files=normal` (count of paths) |
 
 Not a git repository → Branch and Uncommitted changes are `unknown (not a git repository)`.
 Preview state is not checked here; `{{CMD:redevkit-preview}}` `status` does that.
@@ -93,11 +93,12 @@ Suggest one next command from the facts, with the reason. The first row that mat
 | No active feature, pending assessment | `{{CMD:redevkit-brainstorm}}` |
 | No active feature, parked post-quantum audit | `{{CMD:redevkit-plan}}` with the parked report's path |
 | No active feature | `{{CMD:redevkit-plan}}` |
-| Plan not approved | `{{CMD:redevkit-plan}}`; for a change of the enhance command waiting for approval (the newest phase of `tasks.md` is an Enhancement phase with no `[X]` task, or a lightweight spec without `plan.md`), `{{CMD:redevkit-enhance}}`, whose step 4 asks for it |
+| Plan not approved | By what waits, per `{{SKILL:redevkit-specify}}` › Approval: `pending: enhance` in `spec.md` → `{{CMD:redevkit-enhance}}`, whose step 4 asks for it; `pending: plan`, or a plan never approved → `{{CMD:redevkit-plan}}`. Without the field, enhance only when the newest phase of `tasks.md` is an Enhancement phase with no `[X]` task, or for a lightweight spec (`mode: light` per `{{SKILL:redevkit-specify}}` › Light mode) whose `tasks.md` has no `[X]` task |
 | Open `[ ]` tasks that can run (any phase, including Enhancement and Convergence) | `{{CMD:redevkit-create}}` |
 | Only blocked `[!]` tasks and their dependents remain | Resolve what each blocked task needs, then `{{CMD:redevkit-create}}` `--retry-blocked`; or `{{CMD:redevkit-plan}}` |
-| Latest test on the current code is `FAIL` with `test-defect` left (also after a `failed` verify) | Answer the question it names (a spec decision, or how to test a scenario still `MISSING`), then the command that runs that test again: `{{CMD:redevkit-verify}}` when the run's Scope is `global` (its step 1 never reuses a `test-defect` `FAIL`), otherwise `{{CMD:redevkit-test}}` |
-| Latest verify is `failed` and the code did not change after it | The next step that run recorded (usually `{{CMD:redevkit-debug}}`) |
+| Latest test on the current code is `FAIL` with `test-defect` left and no `environment` class (also after a `failed` verify) | Answer the question it names (a spec decision, or how to test a scenario still `MISSING`), then the command that runs that test again: `{{CMD:redevkit-verify}}` when the run's Scope is `global` (its step 1 never reuses a `FAIL`), otherwise `{{CMD:redevkit-test}}` |
+| The `assessment.md` of a bug has **Outcome** `test-defect` or `environment`, or `undetermined` (it did not reproduce), and its **Test report** line names the latest test run, a `FAIL` (the debug handed it back without changing code) | `environment` → fix what it names first. Then the command that runs that test again: `{{CMD:redevkit-verify}}` when the run's Scope is `global`, otherwise `{{CMD:redevkit-test}}` |
+| Latest verify is `failed` and the code did not change after it | The next step that run recorded (usually `{{CMD:redevkit-debug}}`; `{{CMD:redevkit-verify}}` when its debug ended `undetermined`) |
 | Latest test on the current code is `FAIL` | By its failure class: `environment` → fix it, then `{{CMD:redevkit-verify}}` when the run's Scope is `global`, otherwise `{{CMD:redevkit-test}}`; `not-implemented` → `{{CMD:redevkit-create}}`; `product-defect` → `{{CMD:redevkit-debug}}` |
 | Failing scope `spec` or `global` and the code changed after that run (a debug ran) | `{{CMD:redevkit-test}}` for `spec`, `{{CMD:redevkit-verify}}` for `global` |
 | No test on the current code | `{{CMD:redevkit-test}}` |

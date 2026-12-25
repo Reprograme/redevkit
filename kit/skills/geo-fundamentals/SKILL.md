@@ -33,7 +33,7 @@ description: Generative Engine Optimization - make public content citable by AI 
 | Engine | Citation Style | Opportunity |
 |--------|----------------|-------------|
 | **Perplexity** | Numbered `[1][2]` | Highest citation rate |
-| **ChatGPT** | Inline/footnotes | Custom GPTs |
+| **ChatGPT** | Inline/footnotes | Allow `OAI-SearchBot`; clear, current pages |
 | **Claude** | Contextual | Long-form content |
 | **Google AI Overviews** | Linked sources | SEO crossover |
 
@@ -83,7 +83,7 @@ How AI engines select content to cite (rough heuristic weights, not published by
 
 - [ ] Article schema with dates
 - [ ] Person schema for author
-- [ ] FAQPage schema
+- [ ] FAQPage schema (optional: valid schema.org type, but Google dropped its rich result in 2026 and asks for no special schema in its AI features)
 - [ ] Fast loading (< 2.5s)
 - [ ] Clean HTML structure
 
@@ -134,7 +134,7 @@ Crawler names change; confirm them against each vendor's current documentation b
 | AI citations | Manual monitoring |
 | "According to [Brand]" mentions | Search in AI |
 | Competitor citations | Compare share |
-| AI-referred traffic | UTM parameters |
+| AI-referred traffic | Referrer host in analytics (for example `chatgpt.com`, `perplexity.ai`), plus any UTM the engine itself adds (for example `utm_source=chatgpt.com`); you cannot tag the links an engine cites, so expect undercounting |
 
 ---
 
@@ -163,7 +163,7 @@ Crawler names change; confirm them against each vendor's current documentation b
 | --- | --- |
 | `geo_checker.py` | AI citation readiness of public pages: structured data, author, dates, FAQ |
 
-In the verify command's audit step (not during implementation), when its orchestrator did not already run it, run `.redevkit/audits/geo_checker.py <project_path>` with the Python interpreter detected per
+In the verify command's audit step (not during implementation, unless the task's VERIFY names it), when its orchestrator did not already run it, run `.redevkit/audits/geo_checker.py <project_path>` with the Python interpreter detected per
 `.redevkit/audits/README.md`. If no Python is available, the audit is `SKIPPED (no Python)`:
 say so and fall back to manual checks (validate structured data with the project's tooling,
 review the checklist above page by page). Never report a skipped audit as PASS.

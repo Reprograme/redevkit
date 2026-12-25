@@ -1,6 +1,6 @@
 ---
 name: redevkit-tasks
-description: Generate tasks.md by user story: failing tests first, persona and VERIFY per task.
+description: "Generate tasks.md by user story: failing tests first, persona and VERIFY per task."
 ---
 
 # redevkit-tasks
@@ -24,12 +24,12 @@ TDD rule are in [task-format](references/task-format.md): follow it exactly.
 | File | Need |
 | --- | --- |
 | `spec.md` | Required: user stories with priorities, acceptance scenarios, FR/SC IDs |
-| `plan.md` | Required (stack, structure, Project Type, Domain Routing), except for a lightweight spec from the enhance command (D55): use `.redevkit/memory/tech.md` and `system.md` |
+| `plan.md` | Required (stack, structure, Project Type, Domain Routing), except for a lightweight spec from the enhance command (D55; `mode: light`, rule in `{{SKILL:redevkit-specify}}` › Light mode): use `.redevkit/memory/tech.md` and `system.md` |
 | `.redevkit/memory/constitution.md` | Required: principles and the `**TDD**` line |
 | `data-model.md`, `contracts/`, `research.md`, `quickstart.md` | Optional |
-| `DESIGN.md` (project root) | Required when the feature has UI |
+| `DESIGN.md` (project root) | Required when the feature has UI: the plan creates it at its DESIGN.md gate, `{{CMD:redevkit-enhance}}` after the change is approved. The enhance command drafts the tasks before that: when it is missing there, write the tasks and report it |
 
-If `spec.md` is missing, or `plan.md` is missing outside the D55 lightweight case, stop and tell
+If `spec.md` is missing, or `plan.md` is missing and the spec is not lightweight, stop and tell
 the caller which step is missing.
 
 ## Steps
@@ -74,7 +74,8 @@ the caller which step is missing.
 9. **Write the implementation strategy**: MVP first (Setup + Foundational + US1, then stop
    and validate), then incremental delivery story by story.
 10. **Validate before saving.**
-    - Every task line matches the grammar in [task-format](references/task-format.md).
+    - Every task line matches the grammar in [task-format](references/task-format.md), and no
+      VERIFY names an audit orchestrator (`checklist.py`, `verify_all.py`).
     - Every user story from the spec has a phase; every FR has at least one task.
     - With TDD, every story phase starts with failing-test tasks.
     - No sample task from the template remains; no fill-in token remains.
@@ -84,9 +85,13 @@ the caller which step is missing.
 
 If no task is `[X]` or blocked `[!]`, regenerate the file. If some task is `[X]` or `[!]`, ask
 with these options: keep done and blocked tasks with their IDs and notes and regenerate only
-unchecked ones (Recommended); regenerate everything; keep the file as is. A kept blocked task
-is never renumbered; this phase decides what replaces it, as
-[task-format](references/task-format.md) says.
+unchecked ones (Recommended); keep the file as is. Never offer to regenerate the done and blocked
+tasks: they are the record of the work. A kept blocked task is never renumbered; this phase
+decides what replaces it, as [task-format](references/task-format.md) says. What is kept stays
+under its phase heading, and new tasks continue from the highest `T` number the file had. A
+`## Phase N: Convergence` heading (`## Fase N: Convergência` in pt-BR) always stays, even with no
+task left under it: `{{SKILL:redevkit-converge}}` counts the rounds by it. The tasks under it that
+cite or carry work of another feature always stay too: this plan does not replace them.
 
 {{ASK}}
 

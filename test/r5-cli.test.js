@@ -1,6 +1,6 @@
 // Review 5 (slice cli): regression tests for the CLI and E2E-tooling claims of RELATAGY.md (A1-A5,
 // M1-M14, B1-B8) and RELATCLA.md appendix H (H13-H16) that were confirmed and fixed.
-// No test here runs claude or codex: doctor runs with a PATH that holds only node.
+// No test here runs claude or codex: doctor runs with an empty PATH (helpers.js, agentFreeEnv).
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -20,7 +20,7 @@ import { loadRuntimeEntries, renderAgentsBlock } from "../src/core/render.js";
 import { unmergeClaudeSettings } from "../src/core/runtime-config.js";
 import { isValid } from "../src/core/semver.js";
 import { validateAgentsBlock, validateRendered } from "../src/core/validate.js";
-import { BIN, cli, FIXTURE_KIT, has, read, ROOT, rm, tmpProject, treeState, write } from "./helpers.js";
+import { cli, copy, FIXTURE_KIT, has, read, ROOT, rm, tmpProject, treeState, write } from "./helpers.js";
 
 const MANIFEST = ".redevkit/manifest.json";
 const manifestOf = (dir) => JSON.parse(read(dir, MANIFEST));
@@ -30,14 +30,9 @@ const init = (dir, target = "both", lang = "en") => {
   return r;
 };
 
-/** doctor --json with a PATH that holds only node (never probes the real claude or codex). */
+/** doctor --json, with its report (cli() keeps it away from the real claude and codex). */
 const doctor = (dir) => {
-  const env = {};
-  for (const [k, v] of Object.entries(process.env)) if (!/^path$/i.test(k)) env[k] = v;
-  env.PATH = path.dirname(process.execPath);
-  env.CODEX_HOME = path.join(path.dirname(dir), "codex-home");
-  env.REDEVKIT_NO_TTY = "1";
-  const r = spawnSync(process.execPath, [BIN, "doctor", "--json"], { cwd: dir, encoding: "utf8", env });
+  const r = cli(["doctor", "--json"], dir);
   let report = null;
   try {
     report = JSON.parse(r.stdout);
@@ -134,10 +129,12 @@ test("A3: assertWritable refuses a file where a directory must be, and a directo
   try {
     write(dir, "blocker", "x");
     fs.mkdirSync(path.join(dir, "adir"));
+    setLang("en");
     assert.throws(() => assertWritable(dir, "blocker/child.md"), /A file is in the way of blocker\/child\.md: blocker is not a directory/);
     assert.throws(() => assertWritable(dir, "adir"), /Refusing to overwrite a directory/);
     assert.equal(assertWritable(dir, "new/deep/file.md"), path.join(dir, "new", "deep", "file.md"));
   } finally {
+    setLang("pt-BR");
     rm(dir);
   }
 });
@@ -201,17 +198,24 @@ test("A4: hashFileIfExists throws on EACCES/EBUSY instead of reporting the file 
 test("A5: coverage credits the 17 verify_all checks, never pqc_audit.py, and verify_all.py only by its own check", () => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), "redevkit-cov-"));
   try {
-    const run = (round, name) => {
+    const run = (round, ...checks) => {
       fs.mkdirSync(path.join(base, round, "G-claude-1"), { recursive: true });
-      fs.writeFileSync(path.join(base, round, "G-claude-1", "result.json"), JSON.stringify({ passed: true, verdict: "PASS", results: [{ name, ok: true }] }));
+      fs.writeFileSync(path.join(base, round, "G-claude-1", "result.json"), JSON.stringify({ passed: true, verdict: "PASS", results: checks.map(([name, detail = ""]) => ({ name, ok: true, detail })) }));
       return spawnSync(process.execPath, [path.join(ROOT, "e2e", "coverage.mjs"), path.join(base, round)], { encoding: "utf8" }).stdout;
     };
     const row = (md, item) => md.split("\n").find((l) => l.startsWith(`| \`${item}\` |`));
-    const full = run("r1", "verify_all.py ran all 17 checks (each PASS, FAIL or SKIPPED with a reason, none errored)");
+    const verifyAll = ["verify_all.py ran all 17 checks (each PASS, FAIL or SKIPPED with a reason, none errored)"];
+    const executed = "audit scripts executed (not skipped before running)";
+    const full = run("r1", verifyAll, [executed, "ran 17: all"]);
     assert.match(row(full, "security_scan.py"), /G\(harness\)/);
+    // E2E-07: the report alone does not prove that a script ran; an old result names the ones that did not.
+    assert.match(row(run("r3", verifyAll), "security_scan.py"), /\| — \|/);
+    const partial = run("r4", verifyAll, [executed, "ran 16; not run: lighthouse_audit.py"]);
+    assert.match(row(partial, "security_scan.py"), /G\(harness\)/);
+    assert.match(row(partial, "lighthouse_audit.py"), /\| — \|/);
     assert.match(row(full, "verify_all.py"), /G\(harness\)/);
     assert.match(row(full, "pqc_audit.py"), /\| — \|/, "pqc_audit.py is not run by verify_all.py");
-    const list = run("r2", "checklist.py and code_state.py ran");
+    const list = run("r2", ["checklist.py and code_state.py ran"]);
     assert.match(row(list, "checklist.py"), /G\(harness\)/);
     assert.match(row(list, "verify_all.py"), /\| — \|/, "the checklist check does not prove verify_all.py");
   } finally {
@@ -405,7 +409,7 @@ test("M9: a drive or file-system root is a valid project root; ..name is not a p
   try {
     assert.equal(crossesLink(dir, path.join(dir, "..foo.md")), false);
     const base = path.dirname(dir);
-    fs.cpSync(FIXTURE_KIT, path.join(base, "kit"), { recursive: true });
+    copy(FIXTURE_KIT, path.join(base, "kit"));
     write(base, "kit2/x.md", "outside\n");
     write(base, "kit/context/AGENTS.block.md", "<!-- include: ../../kit2/x.md -->\n");
     assert.throws(() => renderAgentsBlock({ targets: ["codex"], lang: "en", version: "1.0.0", kitRoot: path.join(base, "kit") }), /include escapes kit/);
@@ -512,14 +516,14 @@ test("B2: a chain that only exists through a redo is found (the greedy walk miss
 // ---------------------------------------------------------------- B6, B7: E2E summary
 
 test("B6, B7: summarize refuses to run without run directories; cells drop CR and keep ** out of URLs", () => {
-  const before = fs.readFileSync(path.join(ROOT, "e2e", "RESULTS.md"), "utf8");
-  const r = spawnSync(process.execPath, [path.join(ROOT, "e2e", "summarize.mjs")], { encoding: "utf8" });
-  assert.equal(r.status, 2);
-  assert.equal(fs.readFileSync(path.join(ROOT, "e2e", "RESULTS.md"), "utf8"), before, "RESULTS.md untouched");
-  // A copy of the script writes its RESULTS.md next to itself, never over e2e/RESULTS.md.
+  // Always a copy of the script: it writes its RESULTS.md next to itself, never over e2e/RESULTS.md.
   const base = fs.mkdtempSync(path.join(os.tmpdir(), "redevkit-sum-"));
   try {
     fs.copyFileSync(path.join(ROOT, "e2e", "summarize.mjs"), path.join(base, "summarize.mjs"));
+    const r = spawnSync(process.execPath, [path.join(base, "summarize.mjs")], { encoding: "utf8" });
+    assert.equal(r.status, 2, r.stdout);
+    assert.match(r.stderr, /Usage/);
+    assert.equal(fs.existsSync(path.join(base, "RESULTS.md")), false);
     fs.mkdirSync(path.join(base, "run"));
     const results = [{ name: "preview", ok: true, detail: "served at http://localhost:4173**.\r\nnext\rline" }];
     fs.writeFileSync(path.join(base, "run", "result.json"), JSON.stringify({ id: "G-claude", passed: true, verdict: "PASS", results }));
@@ -534,7 +538,8 @@ test("B6, B7: summarize refuses to run without run directories; cells drop CR an
 
 // ---------------------------------------------------------------- B8: SIGTERM, non-Error throws
 
-test("B8: SIGTERM gets the same cleanup handler as SIGINT", async () => {
+// What the handler does is tested in r7-tests.test.js (TST-03).
+test("B8: a handler is installed for SIGTERM too", async () => {
   const { installSigint } = await import("../src/cli.js");
   const before = process.listenerCount("SIGTERM");
   installSigint();

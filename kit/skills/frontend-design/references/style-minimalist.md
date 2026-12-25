@@ -1,6 +1,8 @@
 # Style: Minimalist / Editorial
 
-> Variant of the `frontend-design` skill. Use when the brief calls for clean, monochrome, editorial minimalism.
+> Variant of the `frontend-design` skill. Use when the brief calls for clean, monochrome, editorial minimalism. "Section N" refers to the section map in the skill's `SKILL.md`; the numbered parts below are "part N of this file".
+>
+> **Precedence:** Choosing this variant is the explicit brief for the visual devices this file names: for those it overrides the matching Section 9 bans and pre-flight boxes. It never overrides the contrast minimums (Section 8.B), reduced motion and pause controls (Section 6.B), the em-dash ban (Section 9.G) or the rule that labels and figures carry real data (Sections 4.9 and 9.F).
 
 ## 1. Protocol Overview
 
@@ -15,7 +17,7 @@ The AI must strictly avoid the following generic web development defaults:
 - DO NOT use generic, thin-line icon libraries like "Lucide", "Feather", or standard "Heroicons".
 - DO NOT use Tailwind's default heavy drop shadows (e.g., `shadow-md`, `shadow-lg`, `shadow-xl`). Shadows must be practically non-existent or heavily customized to be ultra-diffuse and low opacity (< 0.05).
 - DO NOT use primary colored backgrounds for large elements or sections (e.g., no bright blue, green, or red hero sections).
-- DO NOT use gradients, neon colors, or 3D glassmorphism (beyond subtle navbar blurs).
+- DO NOT use visible gradients (fills, buttons, text), neon colors, or 3D glassmorphism (beyond subtle navbar blurs). The only gradient allowed is ambient radial light at opacity 0.04 or less (parts 6 and 7 of this file).
 - DO NOT use `rounded-full` (pill shapes) for large containers, cards, or primary buttons.
 - DO NOT use emojis anywhere in code, markup, text content, headings, or alt text. Replace with icons from the project's icon library (never hand-rolled SVG icons, Section 3.C).
 - DO NOT use generic placeholder names like "John Doe", "Acme Corp", or "Lorem Ipsum". Use realistic, contextual content.
@@ -37,13 +39,14 @@ Color is a scarce resource, utilized only for semantic meaning or subtle accents
 - Canvas / Background: Warm Bone/Off-White `#F7F6F3` / `#FBFBFA` (no pure `#FFFFFF`, Section 8.B).
 - Primary Surface (Cards): `#FDFDFC` or `#F9F9F8`.
 - Structural Borders / Dividers: Ultra-light gray `#EAEAEA` or `rgba(0,0,0,0.06)`.
+- Form Control Borders: `#8A8984`, at least 3:1 on the surfaces above (WCAG 1.4.11); focus indicators meet the same minimum.
 - Accent Colors: Exclusively use highly desaturated, washed-out pastels for tags, inline code backgrounds, or subtle icon backgrounds.
   - Pale Red: `#FDEBEC` (Text: `#9F2F2D`)
   - Pale Blue: `#E1F3FE` (Text: `#1F6C9F`)
   - Pale Green: `#EDF3EC` (Text: `#346538`)
   - Pale Yellow: `#FBF3DB` (Text: `#956400`)
 
-- Color mode (Section 6.C): this palette is light only, which is part of the variant. The brief or `DESIGN.md` choosing it is the explicit instruction Section 6.C asks for; record the mode in `DESIGN.md`. When the user wants both modes, build a warm off-black counterpart with the same roles, the same restraint and the contrast floor of Section 8.B, switched for the whole page (Section 4.11).
+- Color mode (Section 6.C): this palette is light only, which is part of the variant. The brief or `DESIGN.md` choosing it is the explicit instruction Section 6.C asks for; record the mode in `DESIGN.md` and declare only `color-scheme: light` (Section 8.A). When the user wants both modes, build a warm off-black counterpart with the same roles, the same restraint and the contrast floor of Section 8.B, switched for the whole page (Section 4.11).
 
 ## 5. Component Specifications
 
@@ -92,7 +95,7 @@ When tasked with writing frontend code (HTML, React, Tailwind, Vue) or designing
 1. Establish the macro-whitespace first. Use massive vertical padding between sections (e.g., `py-24` or `py-32` in Tailwind).
 2. Constrain the main typography content width to `max-w-4xl` or `max-w-5xl`.
 3. Apply the custom typographic hierarchy and monochromatic color variables immediately.
-4. Ensure every card, divider, and border adheres strictly to the `1px solid #EAEAEA` rule.
+4. Ensure every card and divider adheres strictly to the `1px solid #EAEAEA` rule. Inputs, selects, checkboxes and focus rings never do: they use the form control border of part 4.
 5. Add scroll-entry animations to the major content blocks, as far as `MOTION_INTENSITY` allows (Section 7) and only under `prefers-reduced-motion: no-preference`.
 6. Ensure sections have visual depth through imagery, ambient gradients, or subtle textures — no empty flat backgrounds.
 7. Provide code that reflects this high-end, uncluttered, editorial aesthetic natively without requiring manual adjustments.

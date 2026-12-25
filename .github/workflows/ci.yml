@@ -1,8 +1,10 @@
 name: CI
 
+# A push to a branch with a pull request would run everything twice: only main runs on push. For a
+# branch without one, start the workflow by hand (CI-02).
 on:
   push:
-    branches: ["**"]
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -10,32 +12,40 @@ permissions:
   contents: read
 
 jobs:
+  # Node.js: 20 is the floor package.json promises ("engines"), although it no longer gets fixes; the
+  # others are the release lines Node.js supports. When one starts or ends, change the list:
+  # https://github.com/nodejs/Release#release-schedule (CI-01).
   test:
-    name: test (${{ matrix.os }})
+    name: test (${{ matrix.os }}, Node ${{ matrix.node }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
+        node: [20, 22, 24, 26]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 20
-      - uses: actions/setup-python@v5
+          node-version: ${{ matrix.node }}
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: npm ci
       - name: Unit tests (node --test)
         run: npm test
       - name: Kit validation (placeholders, forbidden terms, links, catalog budget)
-        run: node bin/redevkit.js validate-kit
-      - name: Audit tests (python unittest)
-        run: python -m unittest discover -s test-audits -v
-      - name: Markdown lint
-        run: npx markdownlint-cli2
+        run: npm run validate
       - name: Package allowlist
-        run: node test/pack-check.mjs
+        run: npm run pack-check
+      # These two do not depend on the Node.js version under test, so once per system is enough. The
+      # linter asks for Node.js 22 or later.
+      - name: Audit tests (python unittest)
+        if: matrix.node == 24
+        run: npm run test:audits
+      - name: Markdown lint
+        if: matrix.node == 24
+        run: npm run lint:md
 
   # The audits promise Python 3.9+ (doctor.js PYTHON_MIN, kit/audits/README.md): run their tests on
   # that floor too (H20). Pinned to 24.04: setup-python has no 3.9 build for ubuntu-latest (26.04).
@@ -43,12 +53,13 @@ jobs:
     name: audit tests (Python 3.9)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 20
-      - uses: actions/setup-python@v5
+          node-version: 24
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.9"
+      - run: npm ci # test/run-audits.mjs finds the interpreter with the code of the doctor
       - name: Audit tests (python unittest)
-        run: python -m unittest discover -s test-audits -v
+        run: npm run test:audits

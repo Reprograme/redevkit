@@ -9,8 +9,9 @@ import os
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
-from audit_helpers import AUDITS_DIR, TempProject, load_audit
+from audit_helpers import AUDITS_DIR, TempProject, load_audit, run_main
 
 validation_runner = load_audit("validation_runner")
 checklist = load_audit("checklist")
@@ -24,20 +25,16 @@ def option_strings(parser) -> set:
 class TestP4NoRuntimeFlag(unittest.TestCase):
     def test_both_runners_accept_only_no_runtime(self):
         for module in (checklist, verify_all):
-            with self.subTest(module.__name__):
-                parser = validation_runner.build_parser("x")
-                self.assertTrue(parser.parse_args(["--no-runtime"]).no_runtime)
-                for legacy in ("--skip-runtime", "--no-e2e"):
-                    with self.assertRaises(SystemExit):
-                        with open(os.devnull, "w") as devnull:
-                            stderr, sys.stderr = sys.stderr, devnull
-                            try:
-                                parser.parse_args([legacy])
-                            finally:
-                                sys.stderr = stderr
+            for legacy in ("--skip-runtime", "--no-e2e"):
+                with self.subTest(module.__name__, flag=legacy), TempProject() as project, \
+                        mock.patch.object(validation_runner, "run_external") as run:
+                    code, out = run_main(module, [str(project.root), legacy])
+                    self.assertEqual(code, 2, out)
+                    run.assert_not_called()
+        self.assertTrue(validation_runner.build_parser("x").parse_args(["--no-runtime"]).no_runtime)
         self.assertEqual(
             option_strings(validation_runner.build_parser("a")),
-            # --no-tests, --exclude and --no-gitignore: see test_s11_exclusions / test_s12_runner_options
+            # --exclude and --no-gitignore: see test_s11_exclusions; --no-tests: see test_s13_audit_review
             {"-h", "--help", "--url", "--no-runtime", "--no-tests", "--stop-on-fail", "--report",
              "--exclude", "--no-gitignore"},
         )

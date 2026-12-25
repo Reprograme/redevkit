@@ -64,7 +64,7 @@ given.
 | Must | Critical for launch | First |
 | Should | Important, not vital | Second |
 | Could | Nice to have | If time permits |
-| Won't | Out of scope for now | Record under out of scope |
+| Won't | Out of scope for now | Record as an exclusion under the spec's Assumptions |
 
 Use RICE (reach, impact, confidence, effort) when several "musts" compete. Order stories so each
 one delivers value on its own and dependencies are explicit.
@@ -78,8 +78,8 @@ When a feature starts, the brief (or the spec it feeds) contains:
 - **User stories** with priority and acceptance criteria.
 - **Success criteria:** measurable, technology-agnostic outcomes.
 - **Constraints and risks:** known blockers and limitations.
-- **Out of scope:** explicit exclusions (standing negative decisions also belong in
-  `.redevkit/memory/project.md` via the calling command).
+- **Out of scope:** explicit exclusions, written under Assumptions in the spec (standing negative
+  decisions also belong in `.redevkit/memory/project.md` via the calling command).
 
 Use the spec template through `{{SKILL:redevkit-specify}}` rather than inventing a format.
 

@@ -11,7 +11,12 @@ the LAST matching rule of, in order:
    caches, generated reports, minified assets, agent folders) and the extra
    directories of the calling audit;
 2. the project's ``.gitignore`` files (root and nested, each relative to its
-   own directory) and ``.git/info/exclude`` (disable with ``--no-gitignore``);
+   own directory) and ``.git/info/exclude`` (disable with ``--no-gitignore``).
+   As in git, they never exclude a file that git tracks (``git ls-files``): a
+   ``.env`` committed before it was ignored is still published. A ``!`` rule
+   of this layer includes again a folder of the defaults only when it names it
+   (``!dist/``; ``!*/`` does not), and never installed dependencies
+   (``THIRD_PARTY_DIRS``);
 3. the user's patterns: ``.redevkit/audit-ignore`` (one pattern per line),
    then every ``--exclude PATTERN`` given on the command line.
 
@@ -19,6 +24,12 @@ All patterns use ``.gitignore`` syntax (``dir/``, ``*.ext``, ``/anchored``,
 ``a/**/b``, ``!re-include``) and are evaluated on the path RELATIVE to the
 project root, segment by segment, case-insensitively: the location of the
 project itself never matters, and ``build`` never matches ``app-builder``.
+
+``build``, ``dist``, ``out``, ``coverage`` and ``vendor`` are also ordinary names of
+source folders (``src/commands/build/``). Below the root such a folder is output or
+third-party code only where a tool would write it: next to a package manifest, inside
+a folder of served assets, or when it holds the index file of the tool
+(``PathFilter._is_source_folder``).
 
 Server-rendered templates
 -------------------------
@@ -28,6 +39,12 @@ their PHP blocks are removed (controllers, models and config are pure code).
 with ``{...}``, the same "dynamic value" marker the JSX-aware checks already
 understand, so ``alt="<?= $alt ?>"`` is a non-empty value and
 ``<img src="<?= $x ?>">`` no longer ends the tag at the ``?>``.
+
+Dependency manifests
+--------------------
+``DEPENDENCY_ECOSYSTEMS`` is the one table of manifests and the lock files of
+each ecosystem; ``unlocked_manifest`` applies it. ``security_scan.py`` and
+``dependency_analyzer.py`` both use it, so they agree on every project.
 
 External commands
 -----------------
@@ -47,6 +64,9 @@ project's test command, the other audit scripts) through ``run_external``:
 """
 from __future__ import annotations
 
+import ast
+import configparser
+import json
 import os
 import re
 import signal
@@ -54,7 +74,7 @@ import subprocess
 import threading
 import time
 from pathlib import Path
-from typing import Callable, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Tuple, Union
+from typing import Callable, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple, Union
 
 DEFAULT_EXCLUDED_DIRS: Tuple[str, ...] = (
     # version control, editors and agent folders
@@ -73,6 +93,28 @@ DEFAULT_EXCLUDED_DIRS: Tuple[str, ...] = (
 DEFAULT_EXCLUDED_FILES: Tuple[str, ...] = (
     "*.min.js", "*.min.mjs", "*.min.cjs", "*.min.css", "*.map",
 )
+# Default folders whose name is also common for source code (see PathFilter._is_source_folder).
+AMBIGUOUS_DIRS = frozenset({"build", "dist", "out", "coverage", "vendor"})
+PACKAGE_MANIFESTS: Tuple[str, ...] = (
+    "package.json", "composer.json", "go.mod", "pyproject.toml", "setup.py", "Gemfile", "Cargo.toml", "pubspec.yaml",
+    "build.gradle", "build.gradle.kts", "pom.xml", "CMakeLists.txt", "Podfile",
+)
+ASSET_DIRS = frozenset({"public", "static", "assets", "wwwroot"})  # served files: public/vendor, wwwroot/lib/x/dist
+OUTPUT_INDEXES: Tuple[str, ...] = ("autoload.php", "modules.txt",  # Composer and Go vendor folders
+                                   # Coverage reports; block-navigation.js is in every Istanbul HTML report
+                                   "lcov.info", "lcov-report", "coverage-final.json", "coverage-summary.json",
+                                   "clover.xml", "cobertura-coverage.xml", "block-navigation.js",
+                                   # Sphinx: the HTML folder itself, or the build folder above it
+                                   "objects.inv", "searchindex.js", "html/objects.inv", "doctrees")
+# Installed dependencies: no .gitignore rule brings them back (.redevkit/audit-ignore can).
+THIRD_PARTY_DIRS = frozenset({"node_modules", ".git", ".venv", "venv", "site-packages"})
+GIT_TIMEOUT = 60
+# What a git hook sets for its own repository (see ``git rev-parse --local-env-vars``): with it, git would take the
+# current folder as the top of the working tree. The configuration (GIT_CONFIG_*, a safe.directory) stays.
+GIT_REPOSITORY_VARIABLES = frozenset({
+    "GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE",
+})
 USER_IGNORE_FILE = ".redevkit/audit-ignore"
 SERVER_TEMPLATE_SUFFIXES = frozenset({".php", ".phtml"})
 SERVER_CODE_MARKER = "{...}"
@@ -85,13 +127,15 @@ SERVER_CODE_MARKER = "{...}"
 class Rule:
     """One compiled ``.gitignore`` pattern."""
 
-    __slots__ = ("pattern", "regex", "negate", "dir_only")
+    __slots__ = ("pattern", "regex", "negate", "dir_only", "wildcard")
 
     def __init__(self, pattern: str, regex: "re.Pattern[str]", negate: bool, dir_only: bool) -> None:
         self.pattern = pattern
         self.regex = regex
         self.negate = negate
         self.dir_only = dir_only
+        # The last segment names no particular file or folder: ``*``, ``build*``, ``a/**``.
+        self.wildcard = any(char in pattern.rstrip("/").rpartition("/")[2] for char in "*?[")
 
     def matches(self, rel: str, is_dir: bool) -> bool:
         if self.dir_only and not is_dir:
@@ -102,22 +146,44 @@ class Rule:
         return f"Rule({self.pattern!r})"
 
 
+# The POSIX classes git accepts inside ``[...]``, without "/", which a class never matches.
+_POSIX_CLASSES: Dict[str, str] = {
+    "alnum": "0-9A-Za-z", "alpha": "A-Za-z", "blank": " \\t", "cntrl": "\\x00-\\x1f\\x7f", "digit": "0-9",
+    "graph": "!-.0-~", "lower": "a-z", "print": " -.0-~", "punct": "!-.:-@\\[-`{-~", "space": "\\s", "upper": "A-Z",
+    "xdigit": "0-9A-Fa-f",
+}
+_POSIX_CLASS = re.compile(r"\[:([a-z]*):\]")
+
+
 def _class_to_regex(pattern: str, start: int) -> Tuple[Optional[str], int]:
-    """Translate a ``[...]`` class starting at ``start``; (None, start) if unterminated."""
+    """Translate a ``[...]`` class starting at ``start``; (None, start) if unterminated.
+
+    A backslash makes the next character literal, as in git. An unknown POSIX class raises
+    ``re.error``: git matches nothing with such a pattern.
+    """
     i = start + 1
     negate = False
     if i < len(pattern) and pattern[i] in "!^":
         negate = True
         i += 1
-    body_start = i
-    if i < len(pattern) and pattern[i] == "]":
-        i += 1
-    while i < len(pattern) and pattern[i] != "]":
+    body = ""
+    first = True
+    while i < len(pattern) and (first or pattern[i] != "]"):
+        first = False  # a leading "]" is literal: "[!]]" must not compile to "[^/]]"
+        posix = _POSIX_CLASS.match(pattern, i)
+        if posix:
+            if posix.group(1) not in _POSIX_CLASSES:
+                raise re.error(f"unknown character class {posix.group(0)}")
+            body += _POSIX_CLASSES[posix.group(1)]
+            i = posix.end()
+            continue
+        escaped = pattern[i] == "\\"
+        i += escaped
+        if i < len(pattern):  # an unescaped "-" is a range
+            body += "\\" + pattern[i] if pattern[i] in "\\^[]" or (escaped and pattern[i] == "-") else pattern[i]
         i += 1
     if i >= len(pattern):
         return None, start
-    body = (pattern[body_start:i].replace("\\", "\\\\").replace("^", "\\^").replace("[", "\\[")
-            .replace("]", "\\]"))  # a leading "]" is literal: "[!]]" must not compile to "[^/]]"
     if negate:
         return f"[^/{body}]", i + 1
     return f"[{body}]", i + 1
@@ -188,10 +254,10 @@ def compile_pattern(line: str) -> Optional[Rule]:
     text = text.lstrip("/")
     if not text:
         return None
-    body = glob_to_regex(text)
-    if not anchored:
-        body = "(?:.*/)?" + body
     try:
+        body = glob_to_regex(text)
+        if not anchored:
+            body = "(?:.*/)?" + body
         regex = re.compile(f"^{body}$", re.IGNORECASE | re.DOTALL)
     except re.error:
         # A pattern git accepts but ``re`` does not (for example the reversed
@@ -210,6 +276,7 @@ def compile_patterns(lines: Iterable[str]) -> List[Rule]:
 
 
 def _read_lines(path: Path) -> List[str]:
+    """Lines of a ``.gitignore``, as git reads it: never UTF-16 (its rules would hide files that git commits)."""
     try:
         with open(path, "r", encoding="utf-8-sig", errors="replace") as handle:
             return handle.read().splitlines()
@@ -220,6 +287,34 @@ def _read_lines(path: Path) -> List[str]:
 def default_patterns(extra_dirs: Iterable[str] = ()) -> List[str]:
     dirs = list(DEFAULT_EXCLUDED_DIRS) + [d for d in extra_dirs if d not in DEFAULT_EXCLUDED_DIRS]
     return [f"{name}/" for name in dirs] + list(DEFAULT_EXCLUDED_FILES)
+
+
+def git_env() -> Dict[str, str]:
+    """The environment of a read-only git command that finds the repository from its working folder."""
+    env = {name: value for name, value in os.environ.items() if name.upper() not in GIT_REPOSITORY_VARIABLES}
+    # git status would otherwise refresh .git/index and take its lock (git before 2.15 ignores the variable)
+    return {**env, "GIT_OPTIONAL_LOCKS": "0"}
+
+
+def _tracked_files(root: Path) -> Optional[List[str]]:
+    """Paths (posix, relative to ``root``) that git tracks below ``root``, submodules included; None when git
+    is missing or fails, or outside a repository."""
+    git = which("git")
+    if not git:
+        return None
+    for options in (["--recurse-submodules"], []):  # git fails on a broken submodule: then without the submodules
+        try:
+            # fsmonitor off: reading the index must not start a program that the audited repository configures.
+            proc = subprocess.run(
+                [git, "-c", "core.fsmonitor=false", "ls-files", "-z", "--cached", *options], cwd=str(root),
+                env=git_env(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL, timeout=GIT_TIMEOUT, check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        if proc.returncode == 0:
+            return [item.decode("utf-8", errors="surrogateescape") for item in proc.stdout.split(b"\0") if item]
+    return None
 
 
 # --------------------------------------------------------------------------
@@ -248,13 +343,19 @@ class PathFilter:
             candidate = self.root / USER_IGNORE_FILE
             if candidate.is_file():
                 self.config_file = candidate
-                user.extend(_read_lines(candidate))
+                try:
+                    user.extend(read_text(candidate).splitlines())
+                except OSError:
+                    pass
         user.extend(user_patterns)
         self._user_rules = compile_patterns(user)
         self.user_patterns = [rule.pattern for rule in self._user_rules]
         self.gitignore = gitignore
         self._gitignore_rules: Dict[str, List[Rule]] = {}
         self._dir_cache: Dict[str, bool] = {}
+        self._opened_cache: Dict[str, bool] = {"": False}
+        self._tracked: Optional[Tuple[Set[str], Set[str]]] = None
+        self.tracked_unknown = False  # a repository whose tracked files git did not list
 
     # -- rules ----------------------------------------------------------
     def _rules_for_base(self, base: str) -> List[Rule]:
@@ -277,12 +378,17 @@ class PathFilter:
         self._gitignore_rules[base] = rules
         return rules
 
-    def _decide(self, rel: str, is_dir: bool) -> bool:
-        excluded = False
+    def _match(self, rel: str, is_dir: bool, gitignore: bool) -> bool:
+        """The last matching rule for ``rel`` itself; ``gitignore`` False leaves that layer out."""
+        by_default = False
         for rule in self._base_rules:
             if rule.matches(rel, is_dir):
-                excluded = not rule.negate
-        if self.gitignore:
+                by_default = not rule.negate
+        if by_default and is_dir and self._is_source_folder(rel):
+            by_default = False
+        excluded = by_default
+        if gitignore:
+            name = rel.rpartition("/")[2].lower()
             parts = rel.split("/")
             for depth in range(len(parts)):
                 base = "/".join(parts[:depth])
@@ -291,12 +397,58 @@ class PathFilter:
                     continue
                 sub = "/".join(parts[depth:])
                 for rule in rules:
-                    if rule.matches(sub, is_dir):
-                        excluded = not rule.negate
+                    if not rule.matches(sub, is_dir):
+                        continue
+                    if rule.negate and by_default and is_dir and (rule.wildcard or name in THIRD_PARTY_DIRS):
+                        continue  # "!*/" answers an earlier "*": it says nothing about the shared defaults
+                    excluded = not rule.negate
         for rule in self._user_rules:
             if rule.matches(rel, is_dir):
                 excluded = not rule.negate
         return excluded
+
+    def _is_source_folder(self, rel: str) -> bool:
+        """True when a folder the defaults exclude by an ambiguous name (``src/commands/build``) holds source code.
+
+        A tool writes ``build/``, ``dist/``, ``coverage/`` or ``vendor/`` next to the manifest of its package
+        or into a folder of served assets. At the project root the name decides, as documented.
+        """
+        parent, _, name = rel.rpartition("/")
+        if not parent or name.lower() not in AMBIGUOUS_DIRS:
+            return False
+        if ASSET_DIRS.intersection(parent.lower().split("/")):
+            return False
+        if any((self.root / rel / index).exists() for index in OUTPUT_INDEXES):
+            return False
+        return not any((self.root / parent / manifest).is_file() for manifest in PACKAGE_MANIFESTS)
+
+    def _is_tracked(self, rel: str, is_dir: bool) -> bool:
+        """True for a file that git tracks and for a folder that holds one (git runs once, when first needed)."""
+        if self._tracked is None:
+            listed = _tracked_files(self.root)
+            if listed is None:
+                self.tracked_unknown = any((folder / ".git").exists() for folder in (self.root, *self.root.parents))
+            files = {path.casefold() for path in listed or ()}
+            folders = {path[:end] for path in files for end, char in enumerate(path) if char == "/"}
+            self._tracked = (files, folders)
+        return rel.casefold() in self._tracked[1 if is_dir else 0]
+
+    def _opened(self, folder: str) -> bool:
+        """True inside a folder that .gitignore excludes and that is entered only for the tracked files it holds."""
+        cached = self._opened_cache.get(folder)
+        if cached is None:
+            cached = self._opened(folder.rpartition("/")[0]) or (
+                self._match(folder, True, True) and not self._match(folder, True, False) and self._is_tracked(folder, True))
+            self._opened_cache[folder] = cached
+        return cached
+
+    def _decide(self, rel: str, is_dir: bool) -> bool:
+        if not self.gitignore:
+            return self._match(rel, is_dir, False)
+        if self._match(rel, is_dir, True):
+            # git ignores only what it does not track: for a tracked path the .gitignore layer does not count.
+            return self._match(rel, is_dir, False) or not self._is_tracked(rel, is_dir)
+        return self._opened(rel.rpartition("/")[0]) and not self._is_tracked(rel, is_dir)
 
     # -- queries ---------------------------------------------------------
     def relative(self, path: Path | str) -> Optional[str]:
@@ -370,7 +522,9 @@ class PathFilter:
         """One line for the audit header."""
         extras = []
         if self.gitignore:
-            extras.append(".gitignore")
+            self._is_tracked("", False)
+            extras.append(".gitignore (git did not list the tracked files: a versioned file that it ignores is not read)"
+                          if self.tracked_unknown else ".gitignore")
         if self.config_file is not None:
             extras.append(USER_IGNORE_FILE)
         if self.user_patterns:
@@ -408,9 +562,15 @@ def path_filter_from_args(root: Path | str, args, **kwargs) -> PathFilter:
 # Reading sources and server-rendered templates
 # --------------------------------------------------------------------------
 
+def text_encoding(path: Path | str) -> str:
+    """``utf-16`` for a file that starts with its byte order mark (``>`` of Windows PowerShell 5.1), else UTF-8."""
+    with open(path, "rb") as handle:
+        return "utf-16" if handle.read(2) in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig"
+
+
 def read_text(path: Path | str) -> str:
-    """Read a source file as UTF-8 (BOM stripped), never failing on odd bytes."""
-    with open(path, "r", encoding="utf-8-sig", errors="replace") as handle:
+    """Read a source file as UTF-8, or as UTF-16 with a BOM (BOM stripped), never failing on odd bytes."""
+    with open(path, "r", encoding=text_encoding(path), errors="replace") as handle:
         return handle.read()
 
 
@@ -501,6 +661,218 @@ def read_markup_source(path: Path | str) -> Optional[str]:
 
 
 # --------------------------------------------------------------------------
+# Dependency manifests and lock files
+# --------------------------------------------------------------------------
+
+class Ecosystem(NamedTuple):
+    """One package ecosystem: the manifests that declare dependencies, and any one of the files that lock them."""
+
+    key: str
+    label: str
+    manifests: Tuple[str, ...]
+    locks: Tuple[str, ...]
+
+
+# The only table of manifests and lock files: security_scan.py and dependency_analyzer.py both read it.
+DEPENDENCY_ECOSYSTEMS: Tuple[Ecosystem, ...] = (
+    Ecosystem("node", "JavaScript", ("package.json",),
+              ("package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock", "bun.lockb")),
+    Ecosystem("python", "Python", ("pyproject.toml", "setup.py", "setup.cfg", "requirements.in"),
+              ("poetry.lock", "uv.lock", "pdm.lock", "pylock.toml", "Pipfile.lock", "requirements.txt")),
+    Ecosystem("pipenv", "Python/Pipenv", ("Pipfile",), ("Pipfile.lock",)),
+    Ecosystem("php", "PHP", ("composer.json",), ("composer.lock",)),
+    Ecosystem("ruby", "Ruby", ("Gemfile",), ("Gemfile.lock",)),
+    Ecosystem("rust", "Rust", ("Cargo.toml",), ("Cargo.lock",)),
+    Ecosystem("go", "Go", ("go.mod",), ("go.sum",)),
+)
+DEPENDENCY_MANIFESTS: Tuple[str, ...] = tuple(name for eco in DEPENDENCY_ECOSYSTEMS for name in eco.manifests)
+NODE_DEPENDENCY_SECTIONS = ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies")
+_REQUIREMENTS_NAME = re.compile(r"(?:^|[-_.])requirements[^/\\]*\.txt$", re.IGNORECASE)
+
+
+def is_requirements_file(path: Path | str) -> bool:
+    """A pip requirements file: ``requirements*.txt``, ``dev-requirements.txt`` or ``requirements/*.txt``."""
+    path = Path(path)
+    return bool(_REQUIREMENTS_NAME.search(path.name)) or (
+        path.suffix.lower() == ".txt" and path.parent.name.lower() == "requirements")
+
+
+def requirement_lines(text: str) -> List[str]:
+    """The requirements of a pip requirements file: no comments, no options (``-r``, ``-c``, ``-e``, ``--hash``)."""
+    lines = []
+    for raw in re.sub(r"\\\r?\n", " ", text).splitlines():
+        line = re.sub(r"(?:^|\s)#.*$", "", raw).strip()  # as pip: "#" starts a comment after white space
+        if line and not line.startswith("-"):
+            lines.append(re.split(r"\s--", line, maxsplit=1)[0].strip())
+    return lines
+
+
+# One line of a pyproject.toml: a table header, or the key of a value (a list item such as "requests>=2" is neither).
+_TOML_LINE = re.compile(
+    r"^[ \t]*(?:\[\[?(?P<table>[^\[\]\n]+)\]\]?[ \t]*(?:#[^\n]*)?$"
+    r"|(?P<key>(?:[\w-]+|\"[^\"\n]*\"|'[^'\n]*')(?:[ \t]*\.[^=\n]*)?)[ \t]*=[ \t]*(?P<value>\S?))", re.MULTILINE)
+_TOML_TEXT_BLOCK = re.compile(r"\"\"\".*?\"\"\"|\'\'\'.*?\'\'\'", re.DOTALL)
+_DEPENDENCY_TABLES = ("project.optional-dependencies", "dependency-groups", "tool.poetry.dev-dependencies",
+                      "tool.poetry.group", "tool.poetry.dependencies")
+
+
+def _pyproject_declares_by_lines(text: str) -> bool:
+    """The answer of ``_pyproject_declares`` where ``tomllib`` is missing (Python 3.9 and 3.10)."""
+    text = _TOML_TEXT_BLOCK.sub('""', text)
+    table = ""
+    for match in _TOML_LINE.finditer(text):
+        name = re.sub(r"[\s\"']", "", match.group("table") or match.group("key"))
+        if match.group("table") is not None:
+            path = table = name
+        else:
+            path = f"{table}.{name}" if table else name
+        parent = next((item for item in _DEPENDENCY_TABLES if path.startswith(item + ".")), None)
+        if parent and path.lower() != "tool.poetry.dependencies.python":  # Python itself is no dependency
+            return True
+        if match.group("table") is not None or path not in ("project.dependencies", *_DEPENDENCY_TABLES):
+            continue
+        inside = re.sub(r"^(?:\s|#[^\n]*)+", "", text[match.end("value"):])  # what follows the "[" or "{"
+        if inside[:1] in ("]", "}"):
+            continue
+        if path != "tool.poetry.dependencies" or any(
+                item.lower() != "python" for item in re.findall(r"([\w.-]+)[\"']?\s*=", inside.partition("\n")[0])):
+            return True
+    return False
+
+
+def _pyproject_declares(text: str) -> bool:
+    try:
+        import tomllib  # Python 3.11+
+    except ImportError:
+        return _pyproject_declares_by_lines(text)
+    data = tomllib.loads(text)
+    table = data.get("project") if isinstance(data.get("project"), dict) else {}
+    if table.get("dependencies") or table.get("optional-dependencies") or data.get("dependency-groups"):
+        return True
+    tool = data.get("tool") if isinstance(data.get("tool"), dict) else {}
+    poetry = tool.get("poetry") if isinstance(tool.get("poetry"), dict) else {}
+    poetry_deps = poetry.get("dependencies") if isinstance(poetry.get("dependencies"), dict) else {}
+    return bool(any(key.lower() != "python" for key in poetry_deps) or poetry.get("dev-dependencies") or poetry.get("group"))
+
+
+def _setup_py_declares(text: str) -> bool:
+    names = {"install_requires", "extras_require"}
+    for node in ast.walk(ast.parse(text)):
+        if isinstance(node, ast.keyword):
+            empty = isinstance(node.value, (ast.List, ast.Tuple)) and not node.value.elts or (
+                isinstance(node.value, ast.Dict) and not node.value.keys)
+            if node.arg is None or (node.arg in names and not empty):  # arg None: setup(**options), unknown
+                return True
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value in names:
+            return True  # {"install_requires": [...]} or options["install_requires"] = ...
+    return False
+
+
+def _setup_cfg_declares(text: str) -> bool:
+    parser = configparser.RawConfigParser(strict=False)
+    parser.read_string(text)
+    return bool(
+        parser.get("options", "install_requires", fallback="").strip()
+        or (parser.has_section("options.extras_require") and parser.items("options.extras_require"))
+    )
+
+
+def _composer_declares(text: str) -> bool:
+    data = json.loads(text)
+    if not isinstance(data, dict):
+        return True
+    if data.get("type") not in (None, "project"):
+        return False  # a published package (library, plugin, bundle, ...): Composer ignores its lock file
+    # Packages are vendor/name; php, ext-*, lib-* and composer-*-api are the platform, never locked.
+    return any("/" in str(name) for key in ("require", "require-dev") if isinstance(data.get(key), dict) for name in data[key])
+
+
+def _go_mod_declares(text: str) -> bool:
+    """True when a module that is not replaced by a local folder is required (only those reach go.sum)."""
+    required, local, block = set(), set(), ""
+    for raw in text.splitlines():
+        words = raw.split("//", 1)[0].split()
+        if not words:
+            continue
+        if words[-1].endswith("("):
+            block = words[0].rstrip("(")
+            continue
+        if words[0] == ")":
+            block = ""
+            continue
+        directive, args = (block, words) if block else (words[0], words[1:])
+        if directive == "require" and args:
+            required.add(args[0].strip('"'))
+        elif directive == "replace" and "=>" in args[:-1] and args[args.index("=>") + 1].startswith((".", "/")):
+            local.add(args[0].strip('"'))
+    return bool(required - local)
+
+
+def _package_json_declares(text: str) -> bool:
+    data = json.loads(text)
+    if not isinstance(data, dict):
+        return True
+    return any(isinstance(data.get(key), dict) and data[key] for key in NODE_DEPENDENCY_SECTIONS)
+
+
+_DECLARES: Dict[str, Callable[[str], bool]] = {
+    "package.json": _package_json_declares,
+    "pyproject.toml": _pyproject_declares,
+    "setup.py": _setup_py_declares,
+    "setup.cfg": _setup_cfg_declares,
+    "requirements.in": lambda text: bool(requirement_lines(text)),
+    "composer.json": _composer_declares,
+    "go.mod": _go_mod_declares,
+}
+
+
+def declares_dependencies(manifest: Path | str) -> bool:
+    """False only when the manifest declares nothing a lock file would hold.
+
+    A ``pyproject.toml`` or ``setup.cfg`` that only configures tools, a ``go.mod`` without
+    ``require`` and a ``package.json`` without dependencies need no lock file. A manifest that
+    cannot be read or parsed answers True, and so do the ones that are not analysed.
+    """
+    check = _DECLARES.get(Path(manifest).name)
+    if check is None:
+        return True
+    try:
+        return check(read_text(manifest))
+    except (OSError, ValueError, SyntaxError, RecursionError, configparser.Error):  # JSON and TOML errors are ValueError
+        return True
+
+
+def lock_files(folder: Path, root: Path, names: Sequence[str]) -> List[str]:
+    """Names of the lock files in ``folder``, else in the nearest parent inside ``root`` (workspaces)."""
+    while True:
+        locks = [name for name in names if (folder / name).exists()]
+        if locks or folder == root or root not in folder.parents:
+            return locks
+        folder = folder.parent
+
+
+def unlocked_manifest(folder: Path, ecosystem: Ecosystem, root: Optional[Path] = None) -> Optional[str]:
+    """The manifest of ``folder`` that declares dependencies while no lock file holds them, or None.
+
+    ``root`` is the project folder where the search for a lock file in the parents stops
+    (default: ``folder`` itself).
+    """
+    declaring = next((name for name in ecosystem.manifests
+                      if (folder / name).is_file() and declares_dependencies(folder / name)), None)
+    if declaring is None or lock_files(folder, root or folder, ecosystem.locks):
+        return None
+    return declaring
+
+
+def has_dependency_manifest(folder: Path) -> bool:
+    """True when ``folder`` holds a manifest of the table or a pip requirements file (``requirements/*.txt`` included)."""
+    if any((folder / name).is_file() for name in DEPENDENCY_MANIFESTS):
+        return True
+    return any(is_requirements_file(path) and path.is_file()
+               for pattern in ("*.txt", "requirements/*.txt") for path in folder.glob(pattern))
+
+
+# --------------------------------------------------------------------------
 # External commands
 # --------------------------------------------------------------------------
 
@@ -511,6 +883,56 @@ _CMD_METACHARACTERS = frozenset("&|<>^()")
 # Expanded by cmd.exe inside double quotes too (%VAR%, !VAR! with delayed expansion), or able to
 # close the quotes ("): an argument of a .cmd/.bat that holds one cannot be passed safely.
 _CMD_UNQUOTABLE = frozenset('%!"\r\n')
+
+
+# cmd.exe also looks in the current directory first: npm.cmd or tsc.cmd that starts a bare ``node`` would
+# run a ``node.cmd`` of the audited project. Added to the environment of the tools an audit runs on its own
+# account; not to the project's own scripts, which may rely on that lookup.
+NO_CWD_LOOKUP: Mapping[str, str] = {"NoDefaultCurrentDirectoryInExePath": "1"}
+_STARTABLE = (".com", ".exe", ".bat", ".cmd")
+
+
+def which_in(folder: Path | str, name: str) -> Optional[str]:
+    """Path of the executable ``name`` inside ``folder`` and nowhere else, or None.
+
+    ``shutil.which`` is not used in the audits: on Windows it looks in the current directory
+    first, also when it gets a ``path``, so an ``npm.cmd`` committed in the audited project
+    replaced the real one.
+    """
+    names = [name]
+    if os.name == "nt":
+        allowed = [ext.lower() for ext in os.environ.get("PATHEXT", "").split(os.pathsep) if ext.lower() in _STARTABLE]
+        extensions = allowed or list(_STARTABLE)
+        names = [name] if name.lower().endswith(tuple(extensions)) else []  # node_modules/.bin/tsc is a shell script
+        names += [name + ext for ext in extensions]
+    for candidate in names:
+        path = os.path.join(str(folder), candidate)
+        if os.path.exists(path) and not os.path.isdir(path) and os.access(path, os.F_OK | os.X_OK):
+            return path
+    return None
+
+
+def which(name: str) -> Optional[str]:
+    """Absolute path of the executable ``name`` on PATH (``npm`` -> ``npm.cmd`` on Windows), or None.
+
+    Never the current directory: only the absolute folders of PATH are searched (see ``which_in``).
+    """
+    for folder in os.environ.get("PATH", os.defpath).split(os.pathsep):
+        folder = folder.strip('"')
+        found = which_in(folder, name) if os.path.isabs(folder) else None
+        if found:
+            return found
+    return None
+
+
+def local_bin(project_path: Path, name: str) -> Optional[str]:
+    """node_modules/.bin executable of the project or of a parent folder (workspaces hoist
+    dependencies, and npm itself looks there); never downloads with npx."""
+    for parent in (project_path, *project_path.parents):
+        found = which_in(parent / "node_modules" / ".bin", name)
+        if found:
+            return found
+    return None
 
 
 class UnsafeCommandLine(OSError):
@@ -648,7 +1070,8 @@ def _pump(stream, sink: List[bytes]) -> None:
 
 
 def _decode_output(chunks: List[bytes]) -> str:
-    text = b"".join(list(chunks)).decode("utf-8", errors="replace")
+    # Colours are also stripped here: ruff, for one, takes any FORCE_COLOR value ("0" too) as "colour".
+    text = strip_ansi(b"".join(list(chunks)).decode("utf-8", errors="replace"))
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
@@ -673,10 +1096,13 @@ def run_external(
         # an unquoted "&" in a file name ran a second command. Quote what can be quoted, refuse the rest.
         unsafe = unsafe_batch_argument(cmd)
         if unsafe is not None:
+            in_path = unsafe == str(cmd[0])
+            word = "the path of the command" if in_path else "argument"
             raise UnsafeCommandLine(
-                f"argument {unsafe!r} holds a character cmd.exe expands even inside quotes "
+                f"{word} {unsafe!r} holds a character cmd.exe expands even inside quotes "
                 f"({''.join(sorted(_CMD_UNQUOTABLE - {chr(13), chr(10)}))} or a line break); "
-                f"{Path(str(cmd[0])).name} cannot receive it safely"
+                f"{Path(str(cmd[0])).name} cannot " + ("run from that folder: rename or move it" if in_path
+                                                       else "receive it safely")
             )
         cmd = windows_command_line([str(part) for part in cmd])
     if os.name == "nt":

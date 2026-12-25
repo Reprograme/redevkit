@@ -2,7 +2,643 @@
 
 All notable changes to REDEVKIT are documented in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
-[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html). A patch release may still change what an
+audit reports, its JSON keys and the kit text; those changes are listed under Changed.
+
+## [1.5.3] - 2026-12-24
+
+A full audit of 1.5.2 and two verifications of its findings, one of them independent, left about 310
+confirmed defects in the CLI, the audits, the kit text, the tests and the documentation. Five
+independent reviews then tried to break the fixes, on real projects and against 1.5.2. A new
+independent audit of the resulting, still unreleased tree listed 506 more findings, 11 of them with
+a silently wrong result in a gate or a security check, or the loss of a file; most of the serious
+ones were already in 1.5.2. Each was verified again before it was touched and none proved false.
+They were all fixed, with another solution where the suggested fix was unsafe or incomplete. A last
+verification of the five reports against the fixed tree found 19 fixes incomplete, 5 regressions and
+54 new problems; those are fixed too, except the few that `docs/aceite.md` lists as open. One known
+gap stays open: `security_scan.py` does not read private-key files (`.pem`, `.key`, `id_*`);
+`pqc_audit.py` owns that check and runs only in `redevkit-post-quantum`. No command, phase, persona,
+skill or gate was added, and the Claude catalog does not grow. No end-to-end run has exercised the
+changed instructions yet.
+
+Before you update:
+
+- **The Claude Code allowlist is narrower.** `test_runner.py`, `checklist.py`, `verify_all.py`,
+  `pqc_audit.py`, `lint_runner.py`, `type_coverage.py`, `lighthouse_audit.py` and
+  `playwright_runner.py` now ask for permission. Under `claude -p` nobody can answer, so allow the
+  ones you need explicitly (`--allowedTools`).
+- **Several audits judge differently**: a project that passed 1.5.2 may fail now, and the other way
+  round.
+
+### Changed
+
+- Claude Code allowlist: one wildcard covered every audit, and with it
+  `test_runner.py --cmd "<any program>"`, files written anywhere with `--log` or `--report`, and
+  scripts outside the folder through `../`. Now each of the 13 scripts that only read the project
+  has its own entry, and the ones named above ask, as does `validation_runner.py`. `npm test`,
+  `pytest` and the other test commands still run without asking. `git diff`, `git log` and
+  `git show` left the list (with `--output` they write a file, and Claude Code runs their read-only
+  forms without asking), and so did the unused `git hash-object`. Its `npx` entries use
+  `--no-install`, as do the `npx` calls of the kit text that run a tool of the project (scaffolders
+  and one-off downloads name a version instead). `update` takes out of `.claude/settings.json` the
+  entries that left the kit, only the ones the CLI had written, and adds none for an interpreter
+  whose entry you had removed.
+- Audits, the files they read: a file that git tracks is read even when a `.gitignore` rule matches
+  it, so a `.env` committed before it was ignored is reported; the other files of an ignored folder
+  stay out. Below the project root, `build/`, `dist/`, `out/`, `coverage/` and `vendor/` are
+  excluded only next to a package manifest, in a folder of served assets or with the index file of
+  their tool: source such as `src/commands/build/` is now audited and counts in the Tree
+  fingerprint. A wildcard `!` rule (`!*/`) no longer brings back the default exclusions; `!dist/`
+  does.
+- `security_scan.py` reads more files: `.vue`, `.svelte`, `.mts`, `.cts` and, for secrets, `.astro`,
+  `.properties`, `.cfg`, `.cnf`, environment files of any name (`prod.env`), Dockerfiles, shell
+  scripts, `.tf`, `.tfvars`, Gradle, Groovy and `.kts` scripts, `Jenkinsfile`, `.npmrc`, and UTF-16
+  files with a byte order mark. A file that cannot be opened is listed as
+  `SKIPPED (<file>: could not be read)`; it counted as scanned.
+- `security_scan.py` reports more secrets: in JSON, in dictionaries with quoted keys and in unquoted
+  `.env`, YAML and INI values (YAML anchors, blocks and flow maps included); in `name`/`value` pairs
+  (Kubernetes, Helm, ECS); in the fallback of an environment variable (`process.env.X || "..."`,
+  `os.getenv("X", "...")`); in connection strings (ADO.NET, ODBC, JDBC, `amqp://`, `smtp://`,
+  `https://name:password@`), whatever their first field; in template, raw, byte and triple-quoted
+  strings; and the tokens of Stripe, GitHub, GitLab, Slack, npm, OpenAI, Anthropic, SendGrid,
+  Supabase and Google, the Laravel `APP_KEY` and temporary AWS key IDs.
+- `security_scan.py` reports more dangerous code: SQL built by interpolation in PHP, Ruby, Go and
+  Java, and SQL joined over several lines or with `+=`; `os.system`, `os.popen`, `getoutput` and the
+  `exec` functions of `child_process`, under any imported name, with a variable; `shell=True` in any
+  function of `subprocess`, not only `run`, and `shell: true` in `spawn`; `v-html` and `{@html}`
+  (`high`), `outerHTML`, `insertAdjacentHTML`, `setHTMLUnsafe` and `parseHTMLUnsafe` (`medium`); TLS
+  verification turned off in Node, Go and Python; and a `composer.json` or `Pipfile` without its
+  lock file. `moderate` and `low` vulnerabilities of `npm audit` are now `medium` and `low`
+  findings. SQL built with `sprintf`, `util.format` or `format()` (each mark is judged with its own
+  argument), or with `implode()` or `join()` of request data, is reported, and so are
+  `document.writeln`, `createContextualFragment` and `innerHTML` set with `||=`, `&&=` or `??=`;
+  `execSync` with a constant command is not.
+- `security_scan.py` grades and shows some findings differently. A plain word as the credential of a
+  configuration file (`DB_PASSWORD=supersecret`, `POSTGRES_PASSWORD: postgres`) is `medium`: listed,
+  and not a failure with the default `--fail-on high`. **This lowers one case**: the same word in
+  quotes in YAML, TOML or `.env` was `high`. In code it stays `high`, except as the fallback of an
+  environment variable or inside an ADO.NET, ODBC, JDBC, AMQP, SMTP or HTTPS connection string,
+  where it is `medium`. A literal password in a database URL (`postgres://`, `mysql://`,
+  `mariadb://`, `mongodb://`, `redis://`, `sqlserver://`) is always `critical`, also when it is a
+  word. In code and in JSON, a password of 4 or 5 characters is `medium` (it was not reported), and
+  so are a value that is the name of a key or a screen (`ACCESS_TOKEN = "myapp_access_token"`), a
+  sentence with a SQL verb, and a Google key meant for the browser. `yaml.load` is reported only in
+  Python and without a safe loader. SSH public keys and database URLs without a literal password are
+  no longer secrets. The `snippet` of a dangerous pattern masks string literals and leaves comments
+  out, and the `preview` of a secret found by its name shows only the name.
+- The security-header check of `security_scan.py` accepts the usual places: helmet and similar
+  packages, `_headers`, `netlify.toml`, `staticwebapp.config.json`, `firebase.json`, nginx, Apache,
+  Caddy and IIS files, Django, Rails, Spring Security and ASP.NET, headers set in application code,
+  and a CSP `<meta>`. It read only `next.config.*`, `nginx.conf`, `vercel.json` and the Next.js
+  middleware. It also judges Django, Flask, FastAPI, Rails, Sinatra, Laravel, Symfony, Spring and
+  ASP.NET projects.
+- `test_runner.py` chooses the runner by what the project declares: a Python project that neither
+  declares nor needs pytest runs with unittest even when pytest is installed, or with
+  `manage.py test` when it is a Django project; Python projects with only `conftest.py`,
+  `requirements-dev.txt`, `Pipfile` or test modules are detected, after the other stacks; Go runs as
+  `go test -v ./...`, which shows the skipped tests. `--paths` and `--coverage` use Vitest or Jest
+  only when that is the one command of the `test` script (otherwise the whole suite runs, and the
+  output says so), and `--coverage` goes through the script (`npm test -- --coverage`), which keeps
+  its configuration; running the framework alone could pass while `npm test` failed.
+- `test_runner.py` verdicts: an output it cannot count is PASS only when a line says that a test
+  passed. A bare count (`Running 12 tests`) or the check marks of a build or a linter are `SKIPPED`,
+  and so is a run in which every test was skipped or only expected failures ran, a `dotnet test`
+  that finds no test, and a file without any test that `node --test` counts as a passed one (a file
+  that only imports the test files still counts). A test tool that waits for the package install is
+  `SKIPPED`, not FAIL, also when its command has another name than its package (`tsc`, `ng`,
+  `nest`). On Windows, a runner inside a project folder whose path holds `%` or `!`
+  (`node_modules/.bin/*.cmd`, `mvnw.cmd`) is `SKIPPED`, not a usage error; `npm test` runs there.
+  `{paths}` inside another word of `--cmd`, the `<...>` label of a `Running:` line given to `--cmd`,
+  and `--log` pointing at a folder are usage errors (exit code 2).
+- `test_runner.py` output: when the project also has the test suite of another stack, one
+  `SKIPPED (...)` line names the suite that did not run, and the JSON lists it in `suites_not_run`.
+  `tests_run` includes the skipped tests in every format, and the JSON of a run without a command
+  has `scope` (null).
+- `test_runner.py` also reads the results of Catch2, CTest, Boost.Test, Bazel, `prove`, Dart and
+  Flutter, gotestsum, trial, shUnit2, Nette Tester, atoum and Kaocha.
+- `test_runner.py` reads the output of Turborepo, Nx, Lerna, `pnpm -r`, concurrently and docker
+  compose package by package. A monorepo in which no test ran is `SKIPPED`; it was PASS because the
+  task runner reported successful tasks. A log line of the application such as
+  `1 failed, 1 imported` no longer counts as a result when the test runner printed its own green
+  summary.
+- `lint_runner.py` runs ruff and mypy only when the project configures, declares or installs them (a
+  tool that merely exists on the machine is `SKIPPED`), in every Python project the audits
+  recognise, and is `SKIPPED` when the linter of the `lint` script is not installed or a project
+  with `typescript` has no root `tsconfig.json`. A declared linter must be in `node_modules/.bin`: a
+  global one does not count. A failed linter shows the last 30 lines of its output, also in the
+  orchestrators.
+- `lint_runner.py` and `type_coverage.py` check types with `vue-tsc` or `svelte-check` when the
+  project uses them. A SvelteKit project that declares `svelte-check`, and an Astro project that
+  declares `@astrojs/check` or runs `astro check`, have the type check `SKIPPED`, with the reason:
+  those checkers write generated types into the project. Without them, `tsc` checks the `.ts` files.
+- `type_coverage.py` counts `any` in every type position (`Record<string, any>`, `() => any`,
+  `[string, any]`, unions, aliases, defaults, template literals) and every spelling of `Any` in
+  Python, and reads `.mts` and `.cts`, so the count of an unchanged project can rise and cross the
+  limit, now documented. A low Python annotation ratio is a warning in a project with fewer than 10
+  functions. When a referenced project was not built yet (TS6305), `type_coverage.py` and
+  `lint_runner.py` are `SKIPPED` and list the other errors found; build the references first (`tsc
+  -b`). TypeScript without a `tsconfig.json`, a referenced project outside the audited files and
+  Python files that need a newer Python than the one running the audit are named as `SKIPPED`.
+- `dependency_analyzer.py` reports `""`, `x`, `>=0` and `npm:` aliases without a fixed version as
+  open versions, and git dependencies without a commit; it reads every `requirements*.txt` and
+  `requirements/*.txt`, knows Composer, lists the most severe findings first and says how many were
+  left out. The missing lock file of a root manifest is `high` in every ecosystem, as in
+  `security_scan.py`; outside JavaScript it was `medium`.
+- `accessibility_checker.py` fails a button that holds only an `<svg>` or `<img>` without a text
+  alternative, or only an empty icon element (`<i class="fa fa-trash"></i>`), unless a `<label>`, a
+  spread or attributes printed by the server may name it; an empty `aria-label`, `title` or `lang`;
+  a `<select>` or `<textarea>` without a name; and a `<div>` with `@click`, `x-on:click`,
+  `wire:click` or `(click)` and no keyboard support. It accepts an input inside a `<label>`, one
+  with a `placeholder` and one that is hidden. A React input that passed only because of its
+  `className` (read as `name`) now fails when nothing names it.
+- `ux_audit.py`: the Purple Ban is a default, as in the `frontend-design` skill: no purple or violet
+  as the primary color or the default accent. Every text of the kit now gives it that one scope. The
+  script knows a purple by its hue (hex, `rgb()`, `hsl()`, `oklch()`, `oklab()`, CSS names, Tailwind
+  classes) but not by its role, so it fails any strong one until a purple hex color is declared in
+  `DESIGN.md`, which turns the finding into a warning; a pale tint only warns. Scroll handlers set
+  with `window.onscroll` or `addEventListener` are judged, too.
+- `mobile_audit.py`: a `FlatList` without `keyExtractor` is a warning (the default key is
+  `item.key`, then `item.id`); an index used as the key still fails, now also in `keyExtractor` and
+  whatever the name of the index parameter, and a `.map()` that renders nothing is not judged. A
+  token written to AsyncStorage fails also in a file that names `SecureStore` or `Keychain`;
+  `addListener` without a cleanup fails; a touch target from 44 to 47 is an Android warning.
+- `i18n_checker.py`: a project whose only thing to check is `.po` files is `SKIPPED` (exit code 3)
+  instead of PASS; with other files, `.po` is a skipped sub-check. It reads the language of
+  `messages.en.json`, `en.common.json` and `translation_en.json`, whose missing keys now fail; a key
+  that a regional variant (`en-GB`) leaves to its language is a note; and hard-coded text is looked
+  for also in files that already use `t()`. The base language is `en`, or the most complete English
+  variant when there is no plain `en`; a key missing in another English variant is a warning.
+- `geo_checker.py` follows imports through `@/`, `~/` and the `paths` of `tsconfig.json` or
+  `jsconfig.json` (when the page has exactly one `<h1>` of its own, those of the imported modules do
+  not count), does not score the empty shell of an app or the template of a component (with nothing
+  else the project is `SKIPPED`, and the output names the shell), and does not judge a blog listing
+  as an article. `seo_checker.py` analyzes every page (it stopped at 50), prints the problems next
+  to each file and fails an empty meta description. `react_performance_checker.py` also scans the
+  root `app/` and `pages/` when `src/` exists, and is `SKIPPED` when no source file is found.
+  `api_validator.py` validates every OpenAPI or Swagger spec (the limit of 15 files is for route
+  code). A limit that cuts a scan (GEO pages, API route files, i18n code files) or shortens a list
+  of findings is printed when it applies.
+- `pqc_audit.py` inventories P-384, P-521, RSA of 3072 bits or more and the common RSA and EC APIs
+  as `PQ116` (`info`; `low` under `cnsa2`), so such a project is no longer `NO LEADS`. The `cnsa2`
+  profile also reports SHA-224/256 (`PQ118`), AES-192 (`PQ113`), and ML-KEM-512, ML-DSA-44,
+  ML-DSA-65 and SLH-DSA (`PQ117`). It finds DES, 3DES, RC4, MD5 and SHA-1 by their usual function
+  names and their OpenSSL and IANA suite names, the `modp` groups of Node, `TLSv1_method`,
+  `SSLv3_method`, `PROTOCOL_SSLv3` and TLS 1.0/1.1 in .NET and curl, key files named
+  `id_ed25519_sk`, copies such as `id_rsa_old`, and every requirements file.
+- `lighthouse_audit.py` is `SKIPPED` when no Chrome is installed. `playwright_runner.py` waits for
+  the `load` event plus at most 5 s of settling, instead of requiring an idle network.
+- Removed from the audit output: the "PASSED CHECKS" line and the `passed_checks` JSON key of
+  `ux_audit.py` and `mobile_audit.py` (they did not count passed checks), the "[CRITICAL ISSUES]"
+  section of `react_performance_checker.py` (it could never have an entry) and the `inp_ms` metric
+  of `lighthouse_audit.py` (a page load does not measure it).
+- `checklist.py` and `verify_all.py`: `--stop-on-fail` lists the checks that did not run as
+  `SKIPPED`, and `--report` pointing at a directory is a usage error (exit code 2) before the suite
+  runs.
+- `redevkit rollback` takes the newest backup that no rollback has used and that applies to the
+  current state. Repeated calls walk back one operation at a time and stop at the first one.
+  `rollback --list` marks as `(pending)` an operation that was cut short, as `(preparing)` one
+  killed while it was still making its backup, before it changed anything, as `(unreadable)` one
+  whose `_backup.json` is missing or damaged, and as `(undone)` one that failed and was put back at
+  once; an operation you reverted with `rollback` has no mark. Over a history written by 1.5.2 or
+  earlier, which did not record whether an operation finished, it reads the outcome from the backups
+  and the project files, and when they cannot tell it changes nothing and names the command for each
+  choice. A backup or a manifest that names files the CLI never writes is refused.
+- `init`, `update`, `target` and `uninstall` stop, changing nothing, when they have to write
+  `AGENTS.md`, `CLAUDE.md`, `.claude/settings.json` or `.codex/config.toml` and the file is not
+  UTF-8 (Windows-1252, UTF-16) or is not a regular file. They used to rewrite it with its accents
+  lost. When the file needs no change, they only warn.
+- `init --target` over an installation says which target it removes, and asks in a terminal without
+  `--yes`.
+- `redevkit update` respects the `permissions.allow` entries and Codex keys you removed, also the
+  ones you already had before `init` and the entries that changed their text; `update --restore`,
+  `init --force` or adding the target again writes them back. A conflict is settled when you edit
+  your file; an untouched one is listed as open, without a new backup or copy. A file you deleted
+  and the kit changed is reported once.
+- `redevkit doctor` no longer applies the kit's own writing rules to files you edited, accepts links
+  to files that exist, and reports a missing `CLAUDE.md` as a warning, as it does any content of
+  `CLAUDE.md` besides the pointer. A removed config entry is INFO and one never added is WARN, for
+  both agents. It finds a password, token or key under longer or quoted names (`DB_PASSWORD=`,
+  `client_secret =`, `"password": "..."`, `AWS_SECRET_ACCESS_KEY=`); a value without a digit, the
+  name of an algorithm, a date, a duration, a description (`min-12-chars`, `specs/001-auth/spec.md`)
+  or a system path (`/run/secrets/...`) is a warning, not an error, and design tokens are not
+  secrets. It reads YAML values that go on in the next lines, and reports a value that is never
+  closed as an error.
+- CLI: `--conflict-report` refuses (exit code 2) a path in `.redevkit/`, a kit, context or config
+  file, and any existing file that is not an earlier report; empty values (`--target=`, `--lang=`,
+  `--backup=`, `--conflict-report=`, an empty directory) are usage errors; `uninstall` removes an
+  `AGENTS.md` that holds only the empty heading created by `init`, when there is no `CLAUDE.md`. The
+  manifest no longer has `context`; it records open conflicts, the value of each Codex key and the
+  config entries already offered. Manifests of earlier versions are accepted.
+- A constitution violation in a plan needs your explicit acceptance, recorded with its date in
+  Complexity Tracking; after that, no command, phase or persona stops on it. It is never accepted in
+  `--auto`, and Test-First never admits it.
+- `spec.md` has a `mode` field in its front matter (`full` or `light`); specs without it keep
+  working. The approval is recorded only in the front matter and in `active.md`: the Status line of
+  the spec and the Approval line of the plan are gone. A `pending: enhance` or `pending: plan` field
+  stays in the front matter while a change waits for approval, and create refuses to run while it is
+  there.
+- Spec content that waits for approval is `SKIPPED (waiting for approval)`: it is not tested,
+  debugged or counted as a failure. With nothing approved, the test stops.
+- The branch is written only in the `**Branch**` line of `spec.md`, by the branch offer, after it
+  creates the branch; the `- Branch:` line of `active.md` and the field of `plan.md`, which nothing
+  read, are gone.
+- Verify reuses only a `PASS` run of the whole suite. A `FAIL` always runs again, also on the same
+  code, so a fixed environment or an unstable test no longer leaves the project stuck in `failed`; a
+  test that turns green with no code change is listed under Not verified. Flows and runtime audits
+  run only against a process started after the build: a preview already running is restarted, and
+  stopped at the end.
+- Verify: the 1.5.0 round rule for LOW findings now covers every in-scope audit finding that does
+  not make its audit fail: warnings, and a `medium` of a Security Scan that passed. It becomes a
+  task only in the first convergence round; from the second on it is listed under Polish (not
+  blocking) and never stops `converged+verified`. In 1.5.2 such a `medium` was a task by the fix
+  policy and nothing by the verdict table. A first verify that finds nothing but such findings is
+  `gaps`, so it costs one more round.
+- The task of such a finding that the project's code cannot resolve (security headers set by the
+  host) ends done with a `MANUAL` note and the evidence, never blocked. A Security Scan finding
+  still reported stays under Not verified as a known risk.
+- A verify closes only the bugs whose fix it proved by running the original reproduction; the others
+  stay open and are listed under Not verified. A fix that is `partial` or `not-applied` never ends
+  `verified`. The bug assessment records an `Outcome`, and status no longer lists a bug closed at
+  the assessment as an interrupted debug.
+- Test: a red test that the latest whole-suite run did not list as a baseline failure is a
+  regression. The suites of other stacks that the runner names as not run are run, too, and one that
+  cannot run is a failure, never a `PASS`.
+- Deploy: a pre-flight `FAIL` in the build, the type check or the secret check ends as `aborted`,
+  unless you state a reason to go on; other failed or skipped checks are named in the confirmation.
+- `--auto`: `redevkit-create` with a task range stops when open tasks remain outside the range,
+  `redevkit-new` goes on to the plan only when the input described what to build, and
+  `redevkit-brainstorm` stops when a clarify changed nothing in an approved feature.
+- Audits outside the verify follow one rule (`lint-and-validate`): a single audit script, never
+  `checklist.py` or `verify_all.py`, when the task's VERIFY names it, when debug works on a bug it
+  reported, in a security review you asked for, or in the deploy pre-flight. Such a task is judged
+  only by the files it touches, and the tasks and analyze phases reject an orchestrator in a VERIFY.
+- Phases: a missing, partial or contradicted requirement, success criterion or acceptance scenario
+  is never LOW, so it always becomes a convergence task, and a functional requirement with no task
+  is HIGH; the tasks phase no longer offers to regenerate a `tasks.md` that has done or blocked
+  tasks; the domain checklist has no `depth` option; `git bisect` runs only with your consent and a
+  clean working tree, never in `--auto`.
+- An assessment may search the web, also in `--auto`, with public terms only; opening a result
+  follows the same host rules as any other URL.
+- `active.md` › Phase is written by test, debug, verify, deploy and enhance too, and accepts `none`;
+  a new project starts with `none` in Phase, Test, Verify and Debug.
+- Templates (en and pt-BR): `plan.md` has a Risks section and a date for each accepted violation;
+  `reports/deploy.md` has a Pre-flight table, the expected duration and the confirmation of
+  irreversible steps (G4); `assess/research.md` has an Assumptions section; `design.md` follows the
+  format and its linter (`version: alpha`, motion tokens in the front matter, `0px`, "Elevation &
+  Depth"), and `redevkit-enhance` creates a missing `DESIGN.md` when an approved change has UI.
+- A verify makes an Unverified feature active when the active one waits for approval, and
+  `redevkit-enhance` and `redevkit-plan` say how to discard a change that waits for approval.
+- `mobile-developer` also covers native apps (SwiftUI, Kotlin with Jetpack Compose).
+- `app-builder`: a new app lives in the project root, and the skill says how to scaffold in a
+  subfolder and move it up; Prisma is pinned to major 7 in the templates; the Next.js templates use
+  Better Auth (or Clerk) instead of the Auth.js v5 beta, with the route handler, the proxy, the
+  passkey plugin and the generated models (Auth.js stays for codebases that already use it), and the
+  examples of `nextjs-react-expert` read the session through one `verifySession()`; a framework you
+  name wins over the keyword matrix, Vue and Nuxt requests reach the Nuxt template, Django is no
+  longer sent to FastAPI and "plugin" alone no longer selects the Chrome extension; templates name
+  the Node.js Active LTS instead of Node.js 24; `references/templates.md` was removed (the table
+  lives in `SKILL.md`).
+- `api-patterns`: a passkey registration signals an unknown credential only when the server refused
+  it, not after a network error or a 5xx; ML-DSA passkeys are accepted when the server library
+  verifies them.
+- Frontend skills: full-height heroes and pinned sections use `svh`, with `dvh` only for app shells
+  and panels; a layout family may appear twice per page (it was once), with a different composition;
+  the named spacing scale of `DESIGN.md` goes in `:root`, not in `@theme`, where it shrank
+  `max-w-md`, `w-md`, `min-w-lg` and `basis-md`; in Next.js, named imports stay and
+  `optimizePackageImports` lists only packages outside the default list; Cache Components starts
+  with the `cacheComponents` flag and its migration cost.
+- `frontend-design`: a page may ship one color mode when you, the brief or `DESIGN.md` choose it; a
+  style variant overrides the AI-tell bans for the devices it names, never contrast, reduced motion
+  or real data; a pre-flight box that cannot apply is marked N/A with its reason; the en dash is
+  banned in visible text, as the em dash was.
+- Browser support labels follow Safari 27.3 and Firefox 162: cross-document view transitions,
+  `text-box`, `Temporal`, `closedby`, `popover="hint"`, `blocking="render"`, typed `attr()`,
+  `border-area`, JSPI and anchor positioning, among others.
+- `mobile-design`: `useCallback` and `React.memo` are asked for only when React Compiler is not
+  enabled; more than five destinations go to tabs plus "More" (phone) or a sidebar or expanded
+  navigation rail (large screens), and the drawer is for long secondary lists in existing apps; one
+  text color table, with 4.5:1 or better; iOS system colors are named by API instead of hex; one
+  framework tree, with development builds instead of Expo Go. Its backend reference runs one token
+  refresh at a time and logs out only when the refresh token is rejected, signs the method, the
+  query and a nonce, and lowers trust instead of locking the user out when attestation is not
+  available.
+- `game-development` gives the world scale per engine and renders at the display refresh.
+- `clean-code` is the only place with the limits for function length, parameters and nesting, and
+  `architecture` has the only ADR template. `vulnerability-scanner` ranks risk from the CISA KEV
+  catalog first (a high EPSS, 0.10 or more, raises the priority; it does not prove exploitation),
+  rates CVSS 7.0 to 8.9 as HIGH and CRITICAL only on a critical and exposed asset, keeps P-256 and
+  P-384 beside the hybrid TLS group, and no longer sends HSTS `preload` by default.
+  `red-team-tactics` follows MITRE ATT&CK v20: Stealth and Defense Impairment replace Defense
+  Evasion, and clearing logs is simulated only.
+- `lint-and-validate` runs a Node tool only when the project has it; a check that the project does
+  not have is `SKIPPED` and does not block done. `context-compression` no longer says that a summary
+  frees the context window: it filters output, delegates reading and saves checkpoints.
+  `geo-fundamentals` no longer suggests Custom GPTs, retired in December 2026, nor
+  `performance-profiling` the unmaintained clinic.js.
+- `validate-kit` rejects frontmatter values that a strict YAML parser would refuse or misread, and
+  placeholders in lower case.
+- CI tests Node.js 20, 22, 24 and 26 on the three systems, and runs on push only for `main` (and on
+  every pull request). The job names are now `test (<system>, Node <version>)`: a branch protection
+  rule that requires the old names must be updated. `npm run test:audits` chooses Python as the
+  kit's detection protocol does (`python`, `py -3`, `python3`; 3.9 or newer).
+- E2E runner: the destructive-command check judges the target of the command, also in inline
+  scripts, in the shell commands these start, and in `git rm`, `git restore` or `git checkout` of a
+  whole folder. A recursive removal whose target it cannot read, or whose pattern can match a
+  protected folder (`rm -rf s*`), gives INCONCLUSIVE; script files and the forms listed in
+  `docs/aceite.md` are out of its reach. A run whose record is missing or unreadable is
+  INCONCLUSIVE, too. `--work` takes only a new or empty folder outside the kit, and an unknown or
+  incomplete option is a usage error before any agent starts. The rows of `RESULTS.md` say the
+  round, the kit version and the date.
+
+### Fixed
+
+- CLI, failures and recovery: a write that fails halfway through `init`, `update`, `target`,
+  `uninstall` or `rollback` undoes the changes already made. After a killed process, `rollback`
+  undoes the interrupted operation instead of refusing or undoing the one before it (which could
+  remove the whole installation), and a repeated `rollback` also removes the temporary file of the
+  killed one. For an operation that 1.5.2 left halfway, it does so when existing files had already
+  changed, and says that the files 1.5.2 had created stay; when 1.5.2 had only added files, it
+  changes nothing and names the command for each choice. A first `init` in a project with no file to
+  save has no backup to go back to. Repeated `rollback` calls no longer alternate between installed
+  and uninstalled, also over a 1.5.2 history; undoing a `rollback` gives back the whole
+  installation, also when it had been interrupted and repeated, and no longer deletes files you had
+  changed or created after it; a first `init` that fails and cannot be undone names `redevkit init`,
+  not a command that refuses to run; a command that lost its lock while waiting for an answer stops
+  before writing.
+- CLI, your files: backups and conflict copies stay ignored by git after `uninstall` and after the
+  rollback of the first `init`; `init` accepts a `CLAUDE.md` that is a symbolic link to `AGENTS.md`,
+  and says what to do with any other link; the permissions of `.claude/settings.json`,
+  `.codex/config.toml`, `AGENTS.md` and `CLAUDE.md` are kept when they are rewritten; the line
+  endings of your notes and config files are kept, and so are the blank lines of your notes and
+  between Codex tables (`.claude/settings.json` is rewritten as formatted JSON); a value you change
+  on a line marked `# redevkit:managed`, and a line of yours that only quotes the marker, survive
+  `target remove` and `uninstall`; a `CLAUDE.md` with a copy of the REDEVKIT block is migrated
+  without duplicating it, and without an empty notes heading; a `CLAUDE.md` or config file that is a
+  hard link is replaced by a separate file, so the content under the other name never changes.
+- CLI, messages: `target add both`, the conflict directory, files that leave the kit, a `CLAUDE.md`
+  that already imports `AGENTS.md`, a file in place of a directory, a lock that cannot be created (a
+  permission problem), an npm answer that is not package data, the language of a rollback after
+  `uninstall`, and config counts (`target remove codex` said `-4` for the two keys `init` added).
+  `init --lang` applies from the first message, refusals and reasons follow the installation
+  language, and the help of `init` says what `--target` and `--force` change. `node bin/redevkit`
+  runs the CLI.
+- `redevkit doctor` accepts the memory in either language after `init --lang`, and checks Codex
+  trust as Codex does: the project, its git root and the main checkout of a worktree, not any parent
+  folder.
+- `security_scan.py` answered `[OK] SECURE` to a secret in JSON, `.env`, YAML or INI, and to a
+  connection string whose first field it did not know (`Driver=`, `Provider=`, `DSN=`). It also
+  reported as `critical` or `high` tagged SQL templates, `LIKE '%x%'`, `exec` declarations,
+  `redis://localhost`, Google and Azure names that are not credentials, translated labels, the word
+  "bearer" in prose, AWS key IDs inside a hash, site keys and Analytics IDs, `tagName === 'SELECT'`
+  and `email_verify = False`; missed a CORS wildcard with `key` and `value` on separate lines; and
+  asked a lock file of a `go.mod` without `require` and of a `setup.cfg` that only configures tools.
+  Its summary cut each list at 10 findings without saying so and could hide the only critical one:
+  the worst come first now. A large SQL seed inside a template or an f-string no longer slows the
+  scan (19 s for 0.76 MB, now about 1 s). The markers `redevkit: allow-secret` and `nosec`, and the
+  limits of the secret scan, are documented.
+- A backtick or `//` inside a regular expression literal hid the code after it from
+  `security_scan.py`, `pqc_audit.py` and `type_coverage.py`, as an apostrophe or a URL in JSX text
+  did in `security_scan.py`, and as did a quote in text such as `90's` or `6"`. The `snippet` of a
+  SQL finding and the `match` of `pqc_audit.py` could show a password.
+- `test_runner.py` reported PASS with every test skipped (Playwright, `dotnet test`, Pest, Go,
+  ExUnit, Bats, AVA, TAP) and with zero tests under npm 12, whose new `npm notice run` banner hid
+  where `pretest` ends; counted a test summary printed by `pretest` or `posttest`; and reported PASS
+  for red Jasmine, Karma, Bun, Deno, ExUnit, JUnit 4 and plain `N failed` outputs when a wrapper
+  lost the exit code, for a Vitest or Jest file that could not be loaded in the same situation, and
+  for Go packages without tests. It reported SKIPPED when another step failed after `No tests found,
+  exiting with code 0`, and FAIL for log lines and titles of passing tests such as `3 failed retries
+  simulated` or `✔ shows 1 failed login`, also in a Turborepo. A `#` cut the `--cmd` command;
+  `--paths` with unittest did not find the sibling modules of the test file, with a Go folder ran
+  the root package, and gave several files to PHPUnit versions that run only the first; the output
+  said `Scope: paths` for `vitest --run src`, which also runs the folder; Jest or Vitest declared
+  but not used by the `test` script decided how it ran; and a line of Prisma, Nuxt, Angular or
+  Next.js with a check mark (`✓ Ready`) made a run with every test skipped pass. On Windows, the
+  accents a Python test printed were lost, and a character outside the code page failed the test.
+- `lint_runner.py` and `type_coverage.py` passed a TypeScript project with project references (the
+  Vite `react-ts` layout) without checking any file; each referenced project is now checked, with
+  `vue-tsc` or `svelte-check` when the project uses them, and none of these tools, nor ruff and
+  mypy, leaves a new cache or build file in the project. A Python file with a UTF-8 BOM counted as a
+  parse error. A `ruff.py` or `mypy.py` of the project could run in place of the tool.
+- `dependency_analyzer.py` failed a broad `peerDependencies` range, let a peer range hide `"latest"`
+  in `dependencies`, took a `==` in a marker or a comment for a pin, and failed a git dependency
+  pinned to a commit and `"*"` between packages of the same repository. Requirements files,
+  TypeScript sources and `.redevkit/audit-ignore` in UTF-16 are read.
+- `code_state.py` left out an unreadable file in silence, reported a failed `git status` as `clean`,
+  hid untracked files when git is configured not to show them, and rewrote `.git/index`. Run from a
+  git hook, it read the repository named by `GIT_DIR` or `GIT_INDEX_FILE` instead of the project.
+  Coverage and documentation output below the root (Istanbul, Clover, Cobertura, Sphinx) no longer
+  changes the Tree fingerprint, and `.gitignore` classes with `\]` or `\-` are read as git does.
+- On Windows, an `npm.cmd`, `git.cmd`, `tsc.cmd` or `lighthouse.cmd` in the audited project replaced
+  the real tool.
+- A report file that cannot be written ended `checklist.py`, `verify_all.py` and `pqc_audit.py` with
+  a traceback; colour codes that a tool prints in spite of `NO_COLOR` reached the JSON output. The
+  examples of the audits README wrote their reports in the project root, which changed the Tree
+  fingerprint.
+- `ux_audit.py` hung on a large file with very long lines (100 KB took from half a minute to more
+  than four minutes). It failed `useGSAP()`, a page that loads GSAP from a `<script>`, an
+  `IntersectionObserver`, "Color: purple" in a text, and `onScroll` next to classes such as
+  `left-0`; missed layout writes in multi-line scroll handlers; took the `title` of another element
+  for the label of a field; and miscounted font families without a final semicolon or with `var()`,
+  `ui-*`, `!important`, `@font-face` and a Google Fonts URL with several families.
+- Accessibility, SEO, UX and GEO audits: `accept="image/*"`, `"./*.svg"`, `//` in the text of an
+  element and other comment marks inside strings hid the code that follows; `data-testid`,
+  `data-alt` or `data-role` counted as `id`, `alt` or `role`, as did text inside a value
+  (`?alt=media`, `{...state}` in a handler). They understand Vue and Svelte short forms (`:alt`,
+  `{alt}`), `v-bind="$attrs"` and Blade's `{{ $attributes }}`, and attributes printed by a PHP block
+  (`<img <?= $attrs ?>>`) may carry the `alt` or the label.
+- `accessibility_checker.py` accepts skip links in any language placed before the navigation,
+  `<SkipLink />`, `autoPlay={false}`, a button named by `title` and navigation placed after the
+  content; a JSX comment is not the name of a button. `ux_audit.py` asks no label of a hidden field,
+  nor in a component whose fields have an `id`. `playwright_runner.py` no longer asks for the name
+  of an input, button or link, nor for the `alt` of an image, that is not displayed, such as a file
+  input that a visible button opens; it accepts a button named by a `<label>`, and reports
+  `<input type="button">` without a name.
+- `seo_checker.py` no longer fails Next.js files that use the Metadata API, `_document` or `_app`,
+  nor a `<head>` that another file fills: React Router and TanStack root routes, SvelteKit, Gatsby,
+  SolidStart, Inertia, WordPress, Vite SSR, or a layout that yields or includes it. The `<title>` of
+  an SVG or an empty one no longer counts as the title of the page. In `seo_checker.py` and
+  `geo_checker.py`, the H1s of alternative branches are not "Multiple H1". `geo_checker.py` ignores
+  headings in comments and `# command` lines in HTML, no longer takes "Authorization" or "authority"
+  for an author, and does not depend on the name of the project folder.
+- `i18n_checker.py`: locale folders of any depth (`locales/en/auth/login.json`); plural forms follow
+  each language's CLDR categories; hard-coded text with accents, digits or punctuation, or in
+  another alphabet, is found.
+- `mobile_audit.py`: "Memory Leak" is decided for each `useEffect` by what it returns; `hitSlop`
+  counts as part of the touch target, and `buttonIcon`, `buttonDivider` or a plain box named after a
+  button is not a target; "token" elsewhere in a file that uses AsyncStorage is not a stored token,
+  and a push or device token, or the design tokens of a theme, is not a credential; the `Animated`
+  of Reanimated needs no `useNativeDriver`; a key built from `item.id` beside an `index` in a
+  handler is not an index key; comments are not judged; and its advice agrees with the
+  `mobile-design` skill and the libraries' documentation.
+- `react_performance_checker.py` resolves barrel imports to the index file and sees destructured
+  awaits; `refetch()`, `router.prefetch()` or a `fetch` outside every `useEffect` is not reported.
+  `bundle_analyzer.py` counts a Next.js static export once and finds React Router, Laravel Vite,
+  SvelteKit and Nuxt output. `api_validator.py` follows the OpenAPI 3.1 rules, accepts `x-`
+  extensions under `paths`, and gives no "[OK]" for `join`, `author`, `blog.` or `country:`.
+  `schema_validator.py`: a `}` inside a default value does not end the model, a field that comes
+  first in an index gets no advice, `.prisma` files are read at any level below `prisma/`, and
+  Drizzle tables are found by their content, those of a `pgSchema()` included.
+- `pqc_audit.py` reported as in use what a configuration switches off
+  (`SSLProtocol all -SSLv3 -TLSv1 -TLSv1.1`, `OP_NO_TLSv1`, `!RC4`, `jdk.tls.disabledAlgorithms`)
+  and read any 512 or 1024 on a line with RSA (SHA-512, `RSA-OAEP-512`) as its key size. It finds
+  Bouncy Castle, jjwt, phpseclib and .NET packages, takes no author or description for a library,
+  ignores end-of-line and XML comments, follows the case rules of the file system in `--only`, says
+  why nothing was read, accepts a project with only a manifest, and scans long lines in linear time.
+- `lighthouse_audit.py` reports a page that does not load, or a category without a score, as an
+  error with its cause instead of scores of 0. `playwright_runner.py` no longer reads missing system
+  libraries as a missing browser.
+- The PowerShell snippet that detects Python wrote to one fixed file in `%TEMP%`: detections running
+  at the same time could choose another interpreter, an incompatible one or none. It removes its
+  files also when a candidate does not answer.
+- Pipeline: clarifying an approved feature withdraws the plan approval, so create cannot run
+  obsolete tasks; resuming an assessment updates the later stages also in `--auto`, and an
+  interrupted one is resumed instead of starting a new folder; the verdict of the verify separates
+  `gaps` from `failed` by the severities the audits emit, and places findings that name no file; an
+  approved enhancement that was not implemented keeps its feature on the Unverified list; a
+  post-quantum feature whose plan was never approved is resumed by the plan instead of counting as
+  finished, and a re-audit is always recorded; without a `plan.md`, personas get their reference
+  files from the route phase; `redevkit-new` resumes a project that has a constitution but no memory
+  index without asking for the constitution again, does not import a legacy memory twice, and saves
+  branch and commit preferences in `active.md`, where the specify phase reads them; the plan writes
+  the change another command hands over into `spec.md`, and the chosen template into `plan.md`,
+  where create reads it.
+- Pipeline, approvals and bugs: approving a pending enhancement no longer records the approval on
+  another active feature, and a clarification that withdrew an approval can only be approved again
+  by the plan; a verify no longer turns an unapproved change of an Unverified feature into tasks of
+  the active one; debug assesses a bug nobody reproduced again instead of going to the fix, and
+  honours a constitution violation you accepted in the plan; a verify can close a bug that an audit
+  reported; a bug closed by you or at a later assessment no longer stays open.
+- Commands: the preview port flag works with pnpm and its stop command in Git Bash, and
+  `redevkit-preview` checks that the recorded process is still the preview before it reports or
+  stops it; the "adopt the recommendation" text no longer overrides questions a command keeps for
+  you; `redevkit-test` and its report template agree on where Outside the spec and baseline failures
+  go, say that `{paths}` must be a word of its own (also in `tech.md`), and record in `tech.md` only
+  a whole-suite command that can run again; a false claim about nested subagents is gone; six skill
+  files had frontmatter that was not valid YAML.
+- Pipeline, handoffs: the tasks phase keeps the Convergence section of another feature; status has a
+  next step for a bug whose cause is still `undetermined`; the post-quantum handoff to the plan
+  carries the approved `FIX_WITH_APPROVAL` items; and create writes a `DESIGN.md` that was approved
+  with an enhancement.
+- Phases: `.env*` in `.gitignore` is followed by `!.env.example`, so the example file is versioned;
+  the URL policy also refuses the IPv4-mapped IPv6 form of loopback, link-local and metadata
+  addresses; the task line pattern refuses a repeated or misplaced `[P]`; an audit in a VERIFY
+  starts with the Python interpreter; smaller contradictions between phases, commands and templates.
+- Personas: the planner puts failing tests first in each story and lists the real sections of
+  `plan.md`; the backend persona no longer recommends the deprecated Lucia, nor Auth.js for new
+  projects; gate G4 added to `documentation-writer` and `seo-specialist`, gate G3 to
+  `test-engineer`; nothing invites starting the `orchestrator` as a subagent.
+- Templates: `assess/shape.md` records the option you chose, and a `go` and its brief follow it even
+  when it is not the recommended one; `assess/decision.md` accepts the sourced evidence of
+  `intake.md` and `definition.md` when research was skipped; `reports/bug-fix.md` no longer comes
+  with `FAIL` and `PASS` filled in; the sample tasks have VERIFY criteria that can be met in the
+  order given, declare every file they touch and no longer say that user stories run in parallel;
+  `design.md` no longer forbids the corner mix that its own Shapes table defines, and its motion
+  tokens are named by use (`state-change`, `surface-enter`, `surface-exit`); the pt-BR changelog
+  calls the unreleased section `Não publicado`.
+- `app-builder`: the Prisma setup works again (an unpinned install brings the Prisma 8 CLI, without
+  `db push` or `generate`), with `prisma generate` after each schema change, the generated client
+  import and driver adapter shown, `DATABASE_URL` in `.env`, `dotenv` installed and a database step
+  in the Nuxt template; `npm create X@<version>` is resolved from the package `create-X`; the
+  `create-next-app` commands pass every choice as a flag, because any flag skips the prompts; the
+  static export builds with `sitemap.ts`, `robots.ts` and `opengraph-image.tsx`, sets `metadataBase`
+  and keeps the Tailwind loader; the Next.js tree no longer has a dashboard page that is never
+  served; the setup steps install everything their stack declares; Express logs first, the Electron
+  sandbox is on, Nuxt declares `runtimeConfig`, Alembic creates a revision before the upgrade,
+  `host_permissions` is a separate manifest key and SecureStore is for secrets only; current majors
+  of CRXJS and Astro. The CLI, Express and Chrome extension templates build with the `tsconfig.json`
+  they give; the Nuxt, Astro and Better Auth commands run without prompts; the monorepo one declares
+  the Turborepo `outputs` and how to approve pnpm build scripts; the Astro one sets `site`; the
+  FastAPI one writes its requirements files.
+- `mobile-design`: iOS 26 and Liquid Glass; Android predictive back with targetSdk 36, current
+  Material 3 roles and sizes, and window size classes; the Flutter `ValueListenableBuilder` examples
+  show their `child`, and the cached image example no longer distorts photos; corrected iOS
+  background modes, native driver properties, `removeClippedSubviews`, Android font scaling, line
+  heights, Firebase and Supabase sync claims, real-device E2E on iPhone, App Attest, and Sign in
+  with Apple wording; the navigation persistence example no longer ignores the link that opened the
+  app; the `getItemLayout` examples compile in strict TypeScript; readable success, warning and info
+  colors; a destructive action never takes the dismiss position of an Android dialog.
+- `game-development`: current store requirements (build SDK, target API, 16 KB pages, account
+  deletion), state and input sync, reward schedules, headset refresh rates, loop-safe audio formats,
+  asset naming and console routing.
+- `frontend-design`: in the motion skeletons, the last card of the GSAP sticky stack was painted
+  under the others, the horizontal pan did not move with viewport-wide slides nor could be reached
+  by keyboard under reduced motion, and `RevealStagger` did not compile in strict TypeScript. No
+  deprecated, missing or wrong packages (`uswds`, `hugeicons-react`, `@atlaskit/card`, Polaris
+  React, `snapdom`) and no sans or mono fonts in the serif pool; one answer for redesign mode,
+  dials, presets, minimalist gradients, status dots and preflight timing; blog dates are never
+  invented; every reference says what "Section N" means; the Tailwind 4 integration for Turbopack;
+  form control borders at 3:1 in the minimalist variant, a focus ring that forced colors keep, and
+  the texture size of HTML-in-canvas.
+- `frontend-architecture`: form libraries show an error only after an edited field is left or a
+  submit; React 19 custom element events; fewer fields across the Server to Client boundary; an AA
+  `cn()` example; a context menu that opens from the keyboard; no dash in a radio group without a
+  selection.
+- `nextjs-react-expert`: content map, bundle size tools per Next.js version, public `lucide-react`
+  subpaths, the reason for the `typeof window` guard and for stable default values, typed
+  `useWindowEvent`, the spinner SVG, passive listeners, `localStorage` errors, `<Activity>` effects,
+  Zod 4 and Proxy names, TBT and INP instead of TTI, and the cache examples.
+- `i18n-localization`: only icons marked as directional are mirrored in RTL, and calendar dates are
+  formatted in UTC (west of it they showed the day before). `design-spec` calls the DESIGN.md linter
+  by the name that works on Windows. The INP example of `performance-profiling` sends the metric
+  `id`, so a visit counts once.
+- `database-design`: the zero-downtime rename and add-column recipes lost the writes made by the old
+  version during the deploy (they now write both columns before the backfill), and on PostgreSQL
+  `SET NOT NULL` comes after a validated `CHECK`, which spares the long lock; Prisma, PlanetScale
+  and Turso facts, unique-constraint indexes, column order in composite indexes and the advice on
+  subqueries.
+- `batch-operations`: the PowerShell batch overwrote files in route folders such as `app/[id]/` with
+  the content of another file and exited 0. It now reads literal paths, keeps the byte order mark
+  and the line endings, and stops before the first write when a file is not UTF-8. The `sed` batch
+  opens only files with the pattern and keeps CRLF in Git Bash; renames use word boundaries (GNU,
+  macOS and PowerShell), cover `.tsx`, and the `interface` to `type` swap states its limits.
+- Shell skills: in `bash-linux`, freeing a port no longer kills the clients connected to it, with
+  corrections to `sed -i` on macOS, empty globs, `mktemp`, variables set for one command and a last
+  line without a newline; `powershell-windows` reads JSON as UTF-8 on 5.1, its array check works
+  with one falsy element, and its script template fails when a native command fails.
+- `nodejs-best-practices`: the `node --test` glob is quoted, so nested tests are not skipped; 400
+  and 422 match `api-patterns`; module, Route Handler and `Promise.race` statements corrected.
+  `deployment-procedures` has one order for "service down": rollback after a deploy, restart
+  otherwise. `mcp-builder` examples store a reference to the API key, not the key, and the skill
+  says which Claude Code sessions load `.mcp.json` without asking. The yielding example of
+  `performance-profiling` uses a 40 ms deadline, so its slices stay under 50 ms, and the skill
+  follows the rule about when audits run. `vulnerability-scanner` says where the security-header
+  check looks and which DOM XSS sinks the scan reports. `skillify` also makes a user-only skill
+  user-only on Codex. The UTF-8 replacements of `clean-code` convert in the right direction.
+- Smaller corrections in `architecture`, `clean-code`, `code-review-checklist`, `code-review-graph`,
+  `context-compression`, `documentation-templates`, `geo-fundamentals`, `i18n-localization`,
+  `lint-and-validate`, `python-patterns`, `rust-pro`, `seo-fundamentals`, `server-management`,
+  `simplify-code`, `systematic-debugging`, `tailwind-patterns`, `testing-patterns` and
+  `webapp-testing`.
+- Tests: the output contract of the audits (verdict, exit code, required checks, default limits) is
+  covered, and the 22 deliberate errors that the 1.5.2 suite let through are all detected; the tests
+  of the kit text and of the CLI fail when a rule is inverted, narrowed or removed, not only when
+  its keywords disappear; no test can start the `claude` or `codex` of the machine; the suites no
+  longer depend on your git configuration nor fail in a temporary folder with an accent, also on
+  Node.js 22 on Windows; the E2E runner tests no longer fail on a loaded machine.
+  `npm run pack-check` compares the package with a fixed list, and the Markdown lint covers this
+  file.
+- E2E runner: a resumed debug is judged by its own transcript; a rewritten history or a commit in
+  another branch is seen; an audit skipped before running no longer counts as run; a failed step is
+  not excused by another task with the same command; checks no longer pass on an untouched template,
+  an injected task or unrelated words; scenario G can pass on Codex; the coverage matrix credits G2
+  and G6 only where they are exercised, and no command that was only searched for; unexpected JSON
+  from the agent or a failing harness step ends in a verdict instead of a crash; the harness never
+  stops a process it cannot identify.
+- READMEs: `--here` cannot be combined with `[dir]`; a non-interactive `--dry-run` does not need
+  `--yes` (also in `init --help`); a first `init` that changed no file of yours has no backup to
+  roll back; `--allow-downgrade` is in the `init` table; the pinned-version example names no old
+  version; without Python the deploy stays `BLOCKED` and passes only as `OVERRIDDEN`; what
+  `claude -p` refuses; the Markdown lint needs Node.js 22.
+- The pipeline diagrams, the `--auto` chain and gate G2 (READMEs, `docs/metodo.md`, `AGENTS.md`
+  block) show `enhance` as its own entry with its own approval, not as a step after `plan`; G5
+  counts rounds without convergence. `docs/` also corrects the pt-BR section names of an
+  enhancement, the order of the status handoff, what `init --dry-run` prints, the `include`
+  directive of the `AGENTS.md` block, which files the Tree fingerprint leaves out, which sessions
+  load `.mcp.json` without asking, the frontmatter examples of the authoring guide, and the evidence
+  links of `docs/aceite.md`, which point to the release holding each result.
+- This file: version links, the 1.4.0 date, and two CLI changes missing from 1.5.1. Correction to
+  the 1.5.2 entry: scenario R of round r24 passed on its second run; in the first (11 of 12 checks)
+  the agent left four knowledge skills unopened.
 
 ## [1.5.2] - 2026-12-14
 
@@ -94,7 +730,9 @@ No command, phase, persona, skill or gate was added; the Claude catalog does not
   `npm view` or `pip index versions` and recorded, as the plan's Versions rule says.
 - CLI: `redevkit target add claude` asks about migrating `CLAUDE.md` in a terminal; a SIGTERM
   exits with 143; `version --check` no longer claims "latest" when the answer is unknown; the
-  manifest must have a `version` and a `lang` the kit knows (every manifest since 1.0.2 does).
+  manifest must have a `version` and a `lang` the kit knows (every manifest since 1.0.2 does);
+  `init <dir> --here` is a usage error (exit code 2; `--here` used to win); `init --dry-run`
+  runs without a TTY and without `--yes`.
 - `npm run test:audits` finds Python 3 as `python`, `python3` or `py -3`; CI also runs the
   audit tests on Python 3.9, the documented minimum.
 
@@ -375,7 +1013,7 @@ End-to-end runs of this version are on Claude Code only; Codex was not tested.
   CRITICAL, HIGH and MEDIUM findings become tasks in every round. Before, each round could
   find a smaller LOW gap until G5 (E2E r15c G).
 
-## [1.4.0] - 2026-12-04
+## [1.4.0] - 2026-12-05
 
 A post-quantum cryptography audit, built on NSA advisory PP-26-4956 ("Immediate Actions to Push
 Toward Post-Quantum", 2 December 2026), that feeds the existing pipeline instead of running a
@@ -705,7 +1343,7 @@ The test and verify commands split into a spec scope and a global scope.
   with the latest feature-wide test run; wrong `tech.md` and `plan.md` section names;
   `systematic-debugging` no longer asks for the full suite inside a debug.
 
-## [1.0.1] - 2026-11-09
+## 1.0.1 - 2026-11-09
 
 ### Added
 
@@ -741,7 +1379,7 @@ The test and verify commands split into a spec scope and a global scope.
   regression test or restarted production without confirmation; PowerShell writes without
   UTF-8; `git hash-object --stdin` missing from the Claude Code allowlist.
 
-## [1.0.0] - 2026-11-06
+## 1.0.0 - 2026-11-06
 
 First release. REDEVKIT merges the spec-driven process of Spec Kit with the personas,
 quality rules, design gate, execution-based verification and memory of AG Kit, for Claude
@@ -786,3 +1424,15 @@ Code and OpenAI Codex.
 
 - No hooks and no deny-list: safety relies on the runtime's permissions and sandbox, the
   rules in `AGENTS.md`, the pipeline gates and user-only deploy.
+
+[1.5.3]: https://github.com/Reprograme/redevkit/compare/v1.5.2...v1.5.3
+[1.5.2]: https://github.com/Reprograme/redevkit/compare/v1.5.1...v1.5.2
+[1.5.1]: https://github.com/Reprograme/redevkit/compare/v1.5.0...v1.5.1
+[1.5.0]: https://github.com/Reprograme/redevkit/compare/v1.4.0...v1.5.0
+[1.4.0]: https://github.com/Reprograme/redevkit/compare/v1.3.1...v1.4.0
+[1.3.1]: https://github.com/Reprograme/redevkit/compare/v1.3.0...v1.3.1
+[1.3.0]: https://github.com/Reprograme/redevkit/compare/v1.2.0...v1.3.0
+[1.2.0]: https://github.com/Reprograme/redevkit/compare/v1.1.0...v1.2.0
+[1.1.0]: https://github.com/Reprograme/redevkit/compare/v1.0.3...v1.1.0
+[1.0.3]: https://github.com/Reprograme/redevkit/compare/v1.0.2...v1.0.3
+[1.0.2]: https://github.com/Reprograme/redevkit/releases/tag/v1.0.2

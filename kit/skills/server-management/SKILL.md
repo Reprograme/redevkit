@@ -128,7 +128,7 @@ description: Server operations - process managers, monitoring, logs, scaling, ha
 | **Access** | SSH keys only, no passwords |
 | **Firewall** | Only needed ports open |
 | **Updates** | Regular security patches |
-| **Secrets** | Environment vars, not files |
+| **Secrets** | Environment variables or a secret manager, never committed files |
 | **Audit** | Log access and changes |
 
 **Production safety:** restarts, deletions, firewall or user changes on a live server are

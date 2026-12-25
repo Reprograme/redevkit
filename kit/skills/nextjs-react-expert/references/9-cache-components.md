@@ -7,6 +7,28 @@
 
 Next.js 16 marks the transition from "Segment-level caching" to "Component-level caching". We no longer rely on `export const revalidate = 3600`. Instead, we use granular directives and profiles.
 
+## Enable the Flag First
+
+`use cache`, `cacheLife`, `cacheTag` and PPR (sections 1 to 4) all need `cacheComponents`:
+
+```ts
+// next.config.ts
+import type { NextConfig } from 'next'
+
+const nextConfig: NextConfig = {
+  cacheComponents: true,
+  partialPrefetching: true, // 16.3+: left unset, it logs a warning; omit it before 16.3
+}
+
+export default nextConfig
+```
+
+New `create-next-app` projects have the flag from 16.4. In an existing app, turning it on is a
+migration to plan: route segments that export `dynamic`, `revalidate` or `fetchCache` fail with an
+error, and `runtime` exports must go
+([migration guide](https://nextjs.org/docs/app/guides/migrating-to-cache-components)). Without the
+flag, use the previous model (`revalidate`, `fetch` cache options, `unstable_cache`).
+
 ## 1. The `use cache` Directive
 
 The `use cache` directive can be applied to **Server Components** or **Functions**.
@@ -26,6 +48,7 @@ async function getProduct(id: string) {
 export default async function ProductCard({ id }: { id: string }) {
   'use cache'
   const product = await getProduct(id)
+  if (!product) return null // findUnique returns null when there is no row
   return <div>{product.name}</div>
 }
 ```
@@ -81,27 +104,28 @@ In a Server Action:
 ```tsx
 'use server' // required: updateTag works only inside a Server Action
 
-import { revalidateTag, updateTag } from 'next/cache'
+import { updateTag } from 'next/cache' // choice B: import revalidateTag instead
+import { verifySession } from '@/lib/dal' // defined in 3-server, Rule 3.1
 
 export async function updateProfile(user: string, data: unknown) {
   // A Server Action is a public endpoint: authorize and validate before writing
-  const session = await auth()
+  const session = await verifySession()
   if (session?.user?.id !== user) throw new Error('Forbidden')
   const input = ProfileSchema.parse(data) // for example a Zod schema
   await db.user.update({ where: { id: user }, data: input })
-  
-  // Pick one of the two choices below.
-  // Choice A: Background revalidation (Stale-While-Revalidate); Next.js 16 needs the profile
-  revalidateTag(`profile-${user}`, 'max')
-  
-  // Choice B: Immediate "Read-Your-Writes" update
+
+  // Pick one of the two choices.
+  // Choice A: Immediate "Read-Your-Writes" update: the user sees the change at once
   updateTag(`profile-${user}`)
+
+  // Choice B: Background revalidation (Stale-While-Revalidate); Next.js 16 needs the profile
+  // revalidateTag(`profile-${user}`, 'max')
 }
 ```
 
 ## 4. Partial Pre-Rendering (PPR)
 
-Next.js 16 stabilizes PPR via the `cacheComponents` flag in `next.config.ts`.
+In Next.js 16, PPR is the default behavior once `cacheComponents` is on.
 
 ### Pattern: Suspense Boundaries
 

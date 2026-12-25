@@ -17,9 +17,9 @@ paths: "**/*.tsx, **/*.jsx, **/*.vue, **/*.svelte, **/*.astro, **/*.html, **/*.c
 
 `DESIGN.md` at the project root is the design source of truth (`{{SKILL:design-spec}}`).
 
-- If it is missing, the DESIGN.md gate of `{{CMD:redevkit-plan}}` creates it with
-  `{{SKILL:design-spec}}`. As an implementer, do not create it: return the gap to the caller,
-  unless your brief asks you to create it.
+- If it is missing, the DESIGN.md gate of `{{CMD:redevkit-plan}}`, or `{{CMD:redevkit-enhance}}`
+  after its step 4, creates it with `{{SKILL:design-spec}}`. As an implementer, do not create it:
+  return the gap to the caller, unless your brief asks you to create it.
 - Build strictly with its tokens (colors, typography, spacing, radii, components). No ad-hoc
   hex values, font sizes or radii that are not tokens; a missing token is a gap to return (or
   to add, when your brief covers `DESIGN.md`).
@@ -35,6 +35,8 @@ button glows and neon-violet accents). Use neutral bases with one high-contrast 
 It is a **default, not a law**: when the brand or `DESIGN.md` asks for purple (same precedence
 as above), use it with intent (consistent palette, harmonized neutrals, restrained gradients).
 Applying it to color choices: Section 4.2 in [directives](references/directives.md).
+`ux_audit.py` cannot tell the role of a color, so it fails any strong purple: record an intended
+one (a chart series) with its hex color in `DESIGN.md`.
 
 ## Section Map
 
@@ -131,7 +133,13 @@ After the design read, set three dials. Every layout, motion, and density decisi
 | "redesign - preserve" | match existing | +1 | match existing |
 | "redesign - overhaul" | +2 | +2 | match existing |
 
+For a redesign, "match", "+1" and "+2" are relative to the existing site's dials (Section 11.B),
+capped at 10.
+
 ### 1.B Use-Case Presets
+
+A preset that matches the use case wins over a 1.A range; explicit signals in the brief win over
+both.
 
 | Use case | VARIANCE | MOTION | DENSITY |
 |---|---|---|---|
@@ -169,7 +177,7 @@ controls, accessibility, Web Components) is covered by the references of
 ## Pre-Flight
 
 Before delivering a page, run every box of the [pre-flight check](references/preflight.md)
-(Section 14). If a box cannot be honestly ticked, the page is not done.
+(Section 14). If a box cannot be honestly ticked, or marked N/A with its reason, the page is not done.
 
 ## Audits
 
@@ -178,7 +186,7 @@ Before delivering a page, run every box of the [pre-flight check](references/pre
 | `ux_audit.py` | UX and design-psychology heuristics over the built UI |
 | `accessibility_checker.py` | Static accessibility checks for HTML, JSX and TSX |
 
-In the verify command's audit step (not during implementation), when its orchestrator did not already run it, run `.redevkit/audits/ux_audit.py <project_path>` and
+In the verify command's audit step (not during implementation, unless the task's VERIFY names it), when its orchestrator did not already run it, run `.redevkit/audits/ux_audit.py <project_path>` and
 `.redevkit/audits/accessibility_checker.py <project_path>` with the Python interpreter detected
 per `.redevkit/audits/README.md`. If no Python is available, both audits are
 `SKIPPED (no Python)`: say so and fall back to the project's own commands (lint with

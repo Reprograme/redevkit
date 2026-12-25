@@ -78,7 +78,7 @@ page-experience ranking signal; measure field data where available.
 | Article | Blog posts, news |
 | Organization | Company info |
 | Person | Author profiles |
-| FAQPage | Q&A content |
+| FAQPage | Q&A content (valid schema.org type; no Google rich result since May 2026) |
 | Product | E-commerce |
 | Review | Ratings |
 | BreadcrumbList | Navigation |
@@ -124,9 +124,10 @@ page-experience ranking signal; measure field data where available.
 
 ## 9. Automated Audit
 
-In the verify command's audit step (not during implementation), when its orchestrator did not already run it, run `.redevkit/audits/seo_checker.py <project_path>` with the Python interpreter detected per
+In the verify command's audit step (not during implementation, unless the task's VERIFY names it), when its orchestrator did not already run it, run `.redevkit/audits/seo_checker.py <project_path>` with the Python interpreter detected per
 `.redevkit/audits/README.md`. It checks public pages (HTML, JSX/TSX page components) for
-titles, meta descriptions, Open Graph tags, a single H1 and image `alt` attributes.
+titles, meta descriptions, Open Graph tags, no more than one H1 shown at a time and image `alt`
+attributes. It does not report a page without an H1: check that yourself.
 
 - The checker fails an `<img>` without `alt` and accepts `alt=""` on decorative images. It
   fails an empty `alt` only when the image is the sole content of a link (the link then has no

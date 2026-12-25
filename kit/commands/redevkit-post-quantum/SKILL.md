@@ -67,10 +67,16 @@ Assumptions in the report; the approval of `FIX_WITH_APPROVAL` items is never as
   an assumption (say that `cnsa2` applies to National Security Systems). Paths that do not
   exist: say so and stop.
 - **Earlier audits.** List `specs/*/pqc-audit.md` and `.redevkit/post-quantum/*.md`. A PQC
-  feature is a feature folder holding `pqc-audit.md`. It is **unfinished** while it is the
-  active feature with open tasks or without a `converged+verified` verify, or while it is
-  listed on `active.md` › `- Unverified:`; otherwise it is **finished**. Whether the code
-  changed since is irrelevant here: other features change the code all the time.
+  feature is a feature folder holding `pqc-audit.md`. It is **unfinished** while any one of these
+  holds, and **finished** when none does:
+  - it is the active feature, with open tasks or without a `converged+verified` latest verify;
+  - it is listed on `active.md` › `- Unverified:`;
+  - nothing closed it: no `converged+verified` run of any `specs/*/verification.md` (its own, or
+    the one of the feature active at the time) lists it in its Features in scope, and
+    `changelog.md` does not record it as abandoned.
+
+  Whether the code changed since is irrelevant here: other features change the code all the time. An unfinished one whose plan was never approved
+  (`status: draft` in `spec.md` and no `[X]` task) is **unplanned**.
   - The newest PQC feature is unfinished → this run is a **re-audit** of it (step 6).
   - A report in `.redevkit/post-quantum/` whose Feature line is `parked` and that has no
     `- **Superseded by**:` line is a **parked** audit → ask: plan it now with
@@ -85,9 +91,10 @@ Assumptions in the report; the approval of `FIX_WITH_APPROVAL` items is never as
 ### 2. Scan
 
 ```bash
-<PY> .redevkit/audits/pqc_audit.py . --profile <profile> [--only <path> ...] --output summary --report .redevkit/tmp/pqc-scan.json
+<PY> .redevkit/audits/pqc_audit.py . --profile <profile> [--only <path>]... --output summary --report .redevkit/tmp/pqc-scan.json
 ```
 
+`--only` takes one path: repeat `--only` for each path (`--only src --only infra`).
 `--report` writes the JSON as UTF-8 and creates `.redevkit/tmp/` when it is missing (never
 redirect the output with `>`: Windows PowerShell 5.1 writes UTF-16). Exit 2 is a usage error
 (for example an `--only` path that does not exist): fix it and run again. Exit 3 means nothing
@@ -156,9 +163,11 @@ The spec states WHAT must change, never HOW; the plan decides the how with the k
   every task (no home-made cryptography, no key or certificate operation on production by the
   agent, dual read for data at rest, three stages for signatures, consumers mapped before any
   removal).
-- No `FIX` finding left (everything is mitigation, vendor, platform or tracking): there is no
-  spec to open. Write the run to `.redevkit/post-quantum/YYYY-MM-DD-audit.md` with the Feature
+- Nothing to fix, in a run that is not a re-audit: no `FIX` finding and no approved
+  `FIX_WITH_APPROVAL` one (everything is mitigation, vendor, platform, tracking or pending
+  approval). There is no spec to open. Write the run to `.redevkit/post-quantum/YYYY-MM-DD-audit.md` with the Feature
   line `none` (history only: never parked, never proposed for planning) and go to the handoff.
+  A re-audit (step 1) goes on to step 6 instead, whatever it found.
 
 ### 6. Open the spec, park it, or extend the PQC feature
 
@@ -179,13 +188,18 @@ verify is not `converged+verified` on the current code.
 
   Non-interactive: park.
 - **Re-audit** (step 1): append a dated run to that feature's `pqc-audit.md` with the delta from
-  its previous run (`fixed-in-code`, still `open`, `new`). New `FIX` findings are a change to
-  that feature: they go to `{{CMD:redevkit-enhance}}`, never to a second spec. When the PQC
-  feature is not the active one (it is on `- Unverified:`) and the active feature has work in
-  progress, ask: enhance it later (Recommended; the delta waits in `pqc-audit.md`) or now (the
-  enhance makes it active and the current feature goes to `- Unverified:` by the rules of
+  its previous run (`fixed-in-code`, still `open`, `new`): always, also when nothing is left to
+  fix, or that report would show its findings open forever. New `FIX` findings are a change
+  to that feature: they go to `{{CMD:redevkit-enhance}}`, never to a second spec, and so do approved
+  `FIX_WITH_APPROVAL` ones. An unplanned PQC
+  feature (step 1) has nothing built to enhance: with or without new findings it goes to
+  `{{CMD:redevkit-plan}}` with its folder, which resumes it, adds the new findings to its
+  `spec.md` and asks for G2. When the PQC feature is not the active one (it is on
+  `- Unverified:`, or unplanned) and the active feature has work in progress, ask: enhance it
+  later (Recommended; the delta waits in `pqc-audit.md`) or now (the enhance, or the plan for an
+  unplanned one, makes it active and the current feature goes to `- Unverified:` by the rules of
   `{{SKILLDIR:redevkit-test}}/references/loops.md` § Unverified). Non-interactive:
-  later. No new finding → no spec change.
+  later. No new or approved finding → no spec change.
 - **Finished PQC feature** (step 1): this run is a new wave. It follows the first two cases
   above (open now, or park), and its "Delta from the previous run" compares with the last run
   of the finished feature's `pqc-audit.md`.
@@ -238,9 +252,10 @@ static scan.
 - Spec opened → `{{CMD:redevkit-plan}}` (continues the active spec: plan, tasks, G2).
 - Parked → finish the active feature (its next step per `{{CMD:redevkit-status}}`), then
   `{{CMD:redevkit-plan}}` with the parked report path.
-- Re-audit with new `FIX` findings → `{{CMD:redevkit-enhance}}` with the delta and the report
-  path (after the active feature, when the user chose later); without new findings → the PQC
-  feature's own next step per `{{CMD:redevkit-status}}`.
-- Nothing to fix → no command; the mitigation plan in the report is the user's to own.
+- Re-audit with new `FIX` or approved `FIX_WITH_APPROVAL` findings → `{{CMD:redevkit-enhance}}`
+  with the delta and the report path (after the active feature, when the user chose later);
+  with neither → the PQC feature's own next step per `{{CMD:redevkit-status}}`. Re-audit of an unplanned feature →
+  `{{CMD:redevkit-plan}}` with its folder (`specs/NNN-short-name`).
+- Nothing to fix, not a re-audit → no command; the mitigation plan in the report is the user's to own.
 - Never chained by `--auto`, and never a handoff to itself: the user re-runs the audit when
   they want a new picture.

@@ -198,8 +198,10 @@ class TestB09ExecutableBit(unittest.TestCase):
     @unittest.skipUnless(os.name == "nt", "Windows has no execute bit")
     def test_windows_file_system_has_no_execute_bit(self):
         with TempProject() as project:
-            write(project.root / "run.sh", "#!/bin/sh\n")
-            self.assertFalse(code_state._posix_executable(project.root / "run.sh"))
+            # os.lstat gives an execute bit to .cmd, .bat, .com and .exe files on Windows, by their extension.
+            write(project.root / "run.cmd", "@echo off\n")
+            self.assertTrue(os.lstat(project.root / "run.cmd").st_mode & 0o111)
+            self.assertFalse(code_state._posix_executable(project.root / "run.cmd"))
 
 
 class TestB09SameFingerprintWithoutExecutables(unittest.TestCase):

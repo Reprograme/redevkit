@@ -41,7 +41,8 @@ The calling command passes the slug and the mode.
   a vacuum.
 - Read `definition.md`, plus `research.md` and `intake.md` when present.
 - If `shape.md` exists, never overwrite it. Interactive: ask whether to edit it in place
-  (Recommended) or keep it. Auto: keep it and report.
+  (Recommended) or keep it. Auto: keep it and report. In a resumed assessment
+  (`{{CMD:redevkit-brainstorm}}` step 2a.1), edit it in place in both modes, without asking.
 
 ## Questions
 
@@ -65,7 +66,8 @@ subagent, return the question to the orchestrator instead of asking.
 2. **Compare** the options in one table.
 3. **Recommend** one option, tied to the goals and success metrics of `definition.md`, or
    recommend not proceeding, with the reason.
-4. **Let the user choose** (see Questions).
+4. **Let the user choose** (see Questions). Record the answer as the Chosen option, also when it
+   differs from the recommended one; `none` when the user chooses not to proceed.
 5. **Bound the concept**: what is out of scope for the chosen option (non-goals plus new
    exclusions).
 6. **List the assumptions** the choice depends on, so `{{CMD:redevkit-plan}}` can validate

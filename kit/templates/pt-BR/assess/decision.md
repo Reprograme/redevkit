@@ -12,8 +12,8 @@ type: assess-decision
 <!--
 Mantenha estes tokens em inglês: go, needs-clarification, kill, strong, adequate, weak,
 unknown. Um go exige validade do problema adequate ou melhor, força das evidências adequate
-ou melhor (nunca weak nem unknown) e uma opção recomendada no shape.md. Caso contrário, o
-veredito honesto é needs-clarification. Um kill é um desfecho válido.
+ou melhor (nunca weak nem unknown) e uma opção escolhida no shape.md, recomendada ou não. Caso
+contrário, o veredito honesto é needs-clarification. Um kill é um desfecho válido.
 -->
 
 ## Placar
@@ -21,7 +21,7 @@ veredito honesto é needs-clarification. Um kill é um desfecho válido.
 | Critério | Nota | Justificativa |
 | --- | --- | --- |
 | Validade do problema | strong / adequate / weak / unknown | [DO definition.md E DO research.md] |
-| Força das evidências | strong / adequate / weak / unknown | [DO research.md] |
+| Força das evidências | strong / adequate / weak / unknown | [DO research.md; quando a pesquisa foi pulada, as evidências com fonte do intake.md e do definition.md] |
 | Valor vs. custo de não fazer nada | strong / adequate / weak / unknown | [DO definition.md] |
 | Viabilidade e encaixe no apetite | strong / adequate / weak / unknown | [DO shape.md] |
 | Alinhamento estratégico | strong / adequate / weak / unknown | [CONSTITUIÇÃO E OBJETIVOS DO PROJETO] |
@@ -47,7 +47,7 @@ veredito honesto é needs-clarification. Um kill é um desfecho válido.
 Feature: [TÍTULO CURTO]
 Problema: [ENUNCIADO DO PROBLEMA EM UMA LINHA]
 Usuários: [QUEM É AFETADO]
-Abordagem: [OPÇÃO RECOMENDADA, NO NÍVEL DE CONCEITO]
+Abordagem: [OPÇÃO ESCOLHIDA, NO NÍVEL DE CONCEITO]
 No escopo: [RESUMO]
 Fora do escopo: [RESUMO]
 Métricas de sucesso: [MÉTRICA: LINHA DE BASE -> META]

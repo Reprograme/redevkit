@@ -25,8 +25,9 @@ How to run:
    `tech.md` test command); no Python → the `tech.md` test command. While implementing, run
    only the tests you touched (light verification, `{{SKILL:lint-and-validate}}`).
 2. Each run in the report records: the commands, the observed results (passed, failed,
-   skipped), which acceptance scenarios are covered, the commit (`git rev-parse HEAD`) and
-   whether the working tree was clean (`git status --porcelain`).
+   skipped), which acceptance scenarios are covered, and the code state exactly as
+   `{{CMD:redevkit-test}}` step 5 records it (`code_state.py`, Tree fingerprint included): the
+   verify reuses a run only by its fingerprint.
 
 Never report a suite as passing without a run you observed. A red run is classified as
 `{{CMD:redevkit-test}}` step 4 says; only a `product-defect` hands off to
@@ -73,7 +74,7 @@ animations) are missing in jsdom: test them in a real browser (Playwright), as
 | Isolated | No external dependencies |
 | Repeatable | Same result always |
 | Self-checking | No manual verification |
-| Timely | Written before or with the code |
+| Timely | Written before the code (with it only when the constitution waives TDD) |
 
 | Test | Don't test |
 | --- | --- |

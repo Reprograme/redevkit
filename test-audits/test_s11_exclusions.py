@@ -14,6 +14,7 @@ path relative to the project root. The orchestrators forward ``--exclude`` /
 """
 from __future__ import annotations
 
+import argparse
 import os
 import subprocess
 import sys
@@ -82,6 +83,7 @@ class TestPatternTranslation(unittest.TestCase):
             ("**/legacy", "src/legacy", True, True),
             ("file[0-9].php", "file7.php", False, True),
             ("file[!0-9].php", "filex.php", False, True),
+            ("a[!x]b", "a/b", False, False),             # a negated class never matches the separator
             ("\\#notes", "#notes", False, True),
         ]
         for pattern, rel, is_dir, expected in cases:
@@ -114,6 +116,15 @@ class TestPathFilter(unittest.TestCase):
         self.assertEqual(honoured, [".gitignore", "keep.log", "src/page.html", "writable/.gitignore"])
         self.assertIn("generated/page.html", ignored)
         self.assertIn("writable/debugbar/report.html", ignored)
+
+    def test_the_no_gitignore_option_reaches_the_filter(self):
+        with TempProject() as project:
+            project.write(".gitignore", "secret/\n")
+            for no_gitignore in (False, True):
+                args = argparse.Namespace(exclude=[], no_gitignore=no_gitignore)
+                with self.subTest(no_gitignore=no_gitignore):
+                    excluded = common.path_filter_from_args(project.root, args).excluded_rel("secret/a.js", False)
+                    self.assertEqual(excluded, not no_gitignore)
 
     def test_user_ignore_file_cli_patterns_and_reinclude(self):
         with TempProject() as project:
@@ -193,6 +204,7 @@ class TestOrchestratorsForwardExclusions(unittest.TestCase):
         self.assertEqual(scanning, set(FILE_SCANNING_AUDITS))
         for suite in (checklist.SUITE, verify_all.SUITE):
             for spec in suite:
+                self.assertEqual(spec.excludes, spec.script[:-3] in FILE_SCANNING_AUDITS, spec.script)  # in each suite
                 command = validation_runner._command_for(spec, AUDITS_DIR / spec.script, AUDITS_DIR, "http://x.test",
                                                          ["SPECs/", "-odd"], True)
                 with self.subTest(spec.script):

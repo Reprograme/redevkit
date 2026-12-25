@@ -32,7 +32,7 @@ Do not start development until you have read the files relevant to the task.
 | [mobile-typography](references/mobile-typography.md) | System fonts, Dynamic Type, accessibility |
 | [mobile-color-system](references/mobile-color-system.md) | OLED, dark mode, battery-aware color |
 | [decision-trees](references/decision-trees.md) | Framework, state and storage selection |
-| [quick-reference](references/quick-reference.md) | Platform matrix, thumb zone, RN/Flutter snippets, framework tree |
+| [quick-reference](references/quick-reference.md) | Platform matrix, thumb zone, RN/Flutter snippets |
 
 ### Per platform
 
@@ -64,13 +64,13 @@ question protocol (as a subagent, return the question to the caller):
 | ❌ Never | Why it's wrong | ✅ Always |
 | --- | --- | --- |
 | `ScrollView` for long lists | Renders all items, memory explodes | `FlatList` / `FlashList` / `ListView.builder` |
-| Inline `renderItem` function | New function every render | `useCallback` + `React.memo` |
-| Missing `keyExtractor` / index keys | Bugs on reorder | Stable unique ID from data |
+| Unmemoized `renderItem` / list items | New function and re-render on every update | React Compiler enabled: rely on it. Without it: `useCallback` + `React.memo` |
+| Index keys, or no `keyExtractor` when items have no `key` or `id` | Bugs on reorder | Stable unique ID from data |
 | Skipping `getItemLayout` | Janky scroll | Provide it for fixed-height items |
 | `setState()` everywhere (Flutter) | Unneeded rebuilds | Targeted state, `const` constructors |
 | `useNativeDriver: false` | Animations blocked by the JS thread | `useNativeDriver: true` where supported |
 | `console.log` in production | Slows the JS thread | Strip it from release builds |
-| No `React.memo` / `const` | Every item re-renders | Memoize list items |
+| Non-`const` static widgets (Flutter) | Every item rebuilds | `const` on every widget that does not depend on state |
 
 ### Touch and UX
 
@@ -122,17 +122,18 @@ Anti-patterns I will avoid:
 
 Example: "Platform: iOS + Android. Framework: React Native + Expo. Files read:
 touch-psychology, mobile-performance, platform-ios, platform-android. Principles: FlatList
-with `React.memo` + `useCallback`; 48 dp targets with primary CTAs in the thumb zone;
-platform-specific back navigation. Avoid: ScrollView lists, inline `renderItem`, tokens in
-AsyncStorage."
+with stable keys and `getItemLayout`, memoized by React Compiler; 48 dp targets with primary
+CTAs in the thumb zone; platform-specific back navigation. Avoid: ScrollView lists, index
+keys, tokens in AsyncStorage."
 
 If you cannot fill the checkpoint, go back and read the reference files.
 
 ## 5. Automated Audit
 
-In the verify command's audit step (not during implementation), when its orchestrator did not already run it, run `.redevkit/audits/mobile_audit.py <project_path>` (add `--json` for machine output) with
+In the verify command's audit step (not during implementation, unless the task's VERIFY names it), when its orchestrator did not already run it, run `.redevkit/audits/mobile_audit.py <project_path>` (add `--json` for machine output) with
 the Python interpreter detected per `.redevkit/audits/README.md`. It checks touch targets,
 list performance patterns, animation drivers, cleanup, `console.log` and navigation rules.
+Its warnings are pattern matches: confirm each one against the references above before changing code.
 Without Python, record `SKIPPED (no Python)` and walk the checklists below by hand, plus the
 project's lint and test commands.
 

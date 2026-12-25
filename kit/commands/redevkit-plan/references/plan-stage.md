@@ -27,13 +27,14 @@ Fill every field; mark unknowns as `NEEDS CLARIFICATION`:
 - **Project Type**, one of: `web` (frontend only), `fullstack`, `api`, `mobile`, `game`,
   `cli`, `library`, `desktop`, `other`. The verify command chooses audits from it.
 - **New application:** follow the `app-builder` skill to choose the stack and the scaffolding
-  template; record the decision in `research.md`. Existing application: the stack comes from
+  template; record the name of the template in `plan.md` (Project Structure) and the alternatives
+  considered in `research.md`. Existing application: the stack comes from
   `tech.md`; any new dependency is a research item.
 - **Versions:** a scaffolder or code-copying command the plan names (`create-next-app`,
   `shadcn`, ...) gets an exact version from `npm view <package> version`, recorded in
   `plan.md` and `tech.md` › Dependencies. Never `@latest`; when the lookup fails, record
-  `<package>: version unresolved` with the command and its output (the `app-builder` skill,
-  Versions).
+  `<package>: version unresolved` with the command and its output. For `npm create X` the
+  package to look up is `create-X`, not `X` (the `app-builder` skill, Versions).
 - **Browser checks:** when `spec.md` or the quickstart has a check that needs a real browser
   and the project has no e2e tool, declare the driver as a dev dependency in `tech.md`
   (`@playwright/test` when the project has a `package.json`; `pytest-playwright` for Python;
@@ -46,12 +47,35 @@ Fill every field; mark unknowns as `NEEDS CLARIFICATION`:
 For each MUST principle of the constitution, write one line: principle → how the plan
 complies, or **VIOLATION**.
 
-- A violation with a real need: record it in **Complexity Tracking** (violation, why it is
-  needed, simpler alternative rejected and why).
-- A violation without justification: ERROR. Stop the run and present it (gate G3). Do not
-  continue to Phase 0.
+- A violation stops the run (gate G3). Do not continue to Phase 0 until it is fixed or becomes
+  an accepted violation (below).
 - Test-First: the plan states how tests are written first, unless the constitution waives it
   by amendment.
+
+### Accepted violation
+
+The single definition; the other commands and phases refer here. The plan may keep a design
+that breaks a MUST principle (a fourth project, an extra layer) only when both hold:
+
+1. **Justified:** its row in `plan.md` › Complexity Tracking (`## Controle de Complexidade` in
+   pt-BR) says what is violated, why it is needed and which simpler alternative was rejected and
+   why.
+2. **Accepted by the user:** present the row at G3 and ask: fix the design (Recommended when a
+   simpler alternative works), accept the violation, or amend the constitution
+   (`redevkit-new`, G1). Only an explicit answer accepts it, never a recommendation adopted in
+   `--auto` or a non-interactive run: there the run stops with the question pending. Write the
+   date of the answer in the row. The planner run as a subagent returns the row to its caller,
+   which asks.
+
+A row with that date is not a constitution finding of the analysis or the convergence, and does
+not stop the tasks that implement it. It covers what the row says and nothing else: anything
+beyond it, or a row without the date, is a violation (CRITICAL, G3). Only the plan command
+writes these rows, so any other command that finds a violation stops at G3 and offers: fix it,
+revise the plan with `redevkit-plan` (where the user can accept it), or amend the constitution.
+
+Two things are never an accepted violation: Test-First, which only an amendment waives, and a
+request to skip a principle, which stops at G3 until the user amends the constitution or
+changes the request.
 
 ## 3. Phase 0 — research.md
 
@@ -96,5 +120,6 @@ Re-evaluate after the design. New violations follow the same rule as the first p
 - `plan.md` has no unresolved `NEEDS CLARIFICATION` and no template placeholder left.
 - `research.md`, `data-model.md` (or its skip note), `contracts/` (or its skip note) and
   `quickstart.md` exist.
-- Both Constitution Check passes are recorded; violations are justified or the run stopped.
+- Both Constitution Check passes are recorded; every violation is fixed or accepted (§ Accepted
+  violation), or the run stopped.
 - Report the feature directory, the branch (if any) and the artifacts generated.

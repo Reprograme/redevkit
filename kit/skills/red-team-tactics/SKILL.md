@@ -19,12 +19,15 @@ get explicit confirmation first.
 
 ## 1. MITRE ATT&CK Phases
 
+Enterprise tactics as of ATT&CK v20 (v19 split Defense Evasion into Stealth and Defense
+Impairment). Check IDs in reports against `attack.mitre.org`.
+
 ### Attack Lifecycle
 
 ```text
 RECONNAISSANCE → RESOURCE DEVELOPMENT → INITIAL ACCESS → EXECUTION
        ↓
-PERSISTENCE → PRIVILEGE ESC → DEFENSE EVASION → CRED ACCESS → DISCOVERY
+PERSISTENCE → PRIVILEGE ESC → STEALTH → DEFENSE IMPAIRMENT → CRED ACCESS → DISCOVERY
        ↓
 LATERAL MOVEMENT → COLLECTION → C2 → EXFILTRATION → IMPACT
 ```
@@ -39,7 +42,8 @@ LATERAL MOVEMENT → COLLECTION → C2 → EXFILTRATION → IMPACT
 | **Execution** | Run code on target |
 | **Persistence** | Survive reboots |
 | **Privilege Escalation** | Get admin/root |
-| **Defense Evasion** | Avoid detection |
+| **Stealth** | Avoid detection by blending in |
+| **Defense Impairment** | Degrade security controls and logging (simulated only) |
 | **Credential Access** | Harvest credentials |
 | **Discovery** | Map internal network |
 | **Lateral Movement** | Spread to other systems |
@@ -105,16 +109,16 @@ LATERAL MOVEMENT → COLLECTION → C2 → EXFILTRATION → IMPACT
 
 ---
 
-## 5. Defense Evasion Principles
+## 5. Stealth and Defense Impairment Principles
 
 ### Key Techniques
 
-| Technique | Purpose |
-|-----------|---------|
-| LOLBins | Use legitimate tools |
-| Obfuscation | Hide malicious code |
-| Timestomping | Hide file modifications |
-| Log clearing | Remove evidence |
+| Technique | Tactic | Purpose |
+|-----------|--------|---------|
+| LOLBins (T1218) | Stealth | Use legitimate tools |
+| Obfuscation (T1027) | Stealth | Hide malicious code |
+| Timestomping (T1070.006) | Stealth | Hide file modifications |
+| Log clearing (T1685.005, T1685.006) | Defense Impairment | Remove evidence (simulated only: never clear the client's logs) |
 
 ### Operational Security
 

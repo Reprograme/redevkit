@@ -3,10 +3,11 @@
 
 Manifests are found with one directory walk under the shared exclusion policy
 (``audit_common.PathFilter``; node_modules is never entered). A package.json
-without dependencies, or a pyproject.toml that only configures tools, needs no
-lock file, and a workspace package (npm, Cargo, uv, ...) is covered by a lock
-file in any parent directory inside the project. With no manifest the audit is
-SKIPPED.
+without dependencies, a pyproject.toml or setup.cfg that only configures tools,
+or a go.mod without ``require`` needs no lock file, and a workspace package
+(npm, Cargo, uv, ...) is covered by a lock file in any parent directory inside
+the project. Manifests and lock files come from the table of ``audit_common``,
+shared with ``security_scan.py``. With no manifest the audit is SKIPPED.
 """
 from __future__ import annotations
 
@@ -21,12 +22,23 @@ from typing import Any, Optional, Sequence
 sys.dont_write_bytecode = True  # importing the shared helper must not leave __pycache__ behind
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-from audit_common import PathFilter, add_exclusion_arguments, path_filter_from_args  # noqa: E402
-from security_scan import _python_has_dependencies  # noqa: E402  (the same rule as the security scan)
+from audit_common import (  # noqa: E402
+    DEPENDENCY_ECOSYSTEMS, DEPENDENCY_MANIFESTS, NODE_DEPENDENCY_SECTIONS, PathFilter, add_exclusion_arguments,
+    is_requirements_file, lock_files, path_filter_from_args, read_text, requirement_lines, unlocked_manifest,
+)
 
 EXIT_PASS, EXIT_FAIL, EXIT_USAGE, EXIT_SKIPPED = 0, 1, 2, 3
 SEVERITY = {"none": 99, "low": 1, "medium": 2, "high": 3, "critical": 4}
-JS_LOCK_FILES = ("package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock", "bun.lockb")
+MAX_LISTED = 20  # findings in the summary output
+JS_LOCK_FILES = next(eco.locks for eco in DEPENDENCY_ECOSYSTEMS if eco.key == "node")
+# "" is npm's own spelling of "*"; "x" and ">=0" accept every version too.
+_OPEN_VERSION = re.compile(r"(?:|latest|next|[*x](?:\.[*x]){0,2}|>=?\s*0(?:\.(?:0|[*x])){0,2})")
+_REMOTE_PREFIXES = ("http://", "https://", "git://", "git+http://", "git+https://", "git+ssh://", "ssh://", "git@")
+_GIT_URL = re.compile(r"(?:git[+:@]|ssh:|https?://(?:www\.)?(?:github\.com|gitlab\.com|bitbucket\.org)/[^/#]+/[^/#]+/?(?:#|$))"
+                      r"|\.git(?:#|$)")
+_GIT_SHORTHAND = re.compile(r"(?:(?:github|gitlab|bitbucket|gist):\S+|[a-z0-9][\w-]*/[\w.-]+(?:#\S*)?)")  # owner/repo is GitHub
+_COMMIT_REF = re.compile(r"#[0-9a-f]{7,64}$")
+_REQUIREMENT = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*\s*(?:\[[^]]*\])?\s*(?=$|[(<>=!~])")
 
 
 def utf8_stdio() -> None:
@@ -37,28 +49,46 @@ def utf8_stdio() -> None:
             pass
 
 
-def iter_named_files(root: Path, names: set, path_filter: Optional[PathFilter] = None):
+def iter_manifests(root: Path, path_filter: Optional[PathFilter] = None):
     path_filter = path_filter if path_filter is not None else PathFilter(root)
     for path in path_filter.walk(root):
-        if path.name in names:
+        if path.name in DEPENDENCY_MANIFESTS or is_requirements_file(path):
             yield path
-
-
-def _lock_files(package_dir: Path, root: Path, names: Sequence[str] = JS_LOCK_FILES) -> list[str]:
-    """Lock files next to the manifest, else in the nearest parent inside the project (workspaces)."""
-    folder = package_dir
-    while True:
-        locks = [name for name in names if (folder / name).exists()]
-        if locks or folder == root or root not in folder.parents:
-            return locks
-        folder = folder.parent
 
 
 def add(findings: list[dict[str, Any]], severity: str, issue: str, path: Path, detail: str) -> None:
     findings.append({"severity": severity, "issue": issue, "file": path.as_posix(), "detail": detail})
 
 
-def analyze_package_json(path: Path, root: Path, findings: list[dict[str, Any]]) -> dict[str, Any]:
+def _package_name(path: Path) -> Optional[str]:
+    try:
+        data = json.loads(path.read_text("utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+    return str(data["name"]) if isinstance(data, dict) and data.get("name") else None
+
+
+def _version_issue(spec: str, peer: bool) -> Optional[tuple[str, str]]:
+    """(severity, issue) of a package.json version specifier, or None when it is acceptable."""
+    normalized = spec.strip().lower()
+    if normalized.startswith("npm:"):  # alias: npm:<name>@<version>, judged by its version
+        name, _, version = normalized[4:].rpartition("@")
+        normalized = version if name else "latest"
+    if _OPEN_VERSION.fullmatch(normalized):
+        # npm recommends peer ranges as broad as possible: the consumer's own dependency picks the version.
+        return None if peer else ("high", "Unbounded dependency version")
+    if normalized.startswith(_REMOTE_PREFIXES):
+        if _GIT_URL.search(normalized) and _COMMIT_REF.search(normalized):
+            return None  # a commit cannot change
+        return "high", "Dependency fetched from mutable remote"
+    if _GIT_SHORTHAND.fullmatch(normalized) and not _COMMIT_REF.search(normalized):
+        return "medium", "Git dependency is not pinned to a commit"
+    return None
+
+
+def analyze_package_json(path: Path, root: Path, findings: list[dict[str, Any]],
+                         local_packages: Any = frozenset()) -> dict[str, Any]:
+    """``local_packages``: names of the project's own packages; ``"@acme/ui": "*"`` links a workspace."""
     try:
         data = json.loads(path.read_text("utf-8-sig"))  # npm accepts a UTF-8 BOM
     except (OSError, ValueError) as exc:  # ValueError: invalid JSON or invalid UTF-8
@@ -68,22 +98,25 @@ def analyze_package_json(path: Path, root: Path, findings: list[dict[str, Any]])
         add(findings, "high", "Invalid package.json", path.relative_to(root), "top-level value is not an object")
         return {"file": path.relative_to(root).as_posix(), "dependencies": 0}
 
-    deps: dict[str, str] = {}
-    for section in ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies"):
-        values = data.get(section, {})
-        if isinstance(values, dict):
-            deps.update({str(k): str(v) for k, v in values.items()})
+    deps: set[str] = set()
+    reported: set[tuple[str, str]] = set()
+    for section in NODE_DEPENDENCY_SECTIONS:  # one by one: the same name may be in two sections
+        values = data.get(section)
+        if not isinstance(values, dict):
+            continue
+        deps.update(values)
+        for name, value in values.items():
+            spec = str(value)
+            issue = _version_issue(spec, section == "peerDependencies")
+            if issue is None or (name, spec) in reported:
+                continue
+            if name in local_packages and issue[1].startswith("Unbounded"):
+                continue
+            reported.add((name, spec))
+            shown = spec if spec.strip() else '""'
+            add(findings, issue[0], issue[1], path.relative_to(root), f"{name}: {shown}")
 
-    for name, spec in deps.items():
-        normalized = spec.strip().lower()
-        if normalized in {"*", "latest", "next"}:
-            add(findings, "high", "Unbounded dependency version", path.relative_to(root), f"{name}: {spec}")
-        elif normalized.startswith(("http://", "https://", "git://", "git+http://", "git+https://", "git+ssh://")):
-            add(findings, "high", "Dependency fetched from mutable remote", path.relative_to(root), f"{name}: {spec}")
-        elif normalized.startswith("github:") and "#" not in normalized:
-            add(findings, "medium", "GitHub dependency is not pinned to a ref", path.relative_to(root), f"{name}: {spec}")
-
-    locks = _lock_files(path.parent, root)
+    locks = lock_files(path.parent, root, JS_LOCK_FILES)
     if deps and not locks:  # a manifest without dependencies has nothing to lock
         add(findings, "high", "Missing JavaScript lock file", path.relative_to(root), "Add and commit one package-manager lock file.")
     elif len(locks) > 1:
@@ -92,25 +125,25 @@ def analyze_package_json(path: Path, root: Path, findings: list[dict[str, Any]])
 
 
 def analyze_requirements(path: Path, root: Path, findings: list[dict[str, Any]]) -> dict[str, Any]:
-    unpinned = []
-    total = 0
     try:
-        lines = path.read_text("utf-8-sig", errors="replace").splitlines()
+        requirements = requirement_lines(read_text(path))
     except OSError as exc:
         add(findings, "high", "Unreadable requirements file", path.relative_to(root), str(exc))
         return {"file": path.relative_to(root).as_posix(), "dependencies": 0}
-    for raw in lines:
-        line = raw.strip()
-        if not line or line.startswith(("#", "-r", "--", "-e")):
-            continue
-        total += 1
-        if " @ " in line or re.search(r"===|==", line):
-            continue
-        if re.match(r"^[A-Za-z0-9_.-]+(?:\[[^]]+\])?\s*(?:$|[<>!~]=?)", line):
-            unpinned.append(line)
-    for spec in unpinned[:25]:
+    unpinned = [line for line in requirements if not _exactly_pinned(line)]
+    for spec in unpinned:
         add(findings, "medium", "Python dependency is not exactly pinned", path.relative_to(root), spec)
-    return {"file": path.relative_to(root).as_posix(), "dependencies": total, "unpinned": len(unpinned)}
+    return {"file": path.relative_to(root).as_posix(), "dependencies": len(requirements), "unpinned": len(unpinned)}
+
+
+def _exactly_pinned(requirement: str) -> bool:
+    """True for ``name==1.2`` (a ``==`` in the environment marker is no pin) and for a URL or a local path."""
+    text = requirement.split(";", 1)[0]
+    name = _REQUIREMENT.match(text)
+    if not name:
+        return True  # name @ URL, git+https://..., ./package.whl
+    versions = text[name.end():].strip().strip("()").split(",")
+    return any(re.fullmatch(r"\s*={2,3}\s*[^\s*]+\s*", version) for version in versions)
 
 
 def analyze(root: Path, path_filter: Optional[PathFilter] = None) -> dict[str, Any]:
@@ -118,31 +151,25 @@ def analyze(root: Path, path_filter: Optional[PathFilter] = None) -> dict[str, A
     path_filter = path_filter if path_filter is not None else PathFilter(root)
     findings: list[dict[str, Any]] = []
     manifests: list[dict[str, Any]] = []
-    other_manifests = 0
-    named = list(iter_named_files(root, {
-        "package.json", "requirements.txt", "requirements-dev.txt", "requirements-prod.txt",
-        "Cargo.toml", "Gemfile", "go.mod", "Pipfile", "pyproject.toml",
-    }, path_filter))
-    for path in (p for p in named if p.name == "package.json"):
-        manifests.append(analyze_package_json(path, root, findings))
-    for path in (p for p in named if p.name.startswith("requirements")):
+    named = list(iter_manifests(root, path_filter))
+    packages = [p for p in named if p.name == "package.json"]
+    local_packages = {_package_name(path) for path in packages}
+    for path in packages:
+        manifests.append(analyze_package_json(path, root, findings, local_packages))
+    for path in (p for p in named if is_requirements_file(p)):
         manifests.append(analyze_requirements(path, root, findings))
 
-    # Lightweight presence checks for other ecosystems.
-    for manifest, locks, ecosystem in (
-        ("Cargo.toml", ("Cargo.lock",), "Rust"),
-        ("Gemfile", ("Gemfile.lock",), "Ruby"),
-        ("go.mod", ("go.sum",), "Go"),
-        ("Pipfile", ("Pipfile.lock",), "Python/Pipenv"),
-        ("pyproject.toml", ("poetry.lock", "uv.lock", "requirements.txt"), "Python"),
-    ):
-        for path in (p for p in named if p.name == manifest):
-            other_manifests += 1
-            if manifest == "pyproject.toml" and not _python_has_dependencies(path.parent):
-                continue  # it only configures tools (ruff, pytest, ...): nothing to lock
-            present = _lock_files(path.parent, root, locks)  # a workspace member uses the root lock file
-            if not present:
-                add(findings, "medium", f"No recognized {ecosystem} lock/resolution file", path.relative_to(root), f"Expected one of: {', '.join(locks)}")
+    # Lightweight presence checks for other ecosystems, one finding per folder and ecosystem.
+    other_manifests = sum(p.name in DEPENDENCY_MANIFESTS for p in named) - len(packages)
+    for ecosystem in DEPENDENCY_ECOSYSTEMS:
+        if ecosystem.key == "node":
+            continue
+        for folder in sorted({p.parent for p in named if p.name in ecosystem.manifests}):
+            manifest = unlocked_manifest(folder, ecosystem, root)  # a workspace member uses the root lock file
+            if manifest:
+                # the project folder is the one security_scan.py judges, with the same severity
+                add(findings, "high" if folder == root else "medium", f"No recognized {ecosystem.label} lock/resolution file", (folder / manifest).relative_to(root),
+                    f"Expected one of: {', '.join(ecosystem.locks)}")
 
     counts = {severity: sum(f["severity"] == severity for f in findings) for severity in ("critical", "high", "medium", "low")}
     return {
@@ -189,8 +216,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         s = report["summary"]
         print(f"Dependency Analysis: {root}")
         print(f"Findings: {s['total']} (critical={s['critical']}, high={s['high']}, medium={s['medium']}, low={s['low']})")
-        for finding in report["findings"][:20]:
+        ordered = sorted(report["findings"], key=lambda finding: -SEVERITY[finding["severity"]])  # the reason of a FAIL first
+        for finding in ordered[:MAX_LISTED]:
             print(f"[{finding['severity'].upper()}] {finding['file']}: {finding['issue']} - {finding['detail']}")
+        if len(ordered) > MAX_LISTED:
+            print(f"... and {len(ordered) - MAX_LISTED} more (--output json lists them all)")
         if not report["findings"]:
             print("[PASS] No dependency hygiene issues detected.")
     return EXIT_FAIL if should_fail(report, args.fail_on) else EXIT_PASS

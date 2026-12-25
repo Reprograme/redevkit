@@ -71,7 +71,8 @@ asking.
 
 2. **Reach the verdict**:
    - `go`: problem validity `adequate` or better, evidence strength `adequate` or better
-     (never `weak` or `unknown`), and a recommended option in `shape.md`.
+     (never `weak` or `unknown`), and a chosen option in `shape.md`, recommended or
+     not (the choice is the user's; the scorecard still judges it).
    - `needs-clarification`: promising but blocked. List the blocking questions and the
      stage to revisit (`intake`, `research`, `define` or `shape`).
    - `kill`: not worth building now. State the decisive reason plainly (weak problem,
@@ -89,7 +90,10 @@ asking.
 
 Answers go into the named artifact by editing it in place (fill the
 `[NEEDS CLARIFICATION: …]` markers, keep source and confidence tags). Do not regenerate a
-stage from scratch. Then run this phase again: it appends a revision.
+stage from scratch. When the named stage was skipped and has no artifact, run that stage now
+with the answers as its input. Then run every stage after the named one, in order, so that each
+updates its artifact in place with what the answers change, and only then this phase again: it
+appends a revision (`{{CMD:redevkit-brainstorm}}` step 2a.1 does this).
 
 ## Return
 

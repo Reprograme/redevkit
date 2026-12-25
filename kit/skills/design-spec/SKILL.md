@@ -9,7 +9,7 @@ description: Write and maintain DESIGN.md, the design-token source of truth. Use
 > Two layers: machine-readable **design tokens** (YAML front matter) + human-readable **rationale** (markdown body).
 > Tokens are normative; prose gives context. Prose may use descriptive names ("Midnight Forest Green") that map to systematic token names (`primary`).
 >
-> _Format adapted from the [DESIGN.md spec](https://github.com/google-labs-code/design.md) (Google Labs, Apache-2.0). An optional linter/exporter exists: `npx @google/design.md@<version>`, with `<version>` resolved and recorded as `{{SKILL:app-builder}}` › Versions says._
+> _Format adapted from the [DESIGN.md spec](https://github.com/google-labs-code/design.md) (Google Labs, Apache-2.0). An optional linter/exporter exists: `npx -p @google/design.md@<version> designmd lint DESIGN.md`, with `<version>` resolved and recorded as `{{SKILL:app-builder}}` › Versions says. Always call the `designmd` name: the `design.md` one can print nothing on Windows, and empty output is not a passing lint._
 >
 > 📚 **Reference library:** [collection](references/collection.md) — 70+ real-world DESIGN.md files (Airbnb, Stripe, Linear, Vercel, Apple…) to study or adapt as a starting point.
 
@@ -17,9 +17,9 @@ description: Write and maintain DESIGN.md, the design-token source of truth. Use
 
 ## When to produce a DESIGN.md
 
-This is a **hard gate** for UI work: before writing components, pages, or styles, a `DESIGN.md` must exist at the project root. If present, read it and conform. If absent, it is created by the DESIGN.md gate of `{{CMD:redevkit-plan}}`, which uses this skill and records the deltas in the "Design Source-of-Truth" section of `specs/NNN-short-name/plan.md`. Outside that gate (for example an implementer persona), do not create it: return the gap to the caller, unless your brief asks you to create it.
+This is a **hard gate** for UI work: before writing components, pages, or styles, a `DESIGN.md` must exist at the project root. If present, read it and conform. If absent, it is created by the DESIGN.md gate of `{{CMD:redevkit-plan}}`, or by `{{CMD:redevkit-enhance}}` after its step 4 is approved (no `plan.md`: no deltas to record). The gate uses this skill and records the deltas in the "Design Source-of-Truth" section of `specs/NNN-short-name/plan.md`. Outside those two (for example an implementer persona), do not create it: return the gap to the caller, unless your brief asks you to create it.
 
-The token block converts cleanly to/from `tokens.json`, Figma variables, and Tailwind theme config — so it is the bridge between design intent and code.
+The token block converts cleanly to/from `tokens.json`, Figma variables, and Tailwind theme config — so it is the bridge between design intent and code. Never paste the exporter's `css-tailwind` output as is: it writes `spacing` inside `@theme`, where `xs` to `xl` shadow the container sizes. Move its `--spacing-*` lines to `:root` (`{{SKILL:tailwind-patterns}}` §2).
 
 ---
 
@@ -38,6 +38,8 @@ The token block converts cleanly to/from `tokens.json`, Figma variables, and Tai
 ## Layout
 ## Elevation & Depth
 ## Shapes
+## Motion & Micro-interaction
+## Voice & Content Strategy
 ## Components
 ## Do's and Don'ts
 ```
@@ -65,6 +67,11 @@ rounded:
   <scale>: 8px
 spacing:
   <scale>: 16px           # Dimension or unitless number
+motion:
+  <token-name>:
+    duration: 200ms
+    delay: 0ms
+    timingFunction: ease-out
 components:
   <component-name>:
     backgroundColor: "{colors.primary}"
@@ -80,10 +87,12 @@ components:
 
 | Type | Format | Example |
 |------|--------|---------|
-| Color | `#` + hex (sRGB) | `"#1A1C1E"` |
+| Color | `#` + hex (sRGB). The format accepts any CSS color, but keep hex: the kit's audits read the brand color only from hex | `"#1A1C1E"` |
 | Dimension | number + unit (`px`/`em`/`rem`) | `48px`, `-0.02em` |
+| Duration | number + `ms` | `200ms` |
 | Token Reference | `{path.to.token}` | `{colors.primary}` |
 | Typography | composite object | see the properties below |
+| Motion | object with `duration`, `delay` (Duration) and `timingFunction` (CSS easing) | `{ duration: 200ms, timingFunction: ease-out }` |
 
 **Typography properties:** `fontFamily` (string), `fontSize` (Dimension), `fontWeight` (number — bare or quoted are equivalent in YAML), `lineHeight` (Dimension or unitless multiplier — unitless recommended), `letterSpacing` (Dimension), `fontFeature` (string), `fontVariation` (string).
 
@@ -105,8 +114,10 @@ components:
 | 4 | Layout | Layout & Spacing | Grid model, spacing scale, containment. |
 | 5 | Elevation & Depth | Elevation | Shadows, OR for flat designs the alternative (borders, tonal layers, contrast). |
 | 6 | Shapes | | Corner radii, edge treatment, shape language. |
-| 7 | Components | | Per-atom guidance: Buttons, Inputs, Cards, Chips, Lists, etc. |
-| 8 | Do's and Don'ts | | Guardrails during generation. |
+| 7 | Motion & Micro-interaction | Motion & Micro-interactions, Motion | What moves and why, durations and easings, reduced motion. |
+| 8 | Voice & Content Strategy | | Tone of voice, wording rules for labels, errors and empty states. |
+| 9 | Components | | Per-atom guidance: Buttons, Inputs, Cards, Chips, Lists, etc. |
+| 10 | Do's and Don'ts | | Guardrails during generation. |
 
 ---
 
@@ -115,6 +126,7 @@ components:
 - **Colors:** `primary secondary tertiary neutral surface on-surface error`
 - **Typography:** `headline-display headline-lg headline-md body-lg body-md body-sm label-lg label-md label-sm`
 - **Rounded:** `none sm md lg xl full`
+- **Motion:** `state-change surface-enter surface-exit`
 
 ---
 
@@ -185,7 +197,8 @@ Accessibility-first: high contrast, generous touch targets.
    to `rem` and builds light and dark pairs: `color-scheme` always, then `light-dark()` or the
    project's Tailwind `dark:` variant for the colors, per
    `{{SKILLDIR:frontend-design}}/references/color-theming.md` and
-   `{{SKILLDIR:frontend-design}}/references/responsive-layout.md`.
+   `{{SKILLDIR:frontend-design}}/references/responsive-layout.md`. In Tailwind v4, `sm` to `xl`
+   spacing names stay out of `@theme` (`{{SKILL:tailwind-patterns}}` §2).
 5. Keep DESIGN.md in sync when the visual language changes — it stays the source of truth.
 6. Brand or DESIGN.md decisions override generic defaults in other skills (for example the
    Purple Ban in `{{SKILL:frontend-design}}`).
