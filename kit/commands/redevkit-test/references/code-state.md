@@ -22,8 +22,8 @@ reports are left out too (what git ignores, plus the shared defaults in
 counts, even when `.gitignore` matches it; an ignored file that is not tracked (`.env`) never does.
 
 - **Case of the reserved folders.** When the file system of the project folder ignores case
-  (Windows, macOS by default; the script probes the folder instead of assuming it from the
-  OS), the reserved names match in any case: `SPECs/` is the `specs/` folder the kit writes
+  (Windows by default; the script probes the folder instead of assuming it from the OS), the
+  reserved names match in any case: `SPECs/` is the `specs/` folder the kit writes
   to, so a report written there never changes the code state. On a case-sensitive file
   system `Specs/` is a different folder from `specs/` and may hold code, so it stays in.
 - **Git submodules.** A checked-out submodule counts with its own files (tracked plus

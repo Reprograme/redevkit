@@ -10,6 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { AUDIT_SCRIPTS } from "./run.mjs";
+import { isTranscript } from "./timing.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const KIT = path.join(HERE, "..", "kit");
@@ -114,7 +115,7 @@ const main = () => {
         // run unfinished
       }
       runs.push({ id, round: path.basename(round), passed: result?.passed ?? null, verdict: result?.verdict ?? null });
-      for (const f of fs.readdirSync(dir).filter((f) => f.endsWith(".jsonl"))) {
+      for (const f of fs.readdirSync(dir).filter(isTranscript)) {
         const t = touched(path.join(dir, f));
         for (const [kind, items] of Object.entries(t)) for (const item of items) add(rt, kind, item, scenario);
       }

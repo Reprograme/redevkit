@@ -121,8 +121,8 @@ delivered on its own.
 **Purpose**: improvements that affect several stories
 
 - [ ] TXXX [P] Update documentation — README.md, docs/ — @documentation-writer — VERIFY: README describes the new behavior
-- [ ] TXXX Clean up and refactor touched code — src/ — @[persona] — VERIFY: full test suite passes and lint exits 0
-- [ ] TXXX Validate quickstart scenarios — specs/[###-feature-name]/quickstart.md — @qa-automation-engineer — VERIFY: every quickstart step runs as written
+- [ ] TXXX Clean up and refactor touched code — src/ — @[persona] — VERIFY: the tests of the touched code pass and lint exits 0
+- [ ] TXXX Validate the quickstart steps that no automated test covers (setup and run commands included, test commands left out) — specs/[###-feature-name]/quickstart.md — @qa-automation-engineer — VERIFY: each of those steps runs as written
 
 ---
 
@@ -132,13 +132,13 @@ delivered on its own.
 
 - **Setup**: no dependencies.
 - **Foundational**: after Setup; blocks every user story.
-- **User stories**: after Foundational; one story phase at a time, in priority order (P1 → P2 → P3).
+- **User stories**: after Foundational; implemented one story phase at a time, in priority order (P1 → P2 → P3).
 - **Polish**: after the desired user stories.
 
 ### User Story Dependencies
 
 - **US1 (P1)**: starts after Foundational; no dependency on other stories.
-- **US2 (P2)**: starts when the US1 phase is finished; may integrate with US1 but stays testable alone.
+- **US2 (P2)**: implementation starts when the US1 phase is finished; may integrate with US1 but stays testable alone.
 
 ### Within Each User Story
 
@@ -149,7 +149,9 @@ delivered on its own.
 ### Parallel Opportunities
 
 - `[P]` tasks of the same phase can run together.
-- Story phases do not run in parallel: each one starts when the previous one is finished.
+- Story phases do not run in parallel, with one exception: the tests of the next story may be
+  written while the current one is implemented, in files of their own. They are run, and must
+  FAIL, before the implementation of that story starts.
 
 ## Parallel Example: US1
 

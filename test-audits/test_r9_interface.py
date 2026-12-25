@@ -373,9 +373,14 @@ class TestReviewOfTheRound(PurpleCase):
                                     "a{-webkit-text-stroke:1px #a0f}"), accepted=("a:is(#dad, #a0f){color:red}",))
 
     def test_many_short_colors(self):
-        started = time.monotonic()
-        ux._purple_colors("const a = [" + '"#a0f",' * 14000 + "]")
-        self.assertLess(time.monotonic() - started, 5)
+        # The growth, in CPU time, not a limit in seconds: a slow machine with other modules beside this
+        # one passed 5 s with no defect. Four times the colors take about 4 times as long; 16 when quadratic.
+        def cpu(colors):
+            started = time.process_time()
+            ux._purple_colors("const a = [" + '"#a0f",' * colors + "]")
+            return time.process_time() - started
+
+        self.assertLess(cpu(14000), 9 * max(cpu(3500), 0.05))
 
 
 if __name__ == "__main__":

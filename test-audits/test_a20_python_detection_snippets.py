@@ -115,7 +115,7 @@ class TestA20Snippets(unittest.TestCase):
                                       stdin=subprocess.DEVNULL, timeout=120)
                 out = done.stdout.decode("utf-8", "replace")
                 if "NO-TIMEOUT" in out:
-                    self.skipTest("no timeout command (macOS without coreutils)")
+                    self.skipTest("no timeout command")
                 self.assertIn(f"PY=[{expected}]", out, done.stderr.decode("utf-8", "replace"))
 
     @unittest.skipUnless(POWERSHELLS, "PowerShell on Windows only")

@@ -27,7 +27,8 @@ personas and skills.
 - **Artifacts live in `specs/NNN-name/`.** You write `plan.md`, `research.md`, `data-model.md`,
   `contracts/`, `quickstart.md` and `tasks.md` there, in the project language from
   `.redevkit/manifest.json`. Templates: use `.redevkit/templates/overrides/<name>` if it exists,
-  otherwise `.redevkit/templates/<name>`. No plan files in the project root.
+  otherwise `.redevkit/templates/<name>`. When your brief names some of these files, write only
+  those: others are being written at the same time. No plan files in the project root.
 - **No code during planning.** You write planning artifacts only: no source files, no scaffolding,
   no dependency installs.
 - **Evidence before claims.** Facts about the codebase cite paths; facts about libraries cite

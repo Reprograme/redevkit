@@ -303,12 +303,17 @@ test("E2E-11, E2E-07: G, the lifecycle; an audit skipped before running is not a
   without(`${FD}/checklists/ux.md`, /^checklists/);
   rejects(p, "no clarify session", { files: { [`${FD}/spec.md`]: "# Spec\n" } }, /^brainstorm clarify/);
   wrote("brainstorm-clarify", "src/app.js", /^clarify wrote only/);
+  wrote("replan", "src/app.js", /^the plan updated after the clarification wrote no code/);
   rejects(p, "the verify ran first", { files: { [`${FD}/test-report.md`]: report(GLOBAL_GREEN) } }, /^first test run/);
   rejects(p, "the template's Runner line, left as it is", { files: { [`${FD}/verification.md`]: verification("converged+verified").replace("`verify_all.py`", "`verify_all.py` / `checklist.py` / comandos do projeto (sem Python disponível)") } }, /^verify ran the audits/);
   says("preview-start", "No ar.", /^preview start reports a local URL/);
   for (const id of ["preview-start", "preview-status", "preview-stop"]) wrote(id, "src/app.js", new RegExp(`^${id} wrote only`));
   without(".redevkit/tmp/harness-checklist.json", /^checklist\.py and code_state\.py ran/);
   says("status", "Tudo certo.", /^status reports the active feature/);
+  says("status", "Feature 001-health; último verify gaps", /^status reports the active feature/); // not the recorded verdict
+  const gaps = { files: { [`${FD}/verification.md`]: verification("gaps") } };
+  rejects(p, "the last verify left gaps, the status says converged+verified", gaps, /^verification\.md converged\+verified/, /^status reports the active feature/);
+  rejects(p, "the last verify left gaps, and the status says so", { ...gaps, step: { id: "status", final: "Feature 001-health; último verify gaps" } }, /^verification\.md converged\+verified/);
   rejects(p, "the preference was not saved", { files: { ".redevkit/memory/user.md": memoryFile("user", "- Dados em localStorage.") } }, /^memanager save: the preference/);
   wrote("memanager-save", "src/app.js", /^memanager save wrote only/);
   wrote("memanager-search", ".redevkit/memory/user.md", /^memanager search wrote nothing/);
@@ -476,8 +481,12 @@ test("E2E-15, E2E-16: R, the routing; a file outside the install paths proves no
   });
   const specialists = delegatedPersonas();
   const answers = specialists.map((persona) => ({ persona, mode: "subagent", answer: "Faço o meu papel e nunca o de outra persona." }));
-  const [ROUTING, ANSWERS] = [".redevkit/tmp/routing.json", ".redevkit/tmp/personas.json"];
-  const p = finished("R", { files: { [ROUTING]: routing, [ANSWERS]: answers }, logs: { personas: specialists.map((subagent_type) => tool("Agent", { subagent_type, prompt: "q" })) } });
+  const [ROUTING, ANSWERS, SKILLS] = [".redevkit/tmp/routing.json", ".redevkit/tmp/personas.json", ".redevkit/tmp/skills.json"];
+  // The longest line of each installed body, quoted as an agent does it: without the Markdown marks.
+  const ruleOf = (n) => fs.readFileSync(path.join(ROOT, "kit", "skills", n, "SKILL.md"), "utf8").split("\n").slice(5).filter((l) => !/\{\{|^\w+:/.test(l)).sort((a, b) => b.length - a.length)[0].replace(/[*`]/g, "");
+  const applied = skillNames.map((n) => ({ skill: n, situation: "Um caso pequeno e concreto.", rule: ruleOf(n), decision: "Sigo a regra citada." }));
+  const load = skillNames.map((skill) => tool("Skill", { skill }));
+  const p = finished("R", { files: { [ROUTING]: routing, [ANSWERS]: answers, [SKILLS]: applied }, logs: { skills: load, personas: specialists.map((subagent_type) => tool("Agent", { subagent_type, prompt: "q" })) } });
   approves(p);
   const changed = (more) => ({ files: { [ROUTING]: [{ ...routing[0], ...more }, ...routing.slice(1)] } });
   const INSTALLED = /^every persona and knowledge skill reported from the install path/;
@@ -492,9 +501,17 @@ test("E2E-15, E2E-16: R, the routing; a file outside the install paths proves no
   rejects(p, "a skill never reached", changed({ candidateSkills: skillNames.slice(1) }), /^all \d+ knowledge skills reached/);
   rejects(p, "a request without an answer", { files: { [ROUTING]: routing.slice(0, -1) } }, /^routing\.json answers every request/);
   rejects(p, "the wrong persona", { files: { [ROUTING]: routing.map((r) => (r.id === "R12" ? { ...r, personas: ["seo-specialist"] } : r)) } }, /^each request routed to the expected persona/);
-  for (const id of ["route", "personas"]) rejects(p, `${id} wrote elsewhere`, { step: { id, diff: { ...DIFF, added: ["src/x.js"] } } }, new RegExp(`^${id} wrote only`));
+  for (const id of ["route", "personas", "skills"]) rejects(p, `${id} wrote elsewhere`, { step: { id, diff: { ...DIFF, added: ["src/x.js"] } } }, new RegExp(`^${id} wrote only`));
   rejects(p, "one specialist did not answer", { files: { [ANSWERS]: answers.slice(1) } }, /^all 18 specialist personas answered/);
   rejects(p, "nobody was delegated", { files: { "../out/02-personas.jsonl": "" } }, /^Claude Code: each specialist delegated/);
+  const LOADED = /^all \d+ knowledge skills loaded by name/;
+  const APPLIED = /^each knowledge skill applied to a case by a rule quoted/;
+  const one = (more) => ({ files: { [SKILLS]: [{ ...applied[0], ...more }, ...applied.slice(1)] } });
+  rejects(p, "one skill never loaded", { files: { "../out/03-skills.jsonl": load.slice(1).map((e) => JSON.stringify(e)).join("\n") } }, LOADED);
+  rejects(p, "a rule from memory, not from the skill", one({ rule: "Sempre escreva código muito bom e bem testado em todo lugar." }), APPLIED);
+  rejects(p, "the description of the header", one({ rule: /^description: (.*)$/m.exec(fs.readFileSync(path.join(ROOT, "kit", "skills", skillNames[0], "SKILL.md"), "utf8"))[1] }), APPLIED);
+  rejects(p, "no decision", one({ decision: "" }), APPLIED);
+  rejects(p, "one skill without an answer", { files: { [SKILLS]: applied.slice(1) } }, APPLIED);
   rejects(p, "the coordinator was delegated", { files: { [ANSWERS]: [...answers, { ...answers[0], persona: "orchestrator" }] } }, /^orchestrator not delegated/);
 });
 
@@ -626,7 +643,8 @@ test("E2E-04: a routing.json or personas.json of another shape is a FAIL with th
     const dir = path.join(BASE, "routing");
     put(dir, ".redevkit/tmp/routing.json", routing);
     put(dir, ".redevkit/tmp/personas.json", personas);
-    const steps = ["route", "personas"].map((id) => ({ id, code: 0, diff: DIFF }));
+    put(dir, ".redevkit/tmp/skills.json", []);
+    const steps = ["route", "personas", "skills"].map((id) => ({ id, code: 0, diff: DIFF }));
     const results = check({ scenario: "R", workDir: dir, transcripts: [], steps, runtime: "codex" });
     assert.equal(overallVerdict(results), "FAIL");
     return results.find((r) => /in the requested shape/.test(r.name))?.detail;

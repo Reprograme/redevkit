@@ -22,8 +22,8 @@ stay with the caller.
 2. **Never delegate understanding.** Read the spec, plan and task before delegating. Every brief
    is self-contained: paths, the decision already taken, what to change, how to verify. Never
    write "based on your findings, fix it".
-3. **Parallel only when safe.** Only `[P]` tasks whose files are disjoint run at the same time.
-   Everything else runs in order.
+3. **Parallel only when safe.** Only `[P]` tasks whose files are disjoint, and the tests of the
+   next user story (step 4), run at the same time as other work. Everything else runs in order.
 4. **Evidence or it did not happen.** A task is done when its VERIFY criterion is met with a
    command that ran and an observed result. A skipped check is `SKIPPED (reason)`, never `PASS`.
 5. **Honest reporting.** Report exactly what ran in parallel, in sequence or inline. Never
@@ -87,6 +87,11 @@ self-delegation loops.
 Process phases in order: Setup, Foundational, US1..n, Polish (and any appended Enhancement or
 Convergence phases). Inside a phase, keep the listed task order and:
 
+- **One brief per group.** Consecutive open tasks of the same persona in the same phase go in one
+  brief, up to six, in order. In every phase, not only a user story, the tests and the implementation
+  are separate groups, with the red run between them. Every task of a group keeps its own ID, VERIFY, evidence and mark.
+  `[P]` tasks of different personas are groups that run in parallel; split the `[P]` tasks of one
+  persona between subagents only when each part is long by itself.
 - **Test first.** In each user story, the test tasks run before the implementation tasks. After a
   test task, confirm the new tests fail for the expected reason before implementation starts
   (unless the constitution waives TDD).
@@ -94,6 +99,28 @@ Convergence phases). Inside a phase, keep the listed task order and:
   each other or any running task. Check the paths yourself: `[P]` is a claim, not a guarantee.
   Overlap or a hidden dependency (schema before types, API before client) means sequential, and
   you note why.
+- **Next story's tests ahead.** While the implementation of a user story runs, delegate the test
+  tasks of the next one in the same message, when all of this holds (otherwise they wait until the
+  current story is green):
+  - they are in the scope the caller asked for (a task range ends there), and nothing they need is
+    blocked;
+  - their paths are disjoint from every running task and from the test files and helpers of the
+    current story;
+  - a new test file cannot stop the tests of the current story from running: where all tests compile
+    together (Java, C#, Go, Rust), one that uses code that does not exist yet does. Where only a
+    separate type check sees it (TypeScript, Python), go ahead: errors that are only in the files
+    written ahead, about names that do not exist yet, are not the current story's. Say so in both
+    briefs.
+
+  A message waits for the slowest of its calls: when the story has several implementation groups,
+  launch the tests beside the longest one, so that a short group does not wait for them.
+
+  Only tests go ahead: one story is implemented at a time, in priority order. The writer runs no
+  test, because the tree is moving and a dev server port, a browser or a database may be in use. The
+  red still comes first: when the current story is green, run the new tests yourself on the
+  integrated tree and see them fail for the expected reason. Only then are their tasks `[X]` and does
+  the implementation of that story start. A current story that ends with blocked tasks counts as
+  finished here: run them then.
 - **Read-only work** (discovery, review) writes nothing and may run alongside other read-only
   work.
 - At most the budgeted number of subagents per batch; split larger batches.
@@ -112,9 +139,23 @@ the references it returns; "none" is a valid answer.
 Personas never edit `tasks.md`; you do.
 
 Delegate each task to the persona in its line. Example for a test task: {{DELEGATE:test-engineer}}.
-Use the same mechanism for every persona (step 1). Launch every task of a parallel batch together,
+Use the same mechanism for every persona (step 1). Launch every group of a parallel batch together,
 then wait for all of them before integrating. Do not read a subagent's partial output while it
 runs.
+
+**Continue only work that runs alone.** When the runtime can continue a subagent that finished, send
+the next group of a persona to the one that already worked on this feature: it has the persona, the
+references and the code in context. Work that runs in parallel (a `[P]` batch, the next story's
+tests beside an implementation) always uses new delegations, all in one message:
+{{#claude}}SendMessage calls run one at a time and hold back the calls beside them, so a continued
+subagent would undo the parallelism.{{/claude}}{{#codex}}a continued subagent may have to wait for its
+turn.{{/codex}} The follow-up message still carries what changes: task lines,
+context, allowed paths, VERIFY, and the reference paths of its part (say which ones it already read). Start a new one
+for an independent check, or when a failure needs a different approach
+([patterns](references/patterns.md) › Continue or start fresh).
+
+**No turn only for bookkeeping.** Marking `tasks.md`, the progress line and the next delegation go in
+the same message, as several tool calls.
 
 ## 6. Answer subagent questions
 
@@ -141,8 +182,12 @@ For each returned result:
 
 1. **Check the evidence.** Changed paths stay inside the allowed paths; commands and their output
    are present; the VERIFY criterion is addressed. Missing evidence means not done.
-2. **Verify independently.** Re-run the task's VERIFY command yourself when it is cheap (tests,
-   lint, build of the touched part). Do not trust the implementer's claim alone.
+2. **Verify independently.** Re-run the VERIFY command yourself when it is cheap (tests, lint, build
+   of the touched part). Do not trust the implementer's claim alone. A measurement that lasts a
+   minute or more is not cheap: check its output in the report, the test command runs it again. One run of yours answers for
+   everything it covers while no file changes after it: the VERIFY of each task of the group, the red
+   or green of the story, the run after a parallel batch, the light verification. Cite it instead of
+   repeating it. Any later edit, by anyone, ends its validity, and a failure is never carried over.
 3. **Pass:** mark the task `[X]` in `tasks.md` right away. A part of the VERIFY that only a
    person can make (timing a person, a real screen reader, a visual review), or that needs a
    tool that is not installed (the Lighthouse CLI, a browser), never blocks the task: check the
@@ -160,8 +205,16 @@ For each returned result:
    only. A blocked task is retried only when the caller asks for it; on success it becomes
    `[X]` and the note stays as history.
 
-After each parallel batch, run the affected tests once on the integrated tree: separate green
-results do not prove the combination works. A conflict between outputs is resolved with the order
+**The red run is bounded.** A browser or asynchronous test waits its whole timeout before it fails,
+so a story of missing screens can take minutes to turn red. Give a run that is expected to fail short
+limits on the command line, never in the configuration file (Playwright: `--timeout=5000`, plus
+`--workers=4` when the tests share no state). It is a valid red only when each failure names the
+missing behavior this story adds (the element it waited for, the value it expected), on a page that
+loaded. A timeout that names nothing, a failure on navigation or on something an earlier story built
+is run again alone with the normal limits. A run that must pass always uses the project's own limits.
+
+After each parallel batch, run the affected tests once on the integrated tree, by path when tests
+of the next story are already there: separate green results do not prove the combination works. A conflict between outputs is resolved with the order
 in [patterns](references/patterns.md), never silently.
 
 ## 8. Report to the caller
@@ -189,6 +242,7 @@ The caller runs its light verification, saves memory and writes the handoff.
 | --- | --- |
 | "Look at the code and do what's needed" | File paths, the decision, the exact change, the VERIFY |
 | Adding personas to look thorough | Smallest coherent set |
+| One delegation per small task of the same persona | One brief for the group, each task with its own evidence |
 | Parallel writers on overlapping files | Sequential, or split the files |
 | Marking `[X]` from a claim | Mark only after observed evidence |
 | Retrying the same brief | Correct the brief or stop and report |

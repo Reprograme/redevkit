@@ -50,8 +50,6 @@ for candidate in python "py -3" python3; do
 done
 ```
 
-On macOS without GNU `timeout`, drop the `timeout 10` prefix (there is no Store stub).
-
 ```powershell
 # PowerShell: redirected output + timeout, so the Store stub cannot block
 $PY = $null
@@ -222,7 +220,7 @@ change when an untracked file was edited, which made a verify reuse a stale test
 | Files hashed without git | Every file that the shared defaults and the project's `.gitignore` files do not exclude. The same walk is used when the project lies inside another repository that ignores the project folder (`Commit (HEAD): n/a (ignored by the enclosing git repository)`), or when git lists no file at all for a project that is not the repository root: hashing nothing would leave the fingerprint unchanged after an edit |
 | Executable bit | A file whose git index mode is `100755` (an untracked file, or any file without git: an execute bit on a POSIX file system; Windows has none) is hashed as `<file sha256>+x  <path>`, so `chmod +x` or `git update-index --chmod=+x` changes the fingerprint. Other files keep the plain line: a project without executable files has the same fingerprint as before this rule |
 | A folder or a file that cannot be read | A nested repository git cannot read, a folder the walk cannot open, or a file that exists and cannot be read (locked, no permission) is never left out in silence: `Tree fingerprint: n/a (code state unavailable: cannot list <folder>/ ...)` or `(... cannot read <file> ...)`, and `--expect` prints `Compare: DIFFERENT (code state unavailable: ...)`, exit `1` |
-| Never hashed | `.redevkit/`, `specs/`, `.claude/`, `.agents/`, `.codex/` and `.git/` at the project root: reports and memory are written after a run and must not make the code look changed. When the project folder's file system ignores case (Windows, macOS by default; probed on the folder, not assumed from the OS) they match in any case, so `SPECs/` is excluded, and `Changed files` leaves it out too (`:(exclude,icase)`). On a case-sensitive file system `Specs/` is another folder than the `specs/` the kit writes, so it is code and stays hashed |
+| Never hashed | `.redevkit/`, `specs/`, `.claude/`, `.agents/`, `.codex/` and `.git/` at the project root: reports and memory are written after a run and must not make the code look changed. When the project folder's file system ignores case (Windows by default; probed on the folder, not assumed from the OS) they match in any case, so `SPECs/` is excluded, and `Changed files` leaves it out too (`:(exclude,icase)`). On a case-sensitive file system `Specs/` is another folder than the `specs/` the kit writes, so it is code and stays hashed |
 | Independent of | The shell and the commit history. A commit made after the run does not change it. Two fingerprints are comparable only when both were computed the same way, which `Files hashed` names (`git ls-files` or `directory walk`): the lists differ, so the same files can give two values, and `--expect` then prints `DIFFERENT` |
 | Line endings | Hashed as they are on disk: a CRLF checkout of the same code is a different state |
 

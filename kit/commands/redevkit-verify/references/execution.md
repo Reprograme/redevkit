@@ -74,7 +74,8 @@ reproduction that still fails is a broken flow (`failed`).
 
 ## Audits (step 4)
 
-1. Detect a Python interpreter as `.redevkit/audits/README.md` describes (`python`, then
+1. Detect a Python interpreter as `.redevkit/audits/README.md` › Interpreter detection protocol
+   describes; read only the sections you need, the file is long (`python`, then
    `py -3` on Windows, then `python3`, each validated by running `--version`).
 2. Choose by Project Type (from `plan.md`, or `tech.md` for a lightweight spec):
 

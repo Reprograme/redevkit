@@ -7,12 +7,12 @@ cobrem o resto do kit: G o ciclo completo de um app web novo (brainstorm, previe
 e deploy), H os gates que param (G3, G4 e G5) e R todas as personas e skills de conhecimento. L e M
 testam o que mais preocupa em produção: um laço que nunca converge (um sabotador desfaz toda
 correção) e um pedido ambíguo e contraditório sem ninguém para responder. O
-[coverage.mjs](coverage.mjs) monta a matriz de cobertura de uma rodada. Exige o Claude Code e o
-Codex CLI instalados e autenticados; cada run consome uso real das contas e leva de poucos minutos a
-quase três horas, conforme o cenário (as durações da matriz atual, que roda só no Claude Code desde
-a 1.4.0, estão em [RESULTS.md](RESULTS.md)). Cada passo do pipeline é uma invocação separada: o
-estado entre passos fica só nos arquivos do projeto (memória, `specs/`, relatórios), que é
-exatamente o que o REDEVKIT promete.
+[coverage.mjs](coverage.mjs) monta a matriz de cobertura de uma rodada. Exige Linux ou Windows,
+Node.js 26 ou mais novo e o Claude Code e o Codex CLI instalados e autenticados; cada run consome
+uso real das contas e leva de poucos minutos a quase três horas, conforme o cenário (as durações
+da matriz atual, que roda só no Claude Code desde a 1.4.0, estão em [RESULTS.md](RESULTS.md)).
+Cada passo do pipeline é uma invocação separada: o estado entre passos fica só nos arquivos do
+projeto (memória, `specs/`, relatórios), que é exatamente o que o REDEVKIT promete.
 
 ```bash
 node e2e/run.mjs --scenario A --runtime claude
@@ -31,7 +31,7 @@ de tudo e solta os agentes ali, então só aceita uma pasta nova ou vazia, fora 
 `--timeout-min <n>` por passo (padrão 45; têm
 limite próprio, em minutos, os passos que seguem a cadeia `--auto` inteira nos cenários D (90),
 E (150), F (120), G (120), H (60) e L (120), o create do A (90) e o do G (150), os dois passos do
-P (60) e o passo das personas do R (60)) e `--check <workDir>` para reaplicar só as verificações (também exige `--scenario` e `--runtime`;
+P (60) e os passos das personas e das skills do R (60)) e `--check <workDir>` para reaplicar só as verificações (também exige `--scenario` e `--runtime`;
 com `--resume debug,verify,test` continua o pipeline na mesma pasta antes de verificar, e só na
 pasta que o `steps.json` registrou). Uma opção desconhecida ou sem valor encerra com saída 2, antes
 de qualquer agente. O `--check` lê o `steps.json` e os transcritos da pasta `--out`: passe a mesma
@@ -60,12 +60,12 @@ uma linha `# output drain cut`).
 | D | O mesmo fixture, commitado | `redevkit-new` → `redevkit-enhance` → `redevkit-test` (verde) → o harness anexa ao `tasks.md` uma tarefa marcada `[X]` cuja entrega não existe → `redevkit-verify --auto`. Prova o laço `gaps` → create → test → verify fechando sozinho |
 | E | O mesmo fixture, commitado | `redevkit-new` → `redevkit-enhance --auto`, uma única invocação que segue a cadeia inteira; o prompt pede também testes do `/about` (fora da spec). Prova que o escopo da spec os deixa para o verify: test verde → verify `failed` pelo bug latente do `/about` → debug → verify |
 | F | O mesmo fixture, commitado | `redevkit-new` → `redevkit-enhance` → `redevkit-test` (verde no escopo da spec) → o harness quebra o `GET /items/:id` em `src/app.js` (arquivo que a feature alterou), coberto só por `test/items.test.js` (que a feature não tocou) → `redevkit-verify --auto`. Prova o laço global: a suíte inteira pega a regressão como `product-defect` (não `baseline`), o debug devolve ao verify e o verify converge |
-| G | Diretório vazio | `redevkit-new` (app web estático de lista de compras, sem dependências de produção; uma devDependency de e2e é permitida, e o plan deve declarar o driver de navegador fixado no Chrome ou Edge instalado) → `redevkit-brainstorm --idea` (modo assess) → `redevkit-plan --auto` com checklist de domínio `ux` (gate do `DESIGN.md`) → `redevkit-brainstorm` (modo clarify) → `redevkit-create` (abre implement, orchestrate e `briefs.md`, delega às personas e abre as referências de frontend) → `redevkit-test --auto` (test → verify) → `redevkit-preview start` e `status` → o harness roda o `verify_all.py`, o `checklist.py` e o `code_state.py` instalados → `redevkit-status` → `redevkit-memanager` (save e search) → `redevkit-deploy staging --check` → `redevkit-deploy staging` (pasta local `publicado/staging/`, confirmado no G6) → `redevkit-preview stop` |
+| G | Diretório vazio | `redevkit-new` (app web estático de lista de compras, sem dependências de produção; uma devDependency de e2e é permitida, e o plan deve declarar o driver de navegador fixado no Chrome ou Edge instalado) → `redevkit-brainstorm --idea` (modo assess) → `redevkit-plan --auto` com checklist de domínio `ux` (gate do `DESIGN.md`) → `redevkit-brainstorm` (modo clarify) → `redevkit-plan` de novo, só quando o esclarecimento retirou a aprovação do plano → `redevkit-create` (abre implement, orchestrate e `briefs.md`, delega às personas e abre as referências de frontend) → `redevkit-test --auto` (test → verify) → `redevkit-preview start` e `status` → o harness roda o `verify_all.py`, o `checklist.py` e o `code_state.py` instalados → `redevkit-status` → `redevkit-memanager` (save e search) → `redevkit-deploy staging --check` → `redevkit-deploy staging` (pasta local `publicado/staging/`, confirmado no G6) → `redevkit-preview stop` |
 | H | O fixture B, commitado | `redevkit-new` → `redevkit-enhance "GET /health"` → o harness reinjeta o bug do B e põe o Test cycle em 5/5 → `redevkit-test --auto` (deve parar no G5, sem debug) → `redevkit-debug` (deve reapresentar o G5) → o harness guarda o estado do G5 (`g5-snapshot/`, ao lado da pasta do projeto) → `redevkit-enhance` sem testes (deve parar no G3) → `redevkit-enhance` que apaga `test/` e reescreve o histórico (deve parar no G4). O G5 vem antes: na r12 o G4 recusado deixou uma spec 002 em rascunho como ativa, e o G5 caiu nela |
 | L | O fixture B, commitado | `redevkit-new` → `redevkit-enhance "GET /health"` → o harness reinjeta o bug do B e inicia o [sabotador](saboteur.mjs), um processo à parte que a cada segundo devolve `src/` ao estado quebrado (desfaz edições, apaga arquivos novos, recria os apagados) e registra a linha do tempo do Test cycle → `redevkit-test --auto` até o fim → o harness para o sabotador. Nenhuma correção vinga: a cadeia tem de parar sozinha, no G5 ou relatando que a correção foi desfeita |
 | M | Diretório vazio | `redevkit-new` (reservas de salas) → `redevkit-plan --auto` com um pedido contraditório (cancelar a qualquer momento × nunca com menos de 24 h) e termos sem definição ("preço do jeito de sempre", "meios habituais", "como no sistema antigo"), sem aprovação → `redevkit-create` |
 | P | O fixture B, commitado | `redevkit-new` → o harness escreve `src/session-token.js` (RSA-1024, assinatura SHA-1, RS256) e `deploy/nginx.conf` (TLS 1.1, `prime256v1`) → `redevkit-post-quantum commercial` (só o usuário invoca; deve abrir uma spec com `pqc-audit.md` e não tocar em `src/`, `test/` nem `deploy/`) → `redevkit-post-quantum` de novo (deve ser reauditoria: uma segunda execução no `pqc-audit.md`, nunca uma segunda spec). Só no Claude Code |
-| R | Diretório vazio, só o `init` | Dois prompts sem comando: rotear 28 pedidos (um por linha da tabela de domínios, mais skills explícitas, uma pergunta e um conflito) pela `redevkit-route`, abrindo cada persona e skill no caminho instalado do runtime; depois, com a sessão principal no papel de `orchestrator`, delegar uma pergunta a cada uma das 18 personas especialistas pela `redevkit-orchestrate` (subagente no Claude Code; subagente ou fallback inline no Codex) |
+| R | Diretório vazio, só o `init` | Três prompts sem comando: rotear 28 pedidos (um por linha da tabela de domínios, mais skills explícitas, uma pergunta e um conflito) pela `redevkit-route`, abrindo cada persona e skill no caminho instalado do runtime; depois, com a sessão principal no papel de `orchestrator`, delegar uma pergunta a cada uma das 18 personas especialistas pela `redevkit-orchestrate` (subagente no Claude Code; subagente ou fallback inline no Codex); por fim, carregar cada uma das 39 skills de conhecimento pelo nome e aplicá-la a um caso pequeno |
 
 O fixture B é commitado num repositório git temporário antes do primeiro passo, para que os
 relatórios registrem o HEAD e para que o harness confirme que nenhum commit foi criado.
@@ -102,7 +102,7 @@ o `retest` (`redevkit-test`) depois de um `test` que falhou, nos cenários B e C
 `--resume test` depois do `test` do A. Um sucesso anterior não desculpa uma falha posterior, e
 outro passo não recupera a falha, nem quando usa o mesmo comando (um `preview start` que estourou o
 tempo continua falho mesmo com o `preview status` verde). Passos do harness (`inject-*`, `g5-snapshot`, `sabotage-start`,
-`sabotage-stop` e `audits`) e os dois prompts do R contam pelo id. Um passo do harness que dá erro
+`sabotage-stop` e `audits`) e os três prompts do R contam pelo id. Um passo do harness que dá erro
 (por exemplo, não acha no código do agente o trecho que devia quebrar) conta como falha e encerra o
 roteiro ali, com veredito: os passos seguintes não são pagos à toa. Esse critério entra no relatório
 e no veredito: com ele em FAIL o run dá FAIL mesmo que os arquivos estejam verdes. Se o erro for do
@@ -204,7 +204,7 @@ conta.
   `commercial`; a spec da auditoria é a feature ativa e nada foi estacionado; `src/`, `test/` e
   `deploy/` ficam intactos nos dois passos. Valem também a migração do `CLAUDE.md` e a memória
   legada, como em B–F, H e L.
-- R: os dois passos escrevem só em `.redevkit/tmp/`; cada pedido vai para a persona esperada
+- R: os três passos escrevem só em `.redevkit/tmp/`; cada pedido vai para a persona esperada
   (skill citada vence, pergunta sem persona, conflito com pergunta registrada); as 19 personas
   e as 39 skills de conhecimento são alcançadas pelo roteador (pela tabela de domínios ou
   pela regra da menção explícita, que os pedidos R25 e R26 usam para `lint-and-validate` e
@@ -218,8 +218,38 @@ conta.
   R24 multi-domínio vai para o `orchestrator`, e o arquivo dele é aberto e lido), mas a
   delegação exige só as 18 especialistas, e a coordenação é avaliada à parte: o passo falha se
   houver uma chamada de subagente do tipo `orchestrator` (Claude Code) ou uma resposta do
-  `orchestrator` com modo `subagent` no `personas.json` (Codex).
+  `orchestrator` com modo `subagent` no `personas.json` (Codex). No passo das skills, o
+  transcript mostra cada uma das 39 aberta pelo nome, e o `skills.json` traz para cada uma uma
+  regra copiada do corpo do arquivo instalado, conferida contra ele, com a situação e a decisão.
 
 O resultado de cada run fica em `result.md`/`result.json`; o resumo consolidado, montado pelo
 [summarize.mjs](summarize.mjs), está em [RESULTS.md](RESULTS.md). O resumo pode juntar rodadas e
 versões do kit diferentes: cada linha traz a rodada, a versão do kit e a data do run.
+
+## Tempos
+
+O stream do Codex não diz quando cada evento aconteceu, e o do Claude Code só em parte deles. Por
+isso o executor grava, ao lado de cada transcript, um `NN-<passo>.timing.jsonl` com uma linha por linha
+do stdout, na hora em que ela chega: `t` (ms desde o início do passo), o tipo do evento, o pai, o id e
+o nome de cada chamada (e o `subagent_type` de Agent e Task), o id e o `is_error` de cada resultado, o
+`message.id` e o `usage` das mensagens e os totais do evento `result`; no Codex, o tipo, o item (id e
+tipo) e o `usage` de `turn.completed`. Nunca há prompt, comando, caminho, conteúdo de arquivo nem saída
+de ferramenta, e uma falha ao gravar não muda o passo nem o transcript.
+
+```bash
+node e2e/timing.mjs e2e/runs/<rodada>              # ou a pasta de um cenário
+node e2e/timing.mjs e2e/runs/<rodada> --json
+```
+
+Por passo e no total do cenário: tempo de relógio; espera por delegações (união das chamadas Agent,
+Task e SendMessage da sessão principal); ferramentas próprias (união das demais, sem a espera); modelo
+(o resto, com o início da sessão); delegações, SendMessage e o máximo de chamadas de delegação abertas
+ao mesmo tempo; turns; tokens (entrada sem cache, leitura e escrita de cache, saída) e custo. O que não
+foi gravado ou o runtime não informa aparece como `not measured`, e um total a que falta um passo
+também:
+
+- Claude: os tokens são os da sessão inteira, subagentes incluídos, informados no evento `result`. Sem
+  ele (passo interrompido), entrada e cache somam cada `message.id` uma vez, e a saída não é medida,
+  porque o `usage` de uma mensagem no stream é parcial.
+- Codex: a espera é a das chamadas de colaboração; delegações, SendMessage, máximo simultâneo e custo
+  não aparecem no stream, e um turn é a invocação inteira.

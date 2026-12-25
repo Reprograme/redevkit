@@ -98,7 +98,8 @@ VERIFY such as `<PY> .redevkit/audits/pqc_audit.py . --only <path> --profile <pr
 ### 3. Plan
 
 Write the plan with the project planner: {{DELEGATE:project-planner}}. Follow
-[plan-stage](references/plan-stage.md) exactly. In short:
+[plan-stage](references/plan-stage.md) exactly, including who writes what at the same time
+(§ Writing in parallel). In short:
 
 - **Re-run detection (T7):** if `plan.md` exists, ask: update it (Recommended) or recreate it.
   Writing the first `plan.md` of a lightweight spec sets `mode: full` in its `spec.md`.
@@ -119,6 +120,10 @@ Write the plan with the project planner: {{DELEGATE:project-planner}}. Follow
 ### 4. DESIGN.md gate (D39)
 
 If the feature has a UI (screens, components, pages, HUD, mobile views):
+
+Items 1 and 2 run while the planner writes the plan: `DESIGN.md` depends on the spec and the
+routing, not on the planner's files. Item 3 and the no-UI status are written in `plan.md` only after
+those files are back.
 
 1. Follow `{{SKILL:design-spec}}`; read `{{SKILLDIR:design-spec}}/references/collection.md`
    first.

@@ -107,7 +107,8 @@ Os gates G1–G7 estão descritos em [metodo.md](metodo.md#gates).
      hora, feature ativa em `active.md`, oferta de branch dentro de um repositório git.
   2. **Roteamento por domínio:** persona e skills de cada parte da feature.
   3. **Plano** com a persona `project-planner`: `plan.md`, `research.md`, `data-model.md`,
-     `contracts/`, `quickstart.md`, Verificação da Constituição antes e depois do design.
+     `contracts/`, `quickstart.md`, Verificação da Constituição antes e depois do design. As
+     decisões são tomadas primeiro; depois os arquivos são escritos ao mesmo tempo, em dois briefs.
   4. **Gate do `DESIGN.md`** quando há interface (skill `design-spec`), com a seção Design
      Source-of-Truth no `plan.md`.
   5. **Tarefas:** `tasks.md` com fases, testes que falham primeiro e uma persona por tarefa.
@@ -139,8 +140,9 @@ Os gates G1–G7 estão descritos em [metodo.md](metodo.md#gates).
   de interface, o `DESIGN.md` existe.
 - **Passos principais:** checa checklists abertos; scaffolding com o template do
   `app-builder` (numa subpasta nova, com o app movido depois para a raiz); implementação fase por fase com
-  `redevkit-implement` e `redevkit-orchestrate`; `[P]` em paralelo quando os arquivos são
-  disjuntos; tarefa vira `[X]` só depois do VERIFY observado, e `[!]` (bloqueada, com o
+  `redevkit-implement` e `redevkit-orchestrate`; um brief por grupo de tarefas da mesma persona;
+  `[P]` em paralelo quando os arquivos são disjuntos; testes da próxima história escritos enquanto a
+  atual é implementada; tarefa vira `[X]` só depois do VERIFY observado, e `[!]` (bloqueada, com o
   motivo e o que ela precisa) quando o limite de tentativas acaba; verificação leve (build ou
   checagem de tipos, testes tocados, lint dos arquivos alterados).
 - **Grava:** código e testes nos caminhos das tarefas; `tasks.md` com as tarefas marcadas.

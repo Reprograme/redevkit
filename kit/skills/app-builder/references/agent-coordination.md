@@ -9,7 +9,7 @@ The order is owned by the commands; do not keep a separate table here.
 
 1. **Planning:** follow the steps of `{{CMD:redevkit-plan}}` in order (`{{SKILL:redevkit-plan}}`):
    specify, domain routing, plan (stack and template chosen with app-builder), the
-   **DESIGN.md gate** for any project with a UI (before tasks and before G2), tasks, analyze,
+   **DESIGN.md gate** for any project with a UI (before G2), tasks, analyze,
    optional domain checklist, then **plan approval (G2)**. Nothing is implemented before G2.
 2. **Implementation:** `{{CMD:redevkit-create}}` executes `tasks.md` in the phases defined by
    `{{SKILL:redevkit-tasks}}`: Setup, Foundational (schema, auth, shared infrastructure), then
@@ -28,7 +28,8 @@ APIs or CLI tools.
 
 ## Parallelism
 
-Tasks run in parallel only when they are marked `[P]` in `tasks.md` and touch disjoint files.
+Tasks run in parallel only when they are marked `[P]` in `tasks.md` and touch disjoint files, or when
+they write the next story's tests (`{{SKILL:redevkit-orchestrate}}` step 4).
 Each parallel task goes to its persona as a native subagent; the coordinator synthesizes the
 results. Do not claim parallel work that did not happen.
 

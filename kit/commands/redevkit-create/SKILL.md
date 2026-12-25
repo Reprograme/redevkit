@@ -86,7 +86,9 @@ does not replace them:
 
 - Order: Setup → Foundational → US1..n → Polish, then the appended phases (Enhancement,
   Convergence) in file order. A phase starts when every task of the previous one is `[X]`,
-  blocked `[!]`, or skipped because it depends on a blocked task (a skipped task stays `[ ]`).
+  blocked `[!]`, or skipped because it depends on a blocked task (a skipped task stays `[ ]`). Only
+  the tests of the next user story may be written before that, while the current story is implemented
+  and inside the requested range (orchestrate step 4); stories are implemented one at a time.
 - Each task goes to the persona in its `@persona` field, for example
   {{DELEGATE:backend-specialist}} for a `@backend-specialist` task. The orchestrator passes
   the task line, the relevant spec and plan excerpts, the reference files the plan's Domain
@@ -96,8 +98,9 @@ does not replace them:
   the instruction to read them before changing code. When the plan gives none, they come from
   `{{SKILL:redevkit-route}}` (orchestrate step 5). The delegation sets no model: the persona
   runs on the session's model unless the user named another for subagents.
-- Tasks marked `[P]` whose files are disjoint from the other tasks of the phase run in
-  parallel; everything else runs in order.
+- Consecutive tasks of one persona go in one brief, each with its own evidence and mark. Tasks
+  marked `[P]` whose files are disjoint from the other tasks of the phase run in parallel;
+  everything else runs in order.
 - **TDD (D37):** in each user story, write its tests first, run them and record that they
   fail for the expected reason; then implement until they pass, within the
   retry budget of `{{SKILL:redevkit-orchestrate}}` (blocked tasks follow its policy). Skip only when the
@@ -120,10 +123,13 @@ does not replace them:
 
 ### 4. Light verification (D25)
 
-On the files changed in this run, with evidence:
+On the files changed in this run, with evidence (once: cite the implement phase's run
+only when no file changed after it):
 
 1. Build (or type check) with the command from `tech.md`.
-2. The tests touched or added in this run.
+2. The tests touched or added in this run, by path. Tests written ahead for a story whose
+   implementation did not start are left out and reported as waiting for their story: they are never
+   a failure of this run.
 3. Lint on the changed files.
 
 A failure caused by this run's work is fixed now (same task, same persona), within the retry

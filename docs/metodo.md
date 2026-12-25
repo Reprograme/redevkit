@@ -268,9 +268,16 @@ mesmo motor:
 - Cada tarefa é delegada à persona do campo `@persona`: no Claude Code pela ferramenta Agent
   com o subagente da persona; no Codex por `spawn_agent` ou, se o projeto não for confiável,
   aplicando a persona inline a partir do TOML.
-- Tarefas `[P]` com arquivos disjuntos rodam em paralelo; o resto roda em ordem.
+- Tarefas seguidas da mesma persona vão num só brief, cada uma com seu VERIFY, sua evidência e sua
+  marca. Quando o runtime permite, o mesmo subagente continua com o próximo grupo dela, se o grupo
+  roda sozinho; o que roda em paralelo usa subagentes novos.
+- Tarefas `[P]` com arquivos disjuntos rodam em paralelo; o resto roda em ordem. Enquanto uma
+  história é implementada, os testes da próxima já podem ser escritos, em arquivos próprios. A
+  implementação continua sendo de uma história por vez.
 - Com TDD ligado, os testes da história são escritos, executados e vistos falhando pelo motivo
-  esperado antes da implementação.
+  esperado antes da implementação. Os testes adiantados também: o orquestrador os roda na árvore
+  integrada, depois que a história anterior fica verde. A execução que deve falhar usa limites de
+  tempo curtos na linha de comando, para não esperar o timeout inteiro de cada teste de navegador.
 - Trabalho de interface usa os tokens do `DESIGN.md`.
 - Uma tarefa vira `[X]` só depois que o critério VERIFY foi observado.
 - Uma parte do VERIFY que só uma pessoa pode fazer (cronometrar um fluxo, um leitor de tela

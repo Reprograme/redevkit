@@ -9,7 +9,7 @@ const fail = (key, exitCode) => Object.assign(new Error(t(key)), { exitCode });
 /**
  * Ask one question. In a terminal, readline takes Ctrl+C itself (raw mode), so the process SIGINT
  * handler never runs: Ctrl+C is mapped here to exit code 130, and end of input (Ctrl+D / Ctrl+Z)
- * to a cancellation, instead of an unsettled promise (exit 13) or a generic error (exit 1).
+ * to a cancellation, instead of an unsettled promise (a command that just ends) or a generic error.
  */
 export const ask = async (question, { input = process.stdin, output = process.stdout } = {}) => {
   const rl = readline.createInterface({ input, output });

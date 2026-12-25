@@ -292,7 +292,7 @@ const routingRun = (name, { answers, subagents = [] }) => {
   const log = path.join(dir, "02-personas.jsonl");
   const content = subagents.map((t) => ({ type: "tool_use", name: "Agent", input: { subagent_type: t, prompt: "q" } }));
   fs.writeFileSync(log, `${JSON.stringify({ type: "assistant", message: { content } })}\n`);
-  const steps = ["route", "personas"].map((id) => ({ id, code: 0, diff: { added: [], changed: [], removed: [] } }));
+  const steps = ["route", "personas", "skills"].map((id) => ({ id, code: 0, diff: { added: [], changed: [], removed: [] } }));
   return (runtime) => Object.fromEntries(check({ scenario: "R", workDir: dir, transcripts: [log], steps, runtime }).map((r) => [r.name, r]));
 };
 

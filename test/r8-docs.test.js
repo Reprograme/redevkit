@@ -72,7 +72,10 @@ test("DOC-13 the READMEs give the Node.js version the Markdown linter asks for",
   const linter = major(JSON.parse(readRoot("node_modules/markdownlint-cli2/package.json")).engines.node);
   for (const rel of ["README.md", "README.pt-BR.md"]) {
     const line = readRoot(rel).split("\n").find((l) => l.startsWith("npm run lint:md"));
+    // The line names the linter's Node.js when it is above the project's floor, and no version otherwise:
+    // the requirements table already asks for more.
     if (linter > major(engines.node)) assert.match(line, new RegExp(`Node\\.js ≥ ${linter}\\b`), rel);
+    else assert.doesNotMatch(line, /Node\.js ≥/, rel);
   }
 });
 

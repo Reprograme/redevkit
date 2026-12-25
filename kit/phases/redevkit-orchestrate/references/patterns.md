@@ -6,6 +6,7 @@
 | --- | --- |
 | One domain, one owner can do it | One persona, sequential tasks |
 | Independent `[P]` tasks with disjoint files | Parallel batch, then integrated test run |
+| Several user stories | Pipeline: implement story n while the tests of story n+1 are written |
 | Schema → types → API → client → tests | Sequential chain in dependency order |
 | Questions about an unknown codebase | Read-only discovery first (`explorer-agent`, `code-archaeologist`), then plan or brief |
 | Security-sensitive change | `security-auditor` review → approval if a gate applies → implementation by the owner → independent verification |
@@ -17,7 +18,7 @@
 | --- | --- | --- |
 | Research | Read-only personas | Together, if useful |
 | Synthesis | Coordinator only | None: never skip it; research straight into implementation causes rework |
-| Implementation | Writing personas | `[P]` with disjoint files only |
+| Implementation | Writing personas | `[P]` with disjoint files, and the next story's tests |
 | Verification | Coordinator, `test-engineer`, `qa-automation-engineer` | Independent checks may run together |
 
 ## Examples
@@ -34,6 +35,11 @@ Sequential dependency chain
 
 Test-first pair inside a user story
   test-engineer (T012, red) -> backend-specialist (T013, green) -> coordinator re-runs VERIFY
+
+Pipeline of user stories
+  US1 tests -> red -> US1 implementation -> green
+                      US2 tests (written) -> red -> US2 implementation -> green
+                                                    US3 tests (written) -> red -> ...
 ```
 
 ## Continue or start fresh
@@ -41,7 +47,9 @@ Test-first pair inside a user story
 | Situation | Action |
 | --- | --- |
 | Follow-up on the same task, context still useful | Continue the same subagent, if the runtime supports it |
-| Different domain or different task | New subagent for the owning persona |
+| Next group of the same persona in this feature, running alone | Continue the same subagent, if the runtime supports it |
+| Anything that runs beside other work | New subagents, all launched in one message |
+| Different domain | New subagent for the owning persona |
 | Failed, same approach with a corrected brief | Continue (or new subagent with the full corrected brief) |
 | Failed, needs a different approach | New subagent with a new brief |
 | Second opinion on finished work | New subagent; independence matters |

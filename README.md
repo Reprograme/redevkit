@@ -4,7 +4,7 @@
 
 [![npm version](https://img.shields.io/npm/v/redevkit)](https://www.npmjs.com/package/redevkit)
 [![CI](https://github.com/Reprograme/redevkit/actions/workflows/ci.yml/badge.svg)](https://github.com/Reprograme/redevkit/actions/workflows/ci.yml)
-[![Node.js >= 20](https://img.shields.io/badge/node-%3E%3D20-339933)](package.json)
+[![Node.js >= 26](https://img.shields.io/badge/node-%3E%3D26-339933)](package.json)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 **English** · [Português (Brasil)](README.pt-BR.md)
@@ -75,7 +75,8 @@ flowchart LR
 
 | Dependency | Needed for |
 | --- | --- |
-| **Node.js ≥ 20** | Running the CLI. |
+| **Linux** or **Windows** | The only supported systems. macOS is not supported: the CLI stops there. |
+| **Node.js ≥ 26** | Running the CLI, which stops on an older version. Only Node.js 26 is tested. |
 | **Claude Code** and/or **OpenAI Codex CLI** | Running the skills after installation. |
 | **Python ≥ 3.9** (optional) | The audits in `.redevkit/audits/`. Without it, audits are reported as `SKIPPED` with the reason and the commands rely on the project's own build, test and lint; the deploy stays `BLOCKED`, because the state of the code cannot be computed, and only passes as `OVERRIDDEN` with your reason. |
 | **git** (optional, recommended) | Versioning code, specs and memory. The kit never runs `git init` and only commits when you ask. |
@@ -463,13 +464,13 @@ npm ci
 node bin/redevkit.js init /path/to/project   # or: npm link, then redevkit init
 ```
 
-Checks (the same ones [CI](.github/workflows/ci.yml) runs on Linux, Windows and macOS):
+Checks (the same ones [CI](.github/workflows/ci.yml) runs on Linux and Windows):
 
 ```bash
 npm test                  # unit tests
 npm run validate          # kit validation
 npm run test:audits       # Python audit tests
-npm run lint:md           # Markdown lint (Node.js ≥ 22)
+npm run lint:md           # Markdown lint
 node test/pack-check.mjs  # package allowlist
 ```
 

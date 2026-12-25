@@ -30,7 +30,9 @@ TDD rule are in [task-format](references/task-format.md): follow it exactly.
 | `DESIGN.md` (project root) | Required when the feature has UI: the plan creates it at its DESIGN.md gate, `{{CMD:redevkit-enhance}}` after the change is approved. The enhance command drafts the tasks before that: when it is missing there, write the tasks and report it |
 
 If `spec.md` is missing, or `plan.md` is missing and the spec is not lightweight, stop and tell
-the caller which step is missing.
+the caller which step is missing. The exception is the draft that the plan command writes beside the
+planner (`{{SKILLDIR:redevkit-plan}}/references/plan-stage.md` § Writing in parallel): it starts from
+that block of decisions, and is completed from `plan.md` before step 10.
 
 ## Steps
 
@@ -52,12 +54,19 @@ the caller which step is missing.
    - One phase per user story, in priority order (P1 first). Map each entity, contract,
      screen and service to the earliest story that needs it.
    - Final phase Polish: docs, cleanup, performance, security hardening, `quickstart.md`
-     validation.
+     validation. The whole suite belongs to `{{CMD:redevkit-verify}}`, on the final code: a Polish
+     VERIFY asks for the affected tests. The quickstart task covers what no automated test covers,
+     its setup and run commands included; it never repeats the test commands, which
+     `{{CMD:redevkit-test}}` and the verify run. A measurement that lasts a minute or more gets a task
+     and a test file of its own, so that running the other tests does not run it.
 5. **Write the tasks of each story phase** (TDD, D37):
    - Tests first: tasks that write failing tests for the story's acceptance scenarios and
      contracts; VERIFY says the test fails before the implementation.
    - Then implementation in dependency order: models → services → endpoints or UI →
      integration. The last task's VERIFY says the story's tests pass.
+   - Give each story its own test files (one file per story and kind of test), never one file for
+     all stories: the next story's tests are then written while this one is implemented. Helpers
+     that several stories share are a Foundational task.
    - If the constitution waived TDD (`**TDD**: waived`), test tasks are optional; still give
      every task a VERIFY.
 6. **Assign a persona to every task.** Follow `{{SKILL:redevkit-route}}` with the task's
@@ -66,10 +75,12 @@ the caller which step is missing.
    go to `@test-engineer`. Never `@orchestrator`: split a task that spans several domains
    into one task per owner. Do not ask the user about personas; when the route is
    ambiguous, pick the plan's primary persona and note it in the report.
+   Consecutive steps on the same file by the same persona with one outcome are one task, not
+   several.
 7. **Mark parallelism.** Add `[P]` only when the task's paths are disjoint from all other
    tasks in the same phase and it has no dependency on an unfinished task of that phase.
-8. **Write the dependency sections**: phase dependencies, story dependencies (most stories
-   independent after Foundational), order within a story, and parallel opportunities.
+8. **Write the dependency sections**: phase dependencies, story dependencies (implemented one at a
+   time in priority order; the next story's tests may be written ahead), order within a story, and parallel opportunities.
    Include one parallel example per story with `[P]` tasks.
 9. **Write the implementation strategy**: MVP first (Setup + Foundational + US1, then stop
    and validate), then incremental delivery story by story.

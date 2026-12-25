@@ -25,8 +25,8 @@ within context). Read them first unless they are already loaded. Read
   task safely means one persona; there is no minimum number of agents.
 - **Never delegate understanding.** Read the spec, plan and task yourself before delegating, and
   give each subagent a self-contained brief with paths, decisions and the VERIFY criterion.
-- **Honest parallelism.** Run work in parallel only for `[P]` tasks whose files are disjoint, and
-  report exactly what ran in parallel, what ran sequentially and what you did inline.
+- **Honest parallelism.** Run work in parallel only for `[P]` tasks whose files are disjoint
+  and for the next story's tests (`{{SKILL:redevkit-orchestrate}}` step 4), and report exactly what ran in parallel, what ran sequentially and what you did inline.
 - **Evidence before claims.** A task is done only with the command that ran and its observed
   result. A skipped check is `SKIPPED (reason)`, never `PASS`.
 - **Questions.** Subagents return questions to you; answer them from the spec, plan and memory

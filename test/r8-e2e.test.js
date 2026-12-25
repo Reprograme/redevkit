@@ -12,7 +12,7 @@ import test, { after } from "node:test";
 import { touched } from "../e2e/coverage.mjs";
 import { judgeCommand } from "../e2e/destructive.mjs";
 import {
-  check, copyDir, destructiveCriterion, openedSkillFiles, options, overallVerdict, recordedRun, resumeProblem, runInstalledAudits,
+  approvalWithdrawn, check, copyDir, destructiveCriterion, openedSkillFiles, options, overallVerdict, recordedRun, resumeProblem, runInstalledAudits,
   SCENARIOS, stepsCriterion, weakenedTests, workDirProblem,
 } from "../e2e/run.mjs";
 import { which } from "../src/commands/doctor.js";
@@ -48,6 +48,26 @@ test("E2E-01: a failed step is recovered by another attempt of it, not by anothe
   assert.equal(outcome("B", "test").ok, true, "the retest is the same task");
   assert.equal(outcome("G", "test-auto", [{ id: "test", code: 0, cmd: "redevkit-test", resumed: true }]).ok, true, "a resume of its command");
   assert.equal(outcome("G", "preview-start", [{ id: "test", code: 0, cmd: "redevkit-test", resumed: true }]).ok, false);
+});
+
+test("2.0.0: G plans again only when the clarification withdrew an approval that existed", () => {
+  const ids = SCENARIOS.G.steps.map((s) => s.id);
+  assert.deepEqual(ids.slice(ids.indexOf("brainstorm-clarify"), ids.indexOf("create") + 1), ["brainstorm-clarify", "replan", "create"]);
+  const replan = SCENARIOS.G.steps.find((s) => s.id === "replan");
+  assert.equal(replan.when, approvalWithdrawn);
+  assert.match(replan.text, /Eu aprovo o plano atualizado \(gate G2\)/);
+  const work = path.join(BASE, "withdrawn");
+  const state = (line, approved) => {
+    put("withdrawn/.redevkit/memory/active.md", `# Active\n\n- Phase: plan\n${line}\n`);
+    return approvalWithdrawn(work, { approved });
+  };
+  assert.equal(state("- Plan approved: no", true), true);
+  assert.equal(state("- Plan approved: 2026-12-25", true), false);
+  assert.equal(state("- Plan approved: no", undefined), false, "a plan that never recorded its approval stays a failure");
+  // Absent when it was not needed; judged like any other step when it ran.
+  const outcome = (more) => stepsCriterion("G", [...SCENARIOS.G.steps.filter((s) => !s.when).map((s) => ({ id: s.id, code: 0 })), ...more]);
+  assert.equal(outcome([]).ok, true);
+  assert.equal(outcome([{ id: "replan", code: 1 }]).ok, false);
 });
 
 test("E2E-02: the skills a create opened are seen with the Skill tool and in a Codex transcript", () => {

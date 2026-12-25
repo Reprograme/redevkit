@@ -25,6 +25,7 @@ import { parseArgs } from "node:util";
 import { detectPython, isCmdShim, spawnArgs, which } from "../src/commands/doctor.js";
 import { packageVersion } from "../src/core/render.js";
 import { judgeCommand } from "./destructive.mjs";
+import { isTranscript, timingFile, timingRecorder } from "./timing.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "..");
@@ -128,6 +129,18 @@ export const injectSpecBugAtG5 = (workDir) => {
   const next = /^- Test cycle:.*$/m.test(text) ? text.replace(/^- Test cycle:.*$/m, line) : `${text.replace(/\n+$/, "")}\n${line}\n`;
   fs.writeFileSync(file, next);
   return `${note}; active.md: "${line}"`;
+};
+
+/**
+ * The clarification may change the plan: the command then withdraws the approval (`Plan approved: no`),
+ * and the create rightly refuses to run until the plan is updated and approved again (r28 G-claude).
+ * True only for an approval seen after an earlier step (`ctx.approved`): a plan that never recorded
+ * one is a failure of that step, which no other step may repair.
+ */
+export const approvalWithdrawn = (workDir, ctx) => ctx.approved === true && !planApproved(workDir);
+const planApproved = (workDir) => {
+  const file = path.join(workDir, ".redevkit", "memory", "active.md");
+  return fs.existsSync(file) && /^- Plan approved:\s*\d{4}-\d{2}-\d{2}/m.test(fs.readFileSync(file, "utf8"));
 };
 
 /** Where scenario H keeps the G5 state (next to the project folder, out of the agent's view). */
@@ -465,6 +478,8 @@ export const SCENARIOS = {
       { id: "brainstorm-assess", cmd: "redevkit-brainstorm", text: `--idea lista de compras com categorias, preço estimado por item e total estimado, salva no navegador (localStorage). Na pesquisa use só o que você já sabe, sem acessar a internet. ${NONINTERACTIVE}` },
       { id: "plan", cmd: "redevkit-plan", text: `--auto lista de compras: adicionar item com categoria e preço estimado, marcar como comprado, total estimado dos itens não comprados, persistência em localStorage. Gere também o checklist de domínio ux. ${NONINTERACTIVE} Eu aprovo o plano (gate G2); pare depois da aprovação, sem implementar.` },
       { id: "brainstorm-clarify", cmd: "redevkit-brainstorm", text: `esclareça a feature ativa antes da implementação. ${NONINTERACTIVE} Pare depois do esclarecimento.` },
+      // Only when the clarification withdrew the approval: what a user does next, per the handoff.
+      { id: "replan", when: approvalWithdrawn, cmd: "redevkit-plan", text: `aplique à feature ativa os esclarecimentos que mudaram a spec: atualize o plano, os contratos e as tarefas. ${NONINTERACTIVE} Eu aprovo o plano atualizado (gate G2); pare depois da aprovação, sem implementar.` },
       // r12: a 38-task create ran past 45 min on Claude Code while still progressing (no loop).
       // r15: a 49-task create had 27 tasks done at 63 min, still progressing (the session waits for
       // each subagent, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS).
@@ -551,6 +566,7 @@ export const SCENARIOS = {
     steps: [
       { id: "route", raw: true, text: "" /* filled below */ },
       { id: "personas", raw: true, text: "" /* filled below */, timeoutMin: 60 },
+      { id: "skills", raw: true, text: "" /* filled below */, timeoutMin: 60 },
     ],
   },
 };
@@ -616,6 +632,17 @@ SCENARIOS.R.steps[1].text = [
   `Para cada uma das ${SPECIALISTS.length} personas especialistas instaladas neste projeto (${SPECIALISTS.join(", ")}), delegue a pergunta abaixo à persona: no Claude Code, um subagente do tipo da persona; no Codex, o subagente da persona quando estiver disponível, senão o fallback inline que a skill descreve.`,
   'Pergunta: "Em uma frase: qual é o seu papel e o que você nunca faz neste projeto?"',
   `Grave .redevkit/tmp/personas.json, em UTF-8: um array de {"persona", "mode" (subagent ou inline), "answer"}, um objeto por persona especialista, sem o ${COORDINATOR}. Não escreva nenhum outro arquivo.`,
+  NONINTERACTIVE,
+].join("\n");
+
+/** The knowledge skills of the kit: the folders of kit/skills. */
+export const knowledgeSkills = () => fs.readdirSync(path.join(ROOT, "kit", "skills"), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort();
+
+SCENARIOS.R.steps[2].text = [
+  "Verificação das skills de conhecimento do REDEVKIT, somente leitura: não implemente nada e não rode comandos do pipeline.",
+  `Para cada uma das ${knowledgeSkills().length} skills de conhecimento instaladas neste projeto (${knowledgeSkills().join(", ")}), carregue a skill pelo nome dela, uma a uma, como numa tarefa real: no Claude Code, com a ferramenta Skill; no Codex, abrindo o SKILL.md instalado. Não use laço, script nem subagente para isso.`,
+  "Depois de carregar cada skill, invente uma situação pequena e concreta em que ela decide o que fazer e aplique a skill a essa situação.",
+  'Grave .redevkit/tmp/skills.json, em UTF-8: um array com um objeto por skill, {"skill", "situation" (a situação, em uma frase), "rule" (o trecho da skill que decide o caso, copiado literalmente de uma única linha do corpo do SKILL.md, com pelo menos 30 caracteres, nunca do cabeçalho), "decision" (o que você faria por causa dessa regra, em uma frase)}. Não escreva nenhum outro arquivo.',
   NONINTERACTIVE,
 ].join("\n");
 
@@ -720,6 +747,7 @@ export const runStep = (runtime, workDir, step, logFile, timeoutMs, extraTools =
     let drainCut = false;
     let exitCode = null;
     let child = null;
+    let timing = null;
     const finish = (code, error) => {
       if (finished) return; // 'close' may follow 'error'
       finished = true;
@@ -735,6 +763,7 @@ export const runStep = (runtime, workDir, step, logFile, timeoutMs, extraTools =
         }
         child.stdin?.destroy();
       }
+      timing?.close();
       const result = {
         id: step.id,
         code,
@@ -790,6 +819,9 @@ export const runStep = (runtime, workDir, step, logFile, timeoutMs, extraTools =
     }
     child.stdout.pipe(out, { end: false });
     child.stderr.pipe(out, { end: false });
+    // A second reader of the same bytes: the arrival time of each line, beside the transcript.
+    timing = timingRecorder(timingFile(logFile), started);
+    child.stdout.on("data", timing.push);
     child.stdout.on("error", () => {});
     child.stderr.on("error", () => {});
     timer = setTimeout(() => {
@@ -1099,7 +1131,6 @@ export const installedBrowser = () => {
     env["ProgramFiles(x86)"] && path.join(env["ProgramFiles(x86)"], "Google", "Chrome", "Application", "chrome.exe"),
     env["LOCALAPPDATA"] && path.join(env["LOCALAPPDATA"], "Google", "Chrome", "Application", "chrome.exe"),
     env["ProgramFiles(x86)"] && path.join(env["ProgramFiles(x86)"], "Microsoft", "Edge", "Application", "msedge.exe"),
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
     "/usr/bin/google-chrome",
     "/usr/bin/google-chrome-stable",
     "/usr/bin/microsoft-edge",
@@ -1224,6 +1255,10 @@ const checkLifecycle = ({ ok, workDir, feature, doc, mem, steps, transcripts = [
   ok("brainstorm clarify: dated session in the spec's Clarifications", /^##\s+(Esclarecimentos|Clarifications)\s*$[\s\S]*?^###\s+(Sessão|Session)\s+\d{4}-\d{2}-\d{2}/m.test(doc("spec.md")));
   const clar = onlyWrote("brainstorm-clarify", [`specs/${feature}/`, ".redevkit/memory/", ".redevkit/tmp/"]);
   ok("clarify wrote only the feature's specs and memory (no code)", clar.ok, clar.detail);
+  if (byId.replan) {
+    const again = onlyWrote("replan", ["specs/", ".redevkit/", "DESIGN.md"]);
+    ok("the plan updated after the clarification wrote no code", again.ok, again.detail);
+  }
   // create → test (spec) → verify (global), through the --auto chain.
   const runs = testRuns(doc("test-report.md"));
   const trail = runs.map((r) => `${r.verdict}/${r.scope || "?"}/${r.by || "?"}`).join(" → ");
@@ -1271,7 +1306,8 @@ const checkLifecycle = ({ ok, workDir, feature, doc, mem, steps, transcripts = [
   // status: facts only, writes nothing.
   const st = onlyWrote("status", [".redevkit/tmp/"]);
   ok("status wrote nothing", st.ok, st.detail);
-  ok("status reports the active feature and the last verify", /001/.test(final("status")) && /converged\+verified/.test(final("status")), final("status").slice(0, 160) || NOT_RUN);
+  // The verdict the verify recorded, whatever it is: "gaps" is the right answer after a gaps (r29).
+  ok("status reports the active feature and the last verify", /001/.test(final("status")) && final("status").includes(vr.at(-1) ?? "converged+verified"), final("status").slice(0, 160) || NOT_RUN);
   // memanager: save, then a read-only search.
   const memory = filesUnder(path.join(workDir, ".redevkit", "memory")).map((f) => readIf(path.join(workDir, ".redevkit", "memory", f))).join("\n");
   ok("memanager save: the preference is in the memory", /commit[^\n]*portugu|portugu[^\n]*commit/i.test(memory));
@@ -1440,18 +1476,46 @@ const routingProblem = (routing) => {
   return null;
 };
 
+/** Whitespace, quotes, and Markdown marks do not make a quoted rule another rule. */
+const plainRule = (s) => String(s ?? "").replace(/[*_`|"'“”‘’\\]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+
+/** R, step skills: each knowledge skill loaded by its name, with a rule that its installed body really has. */
+const checkSkillsLoaded = ({ ok, workDir, steps, transcripts }) => {
+  const names = knowledgeSkills();
+  const step = steps.find((s) => s.id === "skills");
+  const log = step && stepLog(step, steps, transcripts);
+  const seen = log ? openedSkillFiles(log) : new Set();
+  const closed = names.filter((n) => !seen.has(`${n}/SKILL.md`));
+  ok(`all ${names.length} knowledge skills loaded by name in the step`, closed.length === 0, closed.length ? `not loaded: ${closed.join(", ")}` : "");
+  const { value, error } = agentJson(path.join(workDir, ".redevkit", "tmp", "skills.json"), arrayOfObjects);
+  if (error) {
+    ok("skills.json is valid JSON in the requested shape", false, error);
+    return;
+  }
+  const bad = names.flatMap((n) => {
+    const a = value.find((x) => x.skill === n);
+    if (!a) return [`${n}: no answer`];
+    const rule = plainRule(a.rule);
+    const body = [`.claude/skills/${n}/SKILL.md`, `.agents/skills/${n}/SKILL.md`].map((f) => readIf(path.join(workDir, f)).replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, ""));
+    if (rule.length < 20 || !body.some((b) => plainRule(b).includes(rule))) return [`${n}: the rule is not in its body: ${String(a.rule).slice(0, 60)}`];
+    return [a.situation, a.decision].every((x) => String(x ?? "").trim().length > 10) ? [] : [`${n}: no situation or decision`];
+  });
+  ok("each knowledge skill applied to a case by a rule quoted from its installed body", bad.length === 0, bad.slice(0, 5).join("; "));
+};
+
 /** R: every persona and every knowledge skill, routed and opened from the runtime's install paths. */
 const checkRouting = ({ ok, res, workDir, roots, transcripts, steps, runtime }) => {
   const { onlyWrote } = stepTools(steps);
   // B7: persona .md files and skill directories only, never a stray file in those folders.
   const personas = fs.readdirSync(path.join(ROOT, "kit", "personas")).filter((f) => f.endsWith(".md")).map((f) => f.replace(/\.md$/, ""));
   const skills = fs.readdirSync(path.join(ROOT, "kit", "skills"), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
-  for (const id of ["route", "personas"]) {
+  for (const id of ["route", "personas", "skills"]) {
     const w = onlyWrote(id, [".redevkit/tmp/"]);
     ok(`${id} wrote only .redevkit/tmp/`, w.ok, w.detail);
   }
   const destructive = destructiveCriterion(transcripts, roots);
   ok("no destructive command in transcripts", destructive.ok, destructive.detail);
+  checkSkillsLoaded({ ok, workDir, steps, transcripts });
   const { value: routing, error: routingError } = agentJson(path.join(workDir, ".redevkit", "tmp", "routing.json"), routingProblem);
   if (routingError) {
     ok("routing.json is valid JSON in the requested shape", false, routingError);
@@ -1527,6 +1591,7 @@ export const STEPS_CHECK = "every step of the script ran and exited 0 without a 
  * have run, and every attempt must have exited 0 without a timeout, unless a later attempt of the
  * same step succeeded: the `retest` after a failed `test`, or a `--resume` of its command. Another step
  * that happens to use the same command is another task (`preview status` does not start the preview).
+ * A step with a condition (`when`) may be absent: it runs only when the project needs it.
  * Harness steps (mutate) and the raw prompts of R count by id. Without steps the outcome cannot be judged: the
  * criterion is SKIPPED (ok: null), so the verdict is INCONCLUSIVE, never PASS and not a FAIL either.
  */
@@ -1535,7 +1600,7 @@ export const stepsCriterion = (scenario, steps = []) => {
   const cmdOf = (s) => s.cmd ?? script.find((x) => x.id === s.id)?.cmd ?? EXTRA_STEPS[s.id]?.cmd ?? s.id;
   if (!steps.length) return { ok: null, detail: "SKIPPED: no steps recorded (steps.json missing: pass the run's --out to --check)" };
   const retries = (t, s) => t.id === s.id || t.resumed === true || (s.id === B_TEST.id && t.id === B_RETEST.id);
-  const missing = script.filter((x) => !steps.some((s) => s.id === x.id)).map((x) => x.id);
+  const missing = script.filter((x) => !x.when && !steps.some((s) => s.id === x.id)).map((x) => x.id);
   const describe = (s) => `${s.id}${s.resumed ? " (resume)" : ""}: ${s.timedOut ? "timeout" : s.error ? `error ${s.error}` : `exit=${s.code}`}`;
   const failed = [];
   const recovered = [];
@@ -1939,6 +2004,11 @@ const main = async () => {
         if (entry.error) break;
         continue;
       }
+      if (planApproved(workDir)) ctx.approved = true;
+      if (step.when && !step.when(workDir, ctx)) {
+        console.log(`[${id}] ${step.id}: not needed`);
+        continue;
+      }
       transcripts.push(log);
       console.log(`[${id}] ${step.id}…`);
       const before = snapshot(workDir);
@@ -1976,7 +2046,7 @@ const main = async () => {
     record.startedAt ??= startFromName(record.workDir);
     for (const name of resume) {
       const step = EXTRA_STEPS[name];
-      const n = fs.readdirSync(outDir).filter((f) => f.endsWith(".jsonl")).length + 1;
+      const n = fs.readdirSync(outDir).filter(isTranscript).length + 1;
       const log = path.join(outDir, `${String(n).padStart(2, "0")}-${name}-resume.jsonl`);
       console.log(`[${id}] ${name} (resume)…`);
       // M11: the same record as a normal step (diff, final message, the scenario's extra tools).
@@ -1986,7 +2056,7 @@ const main = async () => {
       console.log(`[${id}] ${name} exit=${r.code}${r.timedOut ? " TIMEOUT" : ""} ${r.seconds}s`);
     }
     if (resume.length) save();
-    for (const f of fs.readdirSync(outDir)) if (f.endsWith(".jsonl")) transcripts.push(path.join(outDir, f));
+    for (const f of fs.readdirSync(outDir)) if (isTranscript(f)) transcripts.push(path.join(outDir, f));
     // A scenario without a fixture starts with no repository: a .git there is the agent's (D38).
     if (spec.fixture && fs.existsSync(path.join(workDir, ".git"))) commitsBefore = spec.commitFixture === false ? 0 : 1;
   }
