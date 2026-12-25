@@ -44,7 +44,7 @@ const isConflictReport = (abs) => {
  * Project-relative path of --conflict-report, checked before anything is written and in --dry-run too
  * (M4): outside the project (or on another drive) is a usage error; "..report.json" is a valid name.
  * So is a path of the kit or of the user (CLI-16): .redevkit/, a managed, context or config file, or
- * any existing file that is not an earlier report. Names are compared without case (Windows, macOS).
+ * any existing file that is not an earlier report. Names are compared without case (Windows).
  */
 const conflictReportRel = (projectDir, file, managed) => {
   const abs = path.resolve(projectDir, file);

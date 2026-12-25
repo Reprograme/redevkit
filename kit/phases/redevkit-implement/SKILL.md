@@ -66,9 +66,12 @@ versioned, the secrets are not: `git check-ignore --no-index .env .env.example` 
 ### 4. Execute phase by phase
 
 A phase starts when every task of the previous one is `[X]`, blocked `[!]`, or skipped because
-it depends on a blocked task (a skipped task stays `[ ]`, step 7). Within a phase:
+it depends on a blocked task (a skipped task stays `[ ]`, step 7). The one exception is the test
+sub-section of the next user story, written while the current one is implemented
+(`{{SKILL:redevkit-orchestrate}}` step 4). Within a phase:
 
-- Delegate each task to its `@persona` through `{{SKILL:redevkit-orchestrate}}`. Pass the
+- Delegate each task to its `@persona` through `{{SKILL:redevkit-orchestrate}}`, which puts
+  consecutive tasks of one persona in one brief. Pass the
   task line, the spec and plan excerpts it needs, the reference files the plan's Domain
   Routing gives its part (without a plan, or when it does not cover the part, the ones the route
   phase returns: orchestrate step 5), the files it touches and its VERIFY criterion. Never delegate the
@@ -82,8 +85,9 @@ it depends on a blocked task (a skipped task stays `[ ]`, step 7). Within a phas
 When TDD is required:
 
 1. Run the tests sub-section tasks: the persona writes the tests.
-2. Run the story's tests and confirm they **fail** for the expected reason (missing
-   behavior, not a syntax or import error). Keep the command and the failure summary as
+2. Run the story's tests, with the short limits of a red run (orchestrate step 7), and confirm they
+   **fail** for the expected reason (missing behavior, not a syntax or import error). Tests written
+   ahead are confirmed here too, once the previous story is green. Keep the command and the failure summary as
    evidence. A test that already passes does not test the new behavior: fix the test
    before continuing.
 3. Run the implementation tasks.
@@ -97,7 +101,7 @@ exception is a part of the VERIFY that only a person can make, or that needs a t
 not installed: the task becomes `[X]` once the rest is observed, with a `MANUAL` or `SKIPPED`
 note (`{{SKILLDIR:redevkit-tasks}}/references/task-format.md` › Manual checks; an advisory audit
 finding the code cannot resolve ends the same way, › Advisory audit findings). Save
-`tasks.md` after each task, and report progress after each task.
+`tasks.md` as each task or group returns, and report progress then.
 
 ### 7. Failures
 
@@ -121,7 +125,8 @@ After the last task in scope, check with evidence:
 - the tests touched by this run;
 - lint on the changed files.
 
-Each item is `PASS` with the command and its observed result, `FAIL` with the output
+This is the caller's light verification, done once: a check that already ran on these same files,
+with nothing changed after it, is cited, not repeated. Each item is `PASS` with the command and its observed result, `FAIL` with the output
 summary, or `SKIPPED (reason)`; never `PASS` without a command that ran. A failure caused by
 this run's work is fixed now (same task, same persona), within the retry budget of step 7; one
 still failing after it, and anything else, goes to the report for the caller to record in

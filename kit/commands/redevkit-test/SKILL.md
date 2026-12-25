@@ -114,7 +114,8 @@ Every run is non-interactive and bounded:
 - Keep the full output in `.redevkit/tmp/test-output.log` (create the folder when missing; git
   ignores it) and read the failing tests from the end of it.
 
-1. Detect a Python interpreter as `.redevkit/audits/README.md` describes (try `python`, then
+1. Detect a Python interpreter as `.redevkit/audits/README.md` › Interpreter detection protocol
+   describes; read that section only, the file is long (try `python`, then
    `py -3` on Windows, then `python3`; each validated by running `--version`).
 2. Python found → run
    `<PY> .redevkit/audits/test_runner.py . --log .redevkit/tmp/test-output.log` from the

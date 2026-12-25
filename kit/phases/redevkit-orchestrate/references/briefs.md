@@ -11,6 +11,7 @@ Every brief contains these fields:
 
 ```text
 Task: T012 [P] [US1] <description> — <path> — @<persona> — VERIFY: <criterion>
+      <a group: one exact line per task, in the order to run them>
 Goal and why: <what this task achieves for which user story; link to spec/plan sections>
 Context already known: <decisions from plan.md, DESIGN.md tokens, data model, contracts; what you checked>
 Knowledge: <reference paths that plan.md › Domain Routing gives this part, or that the route phase
@@ -24,7 +25,7 @@ Expected artifact: <files or findings to produce>
 Verify: <command from .redevkit/memory/tech.md> → <observable result that meets the criterion>
 Stop when: <done and verified; same failure twice; a change outside allowed paths is needed;
             a question blocks you; a destructive action is needed>
-Return: summary · changed paths · commands run with results · VERIFY result ·
+Return: summary · changed paths · commands run with results · VERIFY result of each task ·
         questions (with options and recommendation) · assumptions · risks
 Rules: do not ask the user; do not edit tasks.md; do not delegate; project language for artifacts
        is <lang from .redevkit/manifest.json>
@@ -49,7 +50,18 @@ Good: "In src/game/collision.ts add isColliding(a, b) for axis-aligned boxes, as
 Write failing tests for <acceptance scenario(s) from spec.md US<n>> in <test path>.
 The behavior does not exist yet; tests must fail because of the missing behavior, not because of
 syntax or import errors. Use <framework from tech.md> and the existing test conventions in <path>.
-Verify: <test command> → the new tests fail with <expected reason>. Report the failing output.
+Verify: <test command with short limits, e.g. Playwright `--timeout=5000`> → the new tests fail with
+<expected reason>. Run it red once and report the failing output: the coordinator confirms it.
+```
+
+**Tests of the next story (written ahead):**
+
+```text
+Write failing tests for <acceptance scenario(s) from spec.md US<n+1>> in <test path>.
+US<n> is being implemented right now by <persona> in <paths>: do not read those files as final, do
+not touch them, and run no test, server or browser. Take names and texts from <spec, contract,
+DESIGN.md>. Verify: <type check or test listing> → no error. Report what each test expects to see
+missing: the coordinator runs them red once US<n> is green.
 ```
 
 **Implementation (green):**
@@ -58,7 +70,7 @@ Verify: <test command> → the new tests fail with <expected reason>. Report the
 Modify <files> to <specific change>. Why: <user story / decision>.
 Current state: <file:line does X>. Change it to <Y>, following <DESIGN.md token / contract / data model>.
 Do not touch <out-of-scope paths>; <persona> handles <related area>.
-Verify: <test command> → <tests from T0xx> pass; <lint/type-check command> → clean.
+Verify: <test command on the files of T0xx, by path> → pass; <lint/type-check command> → clean.
 ```
 
 **Research or discovery (read-only):**

@@ -4,7 +4,7 @@
 
 [![Versão no npm](https://img.shields.io/npm/v/redevkit)](https://www.npmjs.com/package/redevkit)
 [![CI](https://github.com/Reprograme/redevkit/actions/workflows/ci.yml/badge.svg)](https://github.com/Reprograme/redevkit/actions/workflows/ci.yml)
-[![Node.js >= 20](https://img.shields.io/badge/node-%3E%3D20-339933)](package.json)
+[![Node.js >= 26](https://img.shields.io/badge/node-%3E%3D26-339933)](package.json)
 [![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-green)](LICENSE)
 
 [English](README.md) · **Português (Brasil)**
@@ -75,7 +75,8 @@ flowchart LR
 
 | Dependência | Para quê |
 | --- | --- |
-| **Node.js ≥ 20** | Executar a CLI. |
+| **Linux** ou **Windows** | Os únicos sistemas suportados. O macOS não é suportado: a CLI para nele. |
+| **Node.js ≥ 26** | Executar a CLI, que para numa versão mais antiga. Só o Node.js 26 é testado. |
 | **Claude Code** e/ou **OpenAI Codex CLI** | Executar as skills depois da instalação. |
 | **Python ≥ 3.9** (opcional) | As auditorias em `.redevkit/audits/`. Sem ele, as auditorias ficam `SKIPPED` com o motivo e os comandos usam o build, os testes e o lint do próprio projeto; o deploy fica `BLOCKED`, porque o estado do código não pode ser calculado, e só passa como `OVERRIDDEN`, com o seu motivo. |
 | **git** (opcional, recomendado) | Versionar código, specs e memória. O kit nunca roda `git init` e só faz commit quando você pede. |
@@ -466,13 +467,13 @@ npm ci
 node bin/redevkit.js init /caminho/do/projeto   # ou: npm link e depois redevkit init
 ```
 
-Checks (os mesmos que a [CI](.github/workflows/ci.yml) roda no Linux, Windows e macOS):
+Checks (os mesmos que a [CI](.github/workflows/ci.yml) roda no Linux e no Windows):
 
 ```bash
 npm test                  # testes unitários
 npm run validate          # validação do kit
 npm run test:audits       # testes das auditorias Python
-npm run lint:md           # lint do Markdown (Node.js ≥ 22)
+npm run lint:md           # lint do Markdown
 node test/pack-check.mjs  # allowlist do pacote
 ```
 

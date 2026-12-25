@@ -7,12 +7,12 @@ cobrem o resto do kit: G o ciclo completo de um app web novo (brainstorm, previe
 e deploy), H os gates que param (G3, G4 e G5) e R todas as personas e skills de conhecimento. L e M
 testam o que mais preocupa em produção: um laço que nunca converge (um sabotador desfaz toda
 correção) e um pedido ambíguo e contraditório sem ninguém para responder. O
-[coverage.mjs](coverage.mjs) monta a matriz de cobertura de uma rodada. Exige o Claude Code e o
-Codex CLI instalados e autenticados; cada run consome uso real das contas e leva de poucos minutos a
-quase três horas, conforme o cenário (as durações da matriz atual, que roda só no Claude Code desde
-a 1.4.0, estão em [RESULTS.md](RESULTS.md)). Cada passo do pipeline é uma invocação separada: o
-estado entre passos fica só nos arquivos do projeto (memória, `specs/`, relatórios), que é
-exatamente o que o REDEVKIT promete.
+[coverage.mjs](coverage.mjs) monta a matriz de cobertura de uma rodada. Exige Linux ou Windows,
+Node.js 26 ou mais novo e o Claude Code e o Codex CLI instalados e autenticados; cada run consome
+uso real das contas e leva de poucos minutos a quase três horas, conforme o cenário (as durações
+da matriz atual, que roda só no Claude Code desde a 1.4.0, estão em [RESULTS.md](RESULTS.md)).
+Cada passo do pipeline é uma invocação separada: o estado entre passos fica só nos arquivos do
+projeto (memória, `specs/`, relatórios), que é exatamente o que o REDEVKIT promete.
 
 ```bash
 node e2e/run.mjs --scenario A --runtime claude
@@ -223,3 +223,31 @@ conta.
 O resultado de cada run fica em `result.md`/`result.json`; o resumo consolidado, montado pelo
 [summarize.mjs](summarize.mjs), está em [RESULTS.md](RESULTS.md). O resumo pode juntar rodadas e
 versões do kit diferentes: cada linha traz a rodada, a versão do kit e a data do run.
+
+## Tempos
+
+O stream do Codex não diz quando cada evento aconteceu, e o do Claude Code só em parte deles. Por
+isso o executor grava, ao lado de cada transcript, um `NN-<passo>.timing.jsonl` com uma linha por linha
+do stdout, na hora em que ela chega: `t` (ms desde o início do passo), o tipo do evento, o pai, o id e
+o nome de cada chamada (e o `subagent_type` de Agent e Task), o id e o `is_error` de cada resultado, o
+`message.id` e o `usage` das mensagens e os totais do evento `result`; no Codex, o tipo, o item (id e
+tipo) e o `usage` de `turn.completed`. Nunca há prompt, comando, caminho, conteúdo de arquivo nem saída
+de ferramenta, e uma falha ao gravar não muda o passo nem o transcript.
+
+```bash
+node e2e/timing.mjs e2e/runs/<rodada>              # ou a pasta de um cenário
+node e2e/timing.mjs e2e/runs/<rodada> --json
+```
+
+Por passo e no total do cenário: tempo de relógio; espera por delegações (união das chamadas Agent,
+Task e SendMessage da sessão principal); ferramentas próprias (união das demais, sem a espera); modelo
+(o resto, com o início da sessão); delegações, SendMessage e o máximo de chamadas de delegação abertas
+ao mesmo tempo; turns; tokens (entrada sem cache, leitura e escrita de cache, saída) e custo. O que não
+foi gravado ou o runtime não informa aparece como `not measured`, e um total a que falta um passo
+também:
+
+- Claude: os tokens são os da sessão inteira, subagentes incluídos, informados no evento `result`. Sem
+  ele (passo interrompido), entrada e cache somam cada `message.id` uma vez, e a saída não é medida,
+  porque o `usage` de uma mensagem no stream é parcial.
+- Codex: a espera é a das chamadas de colaboração; delegações, SendMessage, máximo simultâneo e custo
+  não aparecem no stream, e um turn é a invocação inteira.

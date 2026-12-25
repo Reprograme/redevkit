@@ -94,7 +94,7 @@ test("PIP-05: gaps and failed are told apart by severities the audits emit", () 
 
 test("PIP-06/PIP-07: the stop command and the port flag work in the shell and package manager in use", () => {
   assert.match(cmd("preview"), /Windows \(PowerShell\): `taskkill \/PID <pid> \/T \/F`; Windows \(Git Bash[^)]*\): `taskkill \/\/PID <pid> \/\/T \/\/F`/);
-  assert.match(cmd("preview"), /macOS and Linux: `pkill -TERM -P <pid>; kill <pid>`/);
+  assert.match(cmd("preview"), /; Linux: `pkill -TERM -P <pid>; kill <pid>`/);
   const d = raw("commands/redevkit-preview/references/detection.md");
   assert.doesNotMatch(d, /\| `-- -/);
   // npm drops a flag given without `--`, so no command of the file may show one.

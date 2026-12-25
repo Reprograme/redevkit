@@ -33,7 +33,7 @@ When planning or reviewing on a mid-to-large project, check whether graph analys
 available before relying on it:
 
 1. Check if the tool is installed: `Get-Command code-review-graph` (Windows) or
-   `command -v code-review-graph` (macOS/Linux).
+   `command -v code-review-graph` (Linux).
 2. Check if a `.code-review-graph/` directory exists in the workspace.
 3. If installed but the index is missing, get the user's confirmation before running
    `code-review-graph build` (it scans the whole project).

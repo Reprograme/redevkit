@@ -5,6 +5,48 @@ All notable changes to REDEVKIT are documented in this file. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A patch release may still change what an
 audit reports, its JSON keys and the kit text; those changes are listed under Changed.
 
+## [2.0.0] - 2026-12-25
+
+The pipeline spends less time waiting and repeating, with the same commands, phases, personas, skills
+and gates. The changes come from the transcripts of round r25: where the minutes of a new game and of
+a new web app went. macOS and Node.js below 26 are no longer supported.
+
+### Removed
+
+- **macOS.** The kit supports Linux and Windows. `package.json` declares it (`os`), the CLI stops with
+  a message on another system, and the instructions for a macOS terminal left the kit. What is a fact
+  about a target stays: an iOS build still needs macOS, and is `SKIPPED` here.
+- **Node.js 20, 22 and 24.** The CLI asks for Node.js 26 or later and stops with a message on an older
+  one. The CI tests Node.js 26 on Linux and Windows.
+  Without `@latest`, npm on an older Node.js may pick an older version of the kit in silence: use
+  `redevkit@latest`. To remove the kit from a project on macOS, run `npx redevkit@1.5.4 uninstall`.
+
+### Added
+
+- The E2E runner records when each event of the agent arrives (`NN-step.timing.jsonl`, with no prompt,
+  command, path or output), and `e2e/timing.mjs` shows where the time of a round went.
+
+### Changed
+
+- **One brief per group of tasks.** Consecutive tasks of the same persona go in one delegation, up to
+  six. Each keeps its ID, VERIFY, evidence and mark. A subagent that already worked on the feature is
+  continued, when the runtime supports it and the work runs alone; parallel work always uses new
+  subagents, because Claude Code runs continued ones one at a time.
+- **The next story's tests are written while the current story is implemented.** One story is still
+  implemented at a time, and the tests written ahead are run, and seen failing, on the integrated tree
+  before their implementation starts. For this, each story has its own test files.
+- **A run that must fail ends fast.** It gets short time limits on the command line; before, each
+  missing screen waited for the whole timeout of the browser test. A timeout that does not name the
+  missing behavior is not a valid red. A run that must pass keeps the limits of the project.
+- **One run answers for every check it covers** while no file changes after it: the VERIFY, the green of
+  the story, the light verification. A failure is never carried over.
+- **The plan decides first and writes in parallel**: two briefs for the planner, and `DESIGN.md` and the
+  draft of `tasks.md` meanwhile, all from one block of decisions, with one integrator.
+- The Polish tasks no longer ask for the whole suite, which `redevkit-verify` runs on the final code,
+  nor for the quickstart steps that automated tests already cover.
+- The commands point to the section of the audits README they need, not to the whole file.
+- Development of the kit: the Python tests run in parallel.
+
 ## [1.5.4] - 2026-12-25
 
 A sweep of the 1.5.3 code listed 94 open items: 8 serious, 44 real errors in less common cases and 42
@@ -1528,6 +1570,7 @@ Code and OpenAI Codex.
 - No hooks and no deny-list: safety relies on the runtime's permissions and sandbox, the
   rules in `AGENTS.md`, the pipeline gates and user-only deploy.
 
+[2.0.0]: https://github.com/Reprograme/redevkit/compare/v1.5.4...v2.0.0
 [1.5.4]: https://github.com/Reprograme/redevkit/compare/v1.5.3...v1.5.4
 [1.5.3]: https://github.com/Reprograme/redevkit/compare/v1.5.2...v1.5.3
 [1.5.2]: https://github.com/Reprograme/redevkit/compare/v1.5.1...v1.5.2

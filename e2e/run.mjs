@@ -25,6 +25,7 @@ import { parseArgs } from "node:util";
 import { detectPython, isCmdShim, spawnArgs, which } from "../src/commands/doctor.js";
 import { packageVersion } from "../src/core/render.js";
 import { judgeCommand } from "./destructive.mjs";
+import { isTranscript, timingFile, timingRecorder } from "./timing.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "..");
@@ -720,6 +721,7 @@ export const runStep = (runtime, workDir, step, logFile, timeoutMs, extraTools =
     let drainCut = false;
     let exitCode = null;
     let child = null;
+    let timing = null;
     const finish = (code, error) => {
       if (finished) return; // 'close' may follow 'error'
       finished = true;
@@ -735,6 +737,7 @@ export const runStep = (runtime, workDir, step, logFile, timeoutMs, extraTools =
         }
         child.stdin?.destroy();
       }
+      timing?.close();
       const result = {
         id: step.id,
         code,
@@ -790,6 +793,9 @@ export const runStep = (runtime, workDir, step, logFile, timeoutMs, extraTools =
     }
     child.stdout.pipe(out, { end: false });
     child.stderr.pipe(out, { end: false });
+    // A second reader of the same bytes: the arrival time of each line, beside the transcript.
+    timing = timingRecorder(timingFile(logFile), started);
+    child.stdout.on("data", timing.push);
     child.stdout.on("error", () => {});
     child.stderr.on("error", () => {});
     timer = setTimeout(() => {
@@ -1099,7 +1105,6 @@ export const installedBrowser = () => {
     env["ProgramFiles(x86)"] && path.join(env["ProgramFiles(x86)"], "Google", "Chrome", "Application", "chrome.exe"),
     env["LOCALAPPDATA"] && path.join(env["LOCALAPPDATA"], "Google", "Chrome", "Application", "chrome.exe"),
     env["ProgramFiles(x86)"] && path.join(env["ProgramFiles(x86)"], "Microsoft", "Edge", "Application", "msedge.exe"),
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
     "/usr/bin/google-chrome",
     "/usr/bin/google-chrome-stable",
     "/usr/bin/microsoft-edge",
@@ -1976,7 +1981,7 @@ const main = async () => {
     record.startedAt ??= startFromName(record.workDir);
     for (const name of resume) {
       const step = EXTRA_STEPS[name];
-      const n = fs.readdirSync(outDir).filter((f) => f.endsWith(".jsonl")).length + 1;
+      const n = fs.readdirSync(outDir).filter(isTranscript).length + 1;
       const log = path.join(outDir, `${String(n).padStart(2, "0")}-${name}-resume.jsonl`);
       console.log(`[${id}] ${name} (resume)…`);
       // M11: the same record as a normal step (diff, final message, the scenario's extra tools).
@@ -1986,7 +1991,7 @@ const main = async () => {
       console.log(`[${id}] ${name} exit=${r.code}${r.timedOut ? " TIMEOUT" : ""} ${r.seconds}s`);
     }
     if (resume.length) save();
-    for (const f of fs.readdirSync(outDir)) if (f.endsWith(".jsonl")) transcripts.push(path.join(outDir, f));
+    for (const f of fs.readdirSync(outDir)) if (isTranscript(f)) transcripts.push(path.join(outDir, f));
     // A scenario without a fixture starts with no repository: a .git there is the agent's (D38).
     if (spec.fixture && fs.existsSync(path.join(workDir, ".git"))) commitsBefore = spec.commitFixture === false ? 0 : 1;
   }

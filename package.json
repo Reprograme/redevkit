@@ -1,6 +1,6 @@
 {
   "name": "redevkit",
-  "version": "1.5.4",
+  "version": "2.0.0",
   "description": "Markdown-first kit for Claude Code and OpenAI Codex: spec-driven process (Spec Kit) + specialists, quality and memory (AG Kit).",
   "type": "module",
   "license": "MIT",
@@ -25,8 +25,12 @@
     "redevkit": "bin/redevkit.js"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=26"
   },
+  "os": [
+    "linux",
+    "win32"
+  ],
   "files": [
     "bin/",
     "src/",

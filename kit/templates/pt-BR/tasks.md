@@ -121,8 +121,8 @@ possa ser construída, testada e entregue sozinha.
 **Objetivo**: melhorias que afetam várias histórias
 
 - [ ] TXXX [P] Atualizar a documentação — README.md, docs/ — @documentation-writer — VERIFY: o README descreve o novo comportamento
-- [ ] TXXX Limpar e refatorar o código alterado — src/ — @[persona] — VERIFY: a suíte completa passa e o lint sai com 0
-- [ ] TXXX Validar os cenários do quickstart — specs/[###-nome-da-feature]/quickstart.md — @qa-automation-engineer — VERIFY: cada passo do quickstart roda como está escrito
+- [ ] TXXX Limpar e refatorar o código alterado — src/ — @[persona] — VERIFY: os testes do código alterado passam e o lint sai com 0
+- [ ] TXXX Validar os passos do quickstart que nenhum teste automático cobre (inclusive os comandos de instalação e execução) — specs/[###-nome-da-feature]/quickstart.md — @qa-automation-engineer — VERIFY: cada um desses passos roda como está escrito
 
 ---
 
@@ -132,13 +132,13 @@ possa ser construída, testada e entregue sozinha.
 
 - **Setup**: sem dependências.
 - **Fundação**: depois do Setup; bloqueia todas as histórias.
-- **Histórias de usuário**: depois da Fundação; uma fase de história por vez, em ordem de prioridade (P1 → P2 → P3).
+- **Histórias de usuário**: depois da Fundação; implementadas uma fase de história por vez, em ordem de prioridade (P1 → P2 → P3).
 - **Polimento**: depois das histórias desejadas.
 
 ### Dependências entre histórias
 
 - **US1 (P1)**: começa depois da Fundação; não depende de outras histórias.
-- **US2 (P2)**: começa quando a fase da US1 termina; pode integrar com a US1, mas continua testável sozinha.
+- **US2 (P2)**: a implementação começa quando a fase da US1 termina; pode integrar com a US1, mas continua testável sozinha.
 
 ### Dentro de cada história
 
@@ -149,7 +149,9 @@ possa ser construída, testada e entregue sozinha.
 ### Oportunidades de paralelismo
 
 - Tarefas `[P]` da mesma fase podem rodar juntas.
-- Fases de história não rodam em paralelo: cada uma começa quando a anterior termina.
+- Fases de história não rodam em paralelo, com uma exceção: os testes da próxima história podem
+  ser escritos enquanto a atual é implementada, em arquivos próprios. Eles são executados, e
+  devem FALHAR, antes de a implementação daquela história começar.
 
 ## Exemplo de Paralelismo: US1
 

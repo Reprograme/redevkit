@@ -89,7 +89,7 @@ ListView.builder(
 
 A mobile task is not done until the real build ran. "Looks good" is not verification.
 
-| Framework | Android | iOS (macOS only) |
+| Framework | Android | iOS (needs macOS) |
 | --- | --- | --- |
 | React Native (bare) | `cd android && ./gradlew assembleDebug` | `xcodebuild -workspace ios/App.xcworkspace -scheme App -sdk iphonesimulator build` |
 | Expo (dev) | `npx --no-install expo run:android` | `npx --no-install expo run:ios` |
@@ -97,13 +97,14 @@ A mobile task is not done until the real build ran. "Looks good" is not verifica
 | Flutter | `flutter build apk --debug` | `flutter build ios --debug --no-codesign` |
 | Native (Kotlin, SwiftUI) | `./gradlew assembleDebug` | `xcodebuild -project App.xcodeproj -scheme App -sdk iphonesimulator build` |
 
-Android SDK default locations: Windows `%LOCALAPPDATA%\Android\Sdk`, macOS
-`~/Library/Android/sdk`, Linux `~/Android/Sdk` (`emulator -list-avds`, `adb devices`). Use the OS
-from `user.md`; do not search the disk at random.
+Android SDK default locations: Windows `%LOCALAPPDATA%\Android\Sdk`, Linux `~/Android/Sdk`
+(`emulator -list-avds`, `adb devices`). Use the OS from `user.md`; do not search the disk at
+random.
 
 On failure: read the error, fix, rebuild, repeat. Common causes: Gradle dependency mismatch,
 `pod install` problems (`cd ios && pod install --repo-update`), type errors, missing imports,
-`minSdkVersion` or iOS deployment target mismatch. An iOS build that cannot run on this OS is
+`minSdkVersion` or iOS deployment target mismatch. Linux and Windows cannot build for iOS
+themselves (only a cloud build such as EAS can): an iOS build that cannot run here is
 `SKIPPED (requires macOS)`, never `PASS`.
 
 Before saying done: Android build passes; iOS build passes or is honestly skipped; the app

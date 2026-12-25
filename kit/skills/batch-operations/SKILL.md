@@ -75,9 +75,6 @@ For text replacements:
 # Linux, Git Bash (GNU sed). The grep keeps sed off files without the pattern; -b keeps CRLF,
 # which sed in Git Bash otherwise turns into LF in every file it opens
 find src \( -name "*.ts" -o -name "*.tsx" \) -exec grep -qw "oldPattern" {} \; -exec sed -i -b 's/\boldPattern\b/newPattern/g' {} +
-
-# macOS (BSD sed: other -i syntax and other word boundaries)
-find src \( -name "*.ts" -o -name "*.tsx" \) -exec grep -qw "oldPattern" {} \; -exec sed -i '' 's/[[:<:]]oldPattern[[:>:]]/newPattern/g' {} +
 ```
 
 ```powershell
@@ -106,7 +103,7 @@ Do not shorten the PowerShell script:
 - `Set-Content -Encoding utf8` would add a BOM on Windows PowerShell 5.1 to every file it
   writes, including files with no match. The script keeps the BOM of a file that has one.
 
-All three keep CRLF, so in a CRLF file a pattern anchored at the end of the line must allow for the
+Both keep CRLF, so in a CRLF file a pattern anchored at the end of the line must allow for the
 CR: `foo\(\r\?\)$` → `bar\1` in GNU sed, `(?m)foo(?=\r?$)` in PowerShell.
 
 Prefer the file-editing tool when the file count allows it. Encoding rules for shell writes:

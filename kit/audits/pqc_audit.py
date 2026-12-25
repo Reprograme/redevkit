@@ -757,7 +757,7 @@ def normalize_scope(project: Path, value: str) -> str:
 
 
 def _names_on_disk(project: Path, parts: List[str]) -> List[str]:
-    """``parts`` as the file system spells them: ``SRC`` opens ``src`` on Windows and macOS, and the walk
+    """``parts`` as the file system spells them: ``SRC`` opens ``src`` on Windows, and the walk
     reports ``src``. A path that does not exist stays as written."""
     if not project.joinpath(*parts).exists():
         return parts
