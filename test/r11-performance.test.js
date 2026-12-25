@@ -36,6 +36,7 @@ test("S2: tests written ahead respect the range, the current story and the light
   assert.match(ORCHESTRATE, /disjoint from every running task and from the test files and helpers of the current story/);
   assert.match(ORCHESTRATE, /where all tests compile together \(Java, C#, Go, Rust\)/);
   assert.match(ORCHESTRATE, /A current story that ends with blocked tasks counts as finished here/);
+  assert.match(ORCHESTRATE, /launch the tests beside the longest one, so that a short group does not wait for them/);
   assert.match(BRIEFS, /never create or stub it/);
   for (const f of ["phases/redevkit-implement/SKILL.md", "commands/redevkit-create/SKILL.md"]) {
     assert.match(read(f), /Tests written ahead for a story whose implementation did not start are left out/, f);
@@ -63,7 +64,11 @@ test("S3: Polish leaves the whole suite to the verify command, which still runs 
     assert.doesNotMatch(polish, /full test suite|suíte completa/, lang);
     assert.match(polish, /lint/, lang);
     assert.match(polish, /quickstart\.md/, lang);
+    // r26: the quickstart task ran the whole browser suite again, with a measurement of 90 s inside.
+    assert.match(polish, /test commands left out|sem repetir os de teste/, lang);
   }
+  assert.match(read("phases/redevkit-tasks/SKILL.md"), /it never repeats the test commands, which `\{\{CMD:redevkit-test\}\}` and the verify run/);
+  assert.match(ORCHESTRATE, /check its output in the report, the test command runs it again/);
   assert.match(read("commands/redevkit-verify/SKILL.md"), /whole suite/);
   assert.match(read("commands/redevkit-test/SKILL.md"), /Scope `global`: the whole suite, end-to-end tests included/);
 });

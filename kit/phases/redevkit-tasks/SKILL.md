@@ -56,7 +56,9 @@ that block of decisions, and is completed from `plan.md` before step 10.
    - Final phase Polish: docs, cleanup, performance, security hardening, `quickstart.md`
      validation. The whole suite belongs to `{{CMD:redevkit-verify}}`, on the final code: a Polish
      VERIFY asks for the affected tests. The quickstart task covers what no automated test covers,
-     its setup and run commands included.
+     its setup and run commands included; it never repeats the test commands, which
+     `{{CMD:redevkit-test}}` and the verify run. A measurement that lasts a minute or more gets a task
+     and a test file of its own, so that running the other tests does not run it.
 5. **Write the tasks of each story phase** (TDD, D37):
    - Tests first: tasks that write failing tests for the story's acceptance scenarios and
      contracts; VERIFY says the test fails before the implementation.

@@ -13,7 +13,8 @@ Every brief contains these fields:
 Task: T012 [P] [US1] <description> — <path> — @<persona> — VERIFY: <criterion>
       <a group: one exact line per task, in the order to run them>
 Goal and why: <what this task achieves for which user story; link to spec/plan sections>
-Context already known: <decisions from plan.md, DESIGN.md tokens, data model, contracts; what you checked>
+Context already known: <decisions from plan.md, DESIGN.md tokens, data model, contracts; what you checked;
+                       what already ran green on these files and is not to be run again>
 Knowledge: <reference paths that plan.md › Domain Routing gives this part, or that the route phase
             returns when the plan gives none (step 5); read them before changing code>
 Allowed paths: <files and directories this persona may change>

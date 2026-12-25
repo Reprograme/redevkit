@@ -112,6 +112,9 @@ Convergence phases). Inside a phase, keep the listed task order and:
     written ahead, about names that do not exist yet, are not the current story's. Say so in both
     briefs.
 
+  A message waits for the slowest of its calls: when the story has several implementation groups,
+  launch the tests beside the longest one, so that a short group does not wait for them.
+
   Only tests go ahead: one story is implemented at a time, in priority order. The writer runs no
   test, because the tree is moving and a dev server port, a browser or a database may be in use. The
   red still comes first: when the current story is green, run the new tests yourself on the
@@ -180,7 +183,8 @@ For each returned result:
 1. **Check the evidence.** Changed paths stay inside the allowed paths; commands and their output
    are present; the VERIFY criterion is addressed. Missing evidence means not done.
 2. **Verify independently.** Re-run the VERIFY command yourself when it is cheap (tests, lint, build
-   of the touched part). Do not trust the implementer's claim alone. One run of yours answers for
+   of the touched part). Do not trust the implementer's claim alone. A measurement that lasts a
+   minute or more is not cheap: check its output in the report, the test command runs it again. One run of yours answers for
    everything it covers while no file changes after it: the VERIFY of each task of the group, the red
    or green of the story, the run after a parallel batch, the light verification. Cite it instead of
    repeating it. Any later edit, by anyone, ends its validity, and a failure is never carried over.

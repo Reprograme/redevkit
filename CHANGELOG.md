@@ -43,7 +43,7 @@ a new web app went. macOS and Node.js below 26 are no longer supported.
 - **The plan decides first and writes in parallel**: two briefs for the planner, and `DESIGN.md` and the
   draft of `tasks.md` meanwhile, all from one block of decisions, with one integrator.
 - The Polish tasks no longer ask for the whole suite, which `redevkit-verify` runs on the final code,
-  nor for the quickstart steps that automated tests already cover.
+  nor for the quickstart steps that automated tests already cover, nor for its test commands again.
 - The commands point to the section of the audits README they need, not to the whole file.
 - Development of the kit: the Python tests run in parallel.
 
