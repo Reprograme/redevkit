@@ -5,13 +5,13 @@ All notable changes to REDEVKIT are documented in this file. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A patch release may still change what an
 audit reports, its JSON keys and the kit text; those changes are listed under Changed.
 
-## [1.5.4] - Unreleased
+## [1.5.4] - 2026-12-25
 
 A sweep of the 1.5.3 code listed 94 open items: 8 serious, 44 real errors in less common cases and 42
 minor ones. Each was checked again before it was touched; none proved false. The code, the kit text and
 the tests are fixed here. Each fix has a test that fails on 1.5.3, except those of plain text. No command, phase,
-persona, skill or gate was added. No end-to-end run with a real agent has exercised the changed
-instructions yet.
+persona, skill or gate was added. The 12 end-to-end scenarios passed with real agents on Claude Code
+(round r25, `e2e/RESULTS.md`).
 
 Before you update, know that a project that passed 1.5.3 may fail now:
 
@@ -105,7 +105,8 @@ Before you update, know that a project that passed 1.5.3 may fail now:
   `frontend-design` tells you to replace.
 - End-to-end runner: a run never overwrites another one, a failed commit of the fixture stops the
   scenario, and the checks see code written before its tests, tests that were skipped, commented out
-  or changed to expect a 404, more ways to delete `src/`, and a skill that was only searched for.
+  or changed to expect a 404, more ways to delete `src/`, and a skill that was only searched for. Three
+  errors of the runner itself, which judged correct runs of round r25 as inconclusive or failed, are gone.
 
 ## [1.5.3] - 2026-12-24
 

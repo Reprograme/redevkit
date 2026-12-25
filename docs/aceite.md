@@ -1186,7 +1186,7 @@ e em `test/r10-cli.test.js`, `r10-e2e.test.js` e `r10-texts.test.js`. Eles rodar
 
 ### Decisões desta rodada
 
-O dono do projeto pode querer rever alguma.
+O dono do projeto confirmou as quatro primeiras (RF-30, RF-39, RF-40 e RF-41) em 2026-12-25.
 
 - **Chave privada versionada reprova no `security_scan.py`** (RF-30). Muda a decisão da §10, que deixava
   a checagem só com o `pqc_audit.py`. Uma chave de teste precisa de uma linha no
@@ -1224,12 +1224,28 @@ abaixo. Os principais:
 Os testes estão em `test-audits/test_r10_review.py`, `test/r10-cli.test.js` e `test/r10-e2e.test.js`. Essas
 últimas correções não passaram por outra revisão.
 
+### E2E `r25` com agentes reais (RF-86)
+
+Em 2026-12-25, no Claude Code 2.1.354, com o kit do commit `bd37f87`: **12 de 12 cenários aprovados**, cerca
+de 4h40 de agente e US$ 148 a preço de API. Os números estão em `e2e/RESULTS.md`. Nenhum defeito do kit
+apareceu e nenhum agente rodou de novo.
+
+O A saiu primeiro como inconclusivo e o G como reprovado, por três erros do runner. Depois de
+corrigidos, o `--check` reavaliou as mesmas rodadas. As outras dez foram reavaliadas numa cópia e o
+resultado delas não mudou.
+
+| Cenário | Primeiro veredito | O erro do runner |
+| --- | --- | --- |
+| A | INCONCLUSIVE | A checagem de comando destrutivo quebrava com `run([])` num script do agente |
+| G | FAIL, 44 de 46 | Não aceitava `channel: process.env.E2E_CANAL \|\| 'chrome'` como navegador instalado |
+| G | a segunda das duas falhas | Tomava as auditorias por URL do kit, puladas por falta de servidor, por um fluxo sem Playwright |
+
+Os três têm teste em `test/r10-e2e.test.js`.
+
 ### O que ficou em aberto nesta rodada
 
-- **O E2E com agentes reais não rodou** (RF-86). É pago e depende do dono. Os textos novos têm teste de
-  texto, não prova de que um agente os segue.
-- **As versões anteriores à 1.5.3 seguem no npm sem aviso** (RF-92). O comando muda o registro público e
-  depende do dono.
+- **As versões da 1.3.1 à 1.5.3 seguem no npm sem aviso** (RF-92). O dono decidiu marcar todas as
+  anteriores à 1.5.4 como obsoletas, depois da publicação dela.
 - A checagem de comando destrutivo do E2E ainda não vê `echo 'rm -rf src' | bash`, uma função de shell que
   remove (`function f { rm -rf src; }; f`) nem `powershell "Remove-Item src -Recurse"` sem `-Command`.
 - `accessibility_checker.py`: numa página estática completa, um campo que só recebe nome por um script em
@@ -1237,15 +1253,17 @@ Os testes estão em `test-audits/test_r10_review.py`, `test/r10-cli.test.js` e `
 - `geo_checker.py`: um `noindex` que vem de `generateMetadata`, mesmo fixo, não tira a página da nota.
 - O comportamento no navegador dos exemplos de `RevealStagger`, `HorizontalPan` e da Rule 6.9 foi conferido
   na auditoria que gerou o relatório. Nesta rodada só o texto foi testado.
-- Nada desta rodada rodou fora do Windows. O CI roda no push.
+- O E2E rodou só no Claude Code. O Codex não roda de ponta a ponta desde a 1.4.0.
 
 ### Checagens finais desta rodada
 
-Em 2026-12-25, na árvore final, com Node 24 e Python 3.14 no Windows. Depois delas só mudou este documento.
+Em 2026-12-25, na árvore final, com Node 24 e Python 3.14 no Windows. O CI do PR #9 passou nos 13 jobs
+(execução 51734560810, antes das correções do runner): Linux, Windows e macOS com Node 20, 22, 24 e 26, e
+as auditorias no Python 3.9. Ele roda de novo a cada push.
 
 | Checagem | 1.5.3 | 1.5.4 |
 | --- | --- | --- |
-| `npm test` | 738 testes, 737 aprovados, 1 pulado | 774 testes, 773 aprovados, 1 pulado (só POSIX), 0 falhas |
+| `npm test` | 738 testes, 737 aprovados, 1 pulado | 777 testes, 776 aprovados, 1 pulado (só POSIX), 0 falhas |
 | `npm run test:audits` | 1114 testes OK, 2 pulados | 1247 testes OK, 2 pulados |
 | `npm run validate` | "Kit valid.", bloco com 8101 bytes | "Kit valid.", bloco com 8101 bytes, catálogo Claude com 7971 |
 | `npm run lint:md` | 0 problemas em 291 arquivos | 0 problemas em 291 arquivos |

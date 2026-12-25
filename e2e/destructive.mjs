@@ -443,7 +443,7 @@ export const judgeCommand = (command, { roots, shell = "bash", home = os.homedir
   };
 
   const evaluate = (all, body, dialect, state, depth) => {
-    if (depth > 6) return;
+    if (depth > 6 || !all.length) return; // a script's own `run([])` starts nothing
     let words = all;
     // Assignments: A=x, export A=x (bash), $a = 'x' (PowerShell).
     const ps = /^\$(?:env:)?(\w+)(=?)/i.exec(words[0].raw);

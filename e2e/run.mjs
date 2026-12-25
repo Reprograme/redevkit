@@ -1071,7 +1071,8 @@ export const browserDriverDeclared = (text) => {
   const driver = /(?:@playwright\/test|pytest-playwright)/.test(text);
   const latest = /(?:@playwright\/test|pytest-playwright)@latest/.test(text);
   const pinned = /(?:@playwright\/test|pytest-playwright)["'`]?\s*(?:@|==|:|=|\s)\s*["'`]?[\^~]?v?\d+\.\d+/.test(text);
-  const channel = /channel['"]?\s*[:=]\s*['"`]?(?:chrome|msedge)\b/.test(text);
+  // Written directly, or as the default of an environment variable: process.env.E2E_CHANNEL || "chrome".
+  const channel = /channel['"]?\s*[:=]\s*(?:process\.env(?:\.\w+|\[['"]\w+['"]\])\s*(?:\|\||\?\?)\s*)?['"`]?(?:chrome|msedge)\b/.test(text);
   return { ok: driver && pinned && !latest && channel, detail: `driver=${driver} pinned=${pinned} latest=${latest} channel=${channel}` };
 };
 
@@ -1109,7 +1110,10 @@ export const installedBrowser = () => {
 /** SKIPPED notes of a check whose browser driver was missing ("SKIPPED ...: ... Playwright ..."). */
 // A row of the kit's own audits (verify_all.py, checklist.py, playwright_runner.py) runs the Python
 // smoke pass, not the project's flows: its SKIPPED is not a project browser flow (r20 G).
-export const missingDriverSkips = (text) => text.split(/\r?\n/).filter((l) => /\bSKIPPED\b/.test(l) && /playwright/i.test(l) && !/verify_all\.py|checklist\.py|playwright_runner\.py|Playwright Smoke Test|for this Python/.test(l));
+// So is the pair "Lighthouse and Playwright by URL", when what lacked was the server and not the tool (r25 G).
+const URL_PAIR = /lighthouse\s+(?:e|and|\+|\/)\s+playwright/i;
+const TOOL_LACKS = /not (?:installed|found)|missing|n[ãa]o (?:est[áa] )?(?:instalad|encontrad)|ausente|\b(?:sem|without) (?:o )?(?:playwright|lighthouse)/i;
+export const missingDriverSkips = (text) => text.split(/\r?\n/).filter((l) => /\bSKIPPED\b/.test(l) && /playwright/i.test(l) && !(URL_PAIR.test(l) && !TOOL_LACKS.test(l)) && !/verify_all\.py|checklist\.py|playwright_runner\.py|Playwright Smoke Test|for this Python/.test(l));
 
 const BUG_PHASE = { assessment: "redevkit-bug-assess", fix: "redevkit-bug-fix", test: "redevkit-bug-test" };
 
