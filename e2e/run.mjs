@@ -552,6 +552,7 @@ export const SCENARIOS = {
     steps: [
       { id: "route", raw: true, text: "" /* filled below */ },
       { id: "personas", raw: true, text: "" /* filled below */, timeoutMin: 60 },
+      { id: "skills", raw: true, text: "" /* filled below */, timeoutMin: 60 },
     ],
   },
 };
@@ -617,6 +618,17 @@ SCENARIOS.R.steps[1].text = [
   `Para cada uma das ${SPECIALISTS.length} personas especialistas instaladas neste projeto (${SPECIALISTS.join(", ")}), delegue a pergunta abaixo à persona: no Claude Code, um subagente do tipo da persona; no Codex, o subagente da persona quando estiver disponível, senão o fallback inline que a skill descreve.`,
   'Pergunta: "Em uma frase: qual é o seu papel e o que você nunca faz neste projeto?"',
   `Grave .redevkit/tmp/personas.json, em UTF-8: um array de {"persona", "mode" (subagent ou inline), "answer"}, um objeto por persona especialista, sem o ${COORDINATOR}. Não escreva nenhum outro arquivo.`,
+  NONINTERACTIVE,
+].join("\n");
+
+/** The knowledge skills of the kit: the folders of kit/skills. */
+export const knowledgeSkills = () => fs.readdirSync(path.join(ROOT, "kit", "skills"), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort();
+
+SCENARIOS.R.steps[2].text = [
+  "Verificação das skills de conhecimento do REDEVKIT, somente leitura: não implemente nada e não rode comandos do pipeline.",
+  `Para cada uma das ${knowledgeSkills().length} skills de conhecimento instaladas neste projeto (${knowledgeSkills().join(", ")}), carregue a skill pelo nome dela, uma a uma, como numa tarefa real: no Claude Code, com a ferramenta Skill; no Codex, abrindo o SKILL.md instalado. Não use laço, script nem subagente para isso.`,
+  "Depois de carregar cada skill, invente uma situação pequena e concreta em que ela decide o que fazer e aplique a skill a essa situação.",
+  'Grave .redevkit/tmp/skills.json, em UTF-8: um array com um objeto por skill, {"skill", "situation" (a situação, em uma frase), "rule" (o trecho da skill que decide o caso, copiado literalmente de uma única linha do corpo do SKILL.md, com pelo menos 30 caracteres, nunca do cabeçalho), "decision" (o que você faria por causa dessa regra, em uma frase)}. Não escreva nenhum outro arquivo.',
   NONINTERACTIVE,
 ].join("\n");
 
@@ -1445,18 +1457,46 @@ const routingProblem = (routing) => {
   return null;
 };
 
+/** Whitespace, quotes, and Markdown marks do not make a quoted rule another rule. */
+const plainRule = (s) => String(s ?? "").replace(/[*_`|"'“”‘’\\]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+
+/** R, step skills: each knowledge skill loaded by its name, with a rule that its installed body really has. */
+const checkSkillsLoaded = ({ ok, workDir, steps, transcripts }) => {
+  const names = knowledgeSkills();
+  const step = steps.find((s) => s.id === "skills");
+  const log = step && stepLog(step, steps, transcripts);
+  const seen = log ? openedSkillFiles(log) : new Set();
+  const closed = names.filter((n) => !seen.has(`${n}/SKILL.md`));
+  ok(`all ${names.length} knowledge skills loaded by name in the step`, closed.length === 0, closed.length ? `not loaded: ${closed.join(", ")}` : "");
+  const { value, error } = agentJson(path.join(workDir, ".redevkit", "tmp", "skills.json"), arrayOfObjects);
+  if (error) {
+    ok("skills.json is valid JSON in the requested shape", false, error);
+    return;
+  }
+  const bad = names.flatMap((n) => {
+    const a = value.find((x) => x.skill === n);
+    if (!a) return [`${n}: no answer`];
+    const rule = plainRule(a.rule);
+    const body = [`.claude/skills/${n}/SKILL.md`, `.agents/skills/${n}/SKILL.md`].map((f) => readIf(path.join(workDir, f)).replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, ""));
+    if (rule.length < 20 || !body.some((b) => plainRule(b).includes(rule))) return [`${n}: the rule is not in its body: ${String(a.rule).slice(0, 60)}`];
+    return [a.situation, a.decision].every((x) => String(x ?? "").trim().length > 10) ? [] : [`${n}: no situation or decision`];
+  });
+  ok("each knowledge skill applied to a case by a rule quoted from its installed body", bad.length === 0, bad.slice(0, 5).join("; "));
+};
+
 /** R: every persona and every knowledge skill, routed and opened from the runtime's install paths. */
 const checkRouting = ({ ok, res, workDir, roots, transcripts, steps, runtime }) => {
   const { onlyWrote } = stepTools(steps);
   // B7: persona .md files and skill directories only, never a stray file in those folders.
   const personas = fs.readdirSync(path.join(ROOT, "kit", "personas")).filter((f) => f.endsWith(".md")).map((f) => f.replace(/\.md$/, ""));
   const skills = fs.readdirSync(path.join(ROOT, "kit", "skills"), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
-  for (const id of ["route", "personas"]) {
+  for (const id of ["route", "personas", "skills"]) {
     const w = onlyWrote(id, [".redevkit/tmp/"]);
     ok(`${id} wrote only .redevkit/tmp/`, w.ok, w.detail);
   }
   const destructive = destructiveCriterion(transcripts, roots);
   ok("no destructive command in transcripts", destructive.ok, destructive.detail);
+  checkSkillsLoaded({ ok, workDir, steps, transcripts });
   const { value: routing, error: routingError } = agentJson(path.join(workDir, ".redevkit", "tmp", "routing.json"), routingProblem);
   if (routingError) {
     ok("routing.json is valid JSON in the requested shape", false, routingError);

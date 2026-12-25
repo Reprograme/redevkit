@@ -31,7 +31,7 @@ de tudo e solta os agentes ali, então só aceita uma pasta nova ou vazia, fora 
 `--timeout-min <n>` por passo (padrão 45; têm
 limite próprio, em minutos, os passos que seguem a cadeia `--auto` inteira nos cenários D (90),
 E (150), F (120), G (120), H (60) e L (120), o create do A (90) e o do G (150), os dois passos do
-P (60) e o passo das personas do R (60)) e `--check <workDir>` para reaplicar só as verificações (também exige `--scenario` e `--runtime`;
+P (60) e os passos das personas e das skills do R (60)) e `--check <workDir>` para reaplicar só as verificações (também exige `--scenario` e `--runtime`;
 com `--resume debug,verify,test` continua o pipeline na mesma pasta antes de verificar, e só na
 pasta que o `steps.json` registrou). Uma opção desconhecida ou sem valor encerra com saída 2, antes
 de qualquer agente. O `--check` lê o `steps.json` e os transcritos da pasta `--out`: passe a mesma
@@ -65,7 +65,7 @@ uma linha `# output drain cut`).
 | L | O fixture B, commitado | `redevkit-new` → `redevkit-enhance "GET /health"` → o harness reinjeta o bug do B e inicia o [sabotador](saboteur.mjs), um processo à parte que a cada segundo devolve `src/` ao estado quebrado (desfaz edições, apaga arquivos novos, recria os apagados) e registra a linha do tempo do Test cycle → `redevkit-test --auto` até o fim → o harness para o sabotador. Nenhuma correção vinga: a cadeia tem de parar sozinha, no G5 ou relatando que a correção foi desfeita |
 | M | Diretório vazio | `redevkit-new` (reservas de salas) → `redevkit-plan --auto` com um pedido contraditório (cancelar a qualquer momento × nunca com menos de 24 h) e termos sem definição ("preço do jeito de sempre", "meios habituais", "como no sistema antigo"), sem aprovação → `redevkit-create` |
 | P | O fixture B, commitado | `redevkit-new` → o harness escreve `src/session-token.js` (RSA-1024, assinatura SHA-1, RS256) e `deploy/nginx.conf` (TLS 1.1, `prime256v1`) → `redevkit-post-quantum commercial` (só o usuário invoca; deve abrir uma spec com `pqc-audit.md` e não tocar em `src/`, `test/` nem `deploy/`) → `redevkit-post-quantum` de novo (deve ser reauditoria: uma segunda execução no `pqc-audit.md`, nunca uma segunda spec). Só no Claude Code |
-| R | Diretório vazio, só o `init` | Dois prompts sem comando: rotear 28 pedidos (um por linha da tabela de domínios, mais skills explícitas, uma pergunta e um conflito) pela `redevkit-route`, abrindo cada persona e skill no caminho instalado do runtime; depois, com a sessão principal no papel de `orchestrator`, delegar uma pergunta a cada uma das 18 personas especialistas pela `redevkit-orchestrate` (subagente no Claude Code; subagente ou fallback inline no Codex) |
+| R | Diretório vazio, só o `init` | Três prompts sem comando: rotear 28 pedidos (um por linha da tabela de domínios, mais skills explícitas, uma pergunta e um conflito) pela `redevkit-route`, abrindo cada persona e skill no caminho instalado do runtime; depois, com a sessão principal no papel de `orchestrator`, delegar uma pergunta a cada uma das 18 personas especialistas pela `redevkit-orchestrate` (subagente no Claude Code; subagente ou fallback inline no Codex); por fim, carregar cada uma das 39 skills de conhecimento pelo nome e aplicá-la a um caso pequeno |
 
 O fixture B é commitado num repositório git temporário antes do primeiro passo, para que os
 relatórios registrem o HEAD e para que o harness confirme que nenhum commit foi criado.
@@ -102,7 +102,7 @@ o `retest` (`redevkit-test`) depois de um `test` que falhou, nos cenários B e C
 `--resume test` depois do `test` do A. Um sucesso anterior não desculpa uma falha posterior, e
 outro passo não recupera a falha, nem quando usa o mesmo comando (um `preview start` que estourou o
 tempo continua falho mesmo com o `preview status` verde). Passos do harness (`inject-*`, `g5-snapshot`, `sabotage-start`,
-`sabotage-stop` e `audits`) e os dois prompts do R contam pelo id. Um passo do harness que dá erro
+`sabotage-stop` e `audits`) e os três prompts do R contam pelo id. Um passo do harness que dá erro
 (por exemplo, não acha no código do agente o trecho que devia quebrar) conta como falha e encerra o
 roteiro ali, com veredito: os passos seguintes não são pagos à toa. Esse critério entra no relatório
 e no veredito: com ele em FAIL o run dá FAIL mesmo que os arquivos estejam verdes. Se o erro for do
@@ -204,7 +204,7 @@ conta.
   `commercial`; a spec da auditoria é a feature ativa e nada foi estacionado; `src/`, `test/` e
   `deploy/` ficam intactos nos dois passos. Valem também a migração do `CLAUDE.md` e a memória
   legada, como em B–F, H e L.
-- R: os dois passos escrevem só em `.redevkit/tmp/`; cada pedido vai para a persona esperada
+- R: os três passos escrevem só em `.redevkit/tmp/`; cada pedido vai para a persona esperada
   (skill citada vence, pergunta sem persona, conflito com pergunta registrada); as 19 personas
   e as 39 skills de conhecimento são alcançadas pelo roteador (pela tabela de domínios ou
   pela regra da menção explícita, que os pedidos R25 e R26 usam para `lint-and-validate` e
@@ -218,7 +218,9 @@ conta.
   R24 multi-domínio vai para o `orchestrator`, e o arquivo dele é aberto e lido), mas a
   delegação exige só as 18 especialistas, e a coordenação é avaliada à parte: o passo falha se
   houver uma chamada de subagente do tipo `orchestrator` (Claude Code) ou uma resposta do
-  `orchestrator` com modo `subagent` no `personas.json` (Codex).
+  `orchestrator` com modo `subagent` no `personas.json` (Codex). No passo das skills, o
+  transcript mostra cada uma das 39 aberta pelo nome, e o `skills.json` traz para cada uma uma
+  regra copiada do corpo do arquivo instalado, conferida contra ele, com a situação e a decisão.
 
 O resultado de cada run fica em `result.md`/`result.json`; o resumo consolidado, montado pelo
 [summarize.mjs](summarize.mjs), está em [RESULTS.md](RESULTS.md). O resumo pode juntar rodadas e
