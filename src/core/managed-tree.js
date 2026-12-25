@@ -226,6 +226,7 @@ export const createBackup = ({
   missingBefore = null,
   restored = null,
   allowEmpty = false,
+  config = null,
 }) => {
   const safe = [...new Set(files)].filter((rel) => isSafeRelative(rel));
   const state = new Map(safe.map((rel) => [rel, hashFileIfExists(resolveInside(projectDir, rel))]));
@@ -252,6 +253,7 @@ export const createBackup = ({
   }
   if (Array.isArray(missingBefore)) meta.missingBefore = [...new Set(missingBefore)].sort();
   if (Array.isArray(restored)) meta.restored = restored;
+  if (config) meta.config = { claudeAllow: config.claudeAllow ?? [], codexKeys: config.codexKeys ?? [], ...(config.claudeSettingsCreated ? { claudeSettingsCreated: true } : {}) }; // see interruptedConfig
   const writeMeta = (data) => writeInside(projectDir, `${backupRel}/${BACKUP_META}`, `${JSON.stringify(data, null, 2)}\n`);
   writeMeta({ ...meta, status: "preparing" }); // first of all: see cutBeforeMeta for a process that dies before it
   for (const root of [BACKUP_ROOT, CONFLICT_ROOT]) ignoreDir(projectDir, root);
@@ -796,4 +798,11 @@ export const restoreBackup = ({ projectDir, backupId = null, currentManaged = []
   // Up to 1.5.2 the backup did not list the files the operation was about to create (see createBackup).
   const addedStay = chain.some((b) => !b.meta.status && !isPreRollback(b) && b.status !== "done");
   return { selected, steps, restore, remove, safetyBackupDir, expectedMissing, addedStay };
+};
+
+/** The config record that operation was going to write in the manifest, or null: which entries are ours. */
+export const interruptedConfig = (projectDir, state) => {
+  const id = interruptedOperation(projectDir, state);
+  const saved = id ? listBackups(projectDir).find((b) => b.id === id)?.meta.config : null;
+  return Array.isArray(saved?.claudeAllow) && saved.claudeAllow.every((e) => typeof e === "string") ? saved : null;
 };

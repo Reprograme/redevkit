@@ -130,9 +130,9 @@ Exceção da marca: [nenhuma | "a cor da marca é roxa: proibição suspensa só
 | Token | Valor | Usar em |
 | --- | --- | --- |
 | `elevation.none` | [none] | Superfícies planas |
-| `elevation.sm` | [0 1px 2px rgba(0,0,0,0.08)] | Cards em repouso |
-| `elevation.md` | [0 4px 12px rgba(0,0,0,0.12)] | Dropdowns, hover |
-| `elevation.lg` | [0 12px 32px rgba(0,0,0,0.16)] | Modais, diálogos |
+| `elevation.sm` | [0 1px 2px rgba(24,28,36,0.08)] | Cards em repouso |
+| `elevation.md` | [0 4px 12px rgba(24,28,36,0.12)] | Dropdowns, hover |
+| `elevation.lg` | [0 12px 32px rgba(24,28,36,0.16)] | Modais, diálogos |
 
 **Alternativa plana**: [bordas, camadas tonais ou contraste usados no lugar de sombras, se houver]
 

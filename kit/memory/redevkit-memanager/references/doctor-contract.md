@@ -20,15 +20,19 @@ in phase 3, following the write policy (deletions need confirmation).
 | Secrets | No basic secret pattern in any `.md` file, `archive/` included | Report at once, propose the redaction (a deletion, so ask) and recommend rotating the secret: git history keeps it |
 
 Basic secret patterns, each an error: private key blocks (`-----BEGIN ... PRIVATE KEY-----`), cloud
-access key IDs (`AKIA` + 16 characters), provider tokens (`ghp_`, `github_pat_`, `sk-`, `xoxb-`,
-`xoxp-`), long JWT-like strings (`eyJ...`), credentials in URLs (`://user:password@host`) and
-assignments.
+access key IDs (`AKIA` or `ASIA` + 16 characters), provider tokens (`ghp_` and the other `gh?_`,
+`github_pat_`, `glpat-`, `npm_`, `sk_live_`, `rk_live_`, `AIza`, `xoxb-` and the other `xox?-`, and `sk-`
+with a digit in it), long JWT-like strings (`eyJ...`), credentials in URLs (`://user:<password>@host`; not a variable or a mask such as `${DB_PASSWORD}` or
+`***`, and only a warning for the word itself, `password` or `senha`, or for a text with a digit
+between marks, `[S3cret]`) and assignments.
 
 Assignments: `password`, `passwd`, `secret`, `token`, `api_key`, `access_key`, `account_key`,
-`private_key` or `secret_key` (also with `-` or nothing for the `_`), in any case, then `=` or `:` and a
+`private_key` or `secret_key` (also with `-` or nothing for the `_`), and in Portuguese `senha`, `segredo`
+and `chave de API`, `chave de acesso`, `chave secreta` or `chave privada`, in any case, then `=` or `:` and a
 value of 8 characters or more (letters, digits, `_-+/=`); name and value may be quoted. The name may
 end a longer one: `DB_PASSWORD`, `client_secret` and `AWS_SECRET_ACCESS_KEY` count,
-`private_key_path` does not. A value with a digit in it is an error; without a digit, or when the
+`private_key_path` does not. After `senha` may come whose it is (`senha do banco`, `SENHA_BANCO`). The
+44 digits of an invoice access key (`chave de acesso` of an NF-e) are not a secret. A value with a digit in it is an error; without a digit, or when the
 value is only the name of an algorithm (`argon2id`, `aes-256-gcm`) or a system path
 (`/etc/ssl/server1/key`), a warning: check that it is only text. The list is a minimum: a secret it
 does not cover is still never written.

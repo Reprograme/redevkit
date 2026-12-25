@@ -274,8 +274,8 @@ The inline script executes synchronously before showing the element, ensuring th
 The script runs only from the server HTML. React never executes a `<script>` it inserts on the
 client, so a wrapper first mounted by a client-side navigation gets no class: render it in the
 root layout (part of the first response, kept across navigations). `security_scan` reports this
-`dangerouslySetInnerHTML` as high; it is expected (the string holds only constants and
-`JSON.stringify` values): resolve it in review, as
+`dangerouslySetInnerHTML` as high, as any string with a `${...}`; here it holds only constants and
+`JSON.stringify` of them. Show the line to the user and, once they accept it, record that as
 `{{SKILLDIR:vulnerability-scanner}}/references/dom-xss.md` › Known Scanner Findings says.
 
 Use it for user preferences and client-only data, not the color theme: that follows
@@ -417,7 +417,7 @@ function SearchResults() {
 
   return (
     <>
-      <input value={query} onChange={(e) => handleSearch(e.target.value)} />
+      <input aria-label="Search" value={query} onChange={(e) => handleSearch(e.target.value)} />
       {isLoading && <Spinner />}
       <ResultsList results={results} />
     </>
@@ -428,27 +428,29 @@ function SearchResults() {
 **Correct (useTransition with built-in pending state):**
 
 ```tsx
-import { useTransition, useState } from 'react'
+import { useRef, useTransition, useState } from 'react'
 
 function SearchResults() {
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<Result[]>([])
   const [isPending, startTransition] = useTransition()
+  const latest = useRef(0)
 
   const handleSearch = (value: string) => {
     setQuery(value) // Update input immediately
     
     startTransition(async () => {
       // Fetch and update results
+      const id = ++latest.current
       const data = await fetchResults(value)
-      // State updates after an await need their own startTransition
-      startTransition(() => setResults(data))
+      // State updates after an await need their own startTransition; a stale response is dropped
+      if (id === latest.current) startTransition(() => setResults(data))
     })
   }
 
   return (
     <>
-      <input value={query} onChange={(e) => handleSearch(e.target.value)} />
+      <input aria-label="Search" value={query} onChange={(e) => handleSearch(e.target.value)} />
       {isPending && <Spinner />}
       <ResultsList results={results} />
     </>

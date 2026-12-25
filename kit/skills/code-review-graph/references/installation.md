@@ -35,15 +35,16 @@ same prefix. Prefer one of the installs above.
 ### Step 2: Configure MCP Client
 
 ```bash
-# Auto-detect supported clients
-code-review-graph install
-
-# Or target Claude Code explicitly
-code-review-graph install --platform claude-code
+# Registers only the MCP server. Preview first with --dry-run
+code-review-graph install --platform claude-code --no-hooks --no-skills --no-instructions
 ```
 
-For Codex, use `code-review-graph install --platform codex` (check `code-review-graph install
---help` for the option in your version). If there is none, register its MCP server under
+For Codex, use `code-review-graph install --platform codex --no-hooks --no-skills --no-instructions`
+(it writes the user's `~/.codex/config.toml`).
+
+Without these options the tool also writes git hooks, agent hooks, skills and text in `CLAUDE.md` or
+`AGENTS.md`, and for Codex in `~/.codex`: only with the user's explicit consent to each of them. Check
+`code-review-graph install --help` for the options of your version. If yours has no such platform, register its MCP server under
 `[mcp_servers]` in the Codex `config.toml`, using the server command the tool documents. Do not
 guess the command.
 

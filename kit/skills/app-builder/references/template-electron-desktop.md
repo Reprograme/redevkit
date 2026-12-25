@@ -65,7 +65,8 @@ project-name/
 
 ## Setup Steps
 
-1. `npm create @quick-start/electron@<version> <project-name> -- --template react-ts`
+1. `npm create @quick-start/electron@<version> <project-name> -- --template react-ts --skip`
+   (without a terminal and without `--skip`, it asks about plugins, exits 0 and creates nothing)
 2. Move it to the project root (`SKILL.md`, Application Root), then `npm install`
 3. Add Tailwind v4: `npm install tailwindcss @tailwindcss/vite`, add `tailwindcss()` to `renderer.plugins`
    in `electron.vite.config.ts`, and start the renderer CSS with `@import "tailwindcss";`
@@ -73,8 +74,18 @@ project-name/
    `src/main/index.ts` and `preload: { build: { externalizeDeps: false } }` in
    `electron.vite.config.ts`. A sandboxed preload cannot load npm modules at run time, so they are
    bundled into it
-5. Define IPC types in `src/preload/index.d.ts`
-6. `npm run dev`
+5. In `electron-builder.yml`, replace the `files` list of the scaffold with what the app needs. It only has
+   exclusions, so everything else in the project root, the kit's folders, `specs/` and the project memory
+   included, would go into the installer:
+
+   ```yaml
+   files:
+     - out/**
+     - resources/**
+   ```
+
+6. Define IPC types in `src/preload/index.d.ts`
+7. `npm run dev`
 
 ---
 

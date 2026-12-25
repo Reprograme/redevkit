@@ -19,8 +19,20 @@ export const withEolOf = (text, like) => {
 
 export const wrapBlock = (block) => `${BEGIN}\n\n${block.trim()}\n\n${END}`;
 
-/** True when CLAUDE.md content already imports AGENTS.md (an "@AGENTS.md" line). */
-export const importsAgents = (content) => /^@AGENTS\.md\s*$/m.test(content);
+/**
+ * True when CLAUDE.md content already imports AGENTS.md: "@AGENTS.md" anywhere, except in code and comments.
+ * Claude Code reads the path up to the next space, so in "@AGENTS.md, always" it looks for another file.
+ */
+export const importsAgents = (content) =>
+  /(?:^|\s)@(?:\.\/)?AGENTS\.md(?:#\S*)?(?=\s|$)/.test(
+    nl(content)
+      .replace(/^[ \t]*(`{3,}|~{3,})(?![`~])[\s\S]*?(?:^[ \t]*\1|$(?![\s\S]))/gm, "")
+      .replace(/<!--[\s\S]*?-->/g, "")
+      .replace(/`[^`\n]*`/g, ""),
+  );
+
+/** True when CLAUDE.md is a link to AGENTS.md that git checked out as text (Windows, core.symlinks=false). */
+export const isLinkText = (content) => /^(?:\.\/)?AGENTS\.md\s*$/.test(content);
 
 /**
  * Locate the managed block. Returns {start, end} offsets or null; throws on malformed markers,
@@ -84,7 +96,7 @@ export const hasContentBesidesPointer = (content, pointers) => {
 export const migratableContent = (content) =>
   removeAgentsBlock(nl(content))
     .split("\n")
-    .filter((line) => line.trim() !== "@AGENTS.md")
+    .filter((line) => !["@AGENTS.md", "@./AGENTS.md"].includes(line.trim()))
     .join("\n")
     .trim();
 

@@ -130,13 +130,13 @@ def run_test(url: str, screenshot: bool, accessibility_only: bool, timeout_ms: i
                     const interactive = [...document.querySelectorAll('button, a[href], input, select, textarea')];
                     return {
                         images_total: document.querySelectorAll('img').length,
-                        images_without_alt: [...document.querySelectorAll('img:not([alt])')].filter(shown).length,
+                        images_without_alt: [...document.querySelectorAll('img:not([alt])')].filter(el => shown(el)
+                            && !['none', 'presentation'].includes(attr(el, 'role')) && !attr(el, 'aria-label') && !labelledBy(el) && !attr(el, 'title')).length,
                         buttons_without_name: [...document.querySelectorAll('button')].filter(el => shown(el) && !named(el)).length,
                         links_without_name: [...document.querySelectorAll('a[href]')].filter(el => shown(el) && !named(el)).length,
                         inputs_without_label: [...document.querySelectorAll('input:not([type=hidden]), select, textarea')].filter(el => {
-                            const id = el.id;
                             return shown(el) && !selfNamed(el) && !attr(el, 'aria-label') && !labelledBy(el) && !attr(el, 'title') && !attr(el, 'placeholder')
-                                && !(id && document.querySelector(`label[for="${CSS.escape(id)}"]`)) && !el.closest('label');
+                                && ![...(el.labels || [])].some(named);
                         }).length,
                         h1_count: document.querySelectorAll('h1').length,
                         interactive_count: interactive.length,

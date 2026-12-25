@@ -106,7 +106,9 @@ app's own fields and models afterwards.
    # Any flag skips the prompts and takes the defaults for the rest, so every choice is a flag
    ```
 
-   Then move it to the project root and install there (`SKILL.md`, Application Root).
+   Then move it to the project root and install there (`SKILL.md`, Application Root). Add the script
+   `"typecheck": "next typegen && tsc --noEmit"`: before the first build, `tsc` alone fails on the global
+   `LayoutProps` that the scaffold uses, and the code is right.
 
    Move the scaffold's `src/app/page.tsx` to `src/app/(marketing)/page.tsx`: with both, the root
    page wins without a warning and the landing page is never served. The scaffold also enables

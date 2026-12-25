@@ -131,8 +131,10 @@ Use `import { motion } from "motion/react"` inside `'use client'` leaf component
 | Parallax | Background images or floating elements | `useScroll` & `useTransform` |
 | Micro-interactions | Hover buttons, click effects | `const hover = { scale: 1.05 }`, `const tap = { scale: 0.95 }`, then `whileHover={hover} whileTap={tap}` |
 
-Every pattern honors reduced motion: with `useReducedMotion()` true, render the final state
-(no `initial` offset, no parallax, no scale); in CSS, gate animations with `motion-safe:`
+Every pattern honors reduced motion: the final state, no offset, no parallax, no scale. The server
+renders `initial`, so turn it off in CSS (`motion-reduce:opacity-100! motion-reduce:transform-none!`
+on the element); `useReducedMotion()` is only for logic that runs in the browser, such as parallax. In
+CSS, gate animations with `motion-safe:`
 (`{{SKILLDIR:frontend-design}}/references/motion-performance.md` 6.B).
 
 ---
@@ -146,7 +148,9 @@ Every pattern honors reduced motion: with `useReducedMotion()` true, render the 
    # Any flag skips the prompts and takes the defaults for the rest, so every choice is a flag
    ```
 
-   Then move it to the project root and install there (`SKILL.md`, Application Root).
+   Then move it to the project root and install there (`SKILL.md`, Application Root). Add the script
+   `"typecheck": "next typegen && tsc --noEmit"`: before the first build, `tsc` alone fails on the global
+   `LayoutProps` that the scaffold uses, and the code is right.
 
 2. Install Auxiliary Libraries:
 

@@ -275,7 +275,7 @@ class Aui05FalseSecrets(Base):
             ("a.js", 'const url = "postgres://app:ab/cd1234@db.internal/app";\n', database),
             ("a.js", 'const url = "postgres://app:%40bcd1234@db.internal/app";\n', database),
             ("app.ini", "[db]\nurl = mysql://root:S3nha@h/db\n", database),
-            (".env.example", "DATABASE_URL=postgres://user:password@localhost\n", database),
+            (".env.example", "DATABASE_URL=postgres://user:passw0rd@localhost\n", database),
             ("a.js", 'const GOOGLE_API_KEY = "AIzaFAKEinvented0000000000000000000000";\n', ["GCP Credential"]),
             ("a.js", 'const AZURE_CLIENT_SECRET = "inventedFAKEazure000000";\n', ["Azure Credential"]),
             ("a.py", 'AZURE_STORAGE_CONNECTION_STRING = "%s"\n' % connection, ["Azure Credential"]),

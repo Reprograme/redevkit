@@ -69,7 +69,7 @@ from typing import Optional, Sequence
 sys.dont_write_bytecode = True  # importing the shared helper must not leave __pycache__ behind
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-from audit_common import PathFilter, add_exclusion_arguments, path_filter_from_args  # noqa: E402
+from audit_common import PathFilter, add_exclusion_arguments, is_test_file, path_filter_from_args  # noqa: E402
 # JSX-aware opening tags, and strings, template literals and regex literals read as units.
 from accessibility_checker import _balanced_tag_end, _tag_spans  # noqa: E402
 
@@ -86,7 +86,7 @@ ANDROID_TARGET = 48
 # with their own size, the SizedBox/Container that wraps them or the box that is their child.
 RN_TOUCHABLE = 'Pressable|Touchable(?:Opacity|Highlight|WithoutFeedback|NativeFeedback)|IconButton'
 RN_STYLE_REFERENCE = re.compile(r'\b(?:\w*[sS]tyles?|s)\.(\w+)')
-RN_CONTROL_STYLE = re.compile(r'\b\w*(?:button|btn|touchable|pressable)(\w*)\s*:\s*\{([^{}]*)\}', re.IGNORECASE)
+RN_CONTROL_STYLE = re.compile(r'\b\w*(?:button|btn|touchable|pressable)(\w*)\s*:\s*\{((?:[^{}]|\{[^{}]*\})*)\}', re.IGNORECASE)
 # A part inside a control, by the word after the control's name: buttonIcon, buttonDivider (not iconButton,
 # which is the control, nor buttonWithIcon).
 PRIMARY_ACTION_ID = re.compile(
@@ -159,6 +159,8 @@ def small_touch_targets(content: str, minimum: int = MIN_TARGET) -> list[str]:
     def judge(start: int, text: str, slop: Optional[tuple[float, float]] = (0, 0)) -> None:
         if slop is None:
             return
+        # ``shadowOffset: { width: 0, height: 12 }`` is not the size of the target
+        text = re.sub(r'\b(?:shadowOffset|textShadowOffset)\s*:\s*\{[^{}]*\}', lambda part: ' ' * len(part.group()), text)
         for match in SMALL_TARGET.finditer(text):
             size = int(match.group(2))
             extra = {'width': slop[0], 'height': slop[1]}.get(match.group(1), min(slop))
@@ -170,7 +172,7 @@ def small_touch_targets(content: str, minimum: int = MIN_TARGET) -> list[str]:
         slop = hit_slop(tag)
         judge(name_end, tag, slop)
         for name in set(RN_STYLE_REFERENCE.findall(tag)):
-            for style in re.finditer(rf'\b{re.escape(name)}\s*:\s*\{{([^{{}}]*)\}}', content):
+            for style in re.finditer(rf'\b{re.escape(name)}\s*:\s*\{{((?:[^{{}}]|\{{[^{{}}]*\}})*)\}}', content):
                 used_styles.add(style.start(1))
                 judge(style.start(1), style.group(1), slop)
     boxes = plain_box_styles(content)
@@ -328,7 +330,7 @@ def _returns_cleanup(setup: str) -> bool:
 
 def has_leaking_effect(code: str) -> bool:
     """True when a ``useEffect`` of the masked ``code`` subscribes and returns no cleanup."""
-    for effect in re.finditer(r'\buseEffect\s*\(', code):
+    for effect in re.finditer(r'\buse(?:Layout)?Effect\s*\(|\buseFocusEffect\s*\(\s*(?:React\s*\.\s*)?useCallback\s*\(', code):
         setup = code[effect.end():_closing_parenthesis(code, effect.end())]
         if _SUBSCRIPTION.search(setup) and not _returns_cleanup(setup):
             return True
@@ -394,7 +396,61 @@ _MAP_OR_BRACKET = re.compile(r'\.map\(|[(){}\[\]]')
 _NOT_A_CALL = re.compile(r'(?:^|[^\w$)\]]|(?<![\w$.])(?:return|case|in|of))\s*\Z')  # what stands before a "(" that only groups
 
 
-def _rendering_maps(text: str) -> list[int]:
+_LITERAL_LIST = re.compile(r'\bconst\s+([A-Za-z_$][\w$]*)\s*(?::[^=;]{1,200})?=\s*\[')
+_CHANGED_LIST = re.compile(r'(?<![\w$.])([A-Za-z_$][\w$]*)\s*(?:\.\s*(?:push|unshift|splice)\s*\(|\[[^\[\]\n]{0,80}\]\s*=(?!=))')
+# Where a name is given again: the parameters of a function, ``const { items } = props``, ``const [items] = useState()``.
+_OTHER_NAMES = re.compile(
+    r'\bfunction\b[^(){};]{0,80}\(([^()]{0,600})\)|\(([^()]{0,600})\)\s*(?::[^={}();]{0,100})?=>|\b(?:const|let|var)\s*[{\[]([^=;]{0,600})[}\]]\s*=')
+
+
+def _literal_lists(source: str) -> set[str]:
+    """The names of the arrays written in the file, without a spread or a call: a few tabs, not a list that grows.
+
+    Not an empty one, one that the code fills later, nor a name that is also a parameter or a prop in the file."""
+    code, names = mask_source(source), set()
+    found = list(_LITERAL_LIST.finditer(code))
+    ends = _array_ends(code) if found else {}
+    for match in found:
+        end = ends.get(match.end() - 1, -1)
+        if end != -1 and code[match.end():end - 1].strip() + source[match.end():end - 1].strip() and '...' not in code[match.end():end] and re.match(r'\s*(?:as\s+const\s*)?(?:;|\n|\Z)', code[end:end + 40]):
+            names.add(match.group(1))
+    if names:
+        names -= set(_CHANGED_LIST.findall(code))
+        for groups in _OTHER_NAMES.findall(code):
+            names -= set(re.findall(r'[A-Za-z_$][\w$]*', ''.join(groups)))
+    return names
+
+
+def _array_ends(code: str) -> dict[int, int]:
+    """Where the bracket that closes each "[" ends."""
+    opened, ends = [], {}
+    for token in re.finditer(r'[\[\]]', code):
+        if token.group() == '[':
+            opened.append(token.start())
+        elif opened:
+            ends[opened.pop()] = token.end()
+    return ends
+
+
+def _is_short_list(code: str, position: int, literals: set[str]) -> bool:
+    """True when the ``.map(`` at ``position`` reads an array that the file writes in full, or placeholders (``Array(3)``)."""
+    before = code[max(0, position - 400):position].rstrip().rstrip('?')
+    name = re.search(r'(?<![\w$.])([A-Za-z_$][\w$]*)\Z', before)
+    if name:
+        return name.group(1) in literals
+    if _PLACEHOLDERS.search(before):
+        return True
+    if not before.endswith(']'):
+        return False
+    depth = 0
+    for index in range(len(before) - 1, -1, -1):
+        depth += {']': 1, '[': -1}.get(before[index], 0)
+        if not depth:
+            return '...' not in before[index:] and not re.search(r'[\w$)\]]\s*\Z', before[:index])
+    return False
+
+
+def _rendering_maps(text: str, literals: set[str] = frozenset()) -> list[int]:
     """Where the ``.map()`` calls start whose result is shown: a child in the JSX, or one that returns a tag.
 
     ``Math.max(...xs.map(f))`` and ``xs.map(f).join(', ')`` are values.
@@ -405,6 +461,9 @@ def _rendering_maps(text: str) -> list[int]:
         kind = token.group()
         if kind == '.map(':
             outer = next((entry[0] for entry in reversed(opened[-50:]) if entry[0] not in ('group', '[')), '')
+            if _is_short_list(code, token.start(), literals):
+                opened.append(('call', token.end(), False))
+                continue
             opened.append((kind, token.end(), outer not in ('call', '.map(')))
         elif kind == '(':
             opened.append(('group' if _NOT_A_CALL.search(code, max(0, token.start() - 30), token.start()) else 'call', token.end(), False))
@@ -442,14 +501,15 @@ def maps_inside_scrollview(source: str) -> bool:
                 index = end
         return ''.join(out) + text[index:]
 
+    literals = _literal_lists(source)
     # The .map() is inside the element, on the same line or not (the usual JSX layout).
-    if any('.map(' in element.group() and _rendering_maps(without_values(element.group()))
+    if any('.map(' in element.group() and _rendering_maps(without_values(element.group()), literals)
            for element in re.finditer(r'<ScrollView\b.*?</ScrollView\s*>', source, re.DOTALL)):
         return True
     if not re.search(r'ScrollView.*\.map\(', source):
         return False
     text = without_values(source)
-    return any('ScrollView' in text[text.rfind('\n', 0, start) + 1:start] for start in _rendering_maps(text))
+    return any('ScrollView' in text[text.rfind('\n', 0, start) + 1:start] for start in _rendering_maps(text, literals))
 
 
 # --- Tokens written to AsyncStorage ---
@@ -531,6 +591,25 @@ def stores_token_in_async_storage(source: str, code: str) -> bool:
         if opened:
             source = source[opened[0]:_closing_parenthesis(code, opened[0])]
     return bool(_AUTH_TOKEN.search(_OTHER_TOKEN.sub('', _IMPORT.sub('', source))))
+
+
+def stores_token_in_shared_preferences(source: str, code: str) -> bool:
+    """Flutter: ``prefs.setString('auth_token', token)``, also in a file that only receives ``prefs``."""
+    if re.search(r'encrypted_?shared_?preferences', source, re.IGNORECASE):
+        return False
+    known = re.search(r'SharedPreferences|shared_preferences', source) is not None
+    for call in re.finditer(r'(?P<receiver>\b\w*)\s*(?:\(\s*\)\s*)?[!?]?\.\s*setString(?:List)?\s*\(', code):
+        if not known and not re.search(r'pref(?:s|erences)?\Z', call.group('receiver'), re.IGNORECASE):
+            continue
+        end = _closing_parenthesis(code, call.end())
+        key = re.match(r"""\s*(?:'([^']*)'|"([^"]*)")""", source[call.end():end])
+        name = (key.group(1) or key.group(2) or '') if key else ''
+        if _OTHER_TOKEN.search(name) and not _TOKEN.search(_OTHER_TOKEN.sub('', name)):
+            continue  # setString('push_token', token): the key says which token it is
+        written = _without_ciphertext(source[call.end():end], code[call.end():end])
+        if _TOKEN.search(_OTHER_TOKEN.sub('', written)):
+            return True
+    return False
 
 
 def _float(value: str) -> Optional[float]:
@@ -675,7 +754,7 @@ class MobileAuditor:
             has_native_driver_false = bool(re.search(r'useNativeDriver:\s*false', content))
             if has_animated and has_native_driver_false:
                 self.warnings.append(f"[Performance] {filename}: Animation with useNativeDriver: false. Use true for non-layout properties (transform, opacity, colors, borderRadius...); layout properties (width, height, margin...) need React Native 0.89 or later and cost a layout on each frame.")
-            if has_animated and not has_native_driver:
+            if has_animated and not has_native_driver and not has_native_driver_false:
                 self.warnings.append(f"[Performance] {filename}: Animated component without useNativeDriver. Add useNativeDriver: true for 60fps.")
 
         # 2.6 Memory Leak Check
@@ -787,6 +866,8 @@ class MobileAuditor:
         # --- 8. MOBILE BACKEND CHECKS ---
 
         # 8.1 Secure Storage Check
+        if is_flutter and stores_token_in_shared_preferences(source, code):
+            self.issues.append(f"[Security] {filename}: Storing auth tokens in SharedPreferences (insecure). Use flutter_secure_storage (iOS Keychain / Android Keystore).")
         if stores_token_in_async_storage(source, code):
             self.issues.append(f"[Security] {filename}: Storing auth tokens in AsyncStorage (insecure). Use expo-secure-store or react-native-keychain (iOS Keychain / Android Keystore).")
 
@@ -1014,7 +1095,10 @@ class MobileAuditor:
             path_filter = PathFilter(directory, extra_dirs=SKIP_DIRS)
         for path in path_filter.walk(Path(directory).resolve()):
             if path.suffix.lower() in EXTENSIONS:
+                before = len(self.issues)
                 self.audit_file(str(path))
+                if is_test_file(path.relative_to(Path(directory).resolve())):
+                    del self.issues[before:]  # a fake token or a list of a test reaches no user
 
     def get_report(self):
         return {

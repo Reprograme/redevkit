@@ -40,6 +40,7 @@ from __future__ import annotations
 import argparse
 import ast
 import configparser
+import itertools
 import json
 import os
 import re
@@ -86,9 +87,9 @@ DOC_SUFFIXES = frozenset({".md", ".markdown", ".mdx", ".rst", ".adoc", ".txt"})
 C_FAMILY_SUFFIXES = frozenset({
     ".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx", ".vue", ".svelte",
     ".go", ".java", ".kt", ".kts", ".scala", ".groovy", ".cs", ".rs", ".c", ".cc", ".cpp",
-    ".h", ".hpp", ".swift", ".m", ".dart",
+    ".h", ".hpp", ".swift", ".m", ".dart", ".astro",
 })
-CODE_SUFFIXES = C_FAMILY_SUFFIXES | {".py", ".php", ".rb"}
+CODE_SUFFIXES = C_FAMILY_SUFFIXES | {".py", ".php", ".phtml", ".rb"}
 CONFIG_SUFFIXES = frozenset({
     ".json", ".yaml", ".yml", ".toml", ".ini", ".conf", ".cnf", ".cfg", ".properties", ".xml",
     ".tf", ".hcl", ".sh", ".bash", ".zsh", ".ps1", ".psm1", ".bat", ".cmd", ".gradle",
@@ -97,7 +98,7 @@ CONFIG_SUFFIXES = frozenset({
 CONFIG_NAMES = frozenset({
     "Directory.Packages.props", "packages.config",
     "Dockerfile", "Containerfile", "Caddyfile", "Jenkinsfile", "sshd_config", "ssh_config",
-    "Makefile", "Procfile",
+    "Makefile", "Procfile", "main.cf", "master.cf", "web.config", "app.config",
 })
 LOCKFILES = frozenset({
     "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock", "bun.lockb",
@@ -132,7 +133,7 @@ def file_kind(path: Path) -> Optional[str]:
         return None  # secrets files belong to security_scan.py
     if suffix in CODE_SUFFIXES:
         return "code"
-    if suffix in CONFIG_SUFFIXES or name in CONFIG_NAMES or name.startswith("Dockerfile"):
+    if suffix in CONFIG_SUFFIXES or name in CONFIG_NAMES or name.lower().startswith("dockerfile") or suffix == ".dockerfile":
         return "config"
     return None
 
@@ -147,7 +148,7 @@ def _blank(match: "re.Match[str]") -> str:
     return re.sub(r"[^\r\n]", " ", match.group(0))
 
 
-XML_SUFFIXES = frozenset({".xml", ".csproj", ".fsproj", ".vbproj", ".props"})
+XML_SUFFIXES = frozenset({".xml", ".csproj", ".fsproj", ".vbproj", ".props", ".config"})
 XML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 POWERSHELL_COMMENT = re.compile(r"<#.*?#>", re.DOTALL)
 # What starts a comment after white space on a line that holds a value; "#" for a suffix not listed.
@@ -216,6 +217,9 @@ _DENY_LIST = re.compile(
     r"[\"']?\s*(?:[=:,]|value\s*=)\s*(?:\w+\.getProperty\([^()\r\n]*\)\s*\+\s*)?"
     r"(?:\"[^\"\r\n]*\"(?:\s*\+\s*\"[^\"\r\n]*\")*|'[^'\r\n]*')|"
     r"[ \t]*[=:](?:[ \t]|\\\r?\n)*[A-Za-z0-9](?:(?![ \t]-)[\w.,*+&/ \t-]|[<>=!]=?(?=[ \t]*\d)|\\\r?\n)*)")
+# Jetty ``setExcludeProtocols("TLSv1")``, JSON ``"excludeProtocols": ["TLSv1"]``.
+_EXCLUDED = re.compile(r"\b(?:set|add)Exclude(?:Protocols|CipherSuites)\s*\([^()]{0,2000}\)"
+                       r"|[\"'](?:exclude|disabled?|deny)[dD]?_?(?:Protocols|Cipher(?:Suite)?s)[\"']\s*:\s*\[[^\[\]]{0,2000}\]", re.IGNORECASE)
 # OpenSSH: a list that starts with "-" is removed, as a whole, from the default set.
 _SSH_REMOVED = re.compile(
     r"\b(?:Ciphers|MACs|KexAlgorithms|\w*KeyAlgorithms|\w*AcceptedAlgorithms|\w*KeyTypes|CASignatureAlgorithms)"
@@ -250,6 +254,7 @@ def without_disabled(text: str) -> str:
     """``text`` with the algorithms and protocols it switches off blanked, keeping line numbers."""
     text = _APACHE_PROTOCOLS.sub(_apache_protocols, text)
     text = _DENY_LIST.sub(_blank, text)
+    text = _EXCLUDED.sub(_blank, text)
     text = _DOTNET_CLEARED.sub(lambda match: _blank(match) if "Protocol" in match.group(0) else match.group(0), text)
     text = _SSH_REMOVED.sub(_blank, text)
     text = _OFF_ELEMENT.sub(lambda match: match.group(0) if match.group("default") else _blank(match), text)
@@ -323,6 +328,9 @@ RULES: Tuple[Rule, ...] = (
              r"\bssh-keygen\b(?=.{0,200}\brsa\b).{0,200}-b\s*(?:512|1024)\b|"
              r"rsa:(?:512|1024)\b|key_size\s*=\s*(?:512|1024)\b|rsa_bits\s*=\s*(?:512|1024)\b|"
              r"modulusLength\s*:\s*(?:512|1024)\b|GenerateKey\([^)]{0,200}\b(?:512|1024)\s*\)|"
+             r"\bRSAKeyGenParameterSpec\(\s*(?:512|1024)\b|\bprivate_key_bits\b[\"']?\s*(?:=>|[:=])\s*(?:512|1024)\b|^\s*default_bits\s*=\s*(?:512|1024)\b|"
+             r"\bNodeRSA\(\s*\{\s*b\s*:\s*(?:512|1024)\b|\bgenerateKeyPair\(\s*(?:512|1024)\b|\bTYPE_RSA\s*,\s*(?:512|1024)\b|"
+             r"\bRsaPrivateKey::new(?:_with_exp)?\([^()]{0,100},\s*(?:512|1024)\b|"
              r"\bgenrsa\b.{0,200}\b(?:512|1024)\b|RSACryptoServiceProvider\(\s*(?:512|1024)\b", I),
          {"commercial": "critical", "cnsa2": "critical"}),
     Rule("PQ102", 1, "vulnerability", "RSA-2048 (quantum-vulnerable; below the CNSA 1.0 minimum of 3072)",
@@ -363,7 +371,7 @@ RULES: Tuple[Rule, ...] = (
          {"commercial": "medium", "cnsa2": "high"}),
     Rule("PQ111", 1, "lead", "MD5 or SHA-1 (critical when it signs or certifies; harmless as a cache key)",
          _re(r"\bMD5\b|\bmd5\(|\bSHA-?1\b|\bsha1\b|\bssh-rsa\b|\b(?:SHA1|MD5)with\w*|"
-             r"\bEVP_(?:md5|sha1)\b|\b(?:MD5|SHA1)_Init\b", I),
+             r"\bEVP_(?:md5|sha1)\b|\b(?:MD5|SHA1)_Init\b|\b(?:md5|sha1)(?:_file|Hex)\b|\b(?:MD5|SHA1)(?:CryptoServiceProvider|Managed|Cng)\b", I),
          {"commercial": "medium", "cnsa2": "medium"}),
     # Single DES only in its API spellings (case-sensitive), so the word "des" in prose never matches.
     Rule("PQ112", 1, "vulnerability", "Obsolete symmetric cipher (DES, 3DES, RC4, Blowfish)",
@@ -375,7 +383,8 @@ RULES: Tuple[Rule, ...] = (
              r"\bDES3\.new\(|\bARC4\.new\(|\bTripleDES\b|['\"](?:des3|bf-cbc)['\"]|\bdes\.New(?:TripleDES)?Cipher\b|"
              r"\bCryptoJS\.(?:DES|TripleDES|RC4)\b|\bEVP_(?:des_\w+|rc4\w*|rc2_\w+|bf_\w+)\b|"
              r"\b(?:DES|RC4|RC2|BF)_(?:set_key|ecb_encrypt|cbc_encrypt|encrypt)\w*\(|"
-             r"\b(?:DES|RC2|TripleDES)CryptoServiceProvider\b", I),
+             r"\b(?:DES|RC2|TripleDES)CryptoServiceProvider\b|(?-i:getInstance\(\s*\"DES\"|\bDES(?:ede)?KeySpec\b|\b(?:DES|RC2|TripleDES)\.Create\()|"
+             r"\bopenssl\b.{0,200}\s-?des3?\b|\bMCRYPT_(?:3DES|DES|RC2|RC4|ARCFOUR|BLOWFISH)\b", I),
          {"commercial": "critical", "cnsa2": "critical"}),
     Rule("PQ113", 1, "vulnerability", "AES-128 or AES-192 (CNSA 2.0 requires AES-256)",
          _re(r"(?<![A-Za-z0-9])aes[-_ ]?(?:128|192)(?!\d)", I),
@@ -412,14 +421,17 @@ RULES: Tuple[Rule, ...] = (
              r"\b(?:TLSv1(?:_1)?|SSLv[23])_(?:(?:client|server)_)?method\b|PROTOCOL_SSLv[23]\b|"
              r"PROTOCOL_TLSv1(?:_1)?\b|VersionTLS1[01]\b|(?i:\bSSL(?:Proxy)?Protocol\s+\+?all\b)|"
              r"\bSecurityProtocolType\.(?:Ssl3|Tls|Tls11)\b|\bSslProtocols\.(?:Ssl[23]|Tls|Tls11)\b|"
-             r"--tlsv1(?:\.[01])?(?![.\w])"),  # curl: this version or later
+             r"--tlsv1(?:\.[01])?(?![.\w])|"  # curl: this version or later
+             # Azure, AWS load balancers, Caddy, Go.
+             r"\bTLS1_[01]\b|\b(?i:min(?:imum)?_?tls_?version)[\"']?\s*[:=]\s*[\"'](?:TLS)?1\.[01]\b|"
+             r"\bELBSecurityPolicy-TLS(?:13)?-1-[01]-|(?<![\w.-])tls1\.[01]\b|\bVersionSSL30\b"),
          {"commercial": "critical", "cnsa2": "critical"}),
     Rule("PQ202", 2, "lead", "TLS 1.2 enabled (no post-quantum key exchange in TLS 1.2)",
          _re(r"TLSv1\.2|TLSv1_2|VersionTLS12|TLS1_2_VERSION"),
          {"commercial": "low", "cnsa2": "medium"}),
     Rule("PQ203", 2, "lead", "TLS group list set without a hybrid ML-KEM group (overrides the post-quantum default)",
          _re(r"ssl_ecdh_curve|ecdhCurve|CurvePreferences|SSLOpenSSLConfCmd\s+(?:Groups|Curves)|"
-             r"^\s*(?:Groups|Curves)\s*=|set1_groups|SSL_CTX_set1_curves", I),
+             r"(?-i:^\s*(?:Groups|Curves)\s*=\s*[\"']?[*?/]?(?:[Xx](?:25519|448)|P-|secp|prime|ffdhe|brainpool))|set1_groups|SSL_CTX_set1_curves", I),
          {"commercial": "medium", "cnsa2": "high"},
          skip_if=GROUP_OK, skip_window=5),
     Rule("PQ204", 2, "lead", "Hybrid group outside CNSA 2.0 (ML-KEM-768 or an X25519 hybrid): use SecP384r1MLKEM1024",
@@ -511,7 +523,7 @@ JVM_FAMILIES = frozenset({"bcprov", "bcpkix", "jjwt"})
 TEXT_MANIFESTS = frozenset({
     "requirements.txt", "requirements.in", "requirements-dev.txt", "pyproject.toml", "Pipfile",
     "setup.cfg", "setup.py", "go.mod", "Cargo.toml", "pom.xml", "build.gradle", "build.gradle.kts",
-    "Gemfile",
+    "Gemfile", "libs.versions.toml",
 })
 JSON_MANIFESTS = {
     "package.json": ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies"),
@@ -550,7 +562,7 @@ def _ecosystem(path: Path) -> str:
     if path.name in DOTNET_MANIFESTS or path.suffix.lower() in DOTNET_PROJECTS:
         return "nuget"
     return {"package.json": "npm", "composer.json": "composer", "go.mod": "go", "Cargo.toml": "cargo", "pom.xml": "jvm",
-            "build.gradle": "jvm", "build.gradle.kts": "jvm", "Gemfile": "gem"}.get(path.name, "pypi")
+            "build.gradle": "jvm", "build.gradle.kts": "jvm", "libs.versions.toml": "jvm", "Gemfile": "gem"}.get(path.name, "pypi")
 
 
 def _toml_dependencies(text: str) -> str:
@@ -773,7 +785,7 @@ _QUOTED = r"(?:[bruf]{0,2}(?:\"(?:\\.|[^\"\\])*(?:\"|$)|'(?:\\.|[^'\\])*(?:'|$))
 _SECRET_IN_MATCH = re.compile(
     r"(\b" + _SECRET_NAME + r"[\"']?\s*(?:=>|[:=,])\s*)(?:" + _QUOTED + r"|[^\s\"'`,;(){}\[\]]+)"  # password="v", passphrase: v
     # -passout pass:v, -storepass v, ssh-keygen -N v, openssl -k v, npm --otp v
-    r"|((?:^|\s)(?:--?(?:\w{0,40}pass(?:word|phrase|in|out)?|[\w-]{0,40}(?:otp|pin|secret|token))|-[NPkK])(?:[ =]\s*))(?:" + _QUOTED + r"|\S+)"
+    r"|((?:^|\s)(?:--?(?:\w{0,40}pass(?:word|phrase|in|out)?|[\w-]{0,40}(?:otp|pin|secret|token|key))|-[NPkK])(?:[ =]\s*))(?:" + _QUOTED + r"|\S+)"
     r"|(://[^\s:/@]{0,200}:)[^\s@]+(?=@)", re.IGNORECASE)
 
 
@@ -804,6 +816,20 @@ def _matched_text(line: str, found: "re.Match[str]") -> str:
             position = last
     text = "".join(pieces) + line[position:end]
     return _SECRET_IN_MATCH.sub(lambda match: (match.group(1) or match.group(2) or match.group(3)) + "<redacted>", text.strip())[:120]
+
+
+# The size of an RSA key on another line than the algorithm: JCA, cert-manager.
+_WEAK_RSA_BLOCK = _re(
+    r"KeyPairGenerator\.getInstance\(\s*\"RSA\"[^;]{0,100};(?:(?!getInstance\()[\s\S]){0,400}?\.initialize\(\s*(?P<a>512|1024)\b|"
+    r"\balgorithm:[ \t]*[\"']?RSA[\"']?[ \t\r]*\n(?:[ \t]+(?:encoding|rotationPolicy):[^\n]*\n)*[ \t]+size:[ \t]*(?P<b>512|1024)\b|"
+    r"\bsize:[ \t]*(?P<c>512|1024)[ \t\r]*\n(?:[ \t]+(?:encoding|rotationPolicy):[^\n]*\n)*[ \t]+algorithm:[ \t]*[\"']?RSA\b")
+
+
+def weak_rsa_blocks(text: str) -> Iterable[Tuple[int, Rule, str]]:
+    rule = next(rule for rule in RULES if rule.rule_id == "PQ101")
+    for match in _WEAK_RSA_BLOCK.finditer(text):
+        name = match.lastgroup or "a"
+        yield text.count("\n", 0, match.start(name)) + 1, rule, f"RSA {match.group(name)}"
 
 
 def match_rules(text: str, profile: str) -> Iterable[Tuple[int, Rule, str]]:
@@ -906,7 +932,7 @@ def scan(project_path: str, profile: str = "commercial", path_filter=None, only:
         context = "test" if is_test_path(rel) else kind
         body = without_disabled(without_comments(text, path, kind))
         seen = set()
-        for number, rule, matched in match_rules(body, profile):
+        for number, rule, matched in itertools.chain(match_rules(body, profile), weak_rsa_blocks(body)):
             key = (number, rule.rule_id)
             if key in seen:
                 continue

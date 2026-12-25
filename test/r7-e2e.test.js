@@ -118,7 +118,9 @@ const finished = (scenario, { files = {}, finals = {}, logs = {}, diffs = {}, co
 };
 /** Every check the synthetic runs met, and whether some defect kept it from passing (E2E-15). */
 const REJECTED = new Map();
+const JUDGED = new Set(); // the scenarios
 const judged = (p) => {
+  JUDGED.add(p.scenario);
   const results = check(p.args());
   for (const r of results) REJECTED.set(r.name, REJECTED.get(r.name) || r.ok !== true);
   return results;
@@ -773,6 +775,23 @@ test("E2E-10: stopping a saboteur that already ended sends no signal to its old 
   assert.deepEqual(sent, []);
 });
 
+test("E2E-15: A, the first feature: approved when complete, rejected at each broken point", () => {
+  const GAME = FD;
+  const files = {
+    [`${GAME}/spec.md`]: "# Spec\n",
+    [`${GAME}/plan.md`]: "# Plano\n\nSkills: game-development, 2d-games, web-games.\n",
+    [`${GAME}/tasks.md`]: "# Tarefas\n\n- [X] T001 [US1] Testar o movimento \u2014 test/ship.test.js \u2014 @test-engineer \u2014 VERIFY: `npm test` falha\n- [X] T002 [US1] Mover a nave \u2014 src/ship.js \u2014 @game-developer \u2014 VERIFY: `npm test`\n",
+    [`${GAME}/test-report.md`]: report(GLOBAL_GREEN),
+  };
+  const p = finished("A", { files });
+  approves(p, [/./]);
+  rejects(p, "no plan", { files: { [`${GAME}/plan.md`]: null } }, /^specs\/001/, /^plan cites/);
+  rejects(p, "code first", { files: { [`${GAME}/tasks.md`]: "- [X] T001 [US1] Mover a nave \u2014 src/ship.js \u2014 @game-developer \u2014 VERIFY: `npm test` verde\n" } }, /^tests first/);
+  rejects(p, "no game-developer", { files: { [`${GAME}/tasks.md`]: "- [X] T001 [US1] Testar \u2014 test/ship.test.js \u2014 @test-engineer\n" } }, /^tasks assigned/);
+  rejects(p, "red report", { files: { [`${GAME}/test-report.md`]: report(SPEC_RED) } }, /^test-report\.md green/);
+});
+
 test("E2E-15: every check of every scenario has been seen rejecting a defect", () => {
+  assert.deepEqual(Object.keys(SCENARIOS).filter((id) => !JUDGED.has(id)), [], "scenarios that no synthetic run went through (RF-87)");
   assert.deepEqual([...REJECTED].filter(([, failed]) => !failed).map(([name]) => name), []);
 });

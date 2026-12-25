@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { parse as tomlParse } from "smol-toml";
 import { measureCatalog } from "../core/catalog-budget.js";
-import { blockInner, findBlock, hasContentBesidesPointer, importsAgents } from "../core/context-files.js";
+import { blockInner, findBlock, hasContentBesidesPointer, importsAgents, isLinkText } from "../core/context-files.js";
 import { exists, isSafeRelative, listFiles, readText, readUtf8, resolveInside } from "../core/fsutil.js";
 import { parseFrontmatter } from "../core/frontmatter.js";
 import { getLang, setLang } from "../core/i18n.js";
@@ -176,7 +176,7 @@ export const codexTrust = (projectDir) => {
 };
 
 /** The name of a secret. It may end a longer one (DB_PASSWORD, client_secret, dbPassword, AWS_SECRET_ACCESS_KEY). */
-const SECRET_NAME = "(password|passwd|secret|(?:api|access|account|private|secret)[ _-]?key|token)";
+const SECRET_NAME = "(password|passwd|secret|(?:api|access|account|private|secret)[ _-]?key|token|senha(?:[ _]d[aeo][ _]\\w+|_(?:banco|bd|db|root|admin|api|smtp|email|prod|dev))?|segredo|chave[ _-](?:d[aeo][ _-])?(?:api|acesso|secreta|privada))";
 /** Quotes and Markdown marks: "password", `DB_PASSWORD`, **Password**. */
 const MARKS = "[\"'`*_]*";
 const SECRET_VALUE = "[A-Za-z0-9_\\-+/=]{8,}";
@@ -215,7 +215,7 @@ const SHORT_NUMBER = /^(?:\d{1,4}|\d{1,3}(?:d|h|m|min))$/;
  * What makes a name describe a secret, and not be one ("min-12-chars", "argon2id-v19", "DB_PASSWORD_2"): a weak
  * password is made of words and a number, too ("Summer-2024").
  */
-const DESCRIBES = /(?:^|[-_])(?:min|max|\d+(?:d|h|m|min)|\d+[-_](?:c(?:har|haracter|aracter|aractere)s?|digits?|d[ií]gitos?|bytes?|bits?|days?|dias?|hours?|horas?|minutes?)|s3|rolling|rotat\w+|scrypt|argon2\w*|bcrypt|pbkdf2|hmac|sha\d*|aes|rsa|eddsa|ed\d+|x25519|(?:es|hs|ps|rs)\d{3})(?=[-_]|$)/i;
+const DESCRIBES = /(?:^|[-_])(?:min|max|\d+(?:d|h|m|min)|\d+[-_](?:c(?:har|haracter|aracter|aractere)s?|digits?|d[ií]gitos?|bytes?|bits?|days?|dias?|hours?|horas?|minut(?:e|o)s?|seconds?|segundos?)|s3|rolling|rotat\w+|scrypt|argon2\w*|bcrypt|pbkdf2|hmac|sha\d*|aes|rsa|eddsa|ed\d+|x25519|(?:es|hs|ps|rs)\d{3})(?=[-_]|$)/i;
 const VARIABLE = /^[A-Z]+(?:_[A-Z0-9]+)+$/;
 /** Tasks and requirements of a spec ("T001-T004", "FR-001/FR-002") and standards ("RFC7519/JWT", "NIST-800-63B"). */
 const REFERENCE = /^(?:(?:T|US|FR|SC|NFR)-?\d{1,3}(?:[-/,](?:T|US|FR|SC|NFR)-?\d{1,3})*$|(?:RFC|NIST|OWASP|FIPS|ISO)-?[\dA-Z])/;
@@ -250,11 +250,24 @@ const isPlainName = (value) => {
 
 const SECRET_PATTERNS = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
-  /\bAKIA[0-9A-Z]{16}\b/,
-  /\b(ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,}|xox[bp]-[A-Za-z0-9-]{10,})/,
+  /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/,
+  /\b(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abeprs]-[A-Za-z0-9-]{10,}|glpat-[A-Za-z0-9_-]{20,}|npm_[A-Za-z0-9]{36}|[rs]k_live_[A-Za-z0-9]{16,}|AIza[A-Za-z0-9_-]{35})/,
+  /\bsk-(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{20,}/, // a digit: "sk-skeleton-loader-animation" is a name
   /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/,
-  /:\/\/[^\s/:@]+:[^\s/@]+@/,
 ];
+/** The password of a URL with credentials. */
+const URL_PASSWORD = /:\/\/[^\s/:@]*:([^\s/@]+)@/g;
+/** A variable or a mask in its place ("${DB_PASSWORD}", "$PASS", "<password>", "***"): there is no secret. */
+const URL_VARIABLE = /^(?:\$\{[^}]*\}|\$[A-Z_][A-Z0-9_]*|\{\{[^}]*\}\}|\{[^}\d]*\}|<[^>\d]*>|\[[^\]\d]*\]|%[A-Za-z_]+%|\*+|[xX]{3,}|\.{3}|…)$/;
+/** The same marks around a text with a digit: a variable ("%DB2_PASS%") or a password that looks like one. */
+const URL_MARKED = /^(?:\{[^}]*\}|<[^>]*>|\[[^\]]*\]|%\w+%)$/;
+/** The word itself ("user:password@host"): an example, or a very weak password. */
+const URL_WORD = /^(?:pass(?:word|wd)?|pwd|senha|secret|your[-_]?password|sua[-_]?senha)$/i;
+/** The worst level among the URLs of `text`, or null. */
+const urlSecret = (text) => {
+  const found = [...text.matchAll(URL_PASSWORD)].map(([, p]) => p).filter((p) => !URL_VARIABLE.test(p));
+  return found.some((p) => !URL_WORD.test(p) && !URL_MARKED.test(p)) ? "error" : found.length ? "warn" : null;
+};
 
 /**
  * What an assignment to the name of a secret is: "error" for a value with a digit in it; "warn" (worth a
@@ -264,8 +277,9 @@ const SECRET_PATTERNS = [
 const assignmentLevel = (name, value, rest, sign = ":") => {
   const word = trimEnd(value + rest, "\"'`*_)]}>|.,;:!?");
   if (/token$/i.test(name) && DESIGN_TOKEN.test(word)) return null;
+  if (/acesso$/i.test(name) && /^\d{44}$/.test(word)) return null; // the access key of a Brazilian invoice (NF-e) is public
   const isToken = /token$/i.test(name) && !sign.includes("="); // in "API_TOKEN=prod-api-1234" it is a value, not a description
-  const isPassword = /^(?:password|passwd|secret)$/i.test(name);
+  const isPassword = /^(?:password|passwd|secret|senha(?:[ _].*)?|segredo)$/i.test(name);
   const describes =
     ALGORITHM.test(value + rest) || REFERENCE.test(word) || SECRET_PATH.test(value) || ISO_DATE.test(word) || DURATION.test(word) || (!isPassword && DATE.test(word)) ||
     (!ISSUED.test(word) && ((isPlainName(word) && (isToken || DESCRIBES.test(word) || VARIABLE.test(word))) || isCombination(word, isToken)));
@@ -304,7 +318,7 @@ export const isIsoDate = (value) => {
  */
 export const FEATURE_NUMBER = "\\d{3,}";
 const FEATURE_DIR_RE = new RegExp(`^(${FEATURE_NUMBER})-`);
-const ACTIVE_FEATURE_RE = new RegExp(`^\\s*-\\s*(?:Feature|Feature ativa|Funcionalidade)\\s*:\\s*\`?(specs/${FEATURE_NUMBER}-[^\\s\`]+)\`?`, "im");
+const ACTIVE_FEATURE_RE = new RegExp(`^\\s*-\\s*(?:Feature|Feature ativa|Funcionalidade)\\s*:\\s*\`?(specs/${FEATURE_NUMBER}-[^\\s\`]*[^\\s\`.,;:)])`, "im");
 
 /** Memory size limits, in lines (kit/memory/redevkit-memanager/SKILL.md › Prune). */
 export const MEMORY_LIMITS = { index: 256, file: 256, changelog: 512 };
@@ -341,6 +355,8 @@ export const checkMemory = (projectDir, lang) => {
     const text = readText(path.join(memDir, ...rel.split("/")));
     const secrets = SECRET_PATTERNS.filter((re) => re.test(text));
     for (const re of secrets) add("error", rel, `possible secret (${re.source.slice(0, 24)}…)`);
+    const url = urlSecret(text);
+    if (url) add(url, rel, `possible secret (a URL with a password)${url === "warn" ? ": check that it is only an example" : ""}`);
     const assigned = secretAssignment(text);
     if (assigned === "error") add("error", rel, "possible secret (a password, token or key followed by a value with a digit)");
     else if (assigned && !secrets.length) add("warn", rel, "possible secret (a password, token or key followed by a value): check that it is only text");
@@ -483,7 +499,7 @@ export const runDoctor = async (opts, { log = console.log, projectDir = process.
     else if (userFile("AGENTS.md")) {
       const text = readText(agentsAbs);
       const size = Buffer.byteLength(text, "utf8");
-      if (size > AGENTS_MAX) add("error", "AGENTS.md", `${size} bytes: above the 32 KiB Codex default, it will be truncated`);
+      if (size > AGENTS_MAX && manifest.targets.includes("codex")) add("error", "AGENTS.md", `${size} bytes: above the 32 KiB Codex default, it will be truncated`);
       try {
         if (!findBlock(text)) add("error", "AGENTS.md", "REDEVKIT block missing (run redevkit update)");
         else for (const i of validateAgentsBlock(blockInner(text), { kitRules: false }).issues) issues.push(i);
@@ -500,7 +516,8 @@ export const runDoctor = async (opts, { log = console.log, projectDir = process.
         // nothing to check: CLAUDE.md is AGENTS.md
       } else if (!userFile("CLAUDE.md")) {
         // reported by userFile
-      } else if (!importsAgents(readText(claudeAbs))) add("error", "CLAUDE.md", "does not import @AGENTS.md");
+      } else if (isLinkText(readText(claudeAbs))) add("error", "CLAUDE.md", "symbolic link to AGENTS.md checked out as text (git core.symlinks=false): Claude Code does not read AGENTS.md through it; run git rm --cached CLAUDE.md, delete it and run redevkit update");
+      else if (!importsAgents(readText(claudeAbs))) add("error", "CLAUDE.md", "does not import @AGENTS.md");
       else if (hasContentBesidesPointer(readText(claudeAbs), LANGS.map((lang) => renderClaudePointer({ lang })))) add("warn", "CLAUDE.md", "has content besides the pointer; move it to AGENTS.md");
     }
 

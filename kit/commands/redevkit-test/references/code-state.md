@@ -84,13 +84,16 @@ Give the recorded fingerprint to the script; it prints `Compare: SAME` (exit 0) 
 ## Deploy reference run
 
 The single definition; the deploy command and its template refer here. Look only at the active
-feature:
+feature. When there is none, or no task of its `tasks.md` is `[X]` (nothing was built for it, so
+the code is still the one an earlier feature's verify judged), "the active feature" in this section
+means the feature whose `verification.md` has the most recent run of all; name it in the report. In
+that case a `FAIL` on `active.md` › `- Test:` later than that run also blocks, as item 3 says.
 
 1. **Reference:** the latest run of the active feature's `verification.md`. A test run never
    is the reference: the test command runs the spec scope only, and only the verify runs the
    whole suite with the convergence and the audits.
 2. It must be `converged+verified`, and `active.md` › Last results › `- Unverified:` must be
-   `none` (rules in [loops](loops.md)). No active feature, no verify run, another verdict or
+   `none` (rules in [loops](loops.md)). No verify run, another verdict or
    a feature still listed as Unverified → `BLOCKED`: require `redevkit-verify`.
 3. No later red test: every run that the active feature's `test-report.md` has after the test
    run the reference names in its Test evidence (the file is append-only, so they came later)

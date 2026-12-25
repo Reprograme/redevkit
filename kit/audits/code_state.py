@@ -115,7 +115,7 @@ def _git(project: Path, *args: str) -> Optional[bytes]:
         return None
     try:
         proc = subprocess.run(
-            [git, "-c", "core.quotepath=off", *args],
+            [git, "-c", "core.quotepath=off", "-c", "core.fsmonitor=false", *args],
             cwd=str(project),
             env=git_env(),
             stdin=subprocess.DEVNULL,
@@ -272,7 +272,9 @@ def walked_files(project: Path, ignore_case: bool = False, executables: Optional
     ``executables`` (when given) receives the files with an execute bit (POSIX only). A
     folder that cannot be opened raises ``UnlistedFolder``.
     """
+    # The walk replaces a git that lists nothing of the project: the rules above it would hide every file again.
     path_filter = PathFilter(project, config=False)
+    path_filter._outer_rules = []
     errors: List[OSError] = []
     files = []
     for path in path_filter.walk(onerror=errors.append):
@@ -361,12 +363,26 @@ def ignored_by_enclosing_repo(project: Path) -> bool:
     return _git(project, "check-ignore", "-q", "--", ".") is not None  # exit 0: ignored
 
 
+def _git_refuses(project: Path) -> bool:
+    """True when git finds a repository and refuses to read it because another user owns it."""
+    git = which("git")
+    if not git:
+        return False
+    try:
+        proc = subprocess.run([git, "rev-parse", "--is-inside-work-tree"], cwd=str(project), env={**git_env(), "LC_ALL": "C"},
+                              stdin=subprocess.DEVNULL, capture_output=True, timeout=GIT_TIMEOUT, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return proc.returncode != 0 and b"dubious ownership" in proc.stderr
+
+
 def compute(project: Path) -> Dict[str, Any]:
     """The code state of ``project`` as a dictionary (see the module docstring)."""
     in_git = _text(_git(project, "rev-parse", "--is-inside-work-tree")) == "true"
     enclosing_ignores = in_git and ignored_by_enclosing_repo(project)
     if enclosing_ignores:
         in_git = False  # the enclosing repository lists none of the project's files
+    failing = not in_git and not enclosing_ignores and _git_refuses(project)
     ignore_case = ignores_case(project)
     gitlinks: Dict[str, str] = {}
     executables: Set[str] = set()
@@ -386,6 +402,8 @@ def compute(project: Path) -> Dict[str, Any]:
         unavailable = f"cannot list {exc}"
     except UnreadableFile as exc:
         unavailable = f"cannot read {exc}"
+    if failing:
+        unavailable = "git refuses this repository: another user owns it (git config safe.directory)"
     if unavailable is not None:
         fingerprint, count = f"n/a (code state unavailable: {unavailable})", 0
 
@@ -410,7 +428,8 @@ def compute(project: Path) -> Dict[str, Any]:
         })
     else:
         state.update({
-            "head": "n/a (ignored by the enclosing git repository)" if enclosing_ignores else "n/a (not a git repository)",
+            "head": ("n/a (ignored by the enclosing git repository)" if enclosing_ignores else
+                     "n/a (git fails in this repository)" if failing else "n/a (not a git repository)"),
             "branch": "n/a",
             "working_tree": "n/a",
             "changed_files": [],

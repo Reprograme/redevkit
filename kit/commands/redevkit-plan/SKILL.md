@@ -65,8 +65,8 @@ for its change, also when the change brings new behavior.
 
 The input names an existing feature folder that is not the active one (one left unapproved, for
 example): create no spec. Make it active again as step 10 of `{{SKILL:redevkit-specify}}` does
-(`- Plan approved: no`, new loop lines, the Unverified rules for the feature that leaves) and
-continue it.
+(new loop lines, the Unverified rules for the feature that leaves; `- Plan approved: no`, or its date
+back when it was approved and nothing waits, by › Approval there) and continue it.
 
 Continuing an existing feature: skip this step, but `spec.md` must exist (T7); if it does not,
 run this step. When the plan or the tasks of a feature that was already approved are about to

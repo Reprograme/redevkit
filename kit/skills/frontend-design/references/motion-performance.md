@@ -98,7 +98,7 @@ export function HorizontalPan({ children, label }: { children: React.ReactNode; 
     const distance = () => Math.max(0, row.scrollWidth - section.clientWidth);
     const mm = gsap.matchMedia();
     mm.add("(prefers-reduced-motion: no-preference)", () => {
-      gsap.to(row, {
+      const tween = gsap.to(row, {
         x: () => -distance(),
         ease: "none",
         scrollTrigger: {
@@ -110,6 +110,16 @@ export function HorizontalPan({ children, label }: { children: React.ReactNode; 
           invalidateOnRefresh: true,                     // re-runs the x function on refresh
         },
       });
+      // The clipped section never scrolls by itself: focus on a hidden slide moves the page instead.
+      const onFocus = (event: FocusEvent) => {
+        const box = (event.target as HTMLElement).getBoundingClientRect();
+        if (box.left >= 0 && box.right <= section.clientWidth) return;
+        const left = box.left - row.getBoundingClientRect().left;
+        const offset = Math.min(distance(), Math.max(0, left - section.clientWidth / 4));
+        window.scrollTo({ top: (tween.scrollTrigger?.start ?? 0) + offset });
+      };
+      section.addEventListener("focusin", onFocus);
+      return () => section.removeEventListener("focusin", onFocus);
     });
     mm.add("(prefers-reduced-motion: reduce)", () => {   // scrolls natively: the keyboard needs a stop
       section.tabIndex = 0;
@@ -119,7 +129,7 @@ export function HorizontalPan({ children, label }: { children: React.ReactNode; 
   }, []);
 
   return (
-    <section ref={wrap} aria-label={label} className="relative overflow-x-auto motion-safe:overflow-hidden">
+    <section ref={wrap} aria-label={label} className="relative overflow-x-auto motion-safe:overflow-clip">
       <div ref={track} className="flex h-svh items-center *:shrink-0">
         {children}
       </div>
@@ -136,7 +146,7 @@ For simple "items appear as they enter viewport" (no pinning), prefer Motion's `
 
 ```tsx
 "use client";
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
 
 const hidden = { opacity: 0, y: 24 };
 const shown = { opacity: 1, y: 0 };
@@ -148,13 +158,13 @@ const revealAt = (i: number) => ({
 });
 
 export function RevealStagger({ items }: { items: string[] }) {
-  const reduce = useReducedMotion();
   return (
     <ul className="grid gap-6">
       {items.map((item, i) => (
         <motion.li
           key={item}
-          initial={reduce ? false : hidden}
+          className="motion-reduce:opacity-100! motion-reduce:transform-none!"
+          initial={hidden}
           whileInView={shown}
           viewport={viewportOnce}
           transition={revealAt(i)}
@@ -192,7 +202,7 @@ Use this for: feature lists, testimonial grids, logo walls, anything that just n
 ### 6.B Reduced Motion (mandatory)
 
 - **Every motion, at every `MOTION_INTENSITY` value, honors `prefers-reduced-motion`.** This is non-negotiable.
-- In Motion: wrap with `useReducedMotion()` and degrade to static.
+- In Motion: degrade to static in CSS (`motion-reduce:` utilities with `!`, as in 5.C) wherever the server renders the start state: `useReducedMotion()` in `initial` differs between server and client, and the client keeps the server's style. Use the hook for logic that runs only in the browser.
 - In CSS: opt in by gating animations behind `@media (prefers-reduced-motion: no-preference)`. Never a global `animation-duration: 0.01ms` override under `reduce`: it turns some animations into abrupt jumps. Handle reduced motion where each animation is defined, and keep non-motion transitions (color, background) enabled.
 - Activity indicators (spinners, indeterminate progress) are essential motion: under reduced motion they slow down instead of stopping.
 - Content that moves, blinks or scrolls on its own for more than 5 seconds beside other content (loops, marquees, auto-advancing carousels) needs a visible, keyboard-operable pause or stop control (WCAG 2.2.2). Reduced motion does not replace it.

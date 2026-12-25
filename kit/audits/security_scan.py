@@ -144,6 +144,11 @@ RULE_SUFFIXES["exec() usage"] = RULE_SUFFIXES["eval() usage"]
 # A command-line flag lives inside a string literal (``["curl", "--insecure", url]``), so this
 # rule runs on the comment-free source with its strings kept. The same for the value "0".
 STRING_PATTERNS: Tuple[Tuple[str, str, str, str], ...] = (
+    # Any origin with cookies: the package answers with the origin of the request. (?s: the options stand on several lines.
+    (r"\bcors\s*\(\s*\{(?=[^{}]{0,1000}\borigin\s*:\s*true\b)(?=[^{}]{0,1000}\bcredentials\s*:\s*true\b)"
+     r"|\bCORS\s*\((?=[^()]{0,1000}\borigins\s*=\s*\[?\s*[\"']\*[\"'])(?=[^()]{0,1000}\bsupports_credentials\s*=\s*True\b)"
+     r"|\bCORSMiddleware\b(?=[^()]{0,1000}\ballow_origins\s*=\s*\[\s*[\"']\*[\"'])(?=[^()]{0,1000}\ballow_credentials\s*=\s*True\b)",
+     "CORS: any origin with credentials", "high", "Cross-origin access"),
     (r"--insecure\b", "Insecure flag", "medium", "Security disabled"),
     (r"\bNODE_TLS_REJECT_UNAUTHORIZED[\"']?\]?\s*[:=]\s*[\"'`]?0\b", "SSL verification disabled", "high", "MITM risk"),
     (r"[\"']rejectUnauthorized[\"'](?:\s*:|\]\s*=)\s*false\b", "SSL verification disabled", "high", "MITM risk"),
@@ -168,6 +173,7 @@ _SHELL_OPTION = re.compile(r"\bshell\s*:\s*true\b")
 # capitals: ``const CMD = "npm i"`` (a lower-case name may be another variable where it is used).
 _JS_PLAIN_LITERAL = r"(?:\"(?:[^\"\\\n]|\\.)*\"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\$]|\\.|\$(?!\{))*`)"
 _JS_CONSTANT = _JS_PLAIN_LITERAL + r"(?:\s*\+\s*" + _JS_PLAIN_LITERAL + r")*"
+_PHP_CONSTANT_ARGUMENT = re.compile(r"\s*(?:'(?:[^'\\]|\\.)*'|\"(?:[^\"\\$]|\\.)*\")\s*[,)]", re.DOTALL)
 _JS_CONSTANT_ARGUMENT = re.compile(r"\s*" + _JS_CONSTANT + r"\s*[,)]")
 _JS_NAMED_CONSTANT = re.compile(
     r"^(?:export[ \t]+)?const[ \t]+([A-Z][A-Z0-9_]*)[ \t]*=\s*" + _JS_CONSTANT
@@ -177,6 +183,7 @@ _JS_NAME_ARGUMENT = re.compile(r"\s*([A-Z][A-Z0-9_]*)\s*[,)]")
 _IMPORTS_SUBPROCESS = re.compile(r"^[ \t]*(?:import\s[^\n]*\bsubprocess\b|from\s+subprocess\s+import\b)", re.MULTILINE)
 _SHELL_TRUE = re.compile(r"\bshell\s*=\s*True\b")
 _CALLEE = re.compile(r"[\w.]+\s*$")
+_ASYNC_SHELL = re.compile(r"(?<![\w.])(?:asyncio\s*\.\s*)?create_subprocess_shell\s*\(")
 _GETOUTPUT = re.compile(r"(?<![\w.])(?:\w+\s*\.\s*)?get(?:status)?output\s*\(")
 
 # SQL-building rules (S3). SQL lives inside string literals, so these rules run
@@ -294,6 +301,7 @@ _ARGUMENTS_LENGTH = 2000
 _INNER_HTML_NAME = re.compile(r"dangerouslySetInnerHTML", re.IGNORECASE)
 _INNER_HTML_VALUE = re.compile(r"\s*(?:=\s*\{|:)\s*\{\s*__html\s*:\s*")
 _SANITIZER_CALL = re.compile(r"(?:(?:DOMPurify|purify)\s*\.\s*sanitize|sanitizeHtml|filterXSS)\s*\(", re.IGNORECASE)
+_LESS_THAN_ESCAPED = re.compile(r"\s*\.\s*replace(?:All)?\s*\(\s*(?:/</g|[\"']<[\"'])\s*,\s*[\"'`]\\\\u003[cC][\"'`]\s*\)\s*,?\s*\}")
 _AFTER_SANITIZER_CALL = re.compile(r"\s*(?:as\s+string\s*)?,?\s*\}")
 
 
@@ -302,15 +310,18 @@ _AFTER_SANITIZER_CALL = re.compile(r"\s*(?:as\s+string\s*)?,?\s*\}")
 # --------------------------------------------------------------------------
 
 # How the name of a key ends. ``pass`` only as a word (``DB_PASS``, ``dbPass``; not ``compass``).
+# ``DB_PASSWORD_PROD``, ``JWT_SECRET_V2``, ``passwordStaging``, ``PASSWORD1``: the environment or the number of the secret.
+_NAME_SUFFIX = r"(?:[_.-]?(?:prod(?:uction)?|staging|stg|live|dev(?:elopment)?|primary|secondary|v?\d{1,2}))"
 _SECRET_NAME = (
     r"(?:(?:azure|google)[\w.-]{0,60}?(?:key|credentials?|connection[_.-]?string|sas(?:[_.-]?url)?)"
     r"|api[_.-]?key|token|password|passwd|passphrase|pwd|(?<![a-z])pass|(?-i:(?<=[a-z0-9])Pass)"
     r"|secret(?:[_.-]?(?:key(?:[_.-]?base)?|access[_.-]?key))?"
     r"|(?:access|private|encryption|signing|master)[_.-]?key)"
+    + _NAME_SUFFIX + "?"
 )
-# A literal: "v", 'v', `v` (JavaScript and Go), """v""", b"v", r"v".
-_LITERAL = r"(?:[bru]{1,2}(?=[\"']))?(?P<q>\"\"\"|'''|[\"'`])(?P<value>(?:\\.|(?!(?P=q))[^\\\n])+)(?P=q)"
-_TYPE = r"[a-z_$][\w.$]*(?:<[^<>\n=]{0,60}>|\[[^\[\]\n=]{0,60}\])*"  # string, Optional[str], Foo.Bar<T>
+# A literal: "v", 'v', `v` (JavaScript and Go), """v""", b"v", r"v", @"v" (C#).
+_LITERAL = r"(?:(?:[bru]{1,2}|@)(?=[\"']))?(?P<q>\"\"\"|'''|[\"'`])(?P<value>(?:\\.|(?!(?P=q))[^\\\n])+)(?P=q)"
+_TYPE = r"&?(?:'static\s+)?[a-z_$][\w.$]*(?:<[^<>\n=]{0,60}>|\[[^\[\]\n=]{0,60}\])*"  # string, Optional[str], Foo.Bar<T>
 _ASSIGNED = r"[!?]?\s*(?P<sep>=>|:=|:\s*" + _TYPE + r"(?:\s*[|&]\s*" + _TYPE + r")*\s*=(?![=>])|(?<=[ \t])string\s*=(?!=)|[=:]|,)\s*"
 # ``name = "v"``, ``"name": "v"``, ``cfg["name"] = "v"``, ``'name' => 'v'``, ``name := "v"``,
 # ``name: string = "v"``, ``name string = "v"``, ``name = ("v"``, ``name = []byte("v"``, ``define('NAME', 'v')``;
@@ -435,7 +446,7 @@ _WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
 _REPEATED = re.compile(r"([*xX.•_-])\1{2,}")
 
 # The value names another place: a template, a variable, a function call, a secret manager.
-_TEMPLATE = re.compile(r"\$\{|\{\{|#\{|<%|\$\(")
+_TEMPLATE = re.compile(r"\$\{|\{\{|#\{|<%|\$\((?=[A-Za-z_][\w./-]*[\s)]|\s*[<./\"'$~])")
 _VARIABLE = re.compile(
     r"\$(?:[A-Z_][A-Z0-9_]*|[A-Za-z_]+(?:->\w+|\[[^\]]*\])*)"  # $DB_PASSWORD, $password; not $ecret2026
     r"|%\w+%|%env\(.*|%\(?\w*\)?s|<[^>]*>|\[[^\]]*\]|\{[^{}]*\}|\(\(.*\)\)"
@@ -546,8 +557,12 @@ def _names_the_field(key: str, value: str) -> bool:
     return any(word in _FIELD_WORDS for word in words) and all(word in _FIELD_WORDS or word in own for word in words)
 
 
+_ENDS_IN_SUFFIX = re.compile(_NAME_SUFFIX + "$", re.IGNORECASE)
+
+
 def _secret_kind(key: str) -> Tuple[str, str]:
     """(type, severity) of a key whose name ends like ``_SECRET_NAME``."""
+    key = _ENDS_IN_SUFFIX.sub("", key)
     name = re.sub(r"[_.\-]", "", key).lower()
     if name.endswith("secretaccesskey"):
         return "AWS Secret", "critical"
@@ -581,15 +596,41 @@ def _is_groovy(path: Path) -> bool:
     return path.suffix.lower() in {".gradle", ".groovy"} or path.name.lower().startswith("jenkinsfile")
 
 
+# Languages of which only the secrets are read: no rule for dangerous code knows them.
+SECRET_ONLY_CODE = {".kt", ".swift", ".dart", ".cs", ".rs"}
+
+
 def _is_code(path: Path) -> bool:
     """Files whose quoted strings are judged as in a programming language."""
-    return path.suffix.lower() in CODE_EXTENSIONS | {".astro", ".kts"} or _is_groovy(path)
+    return path.suffix.lower() in CODE_EXTENSIONS | SECRET_ONLY_CODE | {".astro", ".kts"} or _is_groovy(path)
+
+
+_TERRAFORM_DEFAULT = re.compile(
+    r"\bvariable\s+\"(?P<key>[\w-]*" + _SECRET_NAME + r")\"\s*\{[^{}]{0,1000}?\bdefault\s*=\s*\"(?P<value>[^\"\n]+)\"", re.IGNORECASE)
+
+
+# A private key in a file of its own: the names of ssh-keygen and their copies (id_rsa_old, id_ed25519.bak), as in
+# ``pqc_audit.py``; never id_rsa.pub nor id_rsa.py. A certificate or a public key inside is no finding.
+_SSH_KEY_NAME = re.compile(r"id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?(?:[_-][\w-]+|\.(?:old|bak|orig|backup))?")
+_KEY_FILE_BYTES = 64 * 1024  # a Keynote presentation ends in .key too, and is large
+
+
+def _is_key_file(path: Path) -> bool:
+    if _is_env_file(path):
+        return False  # ``.env.key``
+    return path.suffix.lower() in {".pem", ".key"} or _SSH_KEY_NAME.fullmatch(path.name) is not None
+
+
+def _key_file_source(path: Path) -> str:
+    with open(path, "rb") as handle:
+        data = handle.read(_KEY_FILE_BYTES)
+    return data.decode("utf-16" if data[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8", errors="ignore")
 
 
 def _is_secret_file(path: Path) -> bool:
     """Files that only the secret scan reads, on top of code and configuration."""
     return (path.suffix.lower() in _SHELL_SUFFIXES | {".properties", ".tf", ".tfvars", ".cfg", ".cnf"} or path.name == ".npmrc"
-            or _is_env_file(path) or _is_dockerfile(path) or _is_code(path))
+            or _is_env_file(path) or _is_dockerfile(path) or _is_code(path) or _is_key_file(path))
 
 
 def _secret_strength(key: str, value: str, quoted_key: bool, quoted_value: bool, path: Path, locale: bool, weak: bool,
@@ -603,6 +644,7 @@ def _secret_strength(key: str, value: str, quoted_key: bool, quoted_value: bool,
     missing variable, or a part of a connection string, judged in every language as in configuration.
     """
     value = value[:4096]  # its start tells the shape; the checks below are not made for a line of 1 MB
+    key = _ENDS_IN_SUFFIX.sub("", key)
     variable = _VARIABLE_DEFAULT.fullmatch(value)
     if variable:
         value, quoted_value = variable.group(1), False
@@ -611,9 +653,9 @@ def _secret_strength(key: str, value: str, quoted_key: bool, quoted_value: bool,
     if kind == "GCP Credential" and (_PUBLIC_ID.fullmatch(value) or _SITE_KEY.search(key)):
         return ""
     if (re.search(r"\s", value) or _is_placeholder(value) or _is_reference(value) or _is_location_or_version(value)
-            or _CODE_GLUE.fullmatch(value) or _describes_the_field(value) or _TERMINAL_COLOR.search(value) or _HEX_COLOR.fullmatch(value)):
+            or (_CODE_GLUE.fullmatch(value) and not _looks_random(value)) or _describes_the_field(value) or _TERMINAL_COLOR.search(value) or _HEX_COLOR.fullmatch(value)):
         return ""
-    if quoted_value and code and _FORMAT_HOLE.search(value):
+    if quoted_value and code and _FORMAT_HOLE.search(value) and not _looks_random(value):
         return ""
     if _names_the_field(key, value):
         # "secret" is a word for the field, and also a password people do use. The value of an environment
@@ -635,6 +677,12 @@ def _secret_strength(key: str, value: str, quoted_key: bool, quoted_value: bool,
     if weak and (default or not code or short) and _is_weak_secret(kind, key, value, path):
         return "weak"
     return ""
+
+
+def _looks_random(value: str) -> bool:
+    """A generated password or key (``9k)%s^q@!...``): what looks like code or a format mark in it is chance."""
+    return (len(value) >= 12 and re.search(r"[A-Za-z]", value) is not None and re.search(r"\d", value) is not None
+            and len(set("@#^*!$%&").intersection(value)) >= 3 and not set("@#^").isdisjoint(value))
 
 
 def _is_constant_name(kind: str, value: str) -> bool:
@@ -806,6 +854,9 @@ def _named_secrets_of(content: str, path: Path, rel: str) -> List[Tuple[int, int
                 key, value = match.group("key"), match.group("quoted") or _TRAILING_COMMENT.sub("", match.group("plain")).rstrip()
                 # Lists of names and values also hold plain data: a word counts for a variable or a password.
                 judge(match.start(), match.end(), key, value, words=key.isupper() or _secret_kind(key)[0] == "Password")
+    if suffix == ".tf":
+        for match in _TERRAFORM_DEFAULT.finditer(content):
+            judge(match.start("value"), match.end(), match.group("key"), match.group("value"))
     if suffix in _SHELL_SUFFIXES:
         for match in _SHELL_SECRET.finditer(content):
             if not _SHELL_VARIABLE.search(match.group("value")):
@@ -873,6 +924,28 @@ def _literal_connection_passwords(content: str, lowered: str) -> List[Tuple[int,
     return found
 
 
+def _inner_html_severity(code: str, source: str, end: int) -> str:
+    """"" for a sanitizer call, a constant string, or JSON with its "<" escaped (the JSON-LD of the Next.js guide).
+
+    ``JSON.stringify(data)`` alone is "medium": "</script>" inside the data closes the script.
+    """
+    head = _INNER_HTML_VALUE.match(code, end)
+    if head is None:
+        return "high"
+    value = _INNER_HTML_VALUE.match(source, end)
+    constant = value and re.compile(r"\s*" + _JS_CONSTANT + r"\s*,?\s*\}").match(source, value.end())
+    if constant and not _SANITIZER_CALL.search(constant.group()):  # a quoted call is a forgotten one
+        return ""
+    call = re.compile(r"JSON\s*\.\s*stringify\s*(?=\()").match(code, head.end())
+    if call:
+        close = _closing_parenthesis(code, call.end())
+        if _LESS_THAN_ESCAPED.match(source, close):
+            return ""
+        if _AFTER_SANITIZER_CALL.match(code, close):
+            return "medium"
+    return "" if _sanitized_inner_html(code, end) else "high"
+
+
 def _sanitized_inner_html(code: str, end: int) -> bool:
     """True when the ``dangerouslySetInnerHTML`` whose name ends at ``end`` receives one sanitizer call.
 
@@ -900,13 +973,15 @@ def _sanitized_directive(source: str, end: int) -> bool:
     return re.compile(r"\s*" + (opening.group(1) or r"\}")).match(source, close) is not None
 
 
-def _raw_inner_html_lines(code: str) -> set:
-    """Lines (1-based) with a ``dangerouslySetInnerHTML`` whose value is not a sanitizer call."""
-    return {
-        code.count("\n", 0, match.start()) + 1
-        for match in _INNER_HTML_NAME.finditer(code)
-        if not _sanitized_inner_html(code, match.end())
-    }
+def _raw_inner_html_lines(code: str, source: str) -> Dict[int, str]:
+    """Line (1-based) -> severity of every ``dangerouslySetInnerHTML`` whose value is not known to be safe."""
+    lines: Dict[int, str] = {}
+    for match in _INNER_HTML_NAME.finditer(code):
+        severity = _inner_html_severity(code, source, match.end())
+        line = code.count("\n", 0, match.start()) + 1
+        if severity and lines.get(line) != "high":
+            lines[line] = severity
+    return lines
 
 
 SEVERITY_RANK = {"none": 99, "low": 1, "medium": 2, "high": 3, "critical": 4}
@@ -924,6 +999,9 @@ PLACEHOLDER_MARKERS = (
 _YOUR_VALUE = re.compile(r"your(?=[A-Z])|your(?:strong|secret|password|token|api)")  # yourStrong(!)Password, yourpassword
 # On the line of the finding: ``redevkit: allow-secret``, or ``nosec`` that opens a comment of any language.
 ALLOW_MARKER = re.compile(r"redevkit: allow-secret|(?:#|//|/\*|<!--|;|--)\s*nosec\b", re.IGNORECASE)
+# For a dangerous pattern or SQL that a person reviewed, on the line of the finding and in a comment. The reason is
+# required, and the finding stays in the report as "low".
+ALLOW_PATTERN = re.compile(r"redevkit: allow-pattern\s*\(\s*([^()\n]*[^\W\d_]{3}[^()\n]*)\)", re.IGNORECASE)
 SELF_PATH = Path(__file__).resolve()
 
 
@@ -1310,6 +1388,9 @@ _OPERAND_AFTER = re.compile(r"[A-Za-z_$]")
 _SQL_CLAUSE_ADDED = re.compile(
     r"\+=\s*(?P<q>[\"'`])\s*(?:WHERE|AND|OR|HAVING|where)\b(?:(?!(?P=q))[^\n]){0,200}?(?:[=<>]|\b(?:LIKE|like)\b|\b(?:IN|in)\s*\()\s*['%]{0,2}(?P=q)\s*\+\s*[A-Za-z_$]")
 
+_SQL_CLAUSE_TEMPLATE = re.compile(  # q += ` WHERE id = ${id}`
+    r"\+=\s*(?P<q>`)\s*(?:WHERE|AND|OR|HAVING|where)\b[^`$\n]{0,200}?(?:[=<>]|\b(?:LIKE|like)\b|\b(?:IN|in)\s*\()\s*['%]{0,2}\$\{(?P<hole>[^`\n]{0,200})")
+
 
 def _literal_end(text: str, start: int, quote: str) -> int:
     """Index after the string literal that ``quote`` opens at ``start``; -1 for one that never closes."""
@@ -1322,42 +1403,95 @@ def _literal_end(text: str, start: int, quote: str) -> int:
     return -1 if quote == "`" else end
 
 
-def _joined_sql_starts(text: str, python: bool) -> List[int]:
+_CONCAT_CALL = re.compile(r"\s*\.\s*concat\(\s*[A-Za-z_$]")
+_APPEND_JOIN = re.compile(r"\s*\)\s*(?:;\s*\w+\s*)?\.\s*append\(\s*")  # Java: sb.append("...").append(id)
+_CHAIN_FORMATTED = re.compile(r"\s*(?P<close>\)?)\s*(?:(?P<percent>%)\s*[A-Za-z_(\[{]|\.\s*format\s*\()")
+_FIELD_HOLE = re.compile(r"(?<!\{)\{(?:\{\{)*(?!\{)")
+_PERCENT_HOLE = re.compile(r"(?<!%)(?:%%)*%(?:\(\w+\))?[-+#0 ]*\d*(?:\.\d+)?[sdifru]")
+_IN_LIST_OPEN = re.compile(r"\bin\s*\(\s*'?$", re.IGNORECASE)
+_LIST_JOIN = re.compile(r"\s*\.\s*join\(")
+_MARKERS = re.compile(r"placeholder|\bph\b|marks?\b|param|[\"'](?:\?|%s)[\"']", re.IGNORECASE)
+
+
+def _chain_builds_sql(text: str, opened: int, last: int, pieces: List[Tuple[int, int, str]]) -> str:
+    """How the literals of a chain without a final "+ variable" receive a value: "f", "format", "join" or "".
+
+    ``opened`` is where the first one starts (its prefix included) and ``last`` the index after the last one.
+    """
+    body = "".join(text[first:end] for first, end, _kind in pieces)
+    keyword = _SQL_KEYWORD_RE.search(body)
+    if keyword is None or not _is_sql(body):
+        return ""
+    offset = 0
+    for first, end, kind in pieces:
+        begin = first + max(0, keyword.end() - offset)
+        if len(pieces) > 1 and kind and begin < end and (_FIELD_HOLE.search(text, begin, end) if kind == "f" else text.find("${", begin, end) != -1):
+            return "f" if kind == "f" else "template"
+        offset += end - first
+    if len(pieces) > 1 and pieces[-1][1] - pieces[-1][0] <= 3 and _LIST_JOIN.match(text, last):
+        lead = body[:len(body) - (pieces[-1][1] - pieces[-1][0])]
+        call = _LIST_JOIN.match(text, last)
+        close = _closing_parenthesis(text, call.end() - 1)  # type: ignore[union-attr]
+        if _IN_LIST_OPEN.search(lead) and not _MARKERS.search(text, call.end(), close):  # type: ignore[union-attr]
+            return "join"
+    formatted = _CHAIN_FORMATTED.match(text, last)
+    if formatted is None or not (_PERCENT_HOLE if formatted.group("percent") else _FIELD_HOLE).search(body):
+        return ""
+    if formatted.group("close"):  # ("..." "...").format(x), and not execute("..." "...") % x
+        before = text[max(0, opened - _OPERAND_GAP):opened].rstrip()
+        if not before.endswith("(") or re.search(r"[\w\])]$", before[:-1]) and not re.search(r"\b(?:return|in|and|or|not|yield|await)$", before[:-1]):
+            return ""
+    return "format"
+
+
+def _joined_sql_starts(text: str, suffix: str, built: Optional[List[Tuple[int, str, bool]]] = None) -> List[int]:
     """Index of the SQL keyword of every chain of literals (``"SELECT ... " +\n "WHERE id = " + id``) that ends in a variable.
 
     The literals may be on several lines, and in Python also side by side without "+". Each one is read once.
+    ``built`` receives (index of the keyword, how, is a phrase) of the chains that hold the value themselves:
+    see ``_chain_builds_sql``.
     """
+    python, script = suffix == ".py", suffix in _JS_SUFFIXES
     if not _SQL_VERB.search(text):
         return []
     starts: List[int] = []
     never_close = set()  # quotes with no end ahead
     opening = _LITERAL_START.search(text)
     while opening:
-        pieces: List[Tuple[int, int]] = []  # the literals of the chain
+        pieces: List[Tuple[int, int, str]] = []  # the literals of the chain
         position = opening.end()
         start, quote = opening.start(), opening.group(0)
+        prefix = re.search(r"(?<![A-Za-z0-9_])[fFrRbBuU]{1,2}$", text[max(0, start - 3):start]) if python else None
+        opened = start - len(prefix.group(0)) if prefix else start
+        kind = "f" if prefix and "f" in prefix.group(0).lower() else "$" if script and quote == "`" else ""
         while quote not in never_close:
             end = _literal_end(text, start, quote)
             if end == -1:
                 never_close.add(quote)
                 break
-            pieces.append((start + len(quote), end - len(quote)))
+            pieces.append((start + len(quote), end - len(quote), kind))
             position = end
-            join = _PLUS_JOIN.match(text, end)
+            join = _PLUS_JOIN.match(text, end) or (_APPEND_JOIN.match(text, end) if suffix == ".java" else None)
             after = join.end() if join else _SPACE.match(text, end).end() if python else len(text)  # type: ignore[union-attr]
             following = _LITERAL_JOINED.match(text, after)
             if following is None:
-                if join and _OPERAND_AFTER.match(text, after):
-                    body = "".join(text[first:last] for first, last in pieces)
+                ends_in_variable = (join and _OPERAND_AFTER.match(text, after)) or (script and _CONCAT_CALL.match(text, end))
+                how = "" if ends_in_variable or built is None or not (python or script) else _chain_builds_sql(text, opened, end, pieces)
+                if ends_in_variable or how:
+                    body = "".join(text[first:last] for first, last, _kind in pieces)
                     keyword = _SQL_KEYWORD_RE.search(body) if _is_sql(body) else None
                     offset = keyword.start() if keyword else 0
-                    for first, last in pieces if keyword else ():
+                    for first, last, _kind in pieces if keyword else ():
                         if offset < last - first:
-                            starts.append(first + offset)
+                            if how:
+                                built.append((first + offset, how, _in_phrase(body, keyword, len(body))))  # type: ignore[union-attr, arg-type]
+                            else:
+                                starts.append(first + offset)
                             break
                         offset -= last - first
                 break
             start, quote = following.start("q"), following.group("q")
+            kind = "f" if python and "f" in following.group(0).lower() else "$" if script and quote == "`" else ""
         opening = _LITERAL_START.search(text, position)
     return starts
 
@@ -1719,8 +1853,12 @@ def find_sql_injection(text_without_comments: str, suffix: str = "") -> List[Tup
     def is_phrase(line: int) -> bool:
         return _line_is_phrase(text, line_starts[line - 1], line_starts[line] - 1 if line < len(line_starts) else len(text))
 
-    joined = [line_of(start) for start in _joined_sql_starts(text, suffix.lower() == ".py")]
+    built: List[Tuple[int, str, bool]] = []
+    joined = [line_of(start) for start in _joined_sql_starts(text, suffix.lower(), built)]
     added = [line_of(match.start("q")) for match in _SQL_CLAUSE_ADDED.finditer(text)]
+    if suffix.lower() in _JS_SUFFIXES:
+        added += [line_of(match.start("q")) for match in _SQL_CLAUSE_TEMPLATE.finditer(text)
+                  if not _MARKERS.search(match.group("hole").split("}")[0])]
     for line in sorted(set(_sql_concatenation_lines(text) + joined + added)):
         add(line, is_phrase(line), *SQL_CONCATENATION)
     script = suffix.lower() in _JS_SUFFIXES and _JS_FORMAT.search(text) is not None and re.search(r"%(?:\d+\$)?s", text) is not None
@@ -1738,6 +1876,9 @@ def find_sql_injection(text_without_comments: str, suffix: str = "") -> List[Tup
             if _closes_sql(text, match, line_starts[line - 1]):
                 keyword = _SQL_KEYWORD_RE.match(text, match.start())
                 add(line, keyword is not None and _in_phrase(text, keyword, match.end()), *rule)
+    for start, how, phrase in built:
+        if not any(line == line_of(start) for line, *_rule in found):  # reported already by a rule above
+            add(line_of(start), phrase, *{"f": SQL_F_STRING, "template": SQL_TEMPLATE, "join": SQL_CONCATENATION}.get(how, SQL_PATTERNS[0][1:]))
     return found
 
 
@@ -1858,8 +1999,9 @@ def scan_secrets(project_path: str, path_filter: Optional[PathFilter] = None) ->
 
     for path in _iter_files(project, CODE_EXTENSIONS | CONFIG_EXTENSIONS, path_filter, _is_secret_file):
         result["scanned_files"] += 1
+        key_file = _is_key_file(path)
         try:
-            content = _read_source(path)
+            content = _key_file_source(path) if key_file else _read_source(path)
         except OSError:
             _unreadable(result, _relative(path, project))
             continue
@@ -1870,6 +2012,8 @@ def scan_secrets(project_path: str, path_filter: Optional[PathFilter] = None) ->
         candidates: List[Tuple[int, int, str, str, str]] = []
         lowered = _lowered(content)
         for words, pattern, secret_type, severity in SECRET_PATTERNS:
+            if key_file and secret_type != "Private Key":
+                continue
             for match in re.finditer(pattern, content, re.IGNORECASE) if any(word in lowered for word in words) else ():
                 matched = match.group(0)
                 password = match.groupdict().get("password")
@@ -1879,13 +2023,15 @@ def scan_secrets(project_path: str, path_filter: Optional[PathFilter] = None) ->
                         and _HEADER_LOOKUP.search(content, max(0, match.start() - 120), match.start())):
                     continue
                 grade = _bearer_severity(content, match) if secret_type == "Bearer Token" else severity
+                if password and password.isalpha() and _EXAMPLE_FILE.search(path.name):
+                    grade = "medium"  # user:password@localhost in .env.example: what nearly every project writes there
                 if grade:
                     candidates.append((match.start(), match.end(), secret_type, grade, _redact(matched)))
-        for prefix, token, secret_type, severity in TOKEN_PATTERNS:
+        for prefix, token, secret_type, severity in () if key_file else TOKEN_PATTERNS:
             for match in token.finditer(content) if prefix in content else ():
                 if not _is_placeholder(match.group(0)) and not _MASKED_TOKEN.search(match.group(0)):
                     candidates.append((match.start(), match.end(), secret_type, severity, _redact(match.group(0))))
-        for start, end, key, weak in _named_secrets(content, path, rel):
+        for start, end, key, weak in () if key_file else _named_secrets(content, path, rel):
             secret_type, severity = _secret_kind(key)
             if weak or _is_browser_key(content, start, end, key):
                 severity = "medium"  # shown, but a development default does not fail the default gate
@@ -1946,8 +2092,12 @@ def _is_other_use(name: str, code: str, source: str, start: int, end: int, suffi
         line_start = code.rfind("\n", 0, start) + 1
         if _DEFINED_BEFORE.search(code, max(line_start, start - 60), start):
             return True
+        if name == "exec() usage" and suffix == ".php" and _PHP_CONSTANT_ARGUMENT.match(source, end):
+            return True  # exec('git rev-parse HEAD', $lines): as system() with a constant command
         if suffix not in _JS_SUFFIXES:
             return False
+        if name == "exec() usage" and "child_process" in source and _JS_CONSTANT_ARGUMENT.match(source, end):
+            return True  # const { exec } = require("child_process"); exec("git rev-parse HEAD", cb)
         close = _closing_parenthesis(code, end - 1)
         if _TYPED_PARAMETER.match(source, end) or _BODY_AFTER.match(code, close):
             return True  # exec(sql: string): void;   exec(sql) {
@@ -2033,9 +2183,12 @@ def _child_process_calls(code: str, source: str) -> List[Tuple[int, str]]:
 
 def _subprocess_calls(code: str, source: str) -> List[Tuple[int, str]]:
     """The same for Python: ``shell=True`` under any name of the function, and ``getoutput``."""
-    if not _IMPORTS_SUBPROCESS.search(code):
-        return []
     calls: List[Tuple[int, str]] = []
+    asynchronous = [(match.start(), "asyncio subprocess shell") for match in _ASYNC_SHELL.finditer(code)
+                    if not _CONSTANT_ARGUMENT.match(source, match.end())
+                    and not _DEFINED_BEFORE.search(code, max(0, match.start() - 60), match.start())]
+    if not _IMPORTS_SUBPROCESS.search(code):
+        return asynchronous
     for match in _SHELL_TRUE.finditer(code):
         depth = 0
         for parenthesis in reversed(list(_PARENTHESIS.finditer(code, max(0, match.start() - _CALL_LENGTH), match.start()))):
@@ -2045,9 +2198,74 @@ def _subprocess_calls(code: str, source: str) -> List[Tuple[int, str]]:
                 if callee and not _DEFINED_BEFORE.search(code, max(0, callee.start() - 60), callee.start()):
                     calls.append((callee.start(), "subprocess shell=True"))
                 break
+    calls += asynchronous
     calls += [(match.start(), "subprocess.getoutput") for match in _GETOUTPUT.finditer(code)
               if not _CONSTANT_ARGUMENT.match(source, match.end())
               and not _DEFINED_BEFORE.search(code, max(0, match.start() - 60), match.start())]
+    return calls
+
+
+_PHP_SHELL = re.compile(r"(?<![\w$>:\\])\\?(?:system|shell_exec|passthru|popen|proc_open)\s*(?=\()", re.IGNORECASE)
+_PHP_SHELL_ESCAPE = re.compile(r"\bescapeshell(?:arg|cmd)\s*\(", re.IGNORECASE)
+_RUBY_SHELL = re.compile(r"(?<![\w.@$:])(?:Kernel\.|IO\.|Open3\.)?(?:system|popen|capture2e?|capture3|spawn)(?:\s*\(\s*|[ \t]+)(?=\")")
+_RUBY_HOLE = re.compile(r"#\{(?!\s*(?:Shellwords\.|[\w.@]+\.shellescape\b))")
+_SHELL_LITERAL = r"(?:\"(?:[^\"\\\n]|\\.)*\"|`[^`]{0,5000}`)"  # Go, Java: a constant command may be joined over lines
+_SHELL_ARGUMENT = re.compile(r"\"(?:/bin/|/usr/bin/)?(?:ba|z)?sh\"\s*,\s*\"-l?c\"\s*,(?!\s*" + _SHELL_LITERAL + r"(?:\s*\+\s*" + _SHELL_LITERAL + r")*\s*[,)}])")
+_JAVA_EXEC = re.compile(r"\bgetRuntime\s*\(\s*\)\s*\.\s*exec\s*(?=\()|\b(?:runtime|rt)\s*\.\s*exec\s*(?=\()")
+
+
+def _first_argument_end(code: str, start: int) -> int:
+    """Index of the "," after the first argument of the call whose "(" is at ``start``, or of its ")"."""
+    depth, stop = 0, min(len(code), start + _CALL_LENGTH)
+    for match in re.compile(r"[()\[\]{},]").finditer(code, start, stop):
+        if match.group() != ",":
+            depth += 1 if match.group() in "([{" else -1
+        if depth == 0 or (depth == 1 and match.group() == ","):
+            return match.start()
+    return stop
+
+
+def _without_shell_escapes(argument: str) -> str:
+    escape = _PHP_SHELL_ESCAPE.search(argument)
+    for _ in range(20):
+        if escape is None:
+            break
+        argument = argument[:escape.start()] + argument[_closing_parenthesis(argument, escape.end() - 1):]
+        escape = _PHP_SHELL_ESCAPE.search(argument)
+    return argument
+
+
+def _shell_calls(text: str, code: str, source: str, suffix: str) -> List[Tuple[int, str]]:
+    """The same for PHP, Ruby, Go and Java: a command line that receives a variable. A constant one is no finding."""
+    calls: List[Tuple[int, str]] = []
+    if suffix in {".php", ".rb"}:
+        literals: List[Tuple[int, int, bool]] = []
+        if "`" in source:
+            _generic_views(source, suffix, literals)
+        for start, end, _interpolates in literals:
+            if source[start] == "`" and (_PHP_VARIABLE if suffix == ".php" else _RUBY_HOLE).search(source, start, end):
+                calls.append((start, "shell command (backticks)"))
+    if suffix == ".php":
+        for match in _PHP_SHELL.finditer(code):
+            if _DEFINED_BEFORE.search(code, max(0, match.start() - 60), match.start()):
+                continue
+            argument = source[match.end() + 1:_first_argument_end(code, match.end())]
+            if match.group().strip().lower().endswith("proc_open") and re.match(r"\s*(?:\[|array\s*\()", argument, re.IGNORECASE):
+                continue  # a list of arguments runs without a shell
+            if re.search(r"(?<!\\)\$[A-Za-z_]", re.sub(r"'(?:[^'\\]|\\.)*'", "''", _without_shell_escapes(argument))):
+                calls.append((match.start(), "shell command"))
+    elif suffix == ".rb":
+        for match in _RUBY_SHELL.finditer(source):
+            end = _REST_OF_STRING['"'].match(source, match.end() + 1).end()  # type: ignore[union-attr]
+            if code[match.start()] == source[match.start()] and _RUBY_HOLE.search(source, match.end(), end):
+                calls.append((match.start(), "shell command"))
+    else:
+        calls += [(match.start(), "shell command") for match in _SHELL_ARGUMENT.finditer(source)]
+    if suffix == ".java":
+        for match in _JAVA_EXEC.finditer(code):
+            argument = code[match.end():_closing_parenthesis(code, match.end())]
+            if re.search(r"\+\s*[A-Za-z_]|[A-Za-z_\])]\s*\+|\bString\s*\.\s*format\s*\(|\.\s*formatted\s*\(", argument):
+                calls.append((match.start(), "Runtime.exec"))
     return calls
 
 
@@ -2055,14 +2273,31 @@ _SNIPPET_LENGTH = 120
 _SQL_EVIDENCE = re.compile(r"\b(?:select|insert|update|delete|from|where|into)\b", re.IGNORECASE)
 # The value a query compares with (or gives to) a column of a secret name, and the values of an INSERT that has one.
 # ``'" + name + "'`` and ``'{name}'`` are the evidence, not a value.
-_SQL_VALUE = r"\\?'(?![\"'`]|\$[{A-Za-z_]|#?\{|%[sdv(])(?:\\[^'\n]|[^'\"\\\n])+(?:\\?'|$)"
+# A literal that opens with ``\'`` ends with it; in one that opens with ``'`` it is an escaped quote.
+_NO_HOLE = r"(?![\"'`]|\$[{A-Za-z_]|#?\{|%[sdv(])"
+_SQL_VALUE = r"(?:\\'" + _NO_HOLE + r"(?:\\[^'\n]|[^'\"\\\n])+(?:\\?'|$)|'" + _NO_HOLE + r"(?:\\[^\n]|[^'\"\\\n])+(?:'|$))"
 # Between double quotes only one word: ``password = " + x + "`` is the end of a string and the start of another.
 _SQL_WORD = r"\\?\"(?!\$|#?\{|%[sdv(])[^\s\"'`+\\]+\\?\""
 _SQL_SECRET_VALUE = re.compile(
-    r"((?:(?:pass|pwd|(?<![a-z])pw|senha|secret|token|api_?key)\w*[`\"\]]?\s*(?:=|<>|!=|\blike\b)|\bidentified\s+by)\s*)(?:" + _SQL_VALUE + "|" + _SQL_WORD + ")", re.IGNORECASE)
+    r"((?:(?:pass|pwd|(?<![a-z])pw|senha|secret|credential|token|api_?key)\w*[`\"\]]?\s*(?:=|<>|!=|\blike\b)|\bidentified\s+by|\bpassword(?=\s*\\?'))\s*)(?:" + _SQL_VALUE + "|" + _SQL_WORD + ")", re.IGNORECASE)
+# Every literal of VALUES in its turn: a search for values alone took the quote that closes '$name' for one that opens.
+_SQL_LITERAL = re.compile(r"\\'((?:\\[^'\n]|[^'\\\n])*)(?:\\?'|$)|'((?:\\[^\n]|[^'\\\n])*)(?:'|$)")
+_SQL_HOLE_FIRST = re.compile(r"[\"'`]|\$[{A-Za-z_]|#?\{|%[sdv(]")
 _SQL_SECRET_INSERT = re.compile(r"\binsert\b[^()]*\([^()]*(?:pass|pwd|(?<![a-z])pw|senha|secret|token|api_?key)[^()]*\)\s*values\b", re.IGNORECASE)
 _FLAG_EVIDENCE = re.compile(r"^[\"'`]?(?:--insecure|NODE_TLS_REJECT_UNAUTHORIZED)[\"'`]?$")  # the flag alone, nothing beside it
 _QUOTED_TEXT = re.compile(r"([\"'`])((?:\\.|(?!\1).)*)(?:\1|$)")
+
+
+# pgp_sym_decrypt(v, 'key'), AES_ENCRYPT('v', 'key'); dblink('host=x password=y').
+_SQL_CIPHER_CALL = re.compile(r"\b(?:pgp_sym_(?:en|de)crypt\w*|aes_(?:en|de)crypt)\s*\([^()\n]*", re.IGNORECASE)
+_SNIPPET_CONNECTION = re.compile(r"\b(?:host|hostaddr|dbname|user|port)=[^\s'\"]", re.IGNORECASE)
+_SNIPPET_PASSWORD = re.compile(r"(\bpassword=)(?!\$|#?\{|%[sdv(])[^\s'\"]+", re.IGNORECASE)
+
+
+def _masked_sql_literal(match: "re.Match[str]") -> str:
+    """``'<redacted>'``, but the literal itself when it is empty or starts with a hole (``'$name'``)."""
+    value = match.group(1) or match.group(2)
+    return match.group(0) if not value or _SQL_HOLE_FIRST.match(value) else "'<redacted>'"
 
 
 def _snippet(original: str, source: str, code: str, evidence: Optional["re.Pattern[str]"]) -> str:
@@ -2095,8 +2330,11 @@ def _snippet(original: str, source: str, code: str, evidence: Optional["re.Patte
     line = "".join(pieces).strip()
     if evidence is _SQL_EVIDENCE:
         line = _SQL_SECRET_VALUE.sub(r"\1'<redacted>'", line)
+        line = _SQL_CIPHER_CALL.sub(lambda call: _SQL_LITERAL.sub(_masked_sql_literal, call.group()), line)
+        if _SNIPPET_CONNECTION.search(line):
+            line = _SNIPPET_PASSWORD.sub(r"\1<redacted>", line)
         insert = _SQL_SECRET_INSERT.search(line)
-        return line if insert is None else line[:insert.end()] + re.sub(_SQL_VALUE, "'<redacted>'", line[insert.end():])
+        return line if insert is None else line[:insert.end()] + _SQL_LITERAL.sub(_masked_sql_literal, line[insert.end():])
     if evidence is not None:
         return line
     # A file the tokenizer could not read to its end still has its strings here.
@@ -2110,15 +2348,24 @@ def scan_code_patterns(project_path: str, path_filter: Optional[PathFilter] = No
 
     def record(path: Path, line_number: int, name: str, severity: str, category: str, views: Tuple[List[str], ...],
                evidence: Optional["re.Pattern[str]"] = None) -> None:
-        snippet = _snippet(*(view[line_number - 1] for view in views), evidence) if line_number <= len(views[0]) else ""
-        result["findings"].append({
+        known = line_number <= len(views[0])
+        finding: Dict[str, Any] = {
             "file": _relative(path, project), "line": line_number,
             "pattern": name, "severity": severity, "category": category,
-            "snippet": snippet,
-        })
+            "snippet": _snippet(*(view[line_number - 1] for view in views), evidence) if known else "",
+        }
+        # In a comment only: the same text in a string is data.
+        marker = ALLOW_PATTERN.search(views[0][line_number - 1]) if known else None
+        if marker and not ALLOW_PATTERN.search(views[1][line_number - 1]):
+            finding.update(severity="low", accepted=marker.group(1).strip(), severity_before=severity)
+        result["findings"].append(finding)
         by_category[category] = by_category.get(category, 0) + 1
 
-    for path in _iter_files(project, CODE_EXTENSIONS, path_filter):
+    only_secrets = set()
+    for path in _iter_files(project, CODE_EXTENSIONS | SECRET_ONLY_CODE, path_filter):
+        if path.suffix.lower() in SECRET_ONLY_CODE:
+            only_secrets.add(path.suffix.lower())
+            continue
         if path.suffix.lower() not in CODE_EXTENSIONS:
             continue  # .env files: configuration values, read by the secret and config scans, not code
         result["scanned_files"] += 1
@@ -2143,7 +2390,7 @@ def scan_code_patterns(project_path: str, path_filter: Optional[PathFilter] = No
                 record(path, line_number, name, severity, category, views, _FLAG_EVIDENCE)
 
         # 2. Everything else on code without strings or comments: one finding per rule and line.
-        raw_inner_html = _raw_inner_html_lines(without_strings)  # a sanitized value is not a finding
+        raw_inner_html = _raw_inner_html_lines(without_strings, without_comments)  # a sanitized value is not a finding
         found: Dict[Tuple[int, int], Tuple[str, str, str]] = {}
         command_lines = set()
         for order, (pattern, name, severity, category) in enumerate(DANGEROUS_PATTERNS):
@@ -2157,7 +2404,7 @@ def scan_code_patterns(project_path: str, path_filter: Optional[PathFilter] = No
                     continue
                 if category == "Command injection risk":
                     command_lines.add(line_number)
-                found[(line_number, order)] = (name, severity, category)
+                found[(line_number, order)] = (name, raw_inner_html[line_number] if name == "dangerouslySetInnerHTML" else severity, category)
         for (line_number, _order), rule in sorted(found.items()):
             record(path, line_number, *rule, views)
         commands = [(match.start(), "subprocess shell=True") for match in SHELL_TRUE_CALL.finditer(without_strings)]
@@ -2165,12 +2412,17 @@ def scan_code_patterns(project_path: str, path_filter: Optional[PathFilter] = No
             commands += _subprocess_calls(without_strings, without_comments)
         elif suffix in _JS_SUFFIXES:
             commands += _child_process_calls(without_strings, without_comments)
+        elif suffix in {".php", ".rb", ".go", ".java"}:
+            commands += _shell_calls(text, without_strings, without_comments, suffix)
         for start, name in sorted(commands):
             line_number = bisect.bisect_right(line_starts, start)
             if line_number not in command_lines:
                 command_lines.add(line_number)
                 record(path, line_number, name, "high", "Command injection risk", views)
 
+    if only_secrets and not result["scanned_files"]:
+        result["not_covered"] = 1
+        _skip(result, f"no rule for dangerous code reads {', '.join(sorted(only_secrets))} files: only their secrets were searched")
     result["by_category"] = by_category
     critical = sum(f["severity"] == "critical" for f in result["findings"])
     high = sum(f["severity"] == "high" for f in result["findings"])
@@ -2373,6 +2625,9 @@ def _credentials_with_wildcard(content: str) -> bool:
     return False
 
 
+_LOCAL_SETTINGS = re.compile(r"(?:^|[._-])(?:example|sample|template|dist|dev|development|local|test|testing)(?:[._-]|$)", re.IGNORECASE)
+
+
 def scan_configuration(project_path: str, path_filter: Optional[PathFilter] = None) -> Dict[str, Any]:
     project = Path(project_path).resolve()
     result = _new_result("config_scanner", "[OK] Configuration checks passed")
@@ -2423,6 +2678,11 @@ def scan_configuration(project_path: str, path_filter: Optional[PathFilter] = No
             has_security_headers = has_security_headers or _HEADER_IN_CONFIG.search(content) is not None
             next_imports.update(Path(name).stem for name in _LOCAL_IMPORT.findall(content))
         for pattern, issue, severity in patterns:
+            if issue == "Debug mode enabled":
+                if filename == "Cargo.toml":
+                    continue  # [profile.release] debug = true: symbols for a profiler
+                if _LOCAL_SETTINGS.search(filename):
+                    severity = "low"
             if re.search(pattern, content, re.IGNORECASE):
                 result["findings"].append({"file": _relative(path, project), "issue": issue, "severity": severity})
         if _credentials_with_wildcard(content):
@@ -2503,7 +2763,8 @@ def run_full_scan(project_path: str, scan_type: str = "all", path_filter: Option
         summary["nothing_scanned"] = True
         unread = summary["skipped"]
         more = f"; {len(unread) - 1} more" if len(unread) > 1 else ""
-        summary["overall_status"] = f"SKIPPED (no file could be read: {unread[0]}{more})" if unread else f"SKIPPED ({NOTHING_TO_SCAN})"
+        cause = "" if any(scan.get("not_covered") for scan in report["scans"].values()) else "no file could be read: "
+        summary["overall_status"] = f"SKIPPED ({cause}{unread[0]}{more})" if unread else f"SKIPPED ({NOTHING_TO_SCAN})"
     return report
 
 
@@ -2516,7 +2777,7 @@ def _nothing_scanned(report: Dict[str, Any]) -> bool:
     manifests_checked = "dependencies" in report["scans"] and has_dependency_manifest(project)
     return (
         # An audit that was skipped (npm) had something to check; a file that could not be read was not checked.
-        all(len(scan.get("skipped", [])) == scan.get("unreadable", 0) for scan in report["scans"].values())
+        all(len(scan.get("skipped", [])) == scan.get("unreadable", 0) + scan.get("not_covered", 0) for scan in report["scans"].values())
         and all(scan.get("scanned_files", 0) == 0 for scan in report["scans"].values())
         and not manifests_checked
     )

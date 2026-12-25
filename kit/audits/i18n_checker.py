@@ -33,12 +33,15 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 sys.dont_write_bytecode = True  # importing the shared helper must not leave __pycache__ behind
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-from audit_common import PathFilter, add_exclusion_arguments, path_filter_from_args  # noqa: E402
+from audit_common import PathFilter, add_exclusion_arguments, is_test_file, path_filter_from_args  # noqa: E402
 from accessibility_checker import _tag_spans, strip_comments  # noqa: E402  (JSX-aware)
 
 EXIT_PASS, EXIT_FAIL, EXIT_USAGE, EXIT_SKIPPED = 0, 1, 2, 3
 MAX_CODE_FILES = 500
+MAX_STRINGS = 100
 PO_NOT_VALIDATED = ".po files not validated"
+# Locale formats that are found and not read, as ``.po``: the output names them.
+UNREAD_SUFFIXES = {".ts", ".js", ".mjs", ".cjs", ".yml", ".yaml", ".php", ".arb", ".properties", ".toml", ".json5", ".ftl", ".xlf"}
 
 # i18n-specific directories, on top of the shared exclusion defaults.
 SKIP_DIRS = {"tests", "test", "__tests__", "spec", "specs"}
@@ -234,6 +237,11 @@ def find_locale_files(root: Path, path_filter: Optional[PathFilter] = None) -> L
     for path in walk_files(root, path_filter):
         if path.suffix == ".po":
             found.add(path)
+        elif path.suffix.lower() in UNREAD_SUFFIXES:
+            folders = path.relative_to(root).parts[:-1]
+            if any(part.lower() in LOCALE_DIRS for part in folders) and not is_test_file(path.relative_to(root)) and (
+                    is_locale_code(path.stem) or language_folder(folders) is not None):
+                found.add(path)
         elif path.suffix == ".json":
             parts = {part.lower() for part in path.relative_to(root).parts[:-1]}
             candidates.append((path, bool(parts & LOCALE_DIRS)))
@@ -276,6 +284,18 @@ def flatten_keys(value: Any, prefix: str = "") -> set[str]:
     return keys
 
 
+def empty_keys(value: Any, prefix: str = "") -> set[str]:
+    """The keys whose text is empty."""
+    keys: set[str] = set()
+    for key, child in value.items() if isinstance(value, dict) else ():
+        name = f"{prefix}.{key}" if prefix else str(key)
+        if isinstance(child, dict):
+            keys |= empty_keys(child, name)
+        elif isinstance(child, str) and not child.strip():
+            keys.add(name)
+    return keys
+
+
 def parent_locales(language: str, languages: Sequence[str]) -> List[str]:
     """The broader locales of ``languages`` that ``language`` falls back to: ``zh-Hant-HK`` -> ``zh-Hant``, ``zh``."""
     by_tag = {re.sub("_", "-", name).lower(): name for name in languages}
@@ -292,11 +312,12 @@ def check_locale_completeness(locale_files: list[Path], root: Path) -> dict[str,
     issues: list[dict[str, str]] = []
     # "app_it" is Italian next to "app_en"; alone, as "how-to", it is only a name. A dot ("app.it") leaves no doubt.
     codes: Dict[Tuple[Path, str], set] = {}
+    empty: dict[str, dict[str, set[str]]] = {}
     for path in locale_files:
         code, name = coded_name(path.stem)
         codes.setdefault((path.parent, name), set()).add(code)
     for path in locale_files:
-        if path.suffix == ".po":
+        if path.suffix != ".json":
             continue
         try:
             content = json.loads(path.read_text("utf-8-sig"))
@@ -306,6 +327,7 @@ def check_locale_completeness(locale_files: list[Path], root: Path) -> dict[str,
         read_name = "." in path.stem or len(codes[(path.parent, coded_name(path.stem)[1])]) > 1
         language, namespace = locale_identity(path, root, read_name)
         locales.setdefault(language, {})[namespace] = flatten_keys(content)
+        empty.setdefault(language, {})[namespace] = empty_keys(content)
 
     # A name without a code (the messages.json that Angular extracts, a config.json) is no language next to files
     # that have one, and the folder locales/ itself never is; i18n/english/ and i18n/spanish/ are compared.
@@ -339,24 +361,29 @@ def check_locale_completeness(locale_files: list[Path], root: Path) -> dict[str,
                     # a variant of the base's own language (en-GB next to a base en-US) shows the base text: no blocker
                     severity = "medium" if language in english and base in english else "high"
                     issues.append({"severity": severity, "file": f"{namespace} [{language}]", "issue": f"Missing {len(missing)} key(s) present in {base}: {', '.join(missing[:8])}"})
+                # What an extractor (i18next-parser) writes for a key it adds: the screen shows nothing.
+                blank = sorted(empty[language].get(namespace, set()) & base_keys - empty[base].get(namespace, set()))
+                if blank:
+                    issues.append({"severity": "medium", "file": f"{namespace} [{language}]", "issue": f"{len(blank)} key(s) without a translation (empty text): {', '.join(blank[:8])}"})
                 if extra:
                     issues.append({"severity": "medium", "file": f"{namespace} [{language}]", "issue": f"Has {len(extra)} extra key(s) not in {base}"})
         notes += [f"{language}: {count} key(s) fall back to {' or '.join(parents[language])} (they are missing in a library "
                   "without this fallback, such as next-intl or react-intl)" for language, count in sorted(inherited.items()) if count]
 
-    po_files = sum(path.suffix == ".po" for path in locale_files)
+    unread = sorted({path.suffix.lower() for path in locale_files} - {".json"})
+    po_files = sum(path.suffix != ".json" for path in locale_files)
     return {
         "status": "skipped" if po_files == len(locale_files) else "checked",
         "files": len(locale_files),
         "languages": languages,
         "issues": issues,
-        "notes": ([f"SKIPPED ({PO_NOT_VALIDATED})"] if po_files else []) + notes,
+        "notes": ([f"SKIPPED ({', '.join(unread)} files not validated)"] if po_files else []) + notes,
     }
 
 
 def iter_code_files(root: Path, path_filter: Optional[PathFilter] = None):
     for path in walk_files(root, path_filter):
-        if path.suffix.lower() in CODE_TYPES:
+        if path.suffix.lower() in CODE_TYPES and not is_test_file(path.relative_to(root)):
             yield path
 
 
@@ -413,6 +440,8 @@ def check_hardcoded_strings(root: Path, code_files: list[Path], enforce: bool) -
         file_type = CODE_TYPES[path.suffix.lower()]
         if file_type == "jsx":
             content = without_messages(content)
+        elif file_type == "vue":
+            content = strip_comments(content, markup=True)
         for pattern in HARDCODED_PATTERNS[file_type]:
             for match in pattern.finditer(content):
                 value = match.group(1).strip()
@@ -428,13 +457,15 @@ def check_hardcoded_strings(root: Path, code_files: list[Path], enforce: bool) -
                     "issue": "Likely user-facing hard-coded string",
                     "text": value[:100],
                 })
-                if len(issues) >= 100:
+                if len(issues) >= MAX_STRINGS:
                     break
-            if len(issues) >= 100:
+            if len(issues) >= MAX_STRINGS:
                 break
-        if len(issues) >= 100:
+        if len(issues) >= MAX_STRINGS:
             break
     notes = []
+    if len(issues) >= MAX_STRINGS:
+        notes.append(f"The search for hard-coded strings stopped at the first {MAX_STRINGS}, after {checked} of {len(code_files)} code files.")
     if len(code_files) > MAX_CODE_FILES:
         notes.append(f"Found {len(code_files)} code files; only the first {MAX_CODE_FILES} were checked for hard-coded strings.")
     return {"status": "checked", "files_checked": checked, "files_using_i18n": files_using_i18n, "issues": issues, "notes": notes}
@@ -443,7 +474,9 @@ def check_hardcoded_strings(root: Path, code_files: list[Path], enforce: bool) -
 def audit(root: Path, strict: bool = False, path_filter: Optional[PathFilter] = None) -> dict[str, Any]:
     path_filter = path_filter if path_filter is not None else PathFilter(root, extra_dirs=SKIP_DIRS)
     locale_files = find_locale_files(root, path_filter)
-    code_files = list(iter_code_files(root, path_filter))
+    # ``locales/en.ts`` holds texts, not code that shows them
+    texts = set(locale_files)
+    code_files = [path for path in iter_code_files(root, path_filter) if path not in texts]
     enforce = strict or project_uses_i18n(root, code_files, locale_files)
     locale = check_locale_completeness(locale_files, root)
     code = check_hardcoded_strings(root, code_files, enforce)
@@ -475,7 +508,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if not report["applicable"]:
         reason = "no i18n framework or locale files detected"
     elif report["locale_check"]["status"] == "skipped" and not report["code_check"]["files_checked"]:
-        reason = PO_NOT_VALIDATED  # nothing else to check
+        reason = report["locale_check"]["notes"][0][len("SKIPPED ("):-1]  # nothing else to check
     if reason:
         if args.as_json:  # --json prints only JSON: the verdict is a value on its own line, which the orchestrators read
             report["status"] = "skipped"

@@ -77,7 +77,9 @@ project-name/
    }
    ```
 
-5. Point `bin` at compiled `./dist/index.js`, keep `#!/usr/bin/env node` shebang; run `npm run build` first
+5. Point `bin` at compiled `./dist/index.js`, keep `#!/usr/bin/env node` shebang; run `npm run build` first.
+   Set `"files": ["dist"]`: the package is the project root, and without this list npm publishes the kit's
+   folders, `specs/` and the project memory too
 6. `npm link` for local testing
 
 ---
@@ -85,6 +87,7 @@ project-name/
 ## Publishing
 
 ```bash
+npm pack --dry-run   # read the list: only dist/, package.json, README and LICENSE
 npm login
 npm publish
 ```

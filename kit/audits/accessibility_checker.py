@@ -33,11 +33,12 @@ sys.dont_write_bytecode = True  # importing the shared helper must not leave __p
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 from audit_common import (  # noqa: E402
-    PathFilter, add_exclusion_arguments, is_server_template_suffix, path_filter_from_args, read_markup_source,
+    PathFilter, add_exclusion_arguments, holds_jsx, is_server_template_suffix, is_test_file, path_filter_from_args,
+    read_markup_source,
 )
 
 EXIT_PASS, EXIT_FAIL, EXIT_USAGE, EXIT_SKIPPED = 0, 1, 2, 3
-SUFFIXES = {".html", ".htm", ".jsx", ".tsx", ".php", ".phtml"}
+SUFFIXES = {".html", ".htm", ".jsx", ".tsx", ".js", ".vue", ".svelte", ".astro", ".php", ".phtml"}
 # Inputs whose accessible name comes from value/alt or the browser default.
 SELF_LABELLED_INPUTS = {"submit", "reset", "button", "image"}
 
@@ -88,7 +89,7 @@ _FALSE = re.compile(r"\{\s*false\s*\}")
 _FILLED_BY_SCRIPT = re.compile(
     r"(?<![\w-])(?:id|ref|data-(?!(?:lucide|feather|icon|eva|fa|test|testid|cy)(?![a-z]))[\w-]+|(?:x|v|ng)-[\w-]+|:[\w-]+)\s*=")
 _CONTENT_ATTRIBUTES = (
-    "dangerouslysetinnerhtml", "innerhtml", "innertext", "textcontent", "x-text", "x-html", "v-text", "v-html", "text", "utext")
+    "dangerouslysetinnerhtml", "innerhtml", "innertext", "textcontent", "x-text", "x-html", "v-text", "v-html", "html", "text", "utext")
 _LABEL_END = re.compile(r"</[Ll]abel\b")
 # A control that is not shown (the hidden submit button of a form, a file input that a visible button opens)
 # needs no name. The classes are those of Tailwind and Bootstrap; ``md:hidden`` hides on some screens only, and
@@ -113,6 +114,8 @@ INTERACTIVE_ROLES = frozenset({
     "button", "link", "menuitem", "menuitemcheckbox", "menuitemradio", "tab", "option", "checkbox", "radio",
     "switch", "treeitem",
 })
+# Focus stays on the element with ``aria-activedescendant`` (ARIA APG: combobox, listbox), which has the key handler.
+_MANAGED_ROLES = frozenset({"option", "treeitem", "menuitem"})
 POSITIVE_NUMBER = re.compile(r"(?:\{\s*)?[\"'`]?\s*\+?[1-9]")  # the start of an attribute value
 TABINDEX_WRITE = re.compile(r"\.tabIndex\s*=\s*\+?[1-9]")  # ``element.tabIndex = 2``
 # Navigation that comes after one of these does not stand before the content.
@@ -206,7 +209,9 @@ def find_html_files(project_path: Path, path_filter: Optional[PathFilter] = None
     path_filter = path_filter if path_filter is not None else PathFilter(project_path)
     files = []
     for path in path_filter.walk(project_path):
-        if path.suffix.lower() not in SUFFIXES:
+        if path.suffix.lower() not in SUFFIXES or is_test_file(path.relative_to(project_path)):
+            continue
+        if path.suffix.lower() == ".js" and not holds_jsx(path):
             continue
         if is_server_template_suffix(path):
             try:
@@ -438,6 +443,15 @@ def may_be_hidden(attributes: dict[str, str], text: str) -> bool:
             or (_HIDDEN_CLASS.search(classes) is not None and not _SHOWN_AGAIN.search(classes)))
 
 
+_ONE_PIXEL = re.compile(r"\{?\s*[\"']?\s*[01](?:px)?\s*[\"']?\s*\}?")
+
+
+def is_never_seen(attributes: dict[str, str]) -> bool:
+    """True for the pixel of an ad network: an image of 1x1, or with ``display: none`` in its own style. A class may be taken off."""
+    return (re.search(r"\bdisplay[\"']?\s*:\s*[\"'`]?\s*none\b", attributes.get("style", "")) is not None
+            or all(_ONE_PIXEL.fullmatch(attributes.get(side, "")) for side in ("width", "height")))
+
+
 def field_needs_label(attributes: dict[str, str], text: str, content: str) -> bool:
     """True when a form field has no accessible name in its own attributes and none that may come from elsewhere.
 
@@ -475,7 +489,17 @@ def _has_skip_link(content: str, navigation: int) -> bool:
     return False
 
 
-def _body_names_nothing(body: str) -> bool:
+# Packages whose components draw an icon and nothing else (Lucide sets aria-hidden on it).
+_ICON_IMPORT = re.compile(
+    r"\bimport\s*\{([^{}]*)\}\s*from\s*[\"'](?:lucide-react|react-icons/\w+|@heroicons/react/[\w/]+|@tabler/icons-react"
+    r"|@radix-ui/react-icons|@phosphor-icons/react|react-feather|lucide-vue-next|lucide-svelte|@mui/icons-material)[\"']")
+
+
+def _icon_components(content: str) -> frozenset[str]:
+    return frozenset(name.split(" as ")[-1].strip() for names in _ICON_IMPORT.findall(content) for name in names.split(","))
+
+
+def _body_names_nothing(body: str, icons: frozenset[str] = frozenset()) -> bool:
     """True when a button body gives no name: it holds nothing, or only images without a text alternative and empty
     elements (``<i class="fa fa-trash"></i>``, ``<span class="icon"></span>``).
 
@@ -498,6 +522,8 @@ def _body_names_nothing(body: str) -> bool:
         if name == "img":
             if _has_text(named, "alt"):
                 return False
+        elif name in icons and attributes.endswith("/>"):
+            continue
         elif name != "svg" and (name[0].isupper() if svg_depth else (
                 name not in _BUTTON_WRAPPERS or _FILLED_BY_SCRIPT.search(attributes))):
             return False
@@ -506,7 +532,10 @@ def _body_names_nothing(body: str) -> bool:
     return not re.sub(r"\{\s*(?:([\"'])\s*\1\s*)?\}", "", "".join(text)).strip()
 
 
-def check_content(content: str, markup: bool = False) -> list[str]:
+_TEMPLATE_CODE = re.compile(r"\{\{|\{%|<app-root|<\?|<%|\{\.\.\.\}|\bth:|\$\{|\[\[|@Html\b")  # Jinja, PHP, EJS, Thymeleaf, Razor
+
+
+def check_content(content: str, markup: bool = False, static_page: bool = False) -> list[str]:
     """The issues of one source; ``markup``: see ``strip_comments``."""
     issues: list[str] = []
     content = strip_comments(content, markup=markup)
@@ -520,6 +549,10 @@ def check_content(content: str, markup: bool = False) -> list[str]:
         previous = bisect_left(labels, (position,))
         return previous > 0 and labels[previous - 1][1] == 1
 
+    # A complete static page has every <label> it will ever have. A script may still name a field: ``data-``, ``x-``.
+    whole_page = static_page and re.search(r"<html(?![\w-])", content, re.IGNORECASE) is not None and not _TEMPLATE_CODE.search(content)
+    page_labels = {_reference(tag_attributes(content[after:close].lower()).get("for", "")) for _, after, close in label_tags} - {""} if whole_page else set()
+
     unnamed_fields = set()  # one finding for each kind of field
     for start, name_end, end in _tag_spans(content, "input|select|textarea"):
         tag, text = content[start + 1:name_end], content[name_end:end].lower()
@@ -528,12 +561,15 @@ def check_content(content: str, markup: bool = False) -> list[str]:
         attributes = tag_attributes(text)
         # An id lets a <label for> of another file name the input. A name does not label it: accepted all the
         # same, as documented.
-        if _has_any(attributes, "id", "name") or inside_label(start):
+        if inside_label(start) or (_has_any(attributes, "id", "name") and not (
+                whole_page and _reference(attributes.get("id", "")) not in page_labels)):
             continue
         if field_needs_label(attributes, text, content):
-            issues.append(f"Native {tag} without id, name, aria-label, or aria-labelledby")
+            issues.append(f"Native {tag} without a <label>, aria-label, or aria-labelledby (this complete page has no <label for> with its id)"
+                          if whole_page and _has_any(attributes, "id", "name") else f"Native {tag} without id, name, aria-label, or aria-labelledby")
             unnamed_fields.add(tag)
 
+    icons = _icon_components(content)
     labelled_ids: Optional[set[str]] = None  # what the for= of the file's labels name
     for start, name_end, end in _tag_spans(content, "button"):
         attributes, body = content[name_end:end].lower(), ""
@@ -545,7 +581,7 @@ def check_content(content: str, markup: bool = False) -> list[str]:
         named = tag_attributes(attributes)
         if _may_be_named(named) or _has_any(named, "children"):
             continue
-        if may_be_hidden(named, attributes) or not _body_names_nothing(body):
+        if may_be_hidden(named, attributes) or not _body_names_nothing(body, icons):
             continue
         # A <button> is labelable: a <label> around it, or with its id, names it (the usual markup of a switch).
         if inside_label(start) or _NAMING_WRAPPER.search(content, max(0, start - 300), start):
@@ -571,17 +607,21 @@ def check_content(content: str, markup: bool = False) -> list[str]:
     if navigation and main_start and main_start.start() < navigation.start():
         navigation = None
     if navigation and _opening_tags(content, "body") and not _has_skip_link(content, navigation.start()):
-        issues.append("Document body is missing a skip-to-main-content link")
+        issues.append(SKIP_LINK_ISSUE)
 
     # Native elements are lowercase; the notations of the handler are those of _HANDLER. A click handler on an
     # element a keyboard cannot reach is the issue: it needs an interactive role (button, menuitem, tab,
     # ...), tabindex and a key handler. ``<li role="none"><button role="menuitem">`` has no click handler
     # on the <li>, so it is never reported.
+    lowered = content.lower()
     for text in _opening_tag_attributes(content, "div|span|li|section|article"):
         attributes = tag_attributes(text)
         if not _handles(attributes, "click") or _has_any(attributes, SPREAD):
             continue  # ``{...getItemProps()}`` may carry the role, the tabindex and the key handler
-        interactive_role = _word(attributes, "role") in INTERACTIVE_ROLES
+        role = _word(attributes, "role")
+        if _word(attributes, "aria-hidden") == "true" or (role in _MANAGED_ROLES and "aria-activedescendant" in lowered):
+            continue  # a backdrop beside a close button; an option whose keyboard is that of the combobox
+        interactive_role = role in INTERACTIVE_ROLES
         if not (interactive_role and _handles(attributes, *_KEY_EVENTS) and _has_any(attributes, "tabindex")):
             issues.append("Non-interactive element with onClick lacks role, tabIndex, or keyboard handler")
             break
@@ -608,12 +648,24 @@ def check_content(content: str, markup: bool = False) -> list[str]:
     return issues
 
 
+SKIP_LINK_ISSUE = "Document body is missing a skip-to-main-content link"
+_NATIVE_NAVIGATION = re.compile(r"<(?:nav|header)(?![\w-])|role\s*=\s*[\"']navigation[\"']")
+
+
+def _renders_skip_link(file_path: Path) -> bool:
+    try:
+        return _has_skip_link(strip_comments(read_markup_source(file_path) or ""), 0)
+    except OSError:
+        return False
+
+
 def check_accessibility(file_path: Path) -> list[str]:
     try:
         content = read_markup_source(file_path)
     except OSError:
         return []
-    return check_content(content, file_path.suffix.lower() in MARKUP_SUFFIXES) if content is not None else []
+    suffix = file_path.suffix.lower()
+    return check_content(content, suffix in MARKUP_SUFFIXES, suffix in {".html", ".htm"}) if content is not None else []
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -638,9 +690,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if not files:
         print("SKIPPED (no HTML, JSX, TSX or PHP view files found)")
         return EXIT_SKIPPED
-    all_issues = []
+    all_issues, skip_link_somewhere = [], any(_renders_skip_link(path) for path in files)
     for file_path in files:
         issues = check_accessibility(file_path)
+        if SKIP_LINK_ISSUE in issues and skip_link_somewhere and not _NATIVE_NAVIGATION.search(read_markup_source(file_path) or ""):
+            issues.remove(SKIP_LINK_ISSUE)  # ``<Header />``: the component may render the link that another file holds
         if issues:
             all_issues.append({"file": file_path.relative_to(project_path).as_posix(), "issues": issues})
 

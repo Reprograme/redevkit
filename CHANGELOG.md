@@ -5,6 +5,108 @@ All notable changes to REDEVKIT are documented in this file. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A patch release may still change what an
 audit reports, its JSON keys and the kit text; those changes are listed under Changed.
 
+## [1.5.4] - Unreleased
+
+A sweep of the 1.5.3 code listed 94 open items: 8 serious, 44 real errors in less common cases and 42
+minor ones. Each was checked again before it was touched; none proved false. The code, the kit text and
+the tests are fixed here. Each fix has a test that fails on 1.5.3, except those of plain text. No command, phase,
+persona, skill or gate was added. No end-to-end run with a real agent has exercised the changed
+instructions yet.
+
+Before you update, know that a project that passed 1.5.3 may fail now:
+
+- **Accessibility and UX read Vue, Svelte and Astro components, and `.js` files with JSX.** Such a
+  project passed without any of them being opened.
+- **A shell command built from a variable in PHP, Ruby, Go or Java, and SQL that Python joins over
+  several lines, are `critical`.**
+- **A private key that git tracks fails `security_scan.py`**, a test key included: name it in
+  `.redevkit/audit-ignore`, with the reason in a comment.
+- **Secrets are read in Kotlin, Swift, Dart, C# and Rust.** A project with only these languages is no
+  longer `SKIPPED`.
+
+### Added
+
+- A marker for a dangerous pattern that a person reviewed:
+  `redevkit: allow-pattern (reason)` in a comment on the line. The finding stays in the report as `low`,
+  with the reason, and no longer fails the scan. It never covers a secret or a configuration finding.
+- `.redevkit/audits/ruff.toml`, installed with the kit: `ruff check .` in your project leaves the
+  scripts of the kit out.
+
+### Changed
+
+- `security_scan.py` reports more: names of secrets with a number or an environment behind them
+  (`DB_PASSWORD_2`, `API_KEY_PROD`), the Django `SECRET_KEY` values that passed by chance, the default
+  of a Terraform `variable`, and an open origin with credentials in the `cors()` of the application.
+- `security_scan.py` reports less: JSON-LD written with `JSON.stringify` that escapes `<` (`medium` when
+  it does not), a constant script in `dangerouslySetInnerHTML`, `exec("fixed command")` in Node and PHP, and `DEBUG=true` in an example or
+  development file or in `Cargo.toml`. A database URL with a password of only letters in an example file
+  (`user:password@localhost`) is `medium`.
+- `pqc_audit.py` sees more forms of RSA 1024, DES and TLS 1.0 (`new NodeRSA({b: 1024})`, pyOpenSSL, the
+  Rust `rsa` crate) and reads `main.cf`, `web.config` and `libs.versions.toml`. A variable called
+  `groups` and a deny list (`setExcludeProtocols`, `excludeProtocols`) are no longer findings.
+- `ux_audit.py` reads the HSL channels of a shadcn/ui variable and the colors of `tailwind.config.*`, takes
+  a purple that `DESIGN.md` declares in `oklch()`, `oklab()`, `rgb()` or `hsl()`, follows a scroll handler
+  that has a name, and accepts the font fallback that the skill tells you to create and the
+  registration of a GSAP plugin.
+- `accessibility_checker.py` reports an icon-only button whose icon comes from a library and, in a
+  complete static page, a field with only a `name`. It accepts a skip link inside the header component,
+  a modal backdrop with `aria-hidden="true"` and the options of a combobox.
+- `seo_checker.py` fails a Next.js site without any title, and accepts a root layout whose pages each
+  export their `metadata`. It accepts a tracking pixel (1x1, or `display: none` in its own style) and an Open Graph image, and
+  counts the H1 of each component of a file by itself.
+- `geo_checker.py` follows imports through an `index` file and up to three levels. It leaves out pages
+  marked `noindex`, pages that only redirect and error pages, and no longer asks the landing page for
+  what an article needs.
+- `mobile_audit.py` reports a token written to SharedPreferences in Flutter and a subscription in
+  `useFocusEffect` or `useLayoutEffect`. It accepts a `ScrollView` over a short list written in the file, and
+  measures a touch target with a shadow correctly.
+- `i18n_checker.py` warns about an empty translation, names the formats it does not validate and says
+  when it stopped at 100 files. An HTML comment in a Vue file is no longer a text.
+- The interface audits do not judge test files.
+- `redevkit doctor` recognizes secrets with a Portuguese name (`senha`, `senha do banco`, `chave da API`) and the keys of
+  Stripe, Google, GitLab, npm and temporary AWS credentials without a name. A URL whose password is a
+  variable or a placeholder is no longer an error, nor is a name that starts with `sk-`. The 32 KiB
+  limit of Codex is checked only when Codex is a target.
+
+### Fixed
+
+- `lint_runner.py` ran `ruff` over the scripts of the kit and failed correct Python projects.
+- `test_runner.py` and `lint_runner.py`: a project created by `pnpm init` (pnpm 11 or later) failed with
+  nothing run, because npm refuses its `devEngines`. They run it with pnpm now.
+- `test_runner.py`: `--paths` with a folder such as `[id]` ran another file, or none, under
+  `node --test`; `"test": "tsdown"` passed without a test; a green unittest or Django suite with a class
+  skipped in `setUpClass`, and a Gradle build with the documented logging, were `SKIPPED`; `go test -v`
+  lost count of tests; Bun, AVA and Jasmine without a test file failed; a Rails project with minitest ran
+  `rspec` because of a comment in its Gemfile.
+- `lint_runner.py`: a `lint` script that only prints a message counted as a pass.
+- Audits on part of a repository: the `.gitignore` files above the project are applied, and a workspace
+  package may use the lock file of the root.
+- `code_state.py` no longer runs the program of `core.fsmonitor`, and says why git refused a repository
+  instead of "not a git repository".
+- `security_scan.py` printed a password in the quoted snippet when a variable came before it in an
+  `INSERT`; `pqc_audit.py` printed the value of `--key`.
+- CLI: a `CLAUDE.md` that git keeps as a symbolic link was overwritten on Windows and reached the rest of
+  the team as a broken link. An `init` or another operation repeated after an interruption lost the
+  notes of `CLAUDE.md` or the ownership of the configuration entries. A command that waited for the lock
+  ended in `ENOENT` when the other one removed `.redevkit/`. `uninstall` with an invalid `settings.json`
+  says which permissions stay. `@AGENTS.md` counts in the middle of a line, but not inside a comment.
+- `app-builder` templates: `npm publish` of a CLI and the installer of an Electron app carried the specs,
+  the memory and the kit; both now list what goes in. The Electron scaffold no longer waits for an answer
+  that nobody can give, the Chrome extension builds with the TypeScript of today, a new Next.js app
+  generates its types before `tsc`, and the monorepo commands use `pnpm` and package names that exist.
+- `code-review-graph`: the installation guide wrote git hooks, settings and `CLAUDE.md` without saying so.
+  It now installs the MCP server only.
+- Pipeline text: a deploy with an active feature not built yet takes the most recent verify; `status`,
+  `plan` and `specify` agree on what to do with a feature that is not verified or was approved before. The
+  bug-test report has a field for the exit code.
+- Frontend and React examples: `RevealStagger` respects reduced motion and hydrates; `HorizontalPan` does not
+  skip slides after Tab; the "Correct" examples of Rules 2.3 and 6.9 compile and pass the audits; passkey
+  autofill says when the network fails; the `DESIGN.md` template no longer suggests the black shadow that
+  `frontend-design` tells you to replace.
+- End-to-end runner: a run never overwrites another one, a failed commit of the fixture stops the
+  scenario, and the checks see code written before its tests, tests that were skipped, commented out
+  or changed to expect a 404, more ways to delete `src/`, and a skill that was only searched for.
+
 ## [1.5.3] - 2026-12-24
 
 A full audit of 1.5.2 and two verifications of its findings, one of them independent, left about 310
@@ -1425,6 +1527,7 @@ Code and OpenAI Codex.
 - No hooks and no deny-list: safety relies on the runtime's permissions and sandbox, the
   rules in `AGENTS.md`, the pipeline gates and user-only deploy.
 
+[1.5.4]: https://github.com/Reprograme/redevkit/compare/v1.5.3...v1.5.4
 [1.5.3]: https://github.com/Reprograme/redevkit/compare/v1.5.2...v1.5.3
 [1.5.2]: https://github.com/Reprograme/redevkit/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/Reprograme/redevkit/compare/v1.5.0...v1.5.1

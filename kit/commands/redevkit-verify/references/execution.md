@@ -120,6 +120,10 @@ reproduction that still fails is a broken flow (`failed`).
    (`.redevkit/audits/README.md` › Secret scan). The marker covers only the secret scan. Never
    mark a real credential: it is removed and rotated.
 
+   A dangerous-pattern finding is fixed in the code. Only when the user reviewed that line and
+   explicitly approved it, write `redevkit: allow-pattern (reason)` in a comment on it: the
+   finding stays in the report as `low`. Never add this marker on your own to make a check pass.
+
    Keep the audit's real result (`PASS`, `FAIL`) in the table. An audit whose findings are
    all baseline or out of scope does not count as an audit `FAIL` for the verdict. A baseline
    finding of high or critical severity from the Security Scan is also listed under **Not

@@ -37,7 +37,7 @@ export const planUninstallContext = (projectDir, manifest) => {
   const settings = manifest.config?.claudeAllow?.length ? readRel(projectDir, CONFIG_FILES.claude) : null;
   if (settings !== null) {
     const r = unmergeClaudeSettings(settings, manifest.config.claudeAllow, { deleteIfEmpty: Boolean(manifest.config.claudeSettingsCreated) });
-    if (!r.ok) warnings.push(`! ${CONFIG_FILES.claude}: ${r.error}`);
+    if (!r.ok) warnings.push(`! ${t("uninstallConfigInvalid", { file: CONFIG_FILES.claude, err: r.error })}`);
     else if (r.text === null) ops.push({ type: "remove", rel: CONFIG_FILES.claude });
     else if (r.text !== undefined) ops.push({ type: "write", rel: CONFIG_FILES.claude, data: r.text });
   }

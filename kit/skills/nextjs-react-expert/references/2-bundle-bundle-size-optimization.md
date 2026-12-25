@@ -119,9 +119,9 @@ Analytics, logging, and error tracking don't block user interaction. Load them a
 ```tsx
 import { Analytics } from '@vercel/analytics/react'
 
-export default function RootLayout({ children }) {
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html>
+    <html lang="en">
       <body>
         {children}
         <Analytics />
@@ -156,9 +156,9 @@ export function DeferredAnalytics() {
 // app/layout.tsx (Server Component)
 import { DeferredAnalytics } from './deferred-analytics'
 
-export default function RootLayout({ children }) {
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html>
+    <html lang="en">
       <body>
         {children}
         <DeferredAnalytics />

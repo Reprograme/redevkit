@@ -413,6 +413,8 @@ Os gates G1–G7 estão descritos em [metodo.md](metodo.md#gates).
      execução do `test-report.md` posterior à que ele usou pode ser `FAIL` (um test vermelho
      depois do verify o invalida, mesmo sobre o mesmo código), e a lista Unverified precisa
      estar vazia. Um test `PASS` nunca basta (cobre só a spec ativa).
+     Sem feature ativa, ou com uma em que nada foi construído ainda, vale a feature do verify mais
+     recente.
      Qualquer outra situação é `BLOCKED`; a única saída é `OVERRIDDEN`, com o seu motivo
      registrado. O `--rollback` pula esta pré-condição (restaura um artefato anterior, não o
      código atual): o status no relatório é `n/a (rollback)`, e o G6 e o G4 continuam valendo.

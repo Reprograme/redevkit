@@ -484,7 +484,8 @@ outro calculado do mesmo jeito (com git ou sem git). Dois estados são o mesmo q
 fingerprint é igual; um commit feito depois do teste não o altera. O verify usa esse valor para decidir se reaproveita a última execução da suíte
 inteira. Sem Python o fingerprint fica `n/a`, nada é reaproveitado e o deploy pede que você
 instale o Python ou confirme por override. A referência do deploy é sempre o **último verify**
-da feature ativa, nunca uma execução de teste (o test cobre só a spec ativa): ele precisa ser
+da feature ativa (sem feature ativa, ou com uma em que nada foi construído ainda, o verify mais
+recente entre todas), nunca uma execução de teste (o test cobre só a spec ativa): ele precisa ser
 `converged+verified`, ter o mesmo estado do código atual, nenhuma execução do
 `test-report.md` posterior à que ele usou pode ser `FAIL` (um test vermelho depois do verify o
 invalida, mesmo sobre o mesmo código, e o test marca a linha `- Verify:` como `invalidated by

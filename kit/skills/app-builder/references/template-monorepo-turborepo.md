@@ -70,7 +70,11 @@ file. List the build folder of every app and package.
 4. `pnpm add -Dw turbo`, then add the root scripts: `"dev": "turbo run dev"`,
    `"build": "turbo run build"`, `"lint": "turbo run lint"`, `"test": "turbo run test"`
 5. Create turbo.json
-6. Add apps and packages
+6. Add apps and packages. `pnpm init` (11 or newer) records pnpm in `devEngines`, so npm and its
+   runner refuse the root (`EBADDEVENGINES`): create the `apps/` folder (`create-next-app` fails without it), run the
+   generators with `pnpm dlx create-next-app@<version> apps/web ...` and the tools with `pnpm exec`. Delete the
+   `pnpm-workspace.yaml` that a generator leaves in `apps/<name>`: pnpm ignores its settings there, or takes
+   the app for a workspace of its own
 7. `pnpm install`. If it stops with `ERR_PNPM_IGNORED_BUILDS` (`esbuild`, which `tsx` brings, has an
    install script), show the user the packages it lists and approve only those they accept:
    `pnpm approve-builds <name>...`, recorded under `allowBuilds` in `pnpm-workspace.yaml`; never
@@ -85,8 +89,11 @@ file. List the build folder of every app and package.
 |---------|-------------|
 | `pnpm dev` | Run all apps |
 | `pnpm build` | Build all |
-| `pnpm --filter @repo/web dev` | Run specific app |
-| `pnpm --filter @repo/web add axios` | Add dep to app |
+| `pnpm --filter web dev` | Run specific app |
+| `pnpm --filter web add axios` | Add dep to app |
+
+The filter is the `name` in the app's `package.json` (`create-next-app apps/web` writes `web`). A name that
+matches nothing exits 0 without doing anything.
 
 ---
 

@@ -35,7 +35,7 @@ failed, rolled-back, aborted, clean, dirty.
 
 <!--
 Execução de referência e comparação: redevkit-test/references/code-state.md (a definição
-única). A referência é o último verify da feature ativa, nunca uma execução de teste.
+única). A referência é o último verify da feature ativa (ou da feature que essa seção indica), nunca uma execução de teste.
 BLOCKED quando não há execução de verify, quando ela não é converged+verified, quando uma
 execução de teste posterior à que ela usou é FAIL (mesmo sobre o mesmo código), quando ainda há
 feature não verificada (Unverified), quando o Tree fingerprint difere (o código mudou depois

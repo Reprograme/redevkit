@@ -47,7 +47,8 @@ verdict opens the way to the deploy. The two loops (spec and global) are defined
   of each feature's files.
 - **Nothing approved yet in the active feature** (`- Plan approved: no` and no `[X]` task in its
   `tasks.md`, or no `tasks.md`): it has nothing to verify. With `- Unverified: none`, stop and
-  hand off to the command that approves it (`{{SKILL:redevkit-specify}}` › Approval).
+  hand off to the command that approves it (`{{SKILL:redevkit-specify}}` › Approval); an earlier
+  feature verified on this code can still go out (`code-state.md` § Deploy reference run).
 - Templates resolve per T10: `.redevkit/templates/overrides/reports/verification.md` if it
   exists, otherwise `.redevkit/templates/reports/verification.md`.
 
