@@ -1242,10 +1242,17 @@ resultado delas não mudou.
 
 Os três têm teste em `test/r10-e2e.test.js`.
 
+### Publicação e versões antigas no npm (RF-92)
+
+Fechada em 2026-12-25. A 1.5.4 está no npm como `latest`, e o arquivo baixado do registro é idêntico, byte a
+byte, ao que foi testado (SHA-256 `2d1d0a4d918d40114f1fed0272c772a04b90ebb8bd405859959078d720029584`).
+
+Por decisão do dono, as 12 versões anteriores mostram o aviso "Use 1.5.4 or newer": 0.0.0-stage, 1.0.2,
+1.0.3, 1.1.0, 1.2.0, 1.3.0, 1.3.1, 1.4.0, 1.5.0, 1.5.1, 1.5.2 e 1.5.3. O aviso foi lido no registro para cada
+uma, e a 1.5.4 não tem nenhum.
+
 ### O que ficou em aberto nesta rodada
 
-- **As versões da 1.3.1 à 1.5.3 seguem no npm sem aviso** (RF-92). O dono decidiu marcar todas as
-  anteriores à 1.5.4 como obsoletas, depois da publicação dela.
 - A checagem de comando destrutivo do E2E ainda não vê `echo 'rm -rf src' | bash`, uma função de shell que
   remove (`function f { rm -rf src; }; f`) nem `powershell "Remove-Item src -Recurse"` sem `-Command`.
 - `accessibility_checker.py`: numa página estática completa, um campo que só recebe nome por um script em
