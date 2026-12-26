@@ -27,7 +27,8 @@ Verify: <command from .redevkit/memory/tech.md> → <observable result that meet
 Stop when: <done and verified; same failure twice; a change outside allowed paths is needed;
             a question blocks you; a destructive action is needed>
 Return: summary · changed paths · commands run with results · VERIFY result of each task ·
-        questions (with options and recommendation) · assumptions · risks
+        questions (with options and recommendation) · assumptions · risks{{#claude}} ·
+        the time (`date`, run beside your last command){{/claude}}
 Rules: do not ask the user; do not edit tasks.md; do not delegate; project language for artifacts
        is <lang from .redevkit/manifest.json>
 ```

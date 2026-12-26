@@ -54,6 +54,11 @@ Pipeline of user stories
 | Failed, needs a different approach | New subagent with a new brief |
 | Second opinion on finished work | New subagent; independence matters |
 
+{{#claude}}
+Any "continue" above, 4 minutes or more after the subagent's report: a new subagent with a complete
+brief, because its cache expired (step 5 of the skill).
+{{/claude}}
+
 ## Conflict resolution
 
 When outputs disagree, decide in this order and write down why:

@@ -154,6 +154,14 @@ context, allowed paths, VERIFY, and the reference paths of its part (say which o
 for an independent check, or when a failure needs a different approach
 ([patterns](references/patterns.md) › Continue or start fresh).
 
+{{#claude}}
+**Only while its cache is warm.** Five minutes after its last request a subagent's cache expires,
+and continuing it writes its whole context again. The report ends with the time it was written
+(`date`); run `date` yourself beside your last check before the next delegation. Continue the
+subagent only when less than 4 minutes passed between the two. Otherwise, or when the report has no
+time, start a new one with a complete brief.
+{{/claude}}
+
 **No turn only for bookkeeping.** Marking `tasks.md`, the progress line and the next delegation go in
 the same message, as several tool calls.
 
@@ -198,7 +206,8 @@ For each returned result:
    exception is a Convergence task for an advisory audit finding: it ends `[X]` with a `MANUAL`
    note when the code cannot resolve the finding, never `[!]` (same file › Advisory audit findings).
 4. **Fail:** write a corrected, more specific brief (what failed, the output, what to change) and
-   try again within the budget, continuing the same subagent when the runtime supports it.
+   try again within the budget, continuing the same subagent when the runtime supports it{{#claude}}
+   and its cache is warm (step 5){{/claude}}.
 5. **No progress or budget spent:** mark the task `[!]` in `tasks.md` and add its note line
    (`- BLOCKED YYYY-MM-DD: reason; needs: what unblocks it`, indented under the task), keep the
    evidence for the report, skip tasks that depend on it, and continue with independent work
