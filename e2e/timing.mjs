@@ -68,7 +68,7 @@ const cdToProject = (command, project) => {
 /**
  * The avoidable shapes of a Bash command, as fixed labels: the only trace of a command that reaches a
  * timing file. A loop or a brace list counts only as shell syntax, not inside quotes or a here-document
- * (a `for` of Python is not one); PIPESTATUS also inside double quotes, where the shell expands it.
+ * (a `for` of Python is not one); PIPESTATUS and `$?` (exit) also inside double quotes, where the shell expands them.
  */
 export const commandShapes = (command, project) => {
   if (typeof command !== "string") return [];
@@ -79,6 +79,7 @@ export const commandShapes = (command, project) => {
     /(?:^\s*|[\n;&|({]\s*|\b(?:do|then|else)\s+)(?:for|while|until)\b[\s\S]*?[;\n]\s*do\b/.test(syntax) && "loop",
     /(?<!\$)\{[^{}\s;]*,[^{}\s;]*\}/.test(syntax) && "brace",
     /PIPESTATUS/.test(outer.replace(NOT_SYNTAX, "$1")) && "pipestatus",
+    /\$\?/.test(outer.replace(NOT_SYNTAX, "$1")) && "exit",
   ].filter(Boolean);
 };
 
@@ -348,7 +349,7 @@ const REWRITE_MIN = 5000;
 const COUNTERS = [
   ["sub_rewrites", "sub rewrites"], ["sub_rewritten_tokens", "sub rewritten"],
   ["main_rewrites", "main rewrites"], ["main_rewritten_tokens", "main rewritten"],
-  ["refused", "refused"], ["refused_cd", "cd"], ["refused_loop", "loop"], ["refused_brace", "brace list"], ["refused_pipestatus", "PIPESTATUS"],
+  ["refused", "refused"], ["refused_cd", "cd"], ["refused_loop", "loop"], ["refused_brace", "brace list"], ["refused_pipestatus", "PIPESTATUS"], ["refused_exit", "$?"],
   ["share_cache_write", "cost: cache write"], ["share_output", "output"], ["share_cache_read", "cache read"], ["share_input", "input"],
 ];
 const CLASSES = ["cache_write", "output", "cache_read", "input"];
@@ -388,7 +389,7 @@ const refusals = (events, transcript) => {
   if (!transcript && !denied.length && !events.some((e) => Number.isInteger(e.permission_denials))) return {};
   const shapes = new Map(events.flatMap((e) => e.tool_use ?? []).map((c) => [c.id, c.shapes ?? []]));
   const having = (label) => denied.filter((d) => shapes.get(d.tool_use_id)?.includes(label)).length;
-  return { refused: denied.length, refused_cd: having("cd"), refused_loop: having("loop"), refused_brace: having("brace"), refused_pipestatus: having("pipestatus") };
+  return { refused: denied.length, refused_cd: having("cd"), refused_loop: having("loop"), refused_brace: having("brace"), refused_pipestatus: having("pipestatus"), refused_exit: having("exit") };
 };
 
 /** The cost of a step in USD by token class; null when the list prices do not give the recorded cost. */

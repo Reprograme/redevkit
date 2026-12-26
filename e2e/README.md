@@ -235,7 +235,7 @@ o nome de cada chamada (e o `subagent_type` de Agent e Task), o id e o `is_error
 `message.id` e o `usage` das mensagens e os totais do evento `result`; no Codex, o tipo, o item (id e
 tipo) e o `usage` de `turn.completed`. Para os contadores abaixo, grava também, no Claude Code: o
 evento de cada recusa (`permission_denied`, com o id da chamada), rótulos fixos da forma de cada comando
-Bash (`cd`, `loop`, `brace`, `pipestatus`) e, do evento `result`, o número de recusas e os tokens por
+Bash (`cd`, `loop`, `brace`, `pipestatus`, `exit`) e, do evento `result`, o número de recusas e os tokens por
 modelo, com a escrita de cache de 5 minutos e a de 1 hora separadas. Nunca há prompt, comando, caminho,
 conteúdo de arquivo nem saída de ferramenta, e uma falha ao gravar não muda o passo nem o transcript.
 
@@ -269,7 +269,7 @@ por passo e no total, um contador para julgar cada mudança de tokens. Só o Cla
   arquivos de sessão do Claude Code.
 - **Recusas** (`refused`): eventos `permission_denied`, de qualquer ferramenta. `refused_cd` conta o
   comando que começa com `cd` para a própria pasta do projeto; `refused_loop`, o laço do shell;
-  `refused_brace`, a lista entre chaves; `refused_pipestatus`, o uso de `PIPESTATUS`. Um comando com
+  `refused_brace`, a lista entre chaves; `refused_pipestatus`, o uso de `PIPESTATUS`; `refused_exit`, o de `$?`, a forma mais recusada. Um comando com
   mais de uma forma conta em cada uma, então a soma pode passar de `refused`. O texto entre aspas ou em
   here-document não conta como laço nem como lista.
 - **Custo por tipo de token** (`share_cache_write`, `share_output`, `share_cache_read`, `share_input`):

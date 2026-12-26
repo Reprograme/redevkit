@@ -67,6 +67,8 @@ test("shapes of a command: the fixed labels, and what only looks like them", () 
   }
   for (const brace of ["cat docs/{a,b}.md", "wc -l .redevkit/memory/{MEMORY,tech}.md; ls"]) assert.deepEqual(shapes(brace), ["brace"], brace);
   for (const pipe of ["npm test | tail; echo ${PIPESTATUS[0]}", 'npm test | tail; echo "exit=${PIPESTATUS[0]}"']) assert.deepEqual(shapes(pipe), ["pipestatus"], pipe);
+  assert.deepEqual(shapes('npm run lint; echo "exit=$?"'), ["exit"]);
+  assert.deepEqual(shapes("echo 'a $? b'"), []);
   assert.deepEqual(shapes(`cd "${forward}" && for f in a/{b,c}; do x | y; echo $PIPESTATUS; done`), ["cd", "loop", "brace", "pipestatus"]);
   for (const none of [
     "npm test",
@@ -174,7 +176,7 @@ test("the recorder writes what the counters need, without the transcript", () =>
   const [{ total }] = JSON.parse(report(dir, "--json").stdout).counters;
   assert.deepEqual(total, {
     sub_rewrites: 1, sub_rewritten_tokens: 25000, main_rewrites: 1, main_rewritten_tokens: 40000,
-    refused: 6, refused_cd: 1, refused_loop: 1, refused_brace: 1, refused_pipestatus: 1,
+    refused: 6, refused_cd: 1, refused_loop: 1, refused_brace: 1, refused_pipestatus: 1, refused_exit: 0,
     share_cache_write: 13 / 29, share_output: 10 / 29, share_cache_read: 2 / 29, share_input: 4 / 29,
   });
 });
@@ -187,7 +189,7 @@ test("totals add dollars before the shares, and the report prints them", () => {
   assert.equal(total.refused, 6);
   const text = report(dir).stdout;
   assert.match(text, /^\| step +\| sub rewrites \| sub rewritten \|/m);
-  assert.match(text, /^\| 01-new +\| +1 \| +25000 \| +1 \| +40000 \| +6 \| +1 \| +1 \| +1 \| +1 \| +44\.8% \| +34\.5% \| +6\.9% \| +13\.8% \|$/m);
+  assert.match(text, /^\| 01-new +\| +1 \| +25000 \| +1 \| +40000 \| +6 \| +1 \| +1 \| +1 \| +1 \| +0 \| +44\.8% \| +34\.5% \| +6\.9% \| +13\.8% \|$/m);
   assert.match(text, /^\| total +\| +1 \|/m);
 });
 
