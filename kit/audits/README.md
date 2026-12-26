@@ -35,6 +35,9 @@ per session and reuse the result.
    report and fall back to the project's own build, test and lint commands recorded in
    `.redevkit/memory/tech.md`.
 
+An agent runs each candidate as a command of its own (`python --version`, then the next one): a loop
+stops at a permission prompt. The snippets are for a script.
+
 ```bash
 # POSIX shells (Git Bash included); `timeout` guards against a blocking stub
 PY=""

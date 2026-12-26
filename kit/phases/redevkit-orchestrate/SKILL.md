@@ -222,6 +222,9 @@ missing behavior this story adds (the element it waited for, the value it expect
 loaded. A timeout that names nothing, a failure on navigation or on something an earlier story built
 is run again alone with the normal limits. A run that must pass always uses the project's own limits.
 
+**Plain commands.** The shell rule of the briefs (`Rules`) is yours too: a command the runtime cannot
+analyze stops at a permission prompt, and a run without a user loses the turn.
+
 After each parallel batch, run the affected tests once on the integrated tree, by path when tests
 of the next story are already there: separate green results do not prove the combination works. A conflict between outputs is resolved with the order
 in [patterns](references/patterns.md), never silently.

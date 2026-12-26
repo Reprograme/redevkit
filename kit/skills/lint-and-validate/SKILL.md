@@ -63,7 +63,9 @@ project's dependencies per `tech.md` first. A tool that it does not declare is
 ## The Quality Loop
 
 1. **Write/Edit code**
-2. **Run the checks:** for example `npm run lint && npx --no-install tsc --noEmit`
+2. **Run the checks:** for example `npm run lint`, then `npx --no-install tsc --noEmit`. Run each
+   check as a command of its own, with no `echo $?` after it and no pipe into `tail`: the tool
+   already reports a command that fails, and a pipe hides the failure
 3. **Analyze the report:** errors first, then warnings
 4. **Fix and repeat:** code with failing checks is not done
 

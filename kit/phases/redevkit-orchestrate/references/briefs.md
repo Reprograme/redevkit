@@ -34,7 +34,10 @@ Return: summary · changed paths · commands run with results (the summary line 
         questions (with options and recommendation) · assumptions · risks{{#claude}} ·
         the time (`date`, run beside your last command){{/claude}}
 Rules: do not ask the user; do not edit tasks.md; do not delegate; project language for artifacts
-       is <lang from .redevkit/manifest.json>
+       is <lang from .redevkit/manifest.json>. One plain command per shell call: no `echo $?`
+       (the tool reports a command that fails), loops, `{a,b}` lists, `${...}` or `VAR=x` prefixes;
+       read files with the file tool, several in one message. A command that `tech.md` or a skill
+       gives runs as written
 ```
 
 **Cite, do not copy.** What a file says goes in `Read`: the persona takes the exact values (limits,

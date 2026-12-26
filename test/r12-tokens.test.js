@@ -43,3 +43,21 @@ test("M4: a brief cites the section to read instead of copying it, and the whole
     assert.doesNotMatch(read(f), /excerpts/, f);
   }
 });
+
+test("M5: every subagent and the coordinator run plain commands, and never print the exit code", () => {
+  // 83 of 137 commands with `$?` were refused in r27-r29, against 82 of 731 that start with `cd`.
+  const rule = /One plain command per shell call: no `echo \$\?` \(the tool reports a command that fails\), loops, `\{a,b\}` lists, `\$\{\.\.\.\}` or `VAR=x` prefixes/;
+  assert.match(read(BRIEFS), rule);
+  assert.match(read(BRIEFS), /A command that `tech\.md` or a skill gives runs as written/);
+  assert.match(read(ORCHESTRATE), /The shell rule of the briefs \(`Rules`\) is yours too/);
+  assert.match(read("skills/lint-and-validate/SKILL.md"), /Run each check as a command of its own/);
+});
+
+test("M5: the kit's own instructions for agents do not teach what the rule forbids", () => {
+  // Scripts for a person or a file (bash-linux, mobile builds, the detection snippet) are not agent calls.
+  for (const f of [BRIEFS, ORCHESTRATE, "skills/lint-and-validate/SKILL.md", "commands/redevkit-test/SKILL.md", "phases/redevkit-implement/SKILL.md"]) {
+    const text = raw(f).replace(/One plain command per shell call:[\s\S]*?prefixes|with no `echo \$\?` after it/, "");
+    assert.doesNotMatch(text, /`[^`\n]*(\$\?|PIPESTATUS|for \w+ in )[^`\n]*`|`(CI|NODE_ENV|FORCE_COLOR)=[^`\s]+ [^`\n]*`|`npm run lint &&/, f);
+  }
+  assert.match(read("audits/README.md"), /An agent runs each candidate as a command of its own/);
+});

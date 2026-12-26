@@ -107,7 +107,8 @@ end-to-end tests included.
 Every run is non-interactive and bounded:
 
 - Never start watch mode or a command that waits for input. Use the one-shot form
-  (`vitest run`, `jest --ci`, `CI=1` in the environment); the audit runner already does.
+  (`vitest run`, `jest --ci`). The audit runner also sets `CI=1`; without it, never write the
+  variable before the command: use the tool's own option.
 - A suite can take minutes: give the shell call a timeout above the expected duration{{#claude}}
   (the Bash tool accepts up to 600000 ms){{/claude}}, or run it in the background and wait for
   it to finish. Never leave a suite running while you go on.
