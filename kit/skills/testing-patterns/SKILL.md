@@ -127,8 +127,11 @@ animations) are missing in jsdom: test them in a real browser (Playwright), as
 | `it` / `test` | Individual case |
 | `beforeEach` | Common setup |
 
-Name tests after the acceptance scenario they cover (for example `US1 scenario 2`) so the
-report can map scenarios to tests.
+Put the ID of the acceptance scenario in the name of the test, or of its group, so that a search
+maps scenarios to tests: `US1.2` is acceptance scenario 2 of user story 1 (`us1_2` where a name
+takes no dot, as in Python, Go or Java functions). A test of a requirement without a scenario uses
+its ID (`FR-003`, `SC-001`). Edge cases and bug regressions have no ID in the spec: name the
+behavior. The rest of the name still says what is expected.
 
 ## 9. Test Data
 

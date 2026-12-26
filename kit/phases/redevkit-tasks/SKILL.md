@@ -59,6 +59,11 @@ that block of decisions, and is completed from `plan.md` before step 10.
      its setup and run commands included; it never repeats the test commands, which
      `{{CMD:redevkit-test}}` and the verify run. A measurement that lasts a minute or more gets a task
      and a test file of its own, so that running the other tests does not run it.
+     A test that fails above a time limit also gets a file of its own, run without other tests
+     beside it: a busy CPU makes it fail for nothing. A file of its own is not enough: runners
+     execute files in parallel. The project's test command runs that file apart, one worker
+     (Playwright `--workers=1`, Vitest `--no-file-parallelism`, Jest `--runInBand`). Or the test
+     asserts a relative growth instead of milliseconds, when that proves the requirement.
      When the feature writes web pages (`web`, `fullstack` or a web `game`), Polish has one page
      audits task, after the cleanup. Its VERIFY names `seo_checker.py`, `accessibility_checker.py`,
      `ux_audit.py` and `geo_checker.py`, each run on its own

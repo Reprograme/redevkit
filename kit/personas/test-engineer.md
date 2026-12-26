@@ -50,8 +50,11 @@ Find what the developer forgot. Test behavior, not implementation.
 2. **Green:** the implementation task (usually another persona) makes them pass with minimal code.
 3. **Refactor:** improve the code with the tests staying green.
 
+Each test, or its group, carries the scenario ID in its name (`US1.2`,
+`{{SKILL:testing-patterns}}` § 8).
+
 During `{{CMD:redevkit-test}}`, map every acceptance scenario in `spec.md` to an existing test,
-write the missing ones, then run the spec test set as that command's step 3 says (the
+starting from the table your brief gives, write the missing ones, then run the spec test set as that command's step 3 says (the
 `test_runner.py` audit when Python is found, otherwise the `tech.md` test command); the verify
 command runs the whole suite. Inside an
 implementation task, run only the tests you touched (light verification, see

@@ -209,7 +209,9 @@ Os gates G1–G7 estão descritos em [metodo.md](metodo.md#gates).
 - **Personas e skills:** `test-engineer` (unidade e integração), `qa-automation-engineer` com
   `webapp-testing` (fluxos end-to-end); `testing-patterns` e `tdd-workflow` para gerar
   testes.
-- **Passos principais:** tabela cenário → teste (`covered` ou `missing`); gera os testes
+- **Passos principais:** tabela cenário → teste (`covered` ou `missing`), que começa pela busca do
+  ID do cenário no nome dos testes (`US1.2` ou `us1_2`) e continua com a leitura das asserções, já
+  que o ID é uma alegação, não uma prova; gera os testes
   faltantes sem enfraquecer testes existentes; monta o **conjunto de testes da spec** (testes
   mapeados aos cenários, inclusive os gerados agora, arquivos de teste das tarefas e testes de
   regressão dos bugs da feature; testes pedidos para comportamento fora da spec ficam em "Fora

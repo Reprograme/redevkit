@@ -74,6 +74,14 @@ Read the acceptance scenarios of `spec.md` (user stories, `## Clarifications` /
 `{{SKILL:webapp-testing}}`: {{DELEGATE:qa-automation-engineer}}. Build the table scenario →
 test file and name → `covered` or `missing`. Both scopes map the active feature only.
 
+**Start from the names.** Before delegating, search the test files of this feature (the paths in
+`tasks.md`) for the scenario IDs (`US1.2` or `us1_2`, as a whole ID: `US1.1` is not `US1.10`;
+`{{SKILL:testing-patterns}}` § 8) and fill the table with what you find. The IDs repeat in every
+feature: never search the whole suite for them. Give each persona its part of the table: it reads
+the assertions of each test found and says whether they prove the scenario, then looks for the
+scenarios with no test. An ID is a claim, not a proof. A scenario without an ID in any test is
+mapped by reading the tests, never counted as `missing` for that.
+
 **Waiting for approval.** Content the user has not approved is not a scenario yet: what
 `{{SKILL:redevkit-converge}}` step 3 describes for a feature whose `spec.md` has a `pending`
 field, or reads as pending (`{{SKILL:redevkit-specify}}` › Approval), also when you cannot tell

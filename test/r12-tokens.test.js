@@ -99,3 +99,24 @@ test("R1: noindex needs the spec or the user, and is never sold as protection", 
   assert.match(raw("templates/en/plan.md"), /^\*\*Search visibility\*\*: /m);
   assert.match(raw("templates/pt-BR/plan.md"), /^\*\*Visibilidade na busca\*\*: /m);
 });
+
+test("R2: the test name carries the scenario ID, and an ID is a claim that someone still checks", () => {
+  const patterns = read("skills/testing-patterns/SKILL.md");
+  assert.match(patterns, /`US1\.2` is acceptance scenario 2 of user story 1/);
+  // A function name of Python, Go or Java cannot hold a dot.
+  assert.match(patterns, /`us1_2` where a name takes no dot/);
+  assert.match(patterns, /Edge cases and bug regressions have no ID in the spec: name the behavior/);
+  assert.equal(read(BRIEFS).match(/scenario ID in each test name/g)?.length, 2, "both test-writing templates ask for it");
+  const command = read("commands/redevkit-test/SKILL.md");
+  assert.match(command, /search the test files of this feature \(the paths in `tasks\.md`\) for the scenario IDs/);
+  assert.match(command, /The IDs repeat in every feature: never search the whole suite/);
+  assert.match(command, /An ID is a claim, not a proof/);
+  assert.match(command, /A scenario without an ID in any test is mapped by reading the tests, never counted as `missing` for that/);
+  for (const p of ["qa-automation-engineer", "test-engineer"]) assert.match(read(`personas/${p}.md`), /scenario ID/, p);
+});
+
+test("R2: a test that measures time does not share the CPU with the others", () => {
+  const tasks = read("phases/redevkit-tasks/SKILL.md");
+  assert.match(tasks, /A test that fails above a time limit also gets a file of its own, run without other tests beside it/);
+  assert.match(tasks, /A file of its own is not enough: runners execute files in parallel/);
+});

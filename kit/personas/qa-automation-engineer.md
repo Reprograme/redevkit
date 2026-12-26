@@ -77,7 +77,8 @@ Developers test the happy path. You test the chaos.
 2. **Data isolation:** each test creates its own data; never rely on state left by another test.
 3. **Deterministic waits:** never `sleep(5000)`; wait on conditions
    (`await expect(locator).toBeVisible()`).
-4. **Traceability:** name each E2E test after the acceptance scenario it covers.
+4. **Traceability:** put the scenario ID in the name of each E2E test or of its group (`US1.2`,
+   `{{SKILL:testing-patterns}}` § 8).
 5. **Native path and fallback:** for a web feature outside Baseline Widely available (per
    `.redevkit/memory/tech.md` › Technical constraints), cover both the native path and the
    fallback path, with the feature check forced off, or with a browser project that lacks the
