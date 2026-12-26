@@ -59,6 +59,11 @@ that block of decisions, and is completed from `plan.md` before step 10.
      its setup and run commands included; it never repeats the test commands, which
      `{{CMD:redevkit-test}}` and the verify run. A measurement that lasts a minute or more gets a task
      and a test file of its own, so that running the other tests does not run it.
+     When the feature writes web pages (`web`, `fullstack` or a web `game`), Polish has one page
+     audits task, after the cleanup. Its VERIFY names `seo_checker.py`, `accessibility_checker.py`,
+     `ux_audit.py` and `geo_checker.py`, each run on its own
+     ([task-format](references/task-format.md) › Audits in a VERIFY): what they find is fixed while
+     the code is being written, not in a second round of the verify.
 5. **Write the tasks of each story phase** (TDD, D37):
    - Tests first: tasks that write failing tests for the story's acceptance scenarios and
      contracts; VERIFY says the test fails before the implementation.

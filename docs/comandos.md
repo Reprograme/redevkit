@@ -353,7 +353,8 @@ Os gates G1–G7 estão descritos em [metodo.md](metodo.md#gates).
      (um `medium` do Security Scan), é consultivo e segue a regra dos achados LOW: vira tarefa só na
      primeira rodada de convergência, depois vai para Polimento e não muda o veredito. A tarefa de
      um achado que o código não resolve (cabeçalhos que só a hospedagem define) termina com uma
-     nota `MANUAL`, nunca bloqueada.
+     nota `MANUAL`, nunca bloqueada. Um achado consultivo que a tarefa de auditorias de página do
+     Polimento já anotou, com motivo que ainda vale, não vira tarefa.
   5. Relatório com o veredito `converged+verified`, `gaps` ou `failed`.
   6. Failing scope, Correction cycle e Unverified em `active.md` (regras em
      [metodo.md](metodo.md#laços-de-teste-e-g5)).

@@ -49,6 +49,12 @@ Fill every field; mark unknowns as `NEEDS CLARIFICATION`:
   skills (+ reference paths) from step 2.
 - **Project Type**, one of: `web` (frontend only), `fullstack`, `api`, `mobile`, `game`,
   `cli`, `library`, `desktop`, `other`. The verify command chooses audits from it.
+- **Search visibility**, when the feature has web pages: `public` or `not listed`. Take it from the
+  spec; when it does not say and the use leaves a doubt (a personal or internal tool), ask. `not
+  listed` needs the spec or an explicit answer: in `--auto`, or with no answer, it is `public`, and
+  that is recorded as an assumption. A page not listed carries `noindex` and stays out of the
+  `Disallow` rules of `robots.txt`, or the crawler never reads the tag. It never protects data:
+  private content needs authentication. And never add it to silence an audit.
 - **New application:** follow the `app-builder` skill to choose the stack and the scaffolding
   template; record the name of the template in `plan.md` (Project Structure) and the alternatives
   considered in `research.md`. Existing application: the stack comes from

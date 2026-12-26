@@ -122,6 +122,7 @@ delivered on its own.
 
 - [ ] TXXX [P] Update documentation — README.md, docs/ — @documentation-writer — VERIFY: README describes the new behavior
 - [ ] TXXX Clean up and refactor touched code — src/ — @[persona] — VERIFY: the tests of the touched code pass and lint exits 0
+- [ ] TXXX Run the page audits (only with web pages) and fix what they find in this feature's files — src/ — @frontend-specialist — VERIFY: `<PY> .redevkit/audits/seo_checker.py .`, then the same with `accessibility_checker.py`, `ux_audit.py` and `geo_checker.py`: every finding in this feature's files is fixed or has a `MANUAL` note with the reason
 - [ ] TXXX Validate the quickstart steps that no automated test covers (setup and run commands included, test commands left out) — specs/[###-feature-name]/quickstart.md — @qa-automation-engineer — VERIFY: each of those steps runs as written
 
 ---

@@ -294,6 +294,10 @@ mesmo motor:
 - Uma tarefa de Convergência de um achado consultivo de auditoria (que não faz a auditoria dar
   `FAIL`) nunca fica `[!]` só porque o achado continua: quando o código não pode resolvê-lo, ela
   termina `[X]`, com uma linha `MANUAL` que diz quem resolve ou aceita o achado e a evidência.
+- Uma feature com páginas web tem no Polimento uma tarefa que roda as auditorias de página (SEO,
+  acessibilidade, UX e GEO), uma de cada vez. O que o código resolve é corrigido ali. O que fica
+  ganha uma nota `MANUAL` com o motivo, e o verify não cria tarefa de novo para um achado
+  consultivo já anotado. Um achado que faz a auditoria dar `FAIL` continua sendo lacuna.
 - Uma tarefa que continua falhando depois do limite de tentativas vira `[!]` (bloqueada), com
   uma linha `BLOCKED AAAA-MM-DD: motivo; needs: o que a desbloqueia` logo abaixo. As tarefas
   que dependem dela são puladas. Nenhum comando tenta uma tarefa bloqueada de novo sozinho: ela

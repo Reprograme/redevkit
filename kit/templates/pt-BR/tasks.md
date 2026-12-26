@@ -122,6 +122,7 @@ possa ser construída, testada e entregue sozinha.
 
 - [ ] TXXX [P] Atualizar a documentação — README.md, docs/ — @documentation-writer — VERIFY: o README descreve o novo comportamento
 - [ ] TXXX Limpar e refatorar o código alterado — src/ — @[persona] — VERIFY: os testes do código alterado passam e o lint sai com 0
+- [ ] TXXX Rodar as auditorias de página (só com páginas web) e corrigir o que acharem nos arquivos desta feature — src/ — @frontend-specialist — VERIFY: `<PY> .redevkit/audits/seo_checker.py .`, depois o mesmo com `accessibility_checker.py`, `ux_audit.py` e `geo_checker.py`: cada achado nos arquivos desta feature está corrigido ou tem uma nota `MANUAL` com o motivo
 - [ ] TXXX Validar os passos do quickstart que nenhum teste automático cobre (inclusive os comandos de instalação e execução, sem repetir os de teste) — specs/[###-nome-da-feature]/quickstart.md — @qa-automation-engineer — VERIFY: cada um desses passos roda como está escrito
 
 ---

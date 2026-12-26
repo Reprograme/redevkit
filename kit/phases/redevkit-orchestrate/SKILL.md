@@ -203,8 +203,9 @@ For each returned result:
    (`{{SKILLDIR:redevkit-tasks}}/references/task-format.md` › Manual checks, which also says
    what `SKIPPED` needs) and report it as a check left, never as `PASS`. A tool that is
    installed but fails, or a check that ran and failed, is a failure (retry, then `[!]`). The
-   exception is a Convergence task for an advisory audit finding: it ends `[X]` with a `MANUAL`
-   note when the code cannot resolve the finding, never `[!]` (same file › Advisory audit findings).
+   exceptions are a Convergence task for an advisory audit finding and the page audits task of the
+   Polish phase: they end `[X]` with a `MANUAL` note for a finding that stays, never `[!]` for it
+   (same file › Advisory audit findings, which says the reasons a note may give).
 4. **Fail:** write a corrected, more specific brief (what failed, the output, what to change) and
    try again within the budget, continuing the same subagent when the runtime supports it{{#claude}}
    and its cache is warm (step 5){{/claude}}.

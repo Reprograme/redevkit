@@ -24,8 +24,9 @@ One rule for tests and audits:
   orchestrator run (`checklist.py` or `verify_all.py`); the test command runs only
   `test_runner.py`. Anywhere else, run a single audit script, never an orchestrator, and only
   when:
-  - the VERIFY of the task at hand names it (typically a Convergence task that fixes a finding
-    of that audit): judge only the files the task touches. A finding in another file is
+  - the VERIFY of the task at hand names it (a Convergence task that fixes a finding of that audit,
+    or the page audits task of the Polish phase): judge only the files the task touches, which for
+    the page audits task are the files of its feature. A finding in another file is
     reported; it neither blocks the task nor gets fixed in it, the verify triages it;
   - `{{CMD:redevkit-debug}}` reproduces or confirms a bug that this audit reported;
   - it is a scan of `{{SKILL:vulnerability-scanner}}` › Automated Scans in a case that section

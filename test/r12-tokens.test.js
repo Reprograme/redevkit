@@ -61,3 +61,41 @@ test("M5: the kit's own instructions for agents do not teach what the rule forbi
   }
   assert.match(read("audits/README.md"), /An agent runs each candidate as a command of its own/);
 });
+
+const EXECUTION = "commands/redevkit-verify/references/execution.md";
+const FORMAT = "phases/redevkit-tasks/references/task-format.md";
+const PAGE_AUDITS = ["seo_checker.py", "accessibility_checker.py", "ux_audit.py", "geo_checker.py"];
+
+test("R1: a feature with web pages runs the page audits in Polish, one script at a time", () => {
+  const tasks = read("phases/redevkit-tasks/SKILL.md");
+  assert.match(tasks, /When the feature writes web pages \(`web`, `fullstack` or a web `game`\), Polish has one page audits task/);
+  for (const audit of PAGE_AUDITS) {
+    assert.ok(tasks.includes(audit), `tasks phase: ${audit}`);
+    for (const lang of ["en", "pt-BR"]) {
+      const polish = raw(`templates/${lang}/tasks.md`).split(/^## (?:Phase|Fase) N: /m)[1].split("\n---")[0];
+      assert.ok(polish.includes(audit), `${lang}: ${audit}`);
+      assert.doesNotMatch(polish, /checklist\.py|verify_all\.py/, lang);
+    }
+  }
+  assert.match(read("skills/lint-and-validate/SKILL.md"), /or the page audits task of the Polish phase/);
+  assert.match(read(ORCHESTRATE), /the exceptions are a Convergence task for an advisory audit finding and the page audits task/i);
+});
+
+test("R1: a note settles an advisory finding only, and never by changing the spec or the design", () => {
+  const format = read(FORMAT);
+  assert.match(format, /the fix would change the spec, a contract or `DESIGN\.md`, which an audit never decides/);
+  assert.match(format, /The note settles an advisory finding only: one that makes its audit fail is still a gap for the verify/);
+  const execution = read(EXECUTION);
+  assert.match(execution, /already has its `MANUAL` note under a done page audits task, with a reason that still holds, was judged: no task and no citation/);
+  assert.match(execution, /A note never settles a finding that counts/);
+  assert.match(execution, /every advisory one that no such note settled/);
+});
+
+test("R1: noindex needs the spec or the user, and is never sold as protection", () => {
+  const stage = read("commands/redevkit-plan/references/plan-stage.md");
+  assert.match(stage, /`not listed` needs the spec or an explicit answer: in `--auto`, or with no answer, it is `public`/);
+  assert.match(stage, /It never protects data/);
+  assert.match(stage, /never add it to silence an audit/);
+  assert.match(raw("templates/en/plan.md"), /^\*\*Search visibility\*\*: /m);
+  assert.match(raw("templates/pt-BR/plan.md"), /^\*\*Visibilidade na busca\*\*: /m);
+});

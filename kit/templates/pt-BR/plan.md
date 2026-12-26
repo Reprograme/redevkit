@@ -35,6 +35,8 @@ updated: "[DATA]"
 
 **Tipo de projeto**: [web | fullstack | api | mobile | game | cli | library | desktop | other]
 
+**Visibilidade na busca**: [public | not listed (`noindex`), como a spec ou o usuário diz | N/A sem páginas web]
+
 **Metas de desempenho**: [do domínio, ex.: 60 fps, 1.000 req/s, p95 < 200 ms]
 
 **Restrições**: [do domínio, ex.: funciona offline, < 100 MB de memória, bundle < 300 KB]

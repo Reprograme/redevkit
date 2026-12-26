@@ -52,6 +52,13 @@ only inside `{{CMD:redevkit-verify}}` (the rule is `{{SKILL:lint-and-validate}}`
 `<PY>` is the interpreter found as `.redevkit/audits/README.md` describes. In the task, write that
 interpreter (`python`, `python3` or `py -3`), never the script path alone: the scripts are installed
 without the execute permission.
+The page audits task of the Polish phase (a feature with web pages) names several scripts, each run
+as a command of its own. Exit `3` (`SKIPPED`) counts as run:
+
+```markdown
+- [ ] T031 Run the page audits and fix what they find in this feature's files — src/ — @frontend-specialist — VERIFY: `python .redevkit/audits/seo_checker.py .`, then the same with `accessibility_checker.py`, `ux_audit.py` and `geo_checker.py`: every finding in this feature's files is fixed or has a note with the reason
+```
+
 When a task already written names an orchestrator, run in its place the single audits it includes
 that judge the task's files, and say so in a note under the task; do not block it for that.
 
@@ -108,6 +115,12 @@ becomes `- [X]` with a `MANUAL` note that says who resolves or accepts it, and t
 ```
 
 First resolve what the code can. A change that breaks the build or the tests is undone, not noted.
+
+The page audits task of the Polish phase ends the same way, with one `MANUAL` note per finding that
+stays in this feature's files. The reasons are: the code cannot resolve it; the heuristic does not
+apply to this product; or the fix would change the spec, a contract or `DESIGN.md`, which an audit
+never decides. The note settles an advisory finding only: one that makes its audit fail is still a
+gap for the verify.
 
 ### Checks that need a missing tool
 

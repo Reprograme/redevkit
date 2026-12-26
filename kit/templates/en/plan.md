@@ -35,6 +35,8 @@ updated: "[DATE]"
 
 **Project Type**: [web | fullstack | api | mobile | game | cli | library | desktop | other]
 
+**Search visibility**: [public | not listed (`noindex`), as the spec or the user says | N/A without web pages]
+
 **Performance Goals**: [domain-specific, e.g. 60 fps, 1,000 req/s, p95 < 200 ms]
 
 **Constraints**: [domain-specific, e.g. offline-capable, < 100 MB memory, bundle < 300 KB]

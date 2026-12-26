@@ -162,6 +162,9 @@ and out-of-scope findings never do (Audits step 6). In scope:
   with the round the verify decided in its step 2): a task in the first convergence round only; in
   a later round it is listed under Polish (not blocking), gets no task and does not change the
   verdict. So a finding that comes back in every run never keeps the loop going.
+  - One that already has its `MANUAL` note under a done page audits task, with a reason that still
+    holds, was judged: no task and no citation. List it in the audit's Notes, with the task ID.
+    A note never settles a finding that counts.
   - Its task may group the advisory findings of one audit. The audit may already exit `0`, so the
     VERIFY is that the finding is gone from its output.
   - A finding the project's code cannot resolve (security headers that the host sets) does not
@@ -174,7 +177,7 @@ and out-of-scope findings never do (Audits step 6). In scope:
 Failures become either:
 
 - **gaps** — missing behavior, every audit finding that counts and is not under **failed**
-  below and, in the first convergence round, every advisory one: appended as tasks to this
+  below and, in the first convergence round, every advisory one that no such note settled: appended as tasks to this
   run's `## Phase N: Convergence` in the active feature's `tasks.md` (the one step 2
   appended, otherwise a new one; a finding in an Unverified feature's file cites that
   feature), same grammar as the other tasks; the VERIFY of such a task may re-run the one
