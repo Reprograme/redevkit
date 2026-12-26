@@ -128,7 +128,7 @@ Convergence phases). Inside a phase, keep the listed task order and:
 ## 5. Brief and delegate
 
 Write each brief with the delegation contract in [briefs](references/briefs.md): goal and why,
-the exact task line, the sections to read (cited, not copied), the knowledge to read, allowed paths, out-of-scope areas owned by others,
+the exact task line, the knowledge to read, allowed paths, out-of-scope areas owned by others,
 trusted decisions, untrusted inputs, expected artifact, VERIFY command and criterion, stop
 conditions and the return format. The knowledge is the list of reference paths that `plan.md` ›
 Domain Routing gives the task's part, copied into the brief with the instruction to read them

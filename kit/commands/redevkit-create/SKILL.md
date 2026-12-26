@@ -91,8 +91,7 @@ does not replace them:
   and inside the requested range (orchestrate step 4); stories are implemented one at a time.
 - Each task goes to the persona in its `@persona` field, for example
   {{DELEGATE:backend-specialist}} for a `@backend-specialist` task. The orchestrator passes
-  the task line, the sections of the spec, plan and contracts it needs (file and heading, not a
-  copy), the reference files the plan's Domain
+  the task line, the relevant spec and plan excerpts, the reference files the plan's Domain
   Routing gives its part and the files involved; it never delegates the understanding of the
   feature. With the delegation tool available, it never runs the tasks itself in the persona's
   role. A brief for a part that Domain Routing gives reference paths lists those paths, with

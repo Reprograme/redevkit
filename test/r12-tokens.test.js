@@ -27,22 +27,11 @@ test("M2: on Claude Code a subagent is continued only while its cache is warm, b
   for (const f of [ORCHESTRATE, BRIEFS, PATTERNS]) assert.doesNotMatch(forTarget(f, "codex"), /`date`|4 minutes|cache is warm/, f);
 });
 
-test("M4: a brief cites the section to read instead of copying it, and the whole file stays within reach", () => {
-  const briefs = read(BRIEFS);
-  assert.match(briefs, /Read: <file › section heading \(lines n-m\) of each spec, plan, contract, data model or DESIGN\.md part the task needs/);
-  assert.match(briefs, /The heading decides; the lines are a shortcut/);
-  assert.match(briefs, /When a section does not answer, read the whole file and say what you had to look for/);
-  assert.match(briefs, /Context already known: <what no file says/);
-  // Whoever looks for what is missing cannot be told where to look.
-  assert.match(briefs, /Cite the whole file, with no section, for an independent review, a security audit, the coverage mapping of `\{\{CMD:redevkit-test\}\}` and the planner/);
-  // The coordinator still needs the evidence: less log, never no result.
-  assert.match(briefs, /commands run with results \(the summary line and the failing assertions, never a whole log/);
-  assert.match(read(ORCHESTRATE), /the sections to read \(cited, not copied\)/);
-  assert.match(briefs, /The brief of an independent review gives neither your conclusion nor what already ran green/);
-  for (const f of ["commands/redevkit-create/SKILL.md", "phases/redevkit-implement/SKILL.md"]) {
-    assert.match(read(f), /the sections of the spec, plan and contracts it needs \(file and heading, not a copy\), the reference files the plan's Domain Routing gives its part/, f);
-    assert.doesNotMatch(read(f), /excerpts/, f);
-  }
+test("a brief copies the excerpt a persona needs; the brief of an independent review hides the coordinator's conclusion", () => {
+  // Citing the section instead was measured in r30 and taken back: personas read the cited files whole.
+  assert.match(read(BRIEFS), /Context already known: <decisions from plan\.md, DESIGN\.md tokens, data model, contracts; what you checked;/);
+  assert.match(read(BRIEFS), /The brief of an independent review gives neither your conclusion nor what already ran green/);
+  assert.match(read("phases/redevkit-implement/SKILL.md"), /the spec and plan excerpts it needs/);
 });
 
 test("M5: every subagent and the coordinator run plain commands, and never print the exit code", () => {

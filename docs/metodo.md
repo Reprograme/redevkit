@@ -272,8 +272,7 @@ mesmo motor:
   marca. Quando o runtime permite, o mesmo subagente continua com o próximo grupo dela, se o grupo
   roda sozinho; o que roda em paralelo usa subagentes novos. No Claude Code, só continua se o
   relatório dele tem menos de 4 minutos: o cache do subagente expira em 5, e retomá-lo depois disso
-  regrava o contexto inteiro. O brief cita a seção a ler (arquivo e título) em vez de copiá-la; o
-  arquivo inteiro continua disponível, e quem revisa ou mapeia cobertura o lê por completo.
+  regrava o contexto inteiro.
 - Tarefas `[P]` com arquivos disjuntos rodam em paralelo; o resto roda em ordem. Enquanto uma
   história é implementada, os testes da próxima já podem ser escritos, em arquivos próprios. A
   implementação continua sendo de uma história por vez.

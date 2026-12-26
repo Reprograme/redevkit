@@ -13,10 +13,7 @@ Every brief contains these fields:
 Task: T012 [P] [US1] <description> — <path> — @<persona> — VERIFY: <criterion>
       <a group: one exact line per task, in the order to run them>
 Goal and why: <what this task achieves for which user story; link to spec/plan sections>
-Read: <file › section heading (lines n-m) of each spec, plan, contract, data model or DESIGN.md part the
-       task needs. The heading decides; the lines are a shortcut. When a section does not answer,
-       read the whole file and say what you had to look for>
-Context already known: <what no file says: a decision taken now, your conclusion, what you checked;
+Context already known: <decisions from plan.md, DESIGN.md tokens, data model, contracts; what you checked;
                        what already ran green on these files and is not to be run again>
 Knowledge: <reference paths that plan.md › Domain Routing gives this part, or that the route phase
             returns when the plan gives none (step 5); read them before changing code>
@@ -29,8 +26,7 @@ Expected artifact: <files or findings to produce>
 Verify: <command from .redevkit/memory/tech.md> → <observable result that meets the criterion>
 Stop when: <done and verified; same failure twice; a change outside allowed paths is needed;
             a question blocks you; a destructive action is needed>
-Return: summary · changed paths · commands run with results (the summary line and the failing
-        assertions, never a whole log; the path of the log when there is one) · VERIFY result of each task ·
+Return: summary · changed paths · commands run with results · VERIFY result of each task ·
         questions (with options and recommendation) · assumptions · risks{{#claude}} ·
         the time (`date`, called after your last command, in the same message){{/claude}}
 Rules: do not ask the user; do not edit tasks.md; do not delegate; project language for artifacts
@@ -39,12 +35,6 @@ Rules: do not ask the user; do not edit tasks.md; do not delegate; project langu
        read files with the file tool, several in one message. A command that `tech.md` or a skill
        gives runs as written
 ```
-
-**Cite, do not copy.** What a file says goes in `Read`: the persona takes the exact values (limits,
-messages, names) from the source, and the text is not paid for twice. The decision that the task
-applies still goes in the brief, in a line. Cite the whole file, with no section, for an independent
-review, a security audit, the coverage mapping of `{{CMD:redevkit-test}}` and the planner: they look
-for what is missing, and a section would hide it. The constitution is read whole, as always.
 
 ## Good and bad
 
