@@ -26,3 +26,20 @@ test("M2: on Claude Code a subagent is continued only while its cache is warm, b
   // Not measured on Codex, whose cache lasts longer: no clock there.
   for (const f of [ORCHESTRATE, BRIEFS, PATTERNS]) assert.doesNotMatch(forTarget(f, "codex"), /`date`|4 minutes|cache is warm/, f);
 });
+
+test("M4: a brief cites the section to read instead of copying it, and the whole file stays within reach", () => {
+  const briefs = read(BRIEFS);
+  assert.match(briefs, /Read: <file › section heading \(lines n-m\) of each spec, contract, data model or DESIGN\.md part the task needs/);
+  assert.match(briefs, /The heading decides; the lines are a shortcut/);
+  assert.match(briefs, /When a section does not answer, read the whole file and say what you had to look for/);
+  assert.match(briefs, /Context already known: <what no file says/);
+  // Whoever looks for what is missing cannot be told where to look.
+  assert.match(briefs, /Cite the whole file, with no section, for an independent review, a security audit, the coverage mapping of `\{\{CMD:redevkit-test\}\}` and the planner/);
+  // The coordinator still needs the evidence: less log, never no result.
+  assert.match(briefs, /commands run with results \(the summary line and the failing assertions, never a whole log/);
+  assert.match(read(ORCHESTRATE), /the sections to read \(cited, not copied\)/);
+  for (const f of ["commands/redevkit-create/SKILL.md", "phases/redevkit-implement/SKILL.md"]) {
+    assert.match(read(f), /the sections of the spec, plan and contracts it needs \(file and heading, not a copy\), the reference files the plan's Domain Routing gives its part/, f);
+    assert.doesNotMatch(read(f), /excerpts/, f);
+  }
+});

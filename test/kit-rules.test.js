@@ -600,7 +600,7 @@ test("1.5.0 MANUAL/SKIPPED: implement, create, status and verify know both notes
 });
 
 test("1.5.0 briefs: create, implement and both orchestrate paths pass the Domain Routing references; debug follows bug-assess on delegation", () => {
-  assert.match(read(CREATE), /the relevant spec and plan excerpts, the reference files the plan's Domain Routing gives its part and the files involved/);
+  assert.match(read(CREATE), /the sections of the spec, plan and contracts it needs \(file and heading, not a copy\), the reference files the plan's Domain Routing gives its part and the files involved/);
   assert.match(read(IMPLEMENT), /the reference files the plan's Domain Routing gives its part/);
   const orchestrate = read(ORCHESTRATE);
   assert.match(orchestrate, /\{\{#codex\}\}[^]*?read `\.codex\/agents\/<persona>\.toml`, apply its `developer_instructions` and read the reference paths the plan's Domain Routing gives the task's part, inline, one task at a time\.\{\{\/codex\}\}/);

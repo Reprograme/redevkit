@@ -72,7 +72,8 @@ sub-section of the next user story, written while the current one is implemented
 
 - Delegate each task to its `@persona` through `{{SKILL:redevkit-orchestrate}}`, which puts
   consecutive tasks of one persona in one brief. Pass the
-  task line, the spec and plan excerpts it needs, the reference files the plan's Domain
+  task line, the sections of the spec, plan and contracts it needs (file and heading, not a copy),
+  the reference files the plan's Domain
   Routing gives its part (without a plan, or when it does not cover the part, the ones the route
   phase returns: orchestrate step 5), the files it touches and its VERIFY criterion. Never delegate the
   understanding of the task: the coordinator reads the context first and writes a
