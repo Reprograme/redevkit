@@ -34,19 +34,33 @@ same prefix. Prefer one of the installs above.
 
 ### Step 2: Configure MCP Client
 
+Register the server for this project only, with the `code-review-graph` executable on the `PATH`. The
+server answers for the repository of the folder it starts in.
+
+Claude Code, from the project root (the default `local` scope: private to the user, nothing written
+in the repository):
+
 ```bash
-# Registers only the MCP server. Preview first with --dry-run
-code-review-graph install --platform claude-code --no-hooks --no-skills --no-instructions
+claude mcp add code-review-graph -- code-review-graph serve
 ```
 
-For Codex, use `code-review-graph install --platform codex --no-hooks --no-skills --no-instructions`
-(it writes the user's `~/.codex/config.toml`).
+Codex, in the project's `.codex/config.toml` (it loads only in a project the user trusts; keep what the
+file already has):
 
-Without these options the tool also writes git hooks, agent hooks, skills and text in `CLAUDE.md` or
-`AGENTS.md`, and for Codex in `~/.codex`: only with the user's explicit consent to each of them. Check
-`code-review-graph install --help` for the options of your version. If yours has no such platform, register its MCP server under
-`[mcp_servers]` in the Codex `config.toml`, using the server command the tool documents. Do not
-guess the command.
+```toml
+[mcp_servers.code-review-graph]
+command = "code-review-graph"
+args = ["serve"]
+```
+
+Do not use `code-review-graph install` for this. For Codex it writes one entry in the user's
+`~/.codex/config.toml` with the path of the current project, and installing it in a second project
+replaces the first: the tools then answer about the wrong repository. For Claude Code it writes absolute
+paths of this machine to `.mcp.json`, the file a team shares, and changes `.gitignore`. Without its
+`--no-hooks --no-skills --no-instructions` options it also writes git hooks, agent hooks, skills and
+text in `CLAUDE.md` or `AGENTS.md`: only with the user's explicit consent to each of them.
+
+Step 3 creates `.code-review-graph/`, which ignores itself in Git.
 
 > **Restart the client session** after this step. The MCP server activates on restart.
 

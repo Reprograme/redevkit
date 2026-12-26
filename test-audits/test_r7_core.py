@@ -409,12 +409,13 @@ class Aud23VersionSpecifiers(DependencyCase):
             with self.subTest(spec):
                 self.assertEqual([found for found, _ in self.package(dependencies={"a": spec})], [severity])
 
-    def test_requirements(self):
+    def test_requirements(self):  # SEG-13: a git URL is pinned by a commit; the "@abc" that stood here could be a branch
         found = self.analyze({"requirements.txt": (
             "-c constraints.txt\n-r base.txt\n--index-url https://x\n# comment\n"
             'flask>=2 ; python_version == "3.9"\ndjango  # was ==4.2\nrequests==2.*\n'
             'attrs==23.1.0 ; python_version >= "3.8"  # pinned\nurllib3[socks]===2.0\n'
-            "idna==3.4 \\\n    --hash=sha256:aaaa\npkg @ https://x/pkg.whl#sha256=bb\ngit+https://x/y.git@abc#egg=y\n"
+            "idna==3.4 \\\n    --hash=sha256:aaaa\npkg @ https://x/pkg.whl#sha256=bb\n"
+            f"git+https://x/y.git@{self.SHA}#egg=y\n"
         )})
         self.assertEqual([detail for _, detail in found],
                          ['flask>=2 ; python_version == "3.9"', "django", "requests==2.*"])

@@ -73,6 +73,9 @@ export const today = () => new Date().toISOString().slice(0, 10);
 export const isPipelineCore = (rel) =>
   /^\.(claude|agents)\/skills\/redevkit-[^/]+\//.test(rel) || rel.startsWith(".redevkit/audits/") || rel.startsWith(".redevkit/templates/");
 
+/** Codex reads AGENTS.override.md instead of the AGENTS.md of the same folder (developers.openai.com/codex/guides/agents-md). */
+export const hasCodexOverride = (projectDir) => Boolean(fs.statSync(path.join(projectDir, "AGENTS.override.md"), { throwIfNoEntry: false })?.isFile());
+
 /** What already exists in the project (init reporting). */
 export const detectProject = (projectDir) => {
   const found = [];
@@ -171,7 +174,7 @@ export const computeSync = ({ projectDir, targets, lang, force = false, restore 
     if (damaged.has(rel) && ((c && (!c.ok || c.changed)) || (u && (!u.ok || u.text !== undefined)))) throw notUtf8Refused(rel);
   }
 
-  return { incoming, plan, block, agentsBefore, agentsAfter, claude, config, unconfig, removedTargets, version, targets, lang, damaged, cut: Boolean(cut) };
+  return { incoming, plan, block, agentsBefore, agentsAfter, claude, config, unconfig, removedTargets, version, targets, lang, damaged, cut: Boolean(cut), codexOverride: targets.includes("codex") && hasCodexOverride(projectDir) };
 };
 
 /** Summary counts for messages. */

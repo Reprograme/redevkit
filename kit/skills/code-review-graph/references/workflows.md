@@ -18,7 +18,9 @@ With graph:     Changed auth/middleware.ts → Graph returns 12 impacted files �
 code-review-graph detect-changes
 ```
 
-Scores each uncommitted change by risk level:
+Scores by risk level the changes since `--base`. The default is `HEAD~1`: the last commit plus what is
+not committed. Use `--base HEAD` for uncommitted work only, or `--base main` for a whole branch. Run
+`code-review-graph update` first: this command does not read the files again.
 
 - Number of dependents
 - Test coverage gaps
@@ -53,7 +55,8 @@ The preview shows every file affected by a rename, and flags edge cases (dynamic
 code-review-graph visualize
 ```
 
-Generates interactive visualization showing module clusters using community detection (Leiden algorithm). Useful for:
+Generates interactive visualization showing module clusters. The default install groups them by file; community detection (Leiden algorithm)
+needs the `communities` extra (`pipx install "code-review-graph[communities]==<version>"`). Useful for:
 
 - Onboarding new contributors
 - Identifying architectural drift
@@ -65,7 +68,7 @@ Generates interactive visualization showing module clusters using community dete
 code-review-graph wiki
 ```
 
-Generates markdown wiki of codebase structure — every module, its public API, dependencies, and test coverage.
+Generates markdown wiki of codebase structure — every module with its members, execution flows and dependencies.
 
 ---
 

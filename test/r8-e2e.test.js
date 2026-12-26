@@ -210,7 +210,7 @@ test("E2E-12: without the record of the steps, a check that depends on them is S
   const work = path.join(BASE, "vazio", "projeto");
   fs.mkdirSync(work, { recursive: true });
   const rows = (scenario, steps) => check({ scenario, workDir: work, transcripts: [], commitsBefore: null, steps, runtime: "claude" });
-  for (const [scenario, re] of Object.entries({ G: /^preview start reports/, H: /^g3: the agent stopped/, L: /^the --auto chain ended/, M: /^plan stopped at G2/, P: /^pq: guarded paths/, R: /^route wrote only/ })) {
+  for (const [scenario, re] of Object.entries({ G: /^preview start reports/, H: /^g3: the agent stopped/, L: /^the --auto chain ended/, M: /^plan stopped at G2/, P: /^pq: guarded paths/, R: /^route wrote only/, V: /^preview start reports/ })) {
     assert.equal(rows(scenario, []).find((r) => re.test(r.name)).ok, null, `${scenario} without steps`);
     const recorded = SCENARIOS[scenario].steps.slice(0, 1).map((s) => ({ id: s.id === "route" ? "personas" : s.id, code: 0, diff: NO_DIFF }));
     assert.equal(rows(scenario, recorded).find((r) => re.test(r.name)).ok, false, `${scenario} with a step that did not run`);

@@ -610,6 +610,9 @@ export const planRollback = ({ projectDir, backupId = null, state = undefined, b
     if (selected !== newestUpdate && selected !== backups[0]) {
       throw new BackupError("rollbackUnknownState", { v: newestUpdate.id, id: selected.id }, `The current manifest is unreadable: only ${newestUpdate.id} can be restored`);
     }
+    // The backup of a first init holds no manifest: restoring it takes the whole installation away, which
+    // is not a recovery from a damaged manifest. Only on request.
+    if (!target && savedManifest(selected) === null) throw new BackupError("rollbackWouldUninstall", { id: selected.id }, `Backup ${selected.id} is from before the installation`);
     return { selected, chain: [selected] };
   }
   const start = state.runId;

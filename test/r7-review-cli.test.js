@@ -353,7 +353,8 @@ test("F3: an allow entry the user had before init and removed later stays out, a
 
 test("F3: an entry the kit renamed follows the user's decision about the old text; a new one is offered", () => {
   const entries = loadRuntimeEntries().claudeAllow;
-  const old152 = [...entries.map((e) => e.replace("npx --no-install ", "npx ")), "Bash(git diff *)"];
+  // 1.5.2 offered only the Bash form; the PowerShell twins came in 2.1.1 (audit of 2.1.0, CLI-01).
+  const old152 = [...entries.filter((e) => e.startsWith("Bash(")).map((e) => e.replace("npx --no-install ", "npx ")), "Bash(git diff *)"];
   const merge = (allow, managed) => {
     const r = mergeClaudeSettings(json({ permissions: { allow } }), entries, { managed, offered: offeredEntries({ claudeAllow: managed }).claude });
     return { ...r, allow: JSON.parse(r.text).permissions.allow };
@@ -362,11 +363,13 @@ test("F3: an entry the kit renamed follows the user's decision about the old tex
   assert.deepEqual(merge(old152, old152).allow.sort(), [...entries].sort());
   // One old entry removed: its new text stays out, the other two come.
   const one = merge(old152.filter((e) => e !== "Bash(npx jest *)"), old152);
-  assert.deepEqual(one.added, ["Bash(npx --no-install vitest run *)", "Bash(npx --no-install playwright test *)"]);
+  assert.deepEqual(one.added.filter((e) => e.startsWith("Bash(")), ["Bash(npx --no-install vitest run *)", "Bash(npx --no-install playwright test *)"]);
+  assert.deepEqual(entries.filter((e) => !one.allow.includes(e)), ["Bash(npx --no-install jest *)", "PowerShell(npx --no-install jest *)"]);
   assert.deepEqual(merge([], old152).added, [], "the whole list emptied");
-  // The user's own old entry stays, and the new one is offered.
+  // The user's own old entry stays, and the new ones are offered.
   const own = merge(["Bash(npx jest *)"], old152.filter((e) => e !== "Bash(npx jest *)"));
-  assert.deepEqual([own.allow, own.added], [["Bash(npx jest *)", "Bash(npx --no-install jest *)"], ["Bash(npx --no-install jest *)"]]);
+  const jest = ["Bash(npx --no-install jest *)", "PowerShell(npx --no-install jest *)"];
+  assert.deepEqual([own.allow, own.added], [["Bash(npx jest *)", ...jest], jest]);
   // Remembered under the new text too, and an entry of a later kit is new to everybody.
   const later = mergeClaudeSettings(one.text, [...entries, "Bash(deno test *)"], { managed: one.owned, offered: one.offered });
   assert.deepEqual(later.added, ["Bash(deno test *)"]);

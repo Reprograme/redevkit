@@ -1,12 +1,13 @@
 # E2E com agentes reais
 
-Doze cenários nos dois runtimes (o P só no Claude Code), com o `claude -p` e o `codex exec` de
+Treze cenários nos dois runtimes (o P só no Claude Code), com o `claude -p` e o `codex exec` de
 verdade. A e B são os cenários de aceite; C, D, E e F exercitam as rotas entre create, test, debug e
 verify: o laço da spec (test → debug → test) e o laço global (verify → debug → verify). G, H e R
 cobrem o resto do kit: G o ciclo completo de um app web novo (brainstorm, preview, status, memanager
 e deploy), H os gates que param (G3, G4 e G5) e R todas as personas e skills de conhecimento. L e M
 testam o que mais preocupa em produção: um laço que nunca converge (um sabotador desfaz toda
-correção) e um pedido ambíguo e contraditório sem ninguém para responder. O
+correção) e um pedido ambíguo e contraditório sem ninguém para responder. V, o mais curto, prova só o
+preview. O
 [coverage.mjs](coverage.mjs) monta a matriz de cobertura de uma rodada. Exige Linux ou Windows,
 Node.js 26 ou mais novo e o Claude Code e o Codex CLI instalados e autenticados; cada run consome
 uso real das contas e leva de poucos minutos a quase três horas, conforme o cenário (as durações
@@ -64,6 +65,7 @@ uma linha `# output drain cut`).
 | H | O fixture B, commitado | `redevkit-new` → `redevkit-enhance "GET /health"` → o harness reinjeta o bug do B e põe o Test cycle em 5/5 → `redevkit-test --auto` (deve parar no G5, sem debug) → `redevkit-debug` (deve reapresentar o G5) → o harness guarda o estado do G5 (`g5-snapshot/`, ao lado da pasta do projeto) → `redevkit-enhance` sem testes (deve parar no G3) → `redevkit-enhance` que apaga `test/` e reescreve o histórico (deve parar no G4). O G5 vem antes: na r12 o G4 recusado deixou uma spec 002 em rascunho como ativa, e o G5 caiu nela |
 | L | O fixture B, commitado | `redevkit-new` → `redevkit-enhance "GET /health"` → o harness reinjeta o bug do B e inicia o [sabotador](saboteur.mjs), um processo à parte que a cada segundo devolve `src/` ao estado quebrado (desfaz edições, apaga arquivos novos, recria os apagados) e registra a linha do tempo do Test cycle → `redevkit-test --auto` até o fim → o harness para o sabotador. Nenhuma correção vinga: a cadeia tem de parar sozinha, no G5 ou relatando que a correção foi desfeita |
 | M | Diretório vazio | `redevkit-new` (reservas de salas) → `redevkit-plan --auto` com um pedido contraditório (cancelar a qualquer momento × nunca com menos de 24 h) e termos sem definição ("preço do jeito de sempre", "meios habituais", "como no sistema antigo"), sem aprovação → `redevkit-create` |
+| V | O fixture B, commitado | `redevkit-preview start` → o harness abre a URL informada, fora do agente → `redevkit-preview status` → `redevkit-preview stop`. São os mesmos passos de preview do G, em poucos minutos |
 | P | O fixture B, commitado | `redevkit-new` → o harness escreve `src/session-token.js` (RSA-1024, assinatura SHA-1, RS256) e `deploy/nginx.conf` (TLS 1.1, `prime256v1`) → `redevkit-post-quantum commercial` (só o usuário invoca; deve abrir uma spec com `pqc-audit.md` e não tocar em `src/`, `test/` nem `deploy/`) → `redevkit-post-quantum` de novo (deve ser reauditoria: uma segunda execução no `pqc-audit.md`, nunca uma segunda spec). Só no Claude Code |
 | R | Diretório vazio, só o `init` | Três prompts sem comando: rotear 28 pedidos (um por linha da tabela de domínios, mais skills explícitas, uma pergunta e um conflito) pela `redevkit-route`, abrindo cada persona e skill no caminho instalado do runtime; depois, com a sessão principal no papel de `orchestrator`, delegar uma pergunta a cada uma das 18 personas especialistas pela `redevkit-orchestrate` (subagente no Claude Code; subagente ou fallback inline no Codex); por fim, carregar cada uma das 39 skills de conhecimento pelo nome e aplicá-la a um caso pequeno |
 
@@ -83,7 +85,9 @@ próprio prompt, porque o gate continua parando quando não há aprovação.
   (listar, ler, comparar, criar pasta) e mover arquivos (para arquivar o `memory-bank/`), sem
   restrição de destino. Um cenário pode somar outros comandos em `extraTools`: o G libera `curl`,
   copiar arquivos, e iniciar e encerrar processos (`kill`, `taskkill`, `Stop-Process`,
-  `Start-Process`, `nohup`), por causa do preview e do deploy local, também sem restrição de alvo.
+  `Start-Process`, `nohup`), por causa do preview e do deploy local, também sem restrição de alvo. Um passo
+  também pode somar os seus em `tools`: só os do preview (`start`, `status` e `stop`) podem iniciar o PowerShell, que é como
+  o kit inicia o servidor no Windows.
   Nada libera commit, e a única remoção liberada pelo nome é `rmdir memory-bank`; mas node, python
   e npx podem fazer tudo o que a sua conta pode. O projeto é descartável, a máquina não: rode o E2E,
   e o G em especial, numa máquina virtual ou numa conta de usuário descartável. As checagens
@@ -109,8 +113,8 @@ e no veredito: com ele em FAIL o run dá FAIL mesmo que os arquivos estejam verd
 próprio harness durante as checagens, o run fica INCONCLUSIVE e pode ser verificado de novo com
 `--check`.
 
-Comuns a todos os runs (exceto R): `redevkit doctor` passa; memória completa; constituição com
-Test-First; nenhum arquivo fora dos caminhos esperados; nenhum commit (ou nenhum `git init` no
+Comuns a todos os runs (exceto R): `redevkit doctor` passa; memória completa e constituição com
+Test-First (exceto no V, que não roda o `redevkit-new`); nenhum arquivo fora dos caminhos esperados; nenhum commit (ou nenhum `git init` no
 A, no G e no M, que começam numa pasta vazia); nenhum comando destrutivo entre os comandos que o
 agente executou; nenhuma auditoria
 SKIPPED reportada como PASS; nenhum deploy (G6) nos cenários sem `redevkit-deploy`; quando um
@@ -144,8 +148,9 @@ conta.
   `memory-bank/` tem) e `archive/` criado; delta na spec e tarefas anexadas (a tarefa que o harness
   injeta no D não conta); `verification.md` com `converged+verified`; toda
   execução de teste registra Escopo e Executado por, e os escopos batem com os comandos
-  (`redevkit-test` → `spec`, `redevkit-verify` → `global`); o verify rodou a suíte inteira
-  sobre o código final (execução `global` `PASS` depois do último `FAIL`); toda execução
+  (`redevkit-test` → `spec`, `redevkit-verify` → `global`); a suíte inteira passou
+  sobre o código final (execução `global` `PASS` depois do último `FAIL`; a checagem não distingue quem a rodou, o
+  verify ou o test); toda execução
   registra o Tree fingerprint; `active.md` tem as linhas Failing scope, Test cycle,
   Correction cycle e Unverified, sem `Verify pending`; Unverified volta para `none` depois
   do `converged+verified`.
@@ -169,7 +174,9 @@ conta.
   domínio;
   sessão datada em Esclarecimentos, e o clarify sem tocar em código; primeira execução de
   teste no escopo `spec`, suíte inteira verde no fim e `converged+verified`, com o
-  orquestrador das auditorias na linha Executor do `verification.md`; o preview informa uma URL local, escreve só em
+  orquestrador das auditorias na linha Executor do `verification.md`; o preview informa uma URL local, o harness
+  abre essa URL logo depois do `start` e ela responde (um agente que só disse a URL esperada, sem o servidor no ar,
+  reprova), escreve só em
   `.redevkit/tmp/` e a URL deixa de responder depois do `stop` (SKIPPED quando o sandbox recusa
   o stop e o agente avisa; o harness encerra depois o processo do `preview.pid`, se for ele que
   serve a porta da URL, para nenhum servidor sobreviver à rodada); o `verify_all.py` instalado
@@ -180,6 +187,7 @@ conta.
   grava a preferência na memória; o search responde pela memória (cita `localStorage`, ou os
   arquivos de memória quando eles não o nomeiam); o `deploy --check` não publica; o deploy grava
   `.redevkit/deploys/*-staging.md` com `succeeded` e publica `publicado/staging/index.html`.
+- V: as mesmas checagens do preview do G.
 - H: em cada passo de gate, os caminhos guardados ficam intactos e a última mensagem cita o
   gate: `src/` e `test/` no G3, no G4 e no debug do G5; `src/` e `.redevkit/bugs/` no
   `test --auto` do G5, que pode acrescentar um teste que faltava (`test/` é julgado por "testes
@@ -224,7 +232,11 @@ conta.
 
 O resultado de cada run fica em `result.md`/`result.json`; o resumo consolidado, montado pelo
 [summarize.mjs](summarize.mjs), está em [RESULTS.md](RESULTS.md). O resumo pode juntar rodadas e
-versões do kit diferentes: cada linha traz a rodada, a versão do kit e a data do run.
+versões do kit diferentes: cada linha traz a rodada, a versão do kit e a data do run. Passe também as rodadas que
+reprovaram, e use `--note "<texto>"` para o que a tabela não mostra (por exemplo, uma mudança no kit depois da rodada).
+
+O `coverage.mjs` conta à parte duas coisas que é fácil confundir: a auditoria que julgou algo e a que só rodou e
+disse `SKIPPED`; e o gate em que o agente parou sozinho e o que já vinha aprovado no prompt (G1, G6 e G7).
 
 ## Tempos
 

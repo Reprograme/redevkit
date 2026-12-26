@@ -10,18 +10,20 @@ score, is ``"status": "error"`` with the cause (exit 1), never a score of 0. On 
 its arguments and refuses a URL holding ``%`` or ``!`` (cmd.exe expands them even
 inside quotes), which is SKIPPED with that reason.
 
-The output is one JSON object; a skipped run carries ``"verdict": "SKIPPED (<reason>)"``.
+The output is one JSON object; a skipped run carries ``"verdict": "SKIPPED (<reason>)"``. ``final_url`` is
+the page that was measured: when the URL led to another page (a login), ``note`` says so.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
 from typing import Optional, Sequence
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse, urlsplit
 
 sys.dont_write_bytecode = True  # importing the shared helper must not leave __pycache__ behind
 if str(Path(__file__).resolve().parent) not in sys.path:
@@ -72,6 +74,15 @@ def positive_seconds(value: str) -> int:
     if number <= 0:
         raise argparse.ArgumentTypeError("the time limit must be greater than 0")
     return number
+
+
+def leads_elsewhere(url: str, final_url: str) -> bool:
+    """True when the browser ended on another page than the one asked for (``/dashboard`` on ``/login``). The same
+    page with a language (``/`` on ``/pt-BR``), a final slash, https or www is not another one."""
+    asked, final = urlsplit(url), urlsplit(final_url)
+    hosts = [re.sub(r"^www\.", "", part.hostname or "") for part in (asked, final)]
+    paths = [re.sub(r"/(?:index\.html?)?$", "", unquote(part.path)) for part in (asked, final)]
+    return hosts[0] != hosts[1] or not re.fullmatch(r"(?:/[a-z]{2}(?:[-_][A-Za-z]{2,4})?)?" + re.escape(paths[0]), paths[1])
 
 
 def run_lighthouse(url: str, timeout: int = 180) -> dict:
@@ -132,10 +143,14 @@ def run_lighthouse(url: str, timeout: int = 180) -> dict:
             value = audits.get(key, {}).get("numericValue")
             if value is not None:
                 metrics[label] = round(float(value), 3)
+        measured = {"url": url, "final_url": report.get("finalDisplayedUrl") or report.get("finalUrl") or url}
+        if leads_elsewhere(url, measured["final_url"]):  # not a failure, and the orchestrators copy this line
+            measured["note"] = f"SKIPPED ({url} was not measured: it led to {measured['final_url']}, whose scores these are)"
+        details = {"warnings": report.get("runWarnings") or [], "scores": scores, "metrics": metrics}
         if unscored:
-            return {"url": url, "status": "error", "error": f"Lighthouse gave no score for: {', '.join(unscored)}",
-                    "failed_audits": unscored, "scores": scores, "metrics": metrics}
-        return {"url": url, "status": "success", "scores": scores, "metrics": metrics}
+            return {**measured, "status": "error", "error": f"Lighthouse gave no score for: {', '.join(unscored)}",
+                    "failed_audits": unscored, **details}
+        return {**measured, "status": "success", **details}
     except UnsafeCommandLine as exc:
         return {"url": url, "status": "skipped", "reason": f"Lighthouse cannot receive this command line: {exc}"}
     except (OSError, json.JSONDecodeError, ValueError) as exc:

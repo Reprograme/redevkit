@@ -46,7 +46,9 @@ that block of decisions, and is completed from `plan.md` before step 10.
    table, Design Source-of-Truth deltas. From the spec: user stories in priority order,
    acceptance scenarios, FR-/SC- IDs, edge cases. From data-model and contracts: entities,
    constraints, interfaces. From the constitution: MUST principles and whether TDD is
-   required or waived.
+   required or waived. Without a `plan.md` (a lightweight spec), Project Type comes from `tech.md`
+   and Search visibility from the spec; when the spec does not say, a page behind a login is
+   `not listed`.
 4. **Map work to phases.**
    - Phase 1 Setup: project initialization and shared tooling (scaffolding from the
      `app-builder` template when the plan says new app).
@@ -65,7 +67,10 @@ that block of decisions, and is completed from `plan.md` before step 10.
      execute files in parallel. Set that in the configuration of the runner, so that the test
      command stays one command that still runs everything: in Playwright, a project with
      `workers: 1` and `dependencies` on the others; in Vitest, a project with
-     `fileParallelism: false` and a later `sequence.groupOrder`. In a runner without that, the test
+     `fileParallelism: false` and a later `sequence.groupOrder`. By path, that Playwright project
+     first runs every test of its `dependencies` and does not run when one fails: the VERIFY of the
+     timing file is `npx --no-install playwright test --no-deps <file>`, with nothing else running.
+     In a runner without that, the test
      compares two sizes of input instead of asserting milliseconds, when that proves the requirement.
      When the feature writes web pages (`web`, `fullstack` or a web `game`), Polish has one page
      audits task, after the cleanup; an enhancement that creates a page ends its own phase with it. Its VERIFY names `seo_checker.py`, `accessibility_checker.py`,

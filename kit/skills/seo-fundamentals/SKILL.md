@@ -132,6 +132,9 @@ attributes. It does not report a page without an H1: check that yourself.
 - The checker fails an `<img>` without `alt` and accepts `alt=""` on decorative images. It
   fails an empty `alt` only when the image is the sole content of a link (the link then has no
   name): give the link text or an `aria-label`.
+- Where a framework writes the head (the Next.js Metadata API, SvelteKit, React Router, WordPress), it does not
+  judge the description and Open Graph: a `SKIPPED (...)` line says so. Check them in the rendered HTML of each
+  public page; a pass does not cover them.
 - No Python: report the audit as `SKIPPED (no Python)` and review the same items by reading
   the page files, or run Lighthouse's SEO category if the project already has it.
 - Report the command and its observed output; never mark a skipped audit as passing.

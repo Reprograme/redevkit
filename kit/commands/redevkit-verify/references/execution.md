@@ -19,7 +19,7 @@ folders after a debug).
 | Change type | Method |
 | --- | --- |
 | Bug fix | Reproduce the original scenario from `assessment.md` and confirm it no longer occurs |
-| New feature | Run the `quickstart.md` scenarios of each feature in scope and confirm the expected outcomes |
+| New feature | Run the `quickstart.md` scenarios of each feature in scope and confirm the expected outcomes; a lightweight spec has no `quickstart.md`: walk the acceptance scenarios of the stories it changed |
 | Refactor | Covered by the step 1 test run; walk the affected flows and confirm nothing broke |
 | API change | Call the endpoint and confirm status code and response shape, including error cases |
 | UI change | Render the page in a browser (Playwright via `webapp-testing`) and check the console |
@@ -32,7 +32,8 @@ folders after a debug).
 2. When the Project Type has a runtime (`web`, `fullstack`, `api`, `mobile` web preview,
    `game` for the web): start the application in the background as the preview command's
    start procedure describes, wait for the HTTP health check, walk the critical flows of
-   `quickstart.md` of each feature in scope (happy path and at least one error path), and
+   `quickstart.md` of each feature in scope, or the acceptance scenarios of a lightweight spec
+   (happy path and at least one error path), and
    keep it running until the audits of step 4 end: they take its URL.
    Flows and runtime audits run only against a process this run started, after the build. The
    start procedure stops at a preview that is already running; here it does not count, because a

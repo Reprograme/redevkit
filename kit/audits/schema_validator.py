@@ -14,8 +14,8 @@ Checks:
 Files are discovered with one directory walk under the shared exclusion policy
 (``audit_common.PathFilter``; node_modules is never entered). Schema issues are advisory: the
 audit passes with warnings. Only Prisma schemas are validated: Drizzle files
-are listed as "not validated". With no schema files, or with Drizzle files
-only (nothing validated), it is SKIPPED.
+are listed as "not validated". With no schema files, with Drizzle files
+only, or with Prisma files that declare no model or enum (nothing validated), it is SKIPPED.
 """
 from __future__ import annotations
 
@@ -87,7 +87,21 @@ def find_schema_files(project_path: Path, path_filter: Optional[PathFilter] = No
 # A block ends at a line that starts with "}": a "}" inside a value (Json @default("{}")) does not end it.
 MODEL_BLOCK = re.compile(r"^[ \t]*model\s+(\w+)\s*\{(.*?)^[ \t]*\}", re.MULTILINE | re.DOTALL)
 FK_FIELD = re.compile(r"^[ \t]*(\w+Id)[ \t]+(\w[^\n]*)", re.MULTILINE)
+ENUM_BLOCK = re.compile(r"^[ \t]*enum\s+(\w+)\s*{", re.MULTILINE)
 _STRING_OR_COMMENT = re.compile(r'("(?:\\.|[^"\\\n])*")|//[^\n]*')
+
+
+def _without_comments(text: str) -> str:
+    return _STRING_OR_COMMENT.sub(lambda match: match.group(1) or "", text)
+
+
+def declares_blocks(path: Path) -> bool:
+    """True when the file has a model or an enum, all that this audit checks. An empty or broken schema has none."""
+    try:
+        text = _without_comments(read_text(path))
+    except OSError:
+        return True  # validate_prisma_schema reports it
+    return bool(MODEL_BLOCK.search(text) or ENUM_BLOCK.search(text))
 
 
 def _covered_by_index(field: str, attributes: str, model_body: str) -> bool:
@@ -106,7 +120,7 @@ def validate_prisma_schema(file_path: Path) -> List[str]:
         content = file_path.read_text(encoding="utf-8", errors="ignore")
     except OSError as exc:
         return [f"Error reading schema: {str(exc)[:80]}"]
-    content = _STRING_OR_COMMENT.sub(lambda match: match.group(1) or "", content)
+    content = _without_comments(content)
 
     for model_name, model_body in MODEL_BLOCK.findall(content):
         if not model_name[0].isupper():
@@ -120,7 +134,7 @@ def validate_prisma_schema(file_path: Path) -> List[str]:
             if not _covered_by_index(fk, attributes, model_body):
                 issues.append(f"Consider adding @@index([{fk}]) for better query performance in {model_name}")
 
-    for enum_name in re.findall(r"^[ \t]*enum\s+(\w+)\s*{", content, re.MULTILINE):
+    for enum_name in ENUM_BLOCK.findall(content):
         if not enum_name[0].isupper():
             issues.append(f"Enum '{enum_name}' should be PascalCase")
     return issues
@@ -160,6 +174,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(f"Not validated: {rel} (drizzle, no Drizzle rules)")
     if not validated:
         print("SKIPPED (Drizzle schemas found, not validated)")
+        return EXIT_SKIPPED
+
+    if not any(declares_blocks(path) for path in validated):
+        print("SKIPPED (no model found in the Prisma schema: it is empty or not valid; run the project's own prisma validate)")
         return EXIT_SKIPPED
 
     all_issues = []

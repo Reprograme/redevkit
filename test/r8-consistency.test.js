@@ -173,11 +173,11 @@ test("DOC-01/CLI-04: the allowlist, its comment and both READMEs split the audit
   const { $comment, allow } = JSON.parse(raw("kit/runtime/claude-allow.json"));
   const scripts = walk("kit/audits").filter((f) => f.endsWith(".py") && !f.endsWith("audit_common.py")).map((f) => path.basename(f)).sort();
   const entries = allow.filter((e) => e.includes(".redevkit/audits/"));
-  const allowed = (py) => entries.flatMap((e) => e.match(new RegExp(`^Bash\\(${py} \\.redevkit/audits/(\\w+\\.py) \\*\\)$`))?.[1] ?? []).sort();
+  const allowed = (py, tool = "Bash") => entries.flatMap((e) => e.match(new RegExp(`^${tool}\\(${py} \\.redevkit/audits/(\\w+\\.py) \\*\\)$`))?.[1] ?? []).sort();
   const runs = allowed("python");
   assert.equal(runs.length, 13);
-  assert.equal(entries.length, 39);
-  for (const py of ["python3", "py -3"]) assert.deepEqual(allowed(py), runs, py);
+  assert.equal(entries.length, 78); // 13 scripts, 3 interpreters, and since 2.1.1 the Bash and the PowerShell form
+  for (const tool of ["Bash", "PowerShell"]) for (const py of ["python", "python3", "py -3"]) assert.deepEqual(allowed(py, tool), runs, `${tool} ${py}`);
   const asks = scripts.filter((s) => !runs.includes(s));
   const named = (text) => [...new Set(text.match(/\b\w+\.py\b/g))].sort();
   assert.deepEqual(named($comment.split("Left out, so they ask:")[1].split("security_scan.py runs")[0]), asks);

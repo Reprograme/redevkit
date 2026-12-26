@@ -112,7 +112,7 @@ Convergence phases). Inside a phase, keep the listed task order and:
     written ahead, about names that do not exist yet, are not the current story's. Say so in both
     briefs.
 
-  A message waits for the slowest of its calls: when the story has several implementation groups,
+  Where a message waits for the slowest of its calls (subagents in the foreground), and the story has several implementation groups,
   launch the tests beside the longest one, so that a short group does not wait for them.
 
   Only tests go ahead: one story is implemented at a time, in priority order. The writer runs no
@@ -147,8 +147,8 @@ runs.
 the next group of a persona to the one that already worked on this feature: it has the persona, the
 references and the code in context. Work that runs in parallel (a `[P]` batch, the next story's
 tests beside an implementation) always uses new delegations, all in one message:
-{{#claude}}SendMessage calls run one at a time and hold back the calls beside them, so a continued
-subagent would undo the parallelism.{{/claude}}{{#codex}}a continued subagent may have to wait for its
+{{#claude}}with subagents in the foreground, SendMessage calls run one at a time and hold back the
+calls beside them, so a continued subagent would undo the parallelism.{{/claude}}{{#codex}}a continued subagent may have to wait for its
 turn.{{/codex}} The follow-up message still carries what changes: task lines,
 context, allowed paths, VERIFY, and the reference paths of its part (say which ones it already read). Start a new one
 for an independent check, or when a failure needs a different approach

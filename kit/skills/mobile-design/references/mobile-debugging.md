@@ -114,7 +114,8 @@ Web Debugging:      Mobile Debugging:
 
 ### iOS
 
-- **Pod Issues:** `pod deintegrate && pod install`.
+- **Pod Issues (CocoaPods apps):** `pod deintegrate && pod install`.
+- **SwiftPM apps** (the default of new Community CLI apps since React Native 0.89): `pod install` stops with an error. Sync the packages with `npx --no-install react-native spm update`.
 - **Signing Errors:** Check Team ID and Bundle Identifier.
 - **Cache:** Xcode → Product → Clean Build Folder.
 

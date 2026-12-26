@@ -82,7 +82,8 @@ project-name/
 1. Initialize Project:
 
    ```bash
-   npx create-expo-app@<version> <project-name> --template default --no-install
+   npx create-expo-app@<version> <project-name> --template default --no-install --no-agents-md
+   # --no-agents-md: no AGENTS.md nor .claude/settings.json from the scaffold, which would collide with the kit's
    ```
 
    Then move it to the project root and install there (`SKILL.md`, Application Root).
@@ -109,7 +110,7 @@ project-name/
    - Babel: keep `babel-preset-expo` only (v5 has no NativeWind Babel preset and no `jsxImportSource`).
    - Wrap Metro: `module.exports = withNativewind(getDefaultConfig(__dirname))`, with `withNativewind` from `nativewind/metro`.
    - `postcss.config.mjs`: `export default { plugins: { "@tailwindcss/postcss": {} } }`.
-   - Create `global.css` with `@import "tailwindcss/theme.css" layer(theme);`, `@import "tailwindcss/preflight.css" layer(base);`, `@import "tailwindcss/utilities.css";` (unlayered) and `@import "nativewind/theme";` (theme via `@theme`, no `tailwind.config.js`).
+   - Replace the content of the scaffold's `src/global.css` with `@import "tailwindcss/theme.css" layer(theme);`, `@import "tailwindcss/preflight.css" layer(base);`, `@import "tailwindcss/utilities.css";` (unlayered) and `@import "nativewind/theme";` (theme via `@theme`, no `tailwind.config.js`).
    - Import `global.css` in `src/app/_layout.tsx`.
 
 5. Run Project:

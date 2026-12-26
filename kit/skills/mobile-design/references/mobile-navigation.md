@@ -85,7 +85,7 @@ User journey:
 
 Implementation:
 ├── React Navigation: Each tab has own navigator
-├── Flutter: IndexedStack for state preservation
+├── Flutter: go_router StatefulShellRoute.indexedStack, or an IndexedStack with one Navigator per tab
 └── Never reset tab stack on switch
 ```
 

@@ -59,6 +59,7 @@ AUDITS_DIR = Path(__file__).resolve().parent
 # "SKIPPED (...)"). A test runner's "tests/a.py::test_b SKIPPED (no db)" in the output tail of
 # test_runner.py is a skipped TEST, not a skipped check, and is not copied into the notes.
 SKIP_LINE = re.compile(r"(?:^[ \t]*|(?<=: )|(?<=- )|(?<=\"))SKIPPED \((?P<reason>[^\n]*)\)", re.MULTILINE)
+FLAKY_LINE = re.compile(r"^FLAKY: [^\n]+$", re.MULTILINE)  # test_runner.py: a PASS with tests that needed a retry
 TRAILING_JSON = re.compile(r"^\{\n(?:[ ][^\n]*\n)*\}\s*\Z", re.MULTILINE)  # json.dumps(..., indent=2) at the end
 TIMEOUT_LINE = re.compile(r"^[ \t]*\[TIMEOUT\][ \t]+(?P<reason>[^\n]+)$", re.MULTILINE)
 
@@ -265,12 +266,13 @@ def run_check(spec: CheckSpec, audits_dir: Path, project: Path, url: Optional[st
     elif proc.returncode == EXIT_SKIPPED:
         status = "skipped"
         reason = notes[-1][len("SKIPPED ("):-1] if notes else "audit reported SKIPPED"
-        notes = []
+        notes = notes[:-1]  # the last line is the verdict; the ones before it say why ("eslint is not installed")
     else:
         status, reason = "failed", f"exit code {proc.returncode}"
         timeout_line = TIMEOUT_LINE.search(stdout)
         if timeout_line:  # the audit hit its own time limit (test_runner.py, lint_runner.py)
             reason += f"; {timeout_line.group('reason').strip()}"
+    notes += [line for line in FLAKY_LINE.findall(stdout) if line not in notes]
     result = CheckResult(
         spec.name, spec.category, status, spec.required, duration,
         command, stdout, proc.stderr or "", reason=reason, notes=notes,
@@ -281,6 +283,8 @@ def run_check(spec: CheckSpec, audits_dir: Path, project: Path, url: Optional[st
             CONSOLE.info(f"       {note}")
     elif status == "skipped":
         CONSOLE.skipped(f"{spec.name}: SKIPPED ({reason})")
+        for note in notes:
+            CONSOLE.info(f"       {note}")
     else:
         CONSOLE.failed(f"{spec.name} ({duration:.1f}s, exit {proc.returncode})")
         _print_failure_output(result)
@@ -353,6 +357,8 @@ def print_summary(title: str, results: List[CheckResult], started: datetime) -> 
         if result.status == "skipped":
             flag = " (required)" if result.required else ""
             print(f"[SKIPPED]{flag} {result.category} / {result.name} - SKIPPED ({result.reason})")
+            for note in result.notes:
+                print(f"         {note}")
             continue
         marker = {"passed": "PASS", "failed": "FAIL", "error": "ERROR"}[result.status]
         detail = f" - {result.reason}" if result.reason else ""

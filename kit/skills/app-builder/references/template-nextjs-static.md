@@ -11,7 +11,7 @@
 | Language | TypeScript | Strict Mode |
 | Styling | Tailwind CSS v4 | CSS-first configuration (No js config), Oxide Engine |
 | Animations | Motion (`motion`, import from `motion/react`) or native CSS | Layout animations & gestures |
-| Icons | One library, default `@phosphor-icons/react` | Allowed list and rules: `{{SKILLDIR:frontend-design}}/references/foundations.md` (3.C); no `lucide-react` unless asked for or already a dependency |
+| Icons | One library, default `@phosphor-icons/react` (from its `/ssr` entry in a Server Component) | Allowed list and rules: `{{SKILLDIR:frontend-design}}/references/foundations.md` (3.C); no `lucide-react` unless asked for or already a dependency. In a Server Component, Phosphor comes from `@phosphor-icons/react/ssr` |
 | SEO | Metadata API | Native Next.js API (Replaces next-seo) |
 
 ---
@@ -30,7 +30,7 @@ project-name/
 │   │   ├── not-found.tsx # Custom 404 page
 │   │   ├── sitemap.ts    # Generated sitemap (Metadata convention)
 │   │   ├── robots.ts     # Generated robots.txt (Metadata convention)
-│   │   ├── opengraph-image.tsx # OG image generated at build time
+│   │   ├── opengraph-image.png # Static OG image, 1200x630
 │   │   └── (routes)/     # Route group: about/page.tsx, contact/page.tsx...
 │   ├── components/
 │   │   ├── layout/       # Header, Footer
@@ -97,11 +97,15 @@ export const metadata: Metadata = {
 ```
 
 With `output: 'export'`, the metadata routes run at build time and each one must say so, or the build
-fails: put this line in `sitemap.ts`, `robots.ts` and `opengraph-image.tsx`.
+fails: put this line in `sitemap.ts` and `robots.ts`.
 
 ```typescript
 export const dynamic = 'force-static';
 ```
+
+The social image is a static `src/app/opengraph-image.png`, not `opengraph-image.tsx`: with
+`output: 'export'` that one is written without an extension, and a host such as GitHub Pages serves it
+as a generic binary, not as an image ([vercel/next.js#82177](https://github.com/vercel/next.js/issues/82177)).
 
 ---
 

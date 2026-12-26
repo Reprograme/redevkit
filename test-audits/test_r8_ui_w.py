@@ -508,8 +508,10 @@ class TestAuu17AlternativeHeadings(PageCase):
 
 class TestAuu18And33GeoPaths(PageCase):
     def test_auu18_the_folder_of_the_project_does_not_count(self):
-        page = "<html><body><h1>T</h1><p>x</p></body></html>"
-        self.assertEqual([self.geo_main({"index.html": page}, folder)[0] for folder in ("app", "site")], [1, 1])
+        # UI-01: a page without an <h2> is no longer the bad one, a page with two <h1> is.
+        for body, code in (("<h1>T</h1><p>x</p>", 0), ("<h1>T</h1><h1>U</h1>", 1)):
+            page = f"<html><body>{body}</body></html>"
+            self.assertEqual([self.geo_main({"index.html": page}, folder)[0] for folder in ("app", "site")], [code, code])
         for name in ("app/page.tsx", "src/app/page.tsx"):
             self.assertEqual(self.geo({name: "export default () => <h1>T</h1>"})["issues"], [])
 

@@ -99,8 +99,8 @@ Database and ORM choice: `{{SKILLDIR:database-design}}/references/database-selec
 
 - **Node.js:** Hono, Fastify, Express; native TypeScript, Bun, Deno; Drizzle, Prisma; Zod,
   Valibot; JWT, Better Auth (Auth.js only where the codebase already uses it).
-- **Python:** FastAPI, Django (ASGI), Flask; asyncpg, httpx; Pydantic v2; Celery, ARQ;
-  SQLAlchemy 2.0.
+- **Python:** FastAPI, Django (ASGI), Flask; asyncpg, httpx2; Pydantic v2; Celery,
+  Dramatiq; SQLAlchemy 2.0.
 - **Data:** Neon, Supabase, Turso, pgvector, Redis, Upstash.
 - **Security:** OAuth 2.0, passkeys/WebAuthn, security headers, OWASP Top 10.
 - **Rust and MCP:** read `{{SKILL:rust-pro}}` or `{{SKILL:mcp-builder}}` when the task needs them.

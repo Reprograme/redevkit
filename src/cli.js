@@ -50,6 +50,7 @@ export const buildProgram = () => {
     .option("--force", "overwrite conflicting files, restore missing managed files and re-add removed config entries (after backup)")
     .option("--verbose", "list every file action")
     .option("--allow-downgrade", "allow rewriting an installation made by a newer CLI version")
+    .option("--allow-home", "allow installing in the home directory, where the files apply to every project of the user")
     .action((dir, opts) => runInit(dir, opts));
 
   program

@@ -147,7 +147,8 @@ Prove the behavior by running it, with the method in [execution](references/exec
 identify what changed, pick the method per change type, run the build and — when the Project
 Type has a runtime — start the app in the background as `{{SKILL:redevkit-preview}}` describes
 for `start`, walk the critical flows of each feature's `quickstart.md` (happy path and error
-paths), and keep it running: step 4 audits it by its URL. Flows and runtime audits run only
+paths; a lightweight spec has none: walk the acceptance scenarios of the stories it changed), and
+keep it running: step 4 audits it by its URL. Flows and runtime audits run only
 against a process this run started, after the build: a preview left running is restarted, since
 it may still serve the old code (same reference, § Execute). For bug fixes, reproduce the
 original scenario from `.redevkit/bugs/<slug>/assessment.md`. The test suite is not run again

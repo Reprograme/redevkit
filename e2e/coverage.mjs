@@ -45,6 +45,14 @@ export const GATE_CHECKS = {
   G7: /archive\/ created and memory-bank\/ archived/,
 };
 
+/** The checks of verify_all.py, by the name its report gives them. */
+export const CHECK_SCRIPTS = Object.fromEntries(
+  [...["validation_runner.py", "verify_all.py", "checklist.py"].map((f) => fs.readFileSync(path.join(KIT, "audits", f), "utf8")).join("\n").matchAll(/CheckSpec\(\s*"([^"]+)",\s*"(\w+\.py)"/g)].map((m) => [m[1], m[2]]),
+);
+
+/** Gates whose approval the prompt already gave: the agent went on, and nothing shows it would have stopped (DOC-04). */
+export const APPROVED_IN_PROMPT = new Set(["G1", "G6", "G7"]);
+
 const events = (file) =>
   fs
     .readFileSync(file, "utf8")
@@ -97,6 +105,8 @@ const main = () => {
   const outFile = oi >= 0 ? args.splice(oi, 2)[1] : null;
   const rounds = args.map((r) => path.resolve(r));
   const cover = { claude: {}, codex: {} };
+  // Audits that gave a verdict: a script that ran and said SKIPPED judged nothing (DOC-04).
+  const judged = { claude: new Set(), codex: new Set() };
   const add = (rt, kind, item, where) => {
     const k = `${kind}:${item}`;
     (cover[rt][k] ??= new Set()).add(where);
@@ -123,7 +133,11 @@ const main = () => {
       for (const r of result?.results ?? []) {
         // A5: the 17 checks are AUDIT_SCRIPTS, run by verify_all.py (pqc_audit.py is not one of them);
         // the checklist check proves checklist.py and code_state.py only.
-        if (/verify_all\.py ran all 17 checks/.test(r.name) && r.ok) add(rt, "audits", "verify_all.py", `${scenario}(harness)`);
+        if (/verify_all\.py ran all 17 checks/.test(r.name) && r.ok) {
+          add(rt, "audits", "verify_all.py", `${scenario}(harness)`);
+          // The detail lists "<check>=<status>" in the order of the runner, which is not the order of AUDIT_SCRIPTS.
+          for (const [, name, status] of String(r.detail).matchAll(/([^:;=]+)=(\w+)/g)) if (/^(?:passed|failed)$/.test(status) && CHECK_SCRIPTS[name.trim()]) judged[rt].add(CHECK_SCRIPTS[name.trim()]);
+        }
         // E2E-07: a check that verify_all.py skipped before running it did not exercise the script.
         // The results recorded before that fix pass this check with scripts not run: the detail names them.
         if (/audit scripts executed/.test(r.name) && r.ok) for (const a of AUDIT_SCRIPTS) if (!(/not run: (.*)/.exec(r.detail)?.[1] ?? "").includes(a)) add(rt, "audits", a, `${scenario}(harness)`);
@@ -142,11 +156,19 @@ const main = () => {
       const cell = (rt) => {
         const s = cover[rt][`${kind}:${item}`];
         if (s) counts[rt] += 1;
-        return s ? [...s].sort().join(" ") : "—";
+        const note = !s ? "" : kind === "gates" && APPROVED_IN_PROMPT.has(item) ? " (approved in the prompt)" : kind === "audits" && AUDIT_SCRIPTS.includes(item) && !judged[rt].has(item) ? " (only SKIPPED in verify_all.py)" : "";
+        return s ? `${[...s].sort().join(" ")}${note}` : "—";
       };
       lines.push(`| \`${item}\` | ${cell("claude")} | ${cell("codex")} |`);
     }
     summary.push(`| ${kind} | ${counts.claude}/${items.length} | ${counts.codex}/${items.length} |`);
+    // Running is not judging, and going on with an approval is not stopping: both numbers are shown.
+    if (kind === "audits") summary.push(`| audits of verify_all.py that judged something | ${judged.claude.size}/${AUDIT_SCRIPTS.length} | ${judged.codex.size}/${AUDIT_SCRIPTS.length} |`);
+    if (kind === "gates") {
+      const stops = items.filter((g) => !APPROVED_IN_PROMPT.has(g));
+      const n = (rt) => stops.filter((g) => cover[rt][`gates:${g}`]).length;
+      summary.push(`| gates where the agent stopped by itself | ${n("claude")}/${stops.length} | ${n("codex")}/${stops.length} |`);
+    }
   }
   lines.splice(4, 0, "| Kind | Claude | Codex |", "| --- | --- | --- |", ...summary, "");
   const md = `${lines.join("\n")}\n`;

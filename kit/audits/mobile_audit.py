@@ -83,7 +83,7 @@ ANDROID_TARGET = 48
 
 # The touch-target rule applies only to what can be touched (an icon, an avatar or a spacer may be small):
 # React Native touchables and the styles they use or that are named for a control, and Flutter tap widgets
-# with their own size, the SizedBox/Container that wraps them or the box that is their child.
+# with their own size, the SizedBox/Container that wraps them or the box that is their child (see flutter_targets).
 RN_TOUCHABLE = 'Pressable|Touchable(?:Opacity|Highlight|WithoutFeedback|NativeFeedback)|IconButton'
 RN_STYLE_REFERENCE = re.compile(r'\b(?:\w*[sS]tyles?|s)\.(\w+)')
 RN_CONTROL_STYLE = re.compile(r'\b\w*(?:button|btn|touchable|pressable)(\w*)\s*:\s*\{((?:[^{}]|\{[^{}]*\})*)\}', re.IGNORECASE)
@@ -100,10 +100,11 @@ RN_BOX_IS_TOUCHED = re.compile(r'\bon(?:Long)?Press|\bonTouch|Responder|\{\s*\.\
 RN_WRAPPER = RN_TOUCHABLE + '|GestureDetector|TapGestureHandler'
 _FLUTTER_TAP = (r'(?:IconButton|InkWell|InkResponse|GestureDetector|TextButton|ElevatedButton|OutlinedButton'
                 r'|FilledButton|MaterialButton|CupertinoButton|FloatingActionButton)')
-FLUTTER_TAP_ARGS = re.compile(r'\b' + _FLUTTER_TAP + r'(?:\.\w+)?\(([^()]*)')
-FLUTTER_TAP_WRAPPER = re.compile(r'\b(?:SizedBox|Container|ConstrainedBox)\(([^()]*?)\bchild:\s*(?:const\s+)?' + _FLUTTER_TAP + r'\b')
-FLUTTER_TAP_CHILD_BOX = re.compile(
-    r'\b(?:InkWell|InkResponse|GestureDetector)\([^()]*?\bchild:\s*(?:const\s+)?(?:SizedBox|Container)\(([^()]*)')
+_DART_TOKEN = re.compile(r'[(\[{]|[)\]}]|,')
+_DART_CALLEE = re.compile(r'\b([A-Z]\w*)(?:\.\w+)?\s*\Z')
+_DART_LABEL = re.compile(r'\s*(\w+)\s*:')
+_DART_WIDGET = re.compile(r'\s*(?:(?:const|new)\s+)?[A-Z]\w*(?:\.\w+)?\s*\(')
+_DART_SIZE = re.compile(r'\s*([1-3]\d|4[0-7])(?:\.0+)?(?![\w.%])')  # also ``24.0``
 
 
 def hit_slop(tag: str) -> Optional[tuple[float, float]]:
@@ -148,6 +149,58 @@ def plain_box_styles(content: str) -> set[str]:
     return {name for name, count in uses.items() if count == everywhere.count(name)}
 
 
+def _dart_calls(code: str) -> dict[int, tuple[str, dict[str, tuple[int, int]]]]:
+    """Open parenthesis -> (widget, {named argument: (start, start of its value)}) of each call of the masked ``code``.
+
+    Read once with a stack, so that ``onTap: () { ... }`` and ``padding: EdgeInsets.all(8)`` end no argument list.
+    """
+    calls, opened = {}, []
+    for token in _DART_TOKEN.finditer(code):
+        kind, start = token.group(), token.start()
+        if kind in '([{':
+            callee = _DART_CALLEE.search(code, max(0, start - 80), start) if kind == '(' else None
+            opened.append([start, callee.group(1) if callee else '', token.end(), {}])
+            continue
+        if not opened:
+            continue
+        position, name, argument, named = opened[-1]
+        label = _DART_LABEL.match(code, argument, start) if name else None
+        if label:
+            named[label.group(1)] = (label.start(1), label.end())
+        opened[-1][2] = token.end()
+        if kind != ',':
+            opened.pop()
+            if name:
+                calls[position] = (name, named)
+    return calls
+
+
+def flutter_targets(content: str) -> list[tuple[int, int]]:
+    """(position, size) of each width, height or size below 48 that is written on a tap widget, on the box that wraps it
+    or, for a GestureDetector or an InkWell, on the box that is its child."""
+    if not re.search(r'\b' + _FLUTTER_TAP + r'(?:\.\w+)?\(', content):
+        return []
+    code, found = mask_source(content), {}
+    calls = _dart_calls(code)
+
+    def sizes(named: dict[str, tuple[int, int]]) -> None:
+        for name in ('width', 'height', 'size'):
+            size = _DART_SIZE.match(code, named[name][1]) if name in named else None
+            if size:
+                found[named[name][0]] = int(size.group(1))
+
+    for name, named in calls.values():
+        widget = _DART_WIDGET.match(code, named['child'][1]) if 'child' in named else None
+        child, inside = calls.get(widget.end() - 1, ('', {})) if widget else ('', {})
+        if re.fullmatch(_FLUTTER_TAP, name):
+            sizes(named)
+            if name in ('InkWell', 'InkResponse', 'GestureDetector') and child in ('SizedBox', 'Container'):
+                sizes(inside)
+        elif name in ('SizedBox', 'Container', 'ConstrainedBox') and re.fullmatch(_FLUTTER_TAP, child):
+            sizes(named)
+    return sorted(found.items())
+
+
 def small_touch_targets(content: str, minimum: int = MIN_TARGET) -> list[str]:
     """Sizes (from 10 up to ``minimum``) set on a touchable widget or on a style a touchable uses; never on any other box.
 
@@ -180,9 +233,9 @@ def small_touch_targets(content: str, minimum: int = MIN_TARGET) -> list[str]:
         if (match.start(2) not in used_styles and not CONTROL_PART.match(match.group(1))
                 and match.group().split(':')[0].strip() not in boxes):
             judge(match.start(2), match.group(2))
-    for pattern in (FLUTTER_TAP_ARGS, FLUTTER_TAP_WRAPPER, FLUTTER_TAP_CHILD_BOX):
-        for match in pattern.finditer(content):
-            judge(match.start(1), match.group(1))
+    for start, size in flutter_targets(content):
+        if size < minimum:
+            found.setdefault(start, str(size))
     return [size for _, size in sorted(found.items())]
 
 
@@ -514,8 +567,9 @@ def maps_inside_scrollview(source: str) -> bool:
 
 # --- Tokens written to AsyncStorage ---
 
+# ``expo-sqlite/kv-store`` is the replacement of AsyncStorage that Expo ships: not encrypted either.
 _ASYNC_STORAGE_IMPORT = re.compile(
-    r'\bimport\s+(\w+)[^;\'"]*?\bfrom\s*[\'"]@react-native-async-storage/async-storage[\'"]')
+    r'\bimport\s+(\w+)[^;\'"]*?\bfrom\s*[\'"](?:@react-native-async-storage/async-storage|expo-sqlite/kv-store)[\'"]')
 _IMPORT = re.compile(r'^[ \t]*import\b[^;\'"]*?\bfrom\s*[\'"][^\'"\n]*[\'"]', re.MULTILINE)
 _TOKEN = re.compile(r'token(?!i[sz](?:e|ing|ation))|jwt', re.IGNORECASE)  # not a tokenizer
 # Tokens that are no credential: the address of a device for push messages, the design tokens of a theme.
@@ -560,7 +614,7 @@ def stores_token_in_async_storage(source: str, code: str) -> bool:
         return _TOKEN.search(_OTHER_TOKEN.sub('', text)) is not None
 
     names = '|'.join(sorted({'AsyncStorage', *_ASYNC_STORAGE_IMPORT.findall(source)}))
-    write = rf'\b(?:{names})\s*\.\s*(?:setItem|mergeItem|multiSet|multiMerge|setMany)\s*\(|\buseAsyncStorage\s*\('
+    write = rf'\b(?:{names})\s*\.\s*(?:setItem(?:Sync|Async)?|mergeItem|multiSet|multiMerge|setMany)\s*\(|\buseAsyncStorage\s*\('
     end = 0
     for call in re.finditer(write, code):
         if call.start() < end:
@@ -626,12 +680,24 @@ def utf8_stdio() -> None:
         except (AttributeError, ValueError, OSError):
             pass
 
-# What makes a file mobile: an import of React Native (or of a package made for it) or of Flutter, not the word.
-# A local file (``../react-native-compat``) and the plugin of a build tool (``vite-plugin-react-native-web``) do not.
+# What makes a file mobile: an import of React Native (or of a package made for it, as those of Expo) or of Flutter, not
+# the word. A local file (``../react-native-compat``), the plugin of a build tool (``vite-plugin-react-native-web``), the
+# configuration of Expo, its SDK for servers and the HTML page of its web build (``expo-router/html``) do not.
 REACT_NATIVE_IMPORT = re.compile(
     r'(?:\bfrom|\bimport|\brequire\s*\(|\bimport\s*\()\s*[\'"]'
-    r'(?:(?:@[\w.-]+/)?(?:(?!plugin|config|preset)[^\'"\n/~#])*react-native|@react-navigation/)|React\.Native')
-FLUTTER_SOURCE = re.compile(r'import [\'"]package:flutter|MaterialApp|Widget\.build')
+    r'(?:(?:@[\w.-]+/)?(?:(?!plugin|config|preset)[^\'"\n/~#])*react-native|@react-navigation/'
+    r'|expo(?:-(?!server|build-properties|module-scripts)[\w-]+)?(?=[/\'"])(?!/(?:config|metro-config|html)\b)|@expo/(?:vector-icons|ui)\b)|React\.Native')
+FLUTTER_SOURCE = re.compile(r'import\s+[\'"]package:(?:flutter|shared_preferences)|MaterialApp|Widget\.build')
+_PREFERENCES = re.compile(r'SharedPreferences|shared_preferences|pref(?:s|erences)?\b', re.IGNORECASE)
+
+
+def is_flutter_source(content: str, filepath: str) -> bool:
+    """Also a Dart file that writes to SharedPreferences and imports neither package: it receives the instance from another file."""
+    return FLUTTER_SOURCE.search(content) is not None or (
+        filepath.lower().endswith('.dart') and re.search(r'\bsetString(?:List)?\s*\(', content) is not None
+        and _PREFERENCES.search(content) is not None)
+
+
 # "System" is the platform's own font in React Native.
 CUSTOM_FONT = re.compile(r'fontFamily:\s*["\'](?!System["\'])[^"\']+')
 
@@ -657,11 +723,11 @@ class MobileAuditor:
         filename = Path(os.path.relpath(filepath, self.root)).as_posix() if self.root else os.path.basename(filepath)
 
         # Detect framework
-        if not (REACT_NATIVE_IMPORT.search(content) or FLUTTER_SOURCE.search(content)):
+        if not (REACT_NATIVE_IMPORT.search(content) or is_flutter_source(content, filepath)):
             return  # Skip non-mobile files
         source = mask_source(content, strings=False)  # without comments
         is_react_native = bool(REACT_NATIVE_IMPORT.search(source))
-        is_flutter = bool(FLUTTER_SOURCE.search(source))
+        is_flutter = is_flutter_source(source, filepath)
         if not (is_react_native or is_flutter):
             return  # named only in a comment
         self.mobile_files += 1

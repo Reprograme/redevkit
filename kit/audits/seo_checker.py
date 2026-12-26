@@ -24,7 +24,7 @@ so partial views never trigger them, and not on a file whose framework writes th
 head from somewhere else (Next.js Metadata API, ``_document`` and ``_app``, the ``<Head>``
 of an Inertia page, whose defaults are in the root template or in a layout), nor on a
 ``<head>`` with an injection point (``<Meta />``, ``%sveltekit.head%``, ``wp_head()``;
-see ``head_is_injected``). The page title counts only when a real ``<title>`` element
+see ``head_is_injected``): a SKIPPED note says that these heads were not judged. The page title counts only when a real ``<title>`` element
 with content exists: a ``title=`` attribute or the ``<title>`` of an SVG is not a page
 title. The description (not an empty one) and Open Graph count only in a ``<meta>``; one whose name comes
 from an expression may be any of them. Every page is analyzed, and the ``findings`` of
@@ -41,7 +41,7 @@ import re
 import sys
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence
+from typing import Collection, Dict, List, Optional, Sequence, Tuple
 
 sys.dont_write_bytecode = True  # importing the shared helper must not leave __pycache__ behind
 if str(Path(__file__).resolve().parent) not in sys.path:
@@ -51,7 +51,7 @@ from audit_common import (  # noqa: E402
 )
 # JSX-aware tag reading (``onLoad={() => ...}`` does not end the tag) and comment removal.
 from accessibility_checker import (  # noqa: E402
-    MARKUP_SUFFIXES, MAX_LISTED, SERVER_ATTRIBUTES, SPREAD, _CONTENT_ATTRIBUTES, _EMPTY_VALUE, _balanced_tag_end,
+    MARKUP_SUFFIXES, MAX_LISTED, OWNERSHIP_FILE, SERVER_ATTRIBUTES, SPREAD, _CONTENT_ATTRIBUTES, _EMPTY_VALUE, _balanced_tag_end,
     is_never_seen,
     _has_any, _has_text, _opening_tag_attributes, _opening_tag_end, _tag_spans, strip_comments, tag_attributes,
 )
@@ -71,6 +71,8 @@ SKIP_WORDS = {
     "interface", "interfaces", "mock", "mocks", "test", "spec",
     "error", "exception", "404", "500",
 }
+# The same in an ``.html`` file, where only a test or an error page is no page: ``api.html`` and ``setup.html`` are.
+HTML_SKIP_WORDS = {"mock", "mocks", "test", "spec", "error", "exception", "404", "500"}
 # Words that mark a module only in a component file (a state store, a service, a Storybook story);
 # ``services.html`` or ``our-story.php`` are real pages.
 COMPONENT_SKIP_WORDS = {"store", "service", "services", "story", "stories"}
@@ -95,6 +97,7 @@ HEAD_WRITTEN_ELSEWHERE = re.compile(
     r"|\bexport\s*\{[^{}]*\b(?:metadata|generateMetadata)\b[^{}]*\}"
     r"|[\"']next/document[\"']|\{\s*\.\.\.\s*pageProps\b|<(?:\w*Seo|SEO)\b"
     r"|\bfrom\s*[\"']@inertiajs/"
+    r"|[\"']expo-router/html[\"']"  # Expo Router: ``+html.tsx``; each route sets its own with <Head> or generateMetadata
 )
 
 # --- A <head> with an injection point ---
@@ -225,26 +228,36 @@ _LOCAL_COMPONENT = re.compile(
     r"\bfunction\s+([A-Z]\w*)\s*(?:<[^<>()]*>\s*)?\(|\bconst\s+([A-Z]\w*)\s*(?::[^=\n]+)?=\s*(?:(?:React\.)?(?:memo|forwardRef)\(\s*)?\(")
 
 
+def _components(source: str) -> List[Tuple[str, int, int]]:
+    """(name, start, end) of each component that the source defines and whose body can be read, the last one first."""
+    found, unread = [], 0
+    for match in list(_LOCAL_COMPONENT.finditer(source))[::-1]:
+        end = _component_end(source, _close(source, match.end()))
+        if end != -1:
+            found.append((match.group(1) or match.group(2), match.start(), end))
+            continue
+        unread += 1
+        if unread == 20:
+            break  # a broken file: each one is read to its end
+    return found
+
+
 def _inline_components(source: str) -> str:
     """The source with the H1 of each component of the file moved to where the file uses it (``return <Empty />``)."""
-    for match in list(_LOCAL_COMPONENT.finditer(source))[::-1]:
-        name = match.group(1) or match.group(2)
-        uses = re.compile(rf"<{name}(?![\w.-])")
-        arguments = _close(source, match.end())
-        body = re.compile(r"\s*(?::\s*[\w.<>\[\]|]+\s*)?(?:=>\s*)?\(?\s*\{?").match(source, arguments)
-        opener = source.find("{", arguments, body.end())
-        if opener == -1 or not uses.search(source):
-            continue
-        end = _balanced_tag_end(source, opener, "}")
-        if end == -1:
-            continue
-        inside = source[opener:end]
-        count = _count_h1(inside)
-        if not count:
-            continue
-        blank = H1_ELEMENT.sub("<xx", inside)
-        source = source[:opener] + blank + source[end:]
-        source = uses.sub("<h1 " * count + "/", source)
+    done, moved = set(), True
+    while moved:  # what is moved changes the positions of the others
+        moved = False
+        for name, start, end in _components(source):
+            if name in done:
+                continue
+            done.add(name)
+            inside, uses = source[start:end], re.compile(rf"<{name}(?![\w.-])|(?<==)\{{\s*{name}\s*\}}")  # also header={Header}
+            count = _count_h1(inside) if H1_ELEMENT.search(inside) and uses.search(source) else 0
+            if count:
+                source = source[:start] + H1_ELEMENT.sub("<xx", inside) + source[end:]
+                source = uses.sub(lambda use, tags="<h1 " * count: tags + ("/>" if use.group(0)[0] == "{" else "/"), source)
+                moved = True
+                break
     return source
 
 
@@ -257,9 +270,86 @@ def _close(source: str, start: int) -> int:
     return len(source)
 
 
-def h1_shown_together(source: str) -> int:
-    """As _count_h1, with the components that the file defines and uses."""
-    return _count_h1(_inline_components(source))
+_SVELTE_BLOCK = re.compile(r"(?<!\{)\{(?:#(?P<open>if|await|each)|(?P<next>:(?:else|then|catch))|/(?P<close>if|await|each))\b(?:[^{}]|\{[^{}]*\})*\}")
+_VOID_ELEMENTS = {"area", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
+_WHITE_SPACE = re.compile(r"\s*")
+_VUE_BRANCH = re.compile(r"<([A-Za-z][\w.-]*)(?=[\s/>])(?:[^<>\"']|\"[^\"]*\"|'[^']*')*?\sv-(if|else-if|else)(?=[\s=/>])")
+
+
+def _element_end(source: str, start: int, name: str) -> int:
+    """Index after the element whose opening tag starts at ``start``."""
+    end, depth = _opening_tag_end(source, start + 1 + len(name)), 1
+    if source[end - 2:end] == "/>" or name.lower() in _VOID_ELEMENTS:
+        return end
+    for tag in re.compile(rf"<(/?){re.escape(name)}(?![\w.-])").finditer(source, end):
+        close = _opening_tag_end(source, tag.end())
+        depth += -1 if tag.group(1) else 0 if source[close - 2:close] == "/>" else 1
+        if not depth:
+            return close
+    return end
+
+
+def _component_branches(source: str) -> str:
+    """The branches of Svelte (``{#if}{:else}{/if}``) and Vue (``v-if``, ``v-else``) written as those of ``{% if %}``."""
+    def svelte(block: "re.Match[str]") -> str:
+        if block.group("next"):
+            return "{% else %}"
+        word = "for" if "each" in (block.group("open"), block.group("close")) else "if"
+        return f"{{% {word} x %}}" if block.group("open") else f"{{% end{word} %}}"
+
+    source = _SVELTE_BLOCK.sub(svelte, source)
+    if "v-else" not in source:
+        return source
+    marks, chained = [], set()  # chained: where the next branch of a chain starts
+    for match in _VUE_BRANCH.finditer(source):
+        start, end = match.start(), _element_end(source, match.start(), match.group(1))
+        following = _VUE_BRANCH.match(source, _WHITE_SPACE.match(source, end).end())
+        goes_on = following is not None and following.group(2) != "if"
+        if start in chained or goes_on:
+            marks.append((start, 1, "{% else %}" if start in chained else "{% if x %}"))
+            if goes_on:
+                chained.add(following.start())
+            else:
+                marks.append((end, 0, "{% endif %}"))
+    pieces, copied = [], 0
+    for position, _, text in sorted(marks):
+        pieces += (source[copied:position], text)
+        copied = position
+    return "".join(pieces) + source[copied:]
+
+
+# From the arguments of a component to its body: ``: JSX.Element | null {``, `` => (`` or `` => <h1>``.
+_COMPONENT_BODY = re.compile(r"\s*(?::\s*[\w.<>\[\]|, ]{1,200}?)?\s*(?:=>\s*(?=[{(<])|(?=\{))")
+
+
+def _component_end(source: str, arguments_end: int) -> int:
+    """Index after the body of the component whose arguments end at ``arguments_end``, -1 when it cannot be read."""
+    body = _COMPONENT_BODY.match(source, arguments_end)
+    if body is None:
+        return -1
+    start = body.end()
+    if source[start] == "{":
+        return _balanced_tag_end(source, start, "}")
+    if source[start] == "(":
+        return _close(source, start + 1)
+    tag = re.compile(r"<([A-Za-z][\w.-]*)").match(source, start)
+    return _element_end(source, start, tag.group(1)) if tag else source.find("</>", start)
+
+
+def h1_shown_together(source: str, used: Collection[str] = ()) -> int:
+    """As _count_h1, with the components that the file defines and uses.
+
+    One that it only exports is not shown with the others, unless its name is in ``used`` (by the page that imports it).
+    """
+    if not H1_ELEMENT.search(source):
+        return 0
+    source, alone = _inline_components(_component_branches(source)), 0
+    for name, start, end in _components(source):
+        inside = source[start:end]
+        if name not in used and H1_ELEMENT.search(inside):
+            alone = max(alone, _count_h1(inside))
+            source = source[:start] + H1_ELEMENT.sub("<xx", inside) + source[end:]
+    return max(alone, _count_h1(source))
 
 
 def _count_h1(source: str) -> int:
@@ -361,7 +451,7 @@ def name_words(name: str) -> List[str]:
 def is_page_file(file_path: Path, root: Optional[Path] = None) -> bool:
     """Check if this file is likely a public-facing page."""
     words = name_words(file_path.name)
-    if any(word in SKIP_WORDS for word in words):
+    if any(word in (HTML_SKIP_WORDS if file_path.suffix.lower() in {".html", ".htm"} else SKIP_WORDS) for word in words):
         return False
     if file_path.suffix.lower() in {".jsx", ".tsx"} and any(word in COMPONENT_SKIP_WORDS for word in words):
         return False
@@ -387,7 +477,7 @@ def find_pages(project_path: Path, path_filter: Optional[PathFilter] = None) -> 
     path_filter = path_filter if path_filter is not None else seo_filter(project_path)
     files: List[Path] = []
     for path in path_filter.walk(project_path):
-        if path.suffix.lower() not in PAGE_SUFFIXES or not is_page_file(path, project_path):
+        if path.suffix.lower() not in PAGE_SUFFIXES or not is_page_file(path, project_path) or OWNERSHIP_FILE.fullmatch(path.name):
             continue
         if path.suffix.lower() == ".js" and not holds_jsx(path):
             continue
@@ -431,6 +521,62 @@ _HEAD_ISSUES = {"Missing <title> tag", "Missing meta description", "Missing Open
 _WRITES_TITLE = re.compile(r"\bexport\s+(?:const|let|var|function|async\s+function)\s+(?:metadata|generateMetadata)\b"
                            r"|\bexport\s*\{[^{}]*\b(?:metadata|generateMetadata)\b[^{}]*\}|<title\b|<(?:\w*Seo|SEO)\b"
                            r"|\bexport\s*\*\s*from\b")  # what that file exports is not known here
+
+
+_METADATA_WRITER = re.compile(r"\bexport\s+(?:const|let|var|function|async\s+function)\s+(?:metadata|generateMetadata)\b"
+                              r"|\bexport\s*\{[^{}]*\b(?:metadata|generateMetadata)\b|\bexport\s*\*\s*from\b")
+_METADATA_LITERAL = re.compile(r"\bexport\s+const\s+metadata\b[^=;{}]{0,100}=\s*(?=\{)")
+
+
+def metadata_gaps(project_path: Path, layout: Path, path_filter: PathFilter) -> Optional[List[str]]:
+    """What no ``metadata`` of the App Router site of ``layout`` sets, or only sets to an empty text.
+
+    None when it cannot be told: ``generateMetadata``, a spread or an object that another file exports.
+    """
+    objects, image = [], False
+    for path in path_filter.walk(project_path):
+        if layout.parent not in path.parents:
+            continue
+        image = image or path.name.startswith("opengraph-image.")
+        if path.stem not in {"layout", "page"} or path.suffix.lower() not in {".tsx", ".jsx", ".ts", ".js", ".mdx"}:
+            continue
+        source = strip_comments(read_text(path))
+        for writer in _METADATA_WRITER.finditer(source):
+            literal = _METADATA_LITERAL.match(source, writer.start())
+            end = _balanced_tag_end(source, literal.end(), "}") if literal else -1
+            if literal is None or end == -1 or "..." in source[literal.end():end]:
+                return None
+            text, inner = source[literal.end() + 1:end - 1], 1
+            while inner:  # only the keys of the object itself: ``openGraph: { description }`` is not the description
+                text, inner = re.subn(r"\{[^{}]*\}", "0", text)
+            objects.append(text)
+
+    def is_set(name: str) -> bool:
+        return any(re.search(rf"\b{name}\s*(?:[,}}]|\Z|:(?!\s*([\"'`])\s*\1))", text) for text in objects)
+
+    return [name for name in ("title", "description", "openGraph") if not (is_set(name) or (name == "openGraph" and image))]
+
+
+def unread_heads(project_path: Path, results: List[dict], elsewhere: List[str], path_filter: PathFilter) -> List[str]:
+    """What this audit did not check in the heads that a framework writes, one note for each case."""
+    notes, elsewhere = [], list(elsewhere)
+    for result in results:
+        path = project_path / result["file"]
+        if not _ROOT_LAYOUT.fullmatch(path.name) or "app" not in Path(result["file"]).parts or not re.search(
+                r"<html(?![\w-])", strip_comments(read_text(path))):
+            continue
+        if result["file"] in elsewhere:
+            elsewhere.remove(result["file"])
+        if any(issue.startswith("No page metadata") for issue in result["issues"]):
+            continue
+        gaps = metadata_gaps(project_path, path, path_filter)
+        if gaps != []:
+            notes.append(f"description and Open Graph not judged: the Next.js Metadata API writes them below {result['file']}"
+                         + (f"; no metadata there sets {', '.join(gaps)}" if gaps else ""))
+    if elsewhere:
+        notes.append(f"title, description and Open Graph not checked where a framework or a template writes the head: {', '.join(elsewhere[:3])}"
+                     + (f" and {len(elsewhere) - 3} more file(s)" if len(elsewhere) > 3 else ""))
+    return notes
 
 
 def judge_root_layouts(project_path: Path, results: List[dict], path_filter: PathFilter) -> None:
@@ -478,6 +624,11 @@ def _is_empty_description(meta: dict) -> bool:
             and not any(name == "id" or name.startswith("data-") for name in meta))
 
 
+def _head_is_elsewhere(content: str, source: str, markup: bool) -> bool:
+    """True when the <head> of the (comment free) ``content`` is not where its tags are written."""
+    return HEAD_WRITTEN_ELSEWHERE.search(content) is not None or head_is_injected(source, markup)
+
+
 def check_content(content: str, head_source: Optional[str] = None, markup: bool = False) -> List[str]:
     """Return SEO issues for one page source.
 
@@ -487,8 +638,7 @@ def check_content(content: str, head_source: Optional[str] = None, markup: bool 
     issues: List[str] = []
     source = head_source if head_source is not None else content
     content = strip_comments(content, markup=markup)  # a tag inside a comment is not markup
-    is_layout = (HEAD_ELEMENT.search(content) is not None and not HEAD_WRITTEN_ELSEWHERE.search(content)
-                 and not head_is_injected(source, markup))
+    is_layout = HEAD_ELEMENT.search(content) is not None and not _head_is_elsewhere(content, source, markup)
 
     if is_layout:
         metas = [tag_attributes(attributes) for attributes in _opening_tag_attributes(content, "meta|Meta|META")]
@@ -522,7 +672,8 @@ def check_content(content: str, head_source: Optional[str] = None, markup: bool 
     return issues
 
 
-def check_page(file_path: Path, root: Optional[Path] = None) -> dict:
+def check_page(file_path: Path, root: Optional[Path] = None, elsewhere: Optional[List[str]] = None) -> dict:
+    """The issues of one file. ``elsewhere`` receives its name when it has a <head> that a framework writes."""
     display = file_path.relative_to(root).as_posix() if root else file_path.name
     try:
         content = read_markup_source(file_path)
@@ -530,7 +681,22 @@ def check_page(file_path: Path, root: Optional[Path] = None) -> dict:
     except OSError as exc:
         return {"file": display, "issues": [f"Error: {exc}"]}
     markup = file_path.suffix.lower() in MARKUP_SUFFIXES
+    if elsewhere is not None and content is not None and HEAD_ELEMENT.search(content):
+        if _head_is_elsewhere(strip_comments(content, markup=markup), head_source if head_source is not None else content, markup):
+            elsewhere.append(display)
     return {"file": display, "issues": check_content(content, head_source, markup) if content is not None else []}
+
+
+def _pages_in_docs(project_path: Path, args) -> str:
+    """Where the pages are when they are only in a folder that this audit leaves out (a site served from ``docs/``)."""
+    folders = {"docs", "documentation", "examples"}
+    found: Dict[str, int] = {}
+    for page in find_pages(project_path, path_filter_from_args(project_path, args)):
+        name = next((part for part in page.relative_to(project_path).parts[:-1] if part.lower() in folders), None)
+        if name:
+            found[name] = found.get(name, 0) + 1
+    return "".join(f"; {count} in {name}/ not read: to include them, add !{name}/ to .redevkit/audit-ignore"
+                   for name, count in sorted(found.items()))
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -556,12 +722,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     pages = find_pages(project_path, path_filter)
     if not pages:
         print("    Looking for: HTML, JSX, TSX, PHP views in pages/app/routes/views directories")
-        print("SKIPPED (no page files found)")
+        print(f"SKIPPED (no page files found{_pages_in_docs(project_path, args)})")
         return EXIT_SKIPPED
 
     print(f"Found {len(pages)} page files to analyze\n")
-    results = [check_page(f, project_path) for f in pages]
+    elsewhere: List[str] = []
+    results = [check_page(f, project_path, elsewhere) for f in pages]
     judge_root_layouts(project_path, results, path_filter)
+    not_checked = unread_heads(project_path, results, elsewhere, path_filter)
     all_issues = [result for result in results if result["issues"]]
 
     print("=" * 60)
@@ -581,7 +749,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if len(all_issues) > MAX_LISTED:
             print(f"  ... and {len(all_issues) - MAX_LISTED} more files (all of them are in \"findings\" below)")
     else:
-        print("\n[OK] No SEO issues found!")
+        print("\n[OK] No SEO issues found" + (" in what was checked" if not_checked else "!"))
+    for note in not_checked:
+        print(f"SKIPPED ({note})")
 
     total_issues = sum(len(item["issues"]) for item in all_issues)
     passed = total_issues == 0
@@ -592,6 +762,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "files_with_issues": len(all_issues),
         "issues_found": total_issues,
         "findings": all_issues,
+        "not_checked": not_checked,
         "passed": passed,
     }
     print("\n" + json.dumps(output, indent=2))

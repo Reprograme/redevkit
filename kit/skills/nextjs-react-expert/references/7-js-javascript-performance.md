@@ -251,24 +251,20 @@ function ProjectList({ projects }: { projects: Project[] }) {
 **Simpler pattern for single-value functions:**
 
 ```typescript
-let isLoggedInCache: boolean | null = null
+const darkQuery = '(prefers-color-scheme: dark)'
+let prefersDarkCache: boolean | null = null
 
-function isLoggedIn(): boolean {
-  if (isLoggedInCache !== null) {
-    return isLoggedInCache
+function prefersDark(): boolean {
+  if (prefersDarkCache === null) {
+    prefersDarkCache = matchMedia(darkQuery).matches
+    // Clear the cache when the value changes
+    matchMedia(darkQuery).addEventListener('change', () => { prefersDarkCache = null }, { once: true })
   }
-  
-  isLoggedInCache = document.cookie.includes('auth=')
-  return isLoggedInCache
-}
-
-// Clear cache when auth changes
-function onAuthChange() {
-  isLoggedInCache = null
+  return prefersDarkCache
 }
 ```
 
-Use a Map (not a hook) so it works everywhere: utilities, event handlers, not just React components.
+Use a Map (not a hook) so it works outside React components too: utilities, event handlers. Code that reads a browser API, as `prefersDark()` does, runs only in the browser. The login state is not a value to cache this way: the session cookie is `HttpOnly`, so `document.cookie` never shows it.
 
 Reference: [How we made the Vercel Dashboard twice as fast](https://vercel.com/blog/how-we-made-the-vercel-dashboard-twice-as-fast)
 

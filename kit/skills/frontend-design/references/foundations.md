@@ -66,6 +66,7 @@ Unless the design read picks a real design system (Section 2.A), these are the d
 ### 3.C Icons
 
 - **Allowed libraries (priority order):** `@phosphor-icons/react`, `@hugeicons/react` with `@hugeicons/core-free-icons`, `@radix-ui/react-icons`, `@tabler/icons-react`.
+- **Phosphor in a Server Component:** import from `@phosphor-icons/react/ssr` (`import { TrashIcon } from "@phosphor-icons/react/ssr"`). The main entry calls `createContext`, and `next build` fails with `createContext is not a function`: do not answer that with `'use client'` on the page. The `/ssr` icons do not read `IconContext`: pass `weight` and `size` on each icon.
 - **Discouraged:** `lucide-react`. Acceptable only when the user explicitly asks for it or the project already depends on it.
 - **NEVER hand-roll SVG icons.** If a glyph is missing, compose from primitives of the installed library or return the gap (a second library is installed only when `plan.md` or `tasks.md` lists it) - do not draw icon paths from scratch.
 - **One family per project.** Do not mix Phosphor with Lucide in the same component tree.

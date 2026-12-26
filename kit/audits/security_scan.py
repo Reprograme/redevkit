@@ -14,7 +14,9 @@ says ``SKIPPED (<reason>)`` for it; a failure is never silently swallowed.
 from __future__ import annotations
 
 import argparse
+import base64
 import bisect
+import functools
 import io
 import itertools
 import json
@@ -71,7 +73,7 @@ SECRET_PATTERNS: Tuple[Tuple[Tuple[str, ...], str, str, str], ...] = (  # a patt
     (("eyj",), r"(?:(?<![A-Za-z0-9_-])|(?<=%[0-9A-Fa-f]{2})|(?<=\\[nrt]))eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+", "JWT Token", "high"),
     # Tokens with a published prefix (letter case matters).
     (("k_live_",), r"(?-i:\b[sr]k_live_[0-9A-Za-z]{16,})", "Stripe Live Key", "critical"),
-    (("ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_"), r"(?-i:\b(?:gh[pousr]_[0-9A-Za-z]{30,}|github_pat_[0-9A-Za-z_]{30,}))", "GitHub Token", "critical"),
+    (("ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_"), r"(?-i:\b(?:gh[pousr]_[0-9A-Za-z]{30,}|ghs_[0-9A-Za-z]{1,40}_eyJ[0-9A-Za-z_.-]{30,}|github_pat_[0-9A-Za-z_]{30,}))", "GitHub Token", "critical"),
     (("xox", "xapp-"), r"(?-i:\b(?:xox[abeprs]-[0-9A-Za-z-]{20,}|xapp-\d-[0-9A-Z]+-\d+-[0-9A-Za-z]{20,}))", "Slack Token", "critical"),
 )
 # ``includes("-----BEGIN PRIVATE KEY-----")`` looks for the header, whatever comes after it.
@@ -82,6 +84,7 @@ _HEADER_ALONE = re.compile(r"(?:\\[rn])*[\"'`]\s*[,)]")
 # More published prefixes. The first item is searched as plain text before the pattern runs.
 TOKEN_PATTERNS: Tuple[Tuple[str, "re.Pattern[str]", str, str], ...] = (
     ("sk-", re.compile(r"\bsk-(?:(?:proj|svcacct|admin)-[0-9A-Za-z_-]{20,}|[0-9A-Za-z]{48}\b)"), "OpenAI Key", "critical"),
+    ("sk_org_", re.compile(r"\bsk_org_(?!test_)(?:live_)?[0-9A-Za-z]{16,}"), "Stripe Organization Key", "critical"),
     ("sk-ant-", re.compile(r"\bsk-ant-[a-z]+\d\d-[0-9A-Za-z_-]{20,}"), "Anthropic Key", "critical"),
     ("SG.", re.compile(r"\bSG\.[0-9A-Za-z_-]{16,32}\.[0-9A-Za-z_-]{30,64}"), "SendGrid Key", "critical"),
     ("gl", re.compile(r"\bgl(?:pat|dt|rt)-[0-9A-Za-z_-]{20,}"), "GitLab Token", "critical"),
@@ -129,7 +132,7 @@ DANGEROUS_PATTERNS: Tuple[Tuple[str, str, str, str], ...] = (
     (r"\bInsecureSkipVerify\s*[:=]\s*true\b", "SSL verification disabled", "high", "MITM risk"),
     (r"disable[_-]?ssl(?!\w{0,40}[\"']?\??\s*[:=]\s*(?:(?:false|bool|boolean)\b|0\b))(?!\w{0,40}\s+bool\b)", "SSL disabled", "high", "MITM risk"),
     (r"pickle\.loads?\s*\(", "pickle usage", "high", "Unsafe deserialization risk"),
-    (r"yaml\.load(?:_all)?\s*\(", "yaml.load usage", "high", "Unsafe deserialization risk"),
+    (r"yaml\.(?:unsafe_|full_)?load(?:_all)?\s*\(", "yaml.load usage", "high", "Unsafe deserialization risk"),
 )
 # Languages a rule is about, when it is not every one: ``yaml.load`` of js-yaml 4 is safe, and a bare
 # ``exec(`` in Go or Java is a function of the project.
@@ -141,6 +144,16 @@ RULE_SUFFIXES: Dict[str, set] = {
     "{@html}": {".svelte"},
 }
 RULE_SUFFIXES["exec() usage"] = RULE_SUFFIXES["eval() usage"]
+# The same Python functions under another name: ``from os import system``, ``from yaml import load as read``, ``import pickle as pk``.
+_PYTHON_RULES: Dict[str, Tuple[str, "re.Pattern[str]"]] = {
+    "os": ("os.system usage", re.compile(r"system|popen")),
+    "pickle": ("pickle usage", re.compile(r"loads?")),
+    "yaml": ("yaml.load usage", re.compile(r"(?:unsafe_|full_)?load(?:_all)?")),
+}
+_PYTHON_FROM = re.compile(
+    r"^[ \t]*from[ \t]+(os|c?[pP]ickle|_pickle|yaml)[ \t]+import[ \t]*(\([^()]{0,2000}\)|(?:\\\r?\n|[^\n;]){1,2000})", re.MULTILINE)
+_PYTHON_IMPORT_AS = re.compile(r"^[ \t]*import[ \t]+(?:[\w., \t]*,[ \t]*)?(os|c?[pP]ickle|_pickle|yaml)[ \t]+as[ \t]+(\w+)", re.MULTILINE)
+_PYTHON_IMPORTED = re.compile(r"(\w+)(?:\s+as\s+(\w+))?\s*(?:,|\)|$)")
 # A command-line flag lives inside a string literal (``["curl", "--insecure", url]``), so this
 # rule runs on the comment-free source with its strings kept. The same for the value "0".
 STRING_PATTERNS: Tuple[Tuple[str, str, str, str], ...] = (
@@ -148,6 +161,10 @@ STRING_PATTERNS: Tuple[Tuple[str, str, str, str], ...] = (
     (r"\bcors\s*\(\s*\{(?=[^{}]{0,1000}\borigin\s*:\s*true\b)(?=[^{}]{0,1000}\bcredentials\s*:\s*true\b)"
      r"|\bCORS\s*\((?=[^()]{0,1000}\borigins\s*=\s*\[?\s*[\"']\*[\"'])(?=[^()]{0,1000}\bsupports_credentials\s*=\s*True\b)"
      r"|\bCORSMiddleware\b(?=[^()]{0,1000}\ballow_origins\s*=\s*\[\s*[\"']\*[\"'])(?=[^()]{0,1000}\ballow_credentials\s*=\s*True\b)",
+     "CORS: any origin with credentials", "high", "Cross-origin access"),
+    # The same as a function whose only answer is yes: origin: (origin, callback) => callback(null, true).
+    (r"\bcors\s*\(\s*\{(?=[^{}]{0,1000}\borigin\s*(?::\s*(?:function\b\s*\w*)?\s*)?\(\s*\w+\s*,\s*(?P<answer>\w+)\s*\)\s*(?:=>\s*)?\{?\s*(?:return\s+)?"
+     r"(?P=answer)\s*\(\s*null\s*,\s*true\s*\))(?=(?:[^{}]|\{[^{}]{0,300}\}){0,1000}\bcredentials\s*:\s*true\b)",
      "CORS: any origin with credentials", "high", "Cross-origin access"),
     (r"--insecure\b", "Insecure flag", "medium", "Security disabled"),
     (r"\bNODE_TLS_REJECT_UNAUTHORIZED[\"']?\]?\s*[:=]\s*[\"'`]?0\b", "SSL verification disabled", "high", "MITM risk"),
@@ -164,9 +181,16 @@ _CHILD_PROCESS_NAME = re.compile(
     + r"|\b(?:const|let|var|import)\s+(\w+)\s*=\s*(?:await\s+)?(?:require|import)\s*\(\s*" + _CHILD_PROCESS)
 _CHILD_PROCESS_PARTS = re.compile(r"\{([^{}]*)\}\s*(?:from\s*|=\s*(?:await\s+)?(?:require|import)\s*\(\s*)" + _CHILD_PROCESS)
 _EXEC_RENAMED = re.compile(r"\bexec(?:Sync)?\s*(?:\bas\b|:)\s*(\w+)")
-_EXEC_PROMISIFIED = re.compile(r"\b(\w+)\s*=\s*(?:\w+\.)?promisify\(\s*(?:\w+\.)?exec\s*\)")
+_CHILD_PROCESS_LOADED = re.compile(r"\b(?:from|import|require)\s*\(?\s*" + _CHILD_PROCESS)
+# promisify(exec), util.promisify(cp.exec), require("util").promisify(require("child_process").exec): kept under a name, or called at once.
+_PROMISIFY = r"(?:\b(?:\w+|require\s*\(\s*[\"'](?:node:)?util[\"']\s*\))\s*\.\s*)?\bpromisify\s*\(\s*"
+_EXEC_PROMISIFIED = re.compile(
+    r"(?:\b(\w+)\s*=\s*|(?<![\w$.]))" + _PROMISIFY + r"(?:(?:\w+|require\s*\(\s*" + _CHILD_PROCESS + r"\s*\))\s*\.\s*)?(\w+)\s*,?\s*\)(\s*\()?")
 _CHILD_PROCESS_INLINE = re.compile(r"\b(?:require|import)\s*\(\s*" + _CHILD_PROCESS + r"\s*\)\s*\)?\s*\.\s*exec(?:Sync)?\s*\(")
 _SPAWN = re.compile(r"(?<![\w$])(?:spawn|execFile)(?:Sync)?\s*\(")
+# spawn("sh", ["-c", command]): the shell is the program, so its command line has the same risk without ``shell: true``.
+_JS_SHELL_PROGRAM = re.compile(r"[\"'`](?:/(?:usr/)?bin/)?(?:(?:ba|z|da|k)?sh|cmd(?:\.exe)?|(?:powershell|pwsh)(?:\.exe)?)[\"'`]", re.IGNORECASE)
+_JS_SHELL_COMMAND = re.compile(r"[\"'`](?:-[a-z]*c|/c|-command)[\"'`]\s*,(?!\s*\.\.\.)", re.IGNORECASE)
 _CALL_LENGTH = 1500  # characters read of one call, from its name to its ``shell`` option
 _SHELL_OPTION = re.compile(r"\bshell\s*:\s*true\b")
 # execSync("git rev-parse HEAD"), exec(`ls`, cb), execSync("git " + "log"): nothing to inject into. Neither is a constant of the file in
@@ -175,24 +199,45 @@ _JS_PLAIN_LITERAL = r"(?:\"(?:[^\"\\\n]|\\.)*\"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\$]|
 _JS_CONSTANT = _JS_PLAIN_LITERAL + r"(?:\s*\+\s*" + _JS_PLAIN_LITERAL + r")*"
 _PHP_CONSTANT_ARGUMENT = re.compile(r"\s*(?:'(?:[^'\\]|\\.)*'|\"(?:[^\"\\$]|\\.)*\")\s*[,)]", re.DOTALL)
 _JS_CONSTANT_ARGUMENT = re.compile(r"\s*" + _JS_CONSTANT + r"\s*[,)]")
+_JS_CONSTANT_ITEM = re.compile(r"\s*" + _JS_CONSTANT + r"\s*[,\])]")
 _JS_NAMED_CONSTANT = re.compile(
     r"^(?:export[ \t]+)?const[ \t]+([A-Z][A-Z0-9_]*)[ \t]*=\s*" + _JS_CONSTANT
     + r"(?:\s*;|[ \t\r]*(?:\Z|\n\s*(?:\Z|(?!(?:in|instanceof|as|satisfies)\b)[A-Za-z_$}@])))", re.MULTILINE)
-_JS_NAME_ARGUMENT = re.compile(r"\s*([A-Z][A-Z0-9_]*)\s*[,)]")
+_JS_NAME_ARGUMENT = re.compile(r"\s*([A-Z][A-Z0-9_]*)\s*[,)\]]")
 # Python: ``run(cmd, shell=True)`` in a file that imports subprocess, whatever the name of the function.
 _IMPORTS_SUBPROCESS = re.compile(r"^[ \t]*(?:import\s[^\n]*\bsubprocess\b|from\s+subprocess\s+import\b)", re.MULTILINE)
 _SHELL_TRUE = re.compile(r"\bshell\s*=\s*True\b")
 _CALLEE = re.compile(r"[\w.]+\s*$")
+_PY_SHELL_ARGUMENT = re.compile(
+    r"(?<![\w.])(?:\w+\s*\.\s*)?(?:run|call|check_call|check_output|Popen|create_subprocess_exec)\s*\(\s*[\[(]?\s*"
+    r"[\"'](?:/(?:usr/)?bin/)?(?:ba|z|da)?sh[\"']\s*,\s*[\"']-[a-z]*c[\"']\s*,\s*")
+_PY_CONSTANT_ITEM = re.compile(r"[A-Z][A-Z0-9_]*\s*[,\])]")
 _ASYNC_SHELL = re.compile(r"(?<![\w.])(?:asyncio\s*\.\s*)?create_subprocess_shell\s*\(")
 _GETOUTPUT = re.compile(r"(?<![\w.])(?:\w+\s*\.\s*)?get(?:status)?output\s*\(")
 
 # SQL-building rules (S3). SQL lives inside string literals, so these rules run
 # on the comment-free source BEFORE strings are stripped. They do not require
 # the concatenated operand to be quoted: ``"SELECT ... " + userId`` matches.
+# ``select`` in small letters is also an English word, so what stands before ``from`` must be a list of columns: *, a name, a quoted
+# name, a call (``count(distinct u.id)``), CASE ... END, a sum of them. A second name without ``as`` counts only after a dot or a
+# call (``u.name nome``): "select your file from" is a sentence.
+_SQL_NAME = r"(?:[\w.]+|\\?[`\"][\w.]+\\?[`\"]|\[\w+\])"
+_SQL_CALL = r"[\w.]+\((?:[^()\n]|\([^()\n]{0,80}\)){0,120}\)"
+_SQL_ALIAS = r"(?:\s+as\s+(?:" + _SQL_NAME + r"|'\w+'))"
+_SQL_COLUMN = (
+    r"(?:" + _SQL_CALL + r"(?:\s*(?:[-+*/]|\|\|)\s*(?:" + _SQL_CALL + r"|[\w.]+))*(?:" + _SQL_ALIAS + r"|\s+(?!(?:from|as)\b)\w+)?"
+    r"|\w+\.\w+\s+(?!(?:from|as)\b)\w+"
+    r"|case\s+(?:[\w.]+\s+)?when\s[^\"`;]{1,300}?\send\b" + _SQL_ALIAS + r"?"
+    r"|(?:'[\w -]{0,40}'|\((?:[^()\n]|\([^()\n]{0,80}\)){1,200}\))" + _SQL_ALIAS
+    + r"|(?:\*|\w+\.\*|" + _SQL_NAME + r"(?:\s*(?:[*+]|\|\|)\s*[\w.]+)*)" + _SQL_ALIAS + r"?)"
+)
+# Each column but the last is taken whole, with its comma, and never read again another way (what an atomic group does; Python
+# has them from 3.11 on only): with two readings of ``u.id`` the time doubled at every column of a list that ends in something else.
+_SQL_COLUMNS = r"(?:(?=(?P<column>" + _SQL_COLUMN + r"\s*,\s*))(?P=column))*" + _SQL_COLUMN
 _SQL_KEYWORD = (
     r"(?:\bSELECT\b(?!(?<=[\"']SELECT)[\"'])"  # not the name of a tag: el.tagName === 'SELECT'
     r"|(?i:\binsert\s+into\b|\bupdate\s+[\w.\"`\[\]]+\s+set\b|\bdelete\s+from\b"
-    r"|\bselect\s+(?:\*|[\w.]+(?:\s*,\s*[\w.]+)*)\s+from\b))"
+    r"|\bselect\s+(?:distinct\s+|top\s+\d+\s+)?" + _SQL_COLUMNS + r"\s+from\b))"
 )
 # "SQL string concatenation" is ``<keyword> ... + operand`` or ``operand + ... <keyword>`` on
 # one line, where an operand is ``[A-Za-z_$][\w$.\[\]()]*``. It is not a single regex: that
@@ -219,11 +264,11 @@ SQL_PATTERNS: Tuple[Tuple["re.Pattern[str]", str, str, str], ...] = (
     # One rule per quote; ``_closes_sql`` checks that the quote is the one that opened the string. ("a" "b"
     # is one string in Python.)
     (
-        re.compile(_SQL_KEYWORD + r"(?:[^\n\"\\]|\\.|\"[ \t]+\"){0,1000}\"{1,3}(?P<after>\s*(?:%\s*[A-Za-z_(]|\.format\s*\())"),
+        re.compile(_SQL_KEYWORD + r"(?:[^\n\"\\]|\\.|\"[ \t]+\"){0,1000}\"{1,3}(?P<after>\s*(?:%\s*(?:[A-Za-z_(]|[\"'][^\"'\n]{1,5}[\"']\.join\()|\.format\s*\())"),
         "SQL string formatting", "critical", "SQL injection risk",
     ),
     (
-        re.compile(_SQL_KEYWORD + r"(?:[^\n'\\]|\\.|'[ \t]+'){0,1000}'{1,3}(?P<after>\s*(?:%\s*[A-Za-z_(]|\.format\s*\())"),
+        re.compile(_SQL_KEYWORD + r"(?:[^\n'\\]|\\.|'[ \t]+'){0,1000}'{1,3}(?P<after>\s*(?:%\s*(?:[A-Za-z_(]|[\"'][^\"'\n]{1,5}[\"']\.join\()|\.format\s*\())"),
         "SQL string formatting", "critical", "SQL injection risk",
     ),
 )
@@ -252,7 +297,7 @@ _PHP_JOINED = re.compile(r"(?:implode|join)$", re.IGNORECASE)  # joins the items
 _PHP_REQUEST = re.compile(r"\$_(?:GET|POST|REQUEST|COOKIE|SERVER)\b")
 # Data of the request in PHP, JavaScript and Ruby, and its keys (``$_POST["quote"]`` names no function).
 _REQUEST = re.compile(
-    r"\$_(?:GET|POST|REQUEST|COOKIE|SERVER)\b|\$request\b|\brequest\s*\(\s*[\"']|\breq(?:uest)?\.(?:query|body|params?|cookies|headers)\b"
+    r"\$_(?:GET|POST|REQUEST|COOKIE|SERVER)\b|\$request\b|\brequest\s*\(\s*[\"']|\breq(?:uest)?\.(?:query(?:_params)?|body|params?|cookies|headers|args|form|values|GET|POST)\b"
     r"|\bctx\.(?:query|params|request)\b|\b(?:params|cookies)\[")
 _REQUEST_KEY = re.compile(r"((?:\$_\w+|\b(?:params|query|body|cookies|headers))\s*\[)[^\]\n]{0,200}\]")
 # What makes a value safe: a call (``$db->quote($x)``), a cast, or a function passed by name (``array_map("intval", $ids)``).
@@ -263,8 +308,23 @@ _SQL_ESCAPED = re.compile(
 _ITEM_BEFORE = re.compile(r"map\s*[({][^;]{0,40}(?:=>|\breturn|\|)[\s\"'`.+${]{0,8}[\w$>.:-]*$")  # array_map(fn($i) => (int) $i, $ids)
 _MARKER_LIST = re.compile(r"placeholder|\b(?:array_fill|str_repeat|fill)\s*\(|[\"']\?[\"']", re.IGNORECASE)
 _RUBY_SAFE = re.compile(
-    r"#\{[^{}]*\b(?:quote\w*|sanitize_sql\w*|placeholders?)\b[^{}]*\}|#\{[^{}]*\.to_i\}"
+    r"#\{[^{}]*\b(?:quote\w*|sanitize_sql(?!_like)\w*|placeholders?)\b[^{}]*\}|#\{[^{}]*\.to_i\}"
     r"|" + _SQL_NAME_PLACE + r"#\{[\w.:]*(?i:table|prefix|schema)\w*\}")
+# Rails: a piece of SQL as an argument, User.where("name = '#{name}'"). Only the methods below; without a receiver, as in a scope,
+# ``order`` is too common a word unless it has its parenthesis. A constant and the name of a table are accepted.
+_RUBY_FRAGMENT = re.compile(
+    r"(?:\.\s*(?:re)?order|(?<![\w.@$:])(?:re)?order(?=\s*\()|(?:\.\s*|(?<![\w.@$:]))(?:where(?:\s*\.\s*not)?|having|find_by_sql|count_by_sql))"
+    r"(?:\s*\(\s*|[ \t]+)(?:\[\s*|Arel\.sql\s*\(\s*)?(?=[\"']|params\[[^\]\n]{1,60}\]\s*\+)")
+_RUBY_ANY_HOLE = re.compile(r"#\{[^{}\n]*\}")
+_RUBY_TABLE_HOLE = re.compile(r"#\{[\w.:@]*(?:table|alias)\w*\s*\}(?=[`\"\\]{0,2}\.)")  # "#{posts_table}.id = 1"
+_RUBY_ARGUMENTS = r"\((?:[^()\n]|\([^()\n]{0,80}\)){0,200}\)"
+# One term of a hole that is no text of a user: a constant (User.statuses[:active] too), a number, a quoted value, a query, a date.
+_RUBY_SQL_SAFE = re.compile(
+    r"\s*(?:-?\d[\w.]*|(?:::)?[A-Z]\w*(?:::[A-Z]\w*)*(?:(?:\.\w+)?\[\s*(?::\w+|\"\w+\"|'\w+')\s*\])?"
+    r"|[\w.:@]*(?:\btable_name|\bprimary_key|\bclass\.name|\.id|\bquoted\w*)|[\w.:@]*placeholders?(?:" + _RUBY_ARGUMENTS + r")?(?:\.join" + _RUBY_ARGUMENTS + r")?"
+    r"|[\w.:@]*\b(?:quote\w*|sanitize_sql(?!_like)\w*|Integer|Float)(?:\s*" + _RUBY_ARGUMENTS + r"|[ \t]+[\w.@]+)"
+    r"|[^\n]*(?:\.to_[if](?:\(\))?(?:\.to_s)?|\.to_sql|\.(?:map|collect)\(&:(?:to_[if]|id)\)(?:\.join" + _RUBY_ARGUMENTS + r")?)"
+    r"|(?:(?:Date|Time|DateTime)\.(?:zone\.)?(?:today|now|current)|\d+\.\w+\.(?:ago|from_now))(?:\.\w+(?:\([^(){}\n]{0,40}\))?)*)\s*")
 _PLUS_JOIN = re.compile(r"\s*\+\s*")
 _SQL_HOLE = re.compile(r"\{?\$[\w>-]+\}?|#\{[^{}]*\}|%(?:\d+\$|\[\d+\])?[svq]")  # read as a name by ``_is_sql``
 _FORMAT_CALL = re.compile(r"(?:\bSprintf|\bFprintf|\bString\s*\.\s*format)\s*\(\s*(?:&?[\w.]+\s*,\s*)?$")
@@ -1388,8 +1448,246 @@ _OPERAND_AFTER = re.compile(r"[A-Za-z_$]")
 _SQL_CLAUSE_ADDED = re.compile(
     r"\+=\s*(?P<q>[\"'`])\s*(?:WHERE|AND|OR|HAVING|where)\b(?:(?!(?P=q))[^\n]){0,200}?(?:[=<>]|\b(?:LIKE|like)\b|\b(?:IN|in)\s*\()\s*['%]{0,2}(?P=q)\s*\+\s*[A-Za-z_$]")
 
-_SQL_CLAUSE_TEMPLATE = re.compile(  # q += ` WHERE id = ${id}`
-    r"\+=\s*(?P<q>`)\s*(?:WHERE|AND|OR|HAVING|where)\b[^`$\n]{0,200}?(?:[=<>]|\b(?:LIKE|like)\b|\b(?:IN|in)\s*\()\s*['%]{0,2}\$\{(?P<hole>[^`\n]{0,200})")
+# The same with the value inside the string, by language: PHP $q .= " AND id = $id", also joined with "."; Python q += f" AND id = {i}",
+# also with % and format(); JavaScript q += ` AND id = ${id}`. ``q = q + "..."`` counts as ``q += "..."``.
+_CLAUSE_ADDED = {
+    ".php": re.compile(r"(?:\.=|(?<![\w$])(\$\w+)\s*=\s*\1\s*\.)\s*(?=[\"'])"),
+    ".py": re.compile(r"(?:\+=|(?<![\w.])([\w.]+)\s*=\s*\1\s*\+)\s*(?:\(\s*)?(?=[fFrRbBuU]{0,2}[\"'])"),
+    ".js": re.compile(r"(?:\+=|(?<![\w$.])([\w$.]+)\s*=\s*\1\s*\+)\s*(?=`)"),
+}
+# Small "and" and "or" are English words: they count when the variable is named like a query.
+_CLAUSE_WORD = re.compile(r"[\s(]*(?:(?:WHERE|AND|OR|HAVING|where)|(?P<small>and|or|having))\b")
+_QUERY_NAME = re.compile(r"(?:(?:sql|query|where|stmt|consulta)[\w\])\"']*|(?<![A-Za-z0-9])q)\s*$", re.IGNORECASE)
+_VALUE_PLACE = re.compile(r"(?i:[=<>]|\b(?:like|between)\b|\bin\s*\((?:[^()]*,)?)\s*\\?[\"']?%?$")  # where the text before a hole ends
+_CLAUSE_LENGTH = 2000
+
+
+_HTML_ATTRIBUTE = re.compile(r"<[a-z]\w*(?:\s+[\w-]+=(?:\\?\"[^\"<>]*\"|'[^'<>]*'))*\s+[\w-]+=\s*\\?[\"']?$", re.IGNORECASE)
+
+
+def _takes_a_value(before: str, query: bool = True) -> bool:
+    """True when what follows the SQL ``before`` is a value: after a comparison, in the list of IN, or between single quotes.
+
+    ``query``: the text is known to be SQL (its variable is named so). Without it, quotes alone say nothing: "AND '$name'".
+    """
+    if _VALUE_PLACE.search(before[-200:]) and not _HTML_ATTRIBUTE.search(before[-300:]):
+        return True
+    return query and before.count("'") % 2 == 1
+
+
+_PHP_TEXT = re.compile(r"\"(?:[^\"\\]|\\.)*\"|'(?:[^'\\]|\\.)*'", re.DOTALL)
+_PHP_HOLE = re.compile(r"(?<!\\)(?:\{\$[^{}\n]{0,200}\}|\$\{\w+\}|\$[A-Za-z_]\w*(?:->\w+|\[[^\]\n]{0,100}\])?)")
+_PY_FIELD = re.compile(r"\{\{|\{(?P<hole>[^{}\n]{0,300})\}")
+_JS_FIELD = re.compile(r"\$\{(?P<hole>(?:[^{}`]|\{[^{}`]{0,200}\}|`[^`]{0,200}`){0,300})\}?")
+_PY_FORMAT_FIELD = re.compile(r"%(?:\(\w+\))?[sr]|(?<!\{)\{(?:\w*(?:\[\w+\])?)(?:![rsa])?\}")
+_PY_FORMATTED = re.compile(r"\s*(?:%\s*(?=[\w(\"'\[{])|\.\s*format\s*\()")
+
+
+# ``IN (?, ?, ?)`` for a list of bound parameters is written with a hole: {",".join("?" * len(ids))}, ${ids.map(() => "?").join(",")},
+# or a variable named after the marks. Each term of the hole must be such a list: ``name + placeholders`` brings a value.
+_MARK = r"(?:\(\s*)?(?:\?|%s|\$\$\{[^{}\n]{1,40}\})(?:\s*,\s*(?:\?|%s))*(?:\s*\))?,?\s*"
+_MARK_TAIL = r"(?:\s*\.\s*(?:join|slice|substring|trim)\([^()\n]{0,40}\)|\s*\[[^\[\]\n]{0,20}\])*\s*"
+_MARK_TERM = re.compile(
+    r"\s*[\"'`](?:[?,\s()]|%s)*[\"'`]\s*"  # "?", ", "
+    r"|\s*(?:"
+    r"[\"'][^\"'\n]{0,5}[\"']\s*\.\s*join\(\s*[\[(]?\s*[\"']" + _MARK + r"[\"']\s*[\])]?\s*(?:\*|for\b)[^\"'\n]{1,200}\)"  # ",".join("?" * n)
+    r"|\(?\s*[\"']" + _MARK + r"[\"']\s*\*[^\"'\n]{1,100}"  # ("?," * n)[:-1]
+    r"|[^\"'`\n]{1,200}?(?:=>\s*(?:\{\s*return\s+)?|\bfill\(\s*)[\"'`]" + _MARK + r"[\"'`]\s*;?\s*\}?\s*\)"  # ids.map(() => "?")
+    r"|[\"'`]" + _MARK + r"[\"'`]\s*\.\s*repeat\([^\"'`\n]{1,100}\)"
+    r"|[\w.]+\([^\n]{0,100}?\b(?:nCopies\([^\"\n]{1,80}|Repeat\(\s*)\"" + _MARK + r"\"[^\n]{0,80}\)"  # Java, Go
+    r")" + _MARK_TAIL)
+_MARK_NAMED = (
+    r"\s*(?:[\"'][^\"'\n]{0,5}[\"']\s*\.\s*join\(\s*%s\s*\)|%s(?:\((?:[^()\n]|\([^()\n]{0,80}\)){0,100}\))?)" + _MARK_TAIL.replace("%", "%%"))
+_MARK_NAME = re.compile(_MARK_NAMED % ((r"(?:[\w$]+\.){0,5}(?i:\w*(?:placeholder|question_?mark|qmark)\w*|_?ph)",) * 2))
+_MARK_WEAK_NAME = re.compile(_MARK_NAMED % ((r"(?i:marks?)",) * 2))  # also the grade of a student: only where the file builds marks
+_MARK_BUILT = re.compile(
+    r"[\"']" + _MARK + r"[\"']\s*[\])]?\s*(?:\*|for\b)|(?:=>\s*|\bfill\(\s*|\breturn\s+)[\"'`]" + _MARK + r"[\"'`]"
+    r"|[\"'`]" + _MARK + r"[\"'`]\s*\.\s*repeat\(|\bnCopies\([^()\n]{0,80}\"\?|\bRepeat\(\s*\"\?")
+_Marks = Tuple[bool, frozenset]  # (the file builds a list of marks, the variables that hold nothing else)
+
+
+def _terms(expression: str, operators: str) -> List[str]:
+    """The parts of ``expression`` between ``operators`` (one character each) that stand in no string and no bracket."""
+    terms, depth, start, quote = [], 0, 0, ""
+    for index, char in enumerate(expression):
+        if quote:
+            quote = "" if char == quote and expression[index - 1] != "\\" else quote
+        elif char in "\"'`":
+            quote = char
+        elif char in "([{":
+            depth += 1
+        elif char in ")]}":
+            depth -= 1
+        elif depth == 0 and char in operators and expression[index + 1:index + 2] != ">" and expression[index - 1:index] != "=":
+            if expression[start:index].strip():
+                terms.append(expression[start:index])
+            start = index + 1
+    return [*terms, expression[start:]]
+
+
+def _only_marks(expression: str, marks: _Marks) -> bool:
+    """True when every term of ``expression`` is a list of parameter marks."""
+    if _REQUEST.search(expression):
+        return False
+    return all(term.strip() in marks[1] or _MARK_TERM.fullmatch(term) or _MARK_NAME.fullmatch(term)
+               or (marks[0] and _MARK_WEAK_NAME.fullmatch(term)) for term in _terms(expression.replace("?.", "."), "+|&?:"))
+
+
+_ASSIGNED_NAME = re.compile(r"(?<![\w$.>-])(\$?[A-Za-z_]\w*)[ \t]*[.+]?=(?![=>~])[ \t]*([^\n;]{0,300})")
+# One mark with a name: ":p" + i, f":p{i}", `@p${i}`, ':p' . $i
+_NAMED_MARK = re.compile(
+    r"\s*[fF]?[\"'`][:@$]\w*(?:\$?\{[^{}\n]{1,40}\}|\$\w+)?[\"'`](?:\s*[+.]\s*(?:str\(\s*)?\$?\w+(?:\s*\))?(?:\s*\+\s*\d+)?)?\s*")
+_PHP_MARK_TERM = re.compile(
+    r"\s*(?:[\"'][?,\s()]*[\"']|(?:\w+\(\s*(?:[\"'][^\"'\n]{0,5}[\"']\s*,\s*)?)?(?:str_repeat\(\s*|array_fill\([^\"'\n]{1,100})[\"'][?,\s()]+[\"'][^\"'\n]{0,100}\)"
+    r"(?:\s*,\s*(?:[\"'][^\"'\n]{0,5}[\"']|-?\d+)){0,2}\s*\)?)\s*")
+
+
+@functools.lru_cache(maxsize=2)  # asked for by two rules, and only for a file that has a hole to judge
+def _marks_of(text: str, suffix: str) -> _Marks:
+    """What a file says about parameter marks. A variable counts when every value it receives is a mark, and it is no parameter."""
+    built = _MARK_BUILT.search(text) is not None
+    php = suffix == ".php"
+    names: Dict[str, bool] = {}
+    for assigned in _ASSIGNED_NAME.finditer(text):
+        name, value = assigned.group(1), assigned.group(2).rstrip(" \t\r,")
+        if names.get(name, True):
+            names[name] = _NAMED_MARK.fullmatch(value) is not None or (
+                all(_PHP_MARK_TERM.fullmatch(term) for term in _terms(value, ".")) if php else _only_marks(value, (False, frozenset())))
+    only = [name for name, marks in names.items() if marks][:50]
+    for name in list(only):
+        used = r"(?<![\w$])" + re.escape(name) + r"(?!\w)"
+        if re.search(r"\b(?:function|def|fn)\b[^\n{;]{0,300}?" + used + r"|\bas\s+(?:\$\w+\s*=>\s*)?&?" + used + r"|\bfor\s*\(?\s*(?:const\s+|let\s+|var\s+)?[\w, \[(]{0,80}?" + used
+                     + r"[\w, \])]{0,80}\b(?:in|of)\b|" + used + r"(?:[^()\n]{0,200}\))?\s*=>", text):
+            only.remove(name)
+    return built, frozenset(only)
+
+
+# What makes one term of a hole safe: a number or text of the code, a constant in capitals, or a call that is the whole term.
+_CONSTANT_TERM = re.compile(r"\s*(?:-?\d[\d.]*|\"[^\"\n]*\"|'[^'\n]*'|(?:\w+\.)*[A-Z][A-Z0-9_]+(?:\.value)?)\s*")
+_SAFE_CALL = re.compile(
+    r"\s*[\w$>:.\\-]*?(?<![\w$])(?!\w*(?:html|ur[il]|regex))(?:quote\w*|\w*escape\w*|esc_\w+|intval|floatval|absint|parseInt|parseFloat|Number|BigInt|int|float|len|count|strlen"
+    r"|create\w*Parameter|bind\w*|(?:add|next|new|make)_?(?:bind\w*|(?:named_?|positional_?)?param\w*|placeholder\w*))\s*(?=\()", re.IGNORECASE)
+_AFTER_SAFE_CALL = re.compile(r"(?:\s*\.\s*(?:to_?s(?:tring)?|toFixed|trim|strip)\([^()\n]{0,40}\))*\s*", re.IGNORECASE)
+_CAST_TERM = re.compile(r"\s*\((?:int|integer|float|bool)\)\s*\$[\w>\[\]'\"-]+\s*")
+# Every item is a number or is escaped: ",".join(str(int(i)) for i in ids), ",".join(map(str, map(int, ids))), ids.map(Number).join(",")
+_SAFE_ITEMS = re.compile(
+    r"\s*[\"'][^\"'\n]{0,5}[\"']\s*\.\s*join\(\s*[\[(]?\s*(?:(?:str|repr)\(\s*)?(?:int|float)\((?:[^()\n]|\([^()\n]{0,80}\)){1,100}\)\s*\)?\s*for\b[^\"'\n]{1,200}\)\s*"
+    r"|\s*[\"'][^\"'\n]{0,5}[\"']\s*\.\s*join\(\s*map\(\s*str\s*,\s*map\(\s*(?:int|float)\s*,[^\"'\n]{1,200}\)\s*"
+    r"|[^\"'`\n+|?]{1,100}\.\s*map\(\s*(?:Number|parseInt|parseFloat|BigInt|[\w$.]*\.escape)\s*\)\s*\.\s*join\([^()\n]{0,20}\)\s*")
+_FORMAT_SPEC = re.compile(r"(?P<value>.*?)(?:![rsa])?(?::(?P<spec>[^:\"'()\[\]{}]*))?", re.DOTALL)
+_PARAMETER_NAME = re.compile(r"\s*[\w$.]*param[\w$.]*(?:\((?:[^()\n]|\([^()\n]{0,80}\)){0,100}\))?\s*", re.IGNORECASE)
+
+
+def _is_accepted_value(argument: str, marks: _Marks, python: bool = False) -> bool:
+    """True for the text of a hole that brings parameter marks (``{placeholders}``) or values made safe (``{int(x)}``), and nothing else."""
+    if python:
+        spec = _FORMAT_SPEC.fullmatch(argument)
+        if spec and spec.group("spec") and spec.group("spec")[-1] in "dfeg":
+            return True  # {i:d} refuses a string
+        argument = spec.group("value") if spec else argument
+    if _only_marks(argument, marks):
+        return True
+    for term in _terms(argument.replace("?.", "."), "+-*/|&?:"):
+        if _CONSTANT_TERM.fullmatch(term) or _CAST_TERM.fullmatch(term) or _SAFE_ITEMS.fullmatch(term):
+            continue
+        if _only_marks(term, marks) or (_PARAMETER_NAME.fullmatch(term) and not _REQUEST.search(term)):
+            continue
+        call = _SAFE_CALL.match(term)
+        if call is None or _AFTER_SAFE_CALL.fullmatch(term, _closing_parenthesis(term, call.end())) is None:
+            return False
+    return True
+
+
+def _php_clause_value(text: str, position: int, marks: _Marks, query: bool) -> bool:
+    """True when the PHP chain at ``position`` (strings and operands joined with ".") puts a value into the clause."""
+    body, limit = "", position + _CLAUSE_LENGTH
+    for _ in range(50):
+        literal = _PHP_TEXT.match(text, position, limit)
+        if literal:
+            piece = literal.group(0)[1:-1]
+            for hole in _PHP_HOLE.finditer(piece) if literal.group(0)[0] == '"' else ():
+                name = hole.group(0)
+                value = "$" + name[2:-1] if name.startswith("${") else name.strip("{}")
+                if (_takes_a_value(body + piece[:hole.start()], query) or _requests(name)) and not _PHP_SAFE.fullmatch(name) and not _is_accepted_value(value, marks):
+                    return True
+            body += piece
+            position = literal.end()
+        else:
+            end, risky = _php_operand(text, position, body)
+            if end == -1:
+                return False
+            if risky and (_takes_a_value(body, query) or _requests(text[position:end])) and not _is_accepted_value(text[position:end], marks):
+                return True
+            body += "x"
+            position = end
+        join = _PHP_JOIN.match(text, position)
+        if join is None:
+            return False
+        position = join.end()
+    return False
+
+
+def _python_clause_value(text: str, position: int, marks: _Marks, query: bool) -> bool:
+    """The same for the Python strings at ``position``, one or more side by side."""
+    body = ""
+    for _ in range(50):
+        literal = _LITERAL_JOINED.match(text, position)
+        if literal is None or literal.group("q") == "`":
+            break
+        end = _literal_end(text, literal.start("q"), literal.group("q"))
+        if end == -1:
+            return False
+        piece = text[literal.end():min(end - len(literal.group("q")), literal.end() + _CLAUSE_LENGTH)]
+        for hole in _PY_FIELD.finditer(piece) if "f" in literal.group(0).lower() else ():
+            if hole.group("hole") and _takes_a_value(body + piece[:hole.start()], query) and not _is_accepted_value(hole.group("hole"), marks, True):
+                return True
+        body += piece.replace("{", "{{") if "f" in literal.group(0).lower() else piece
+        position = _SPACE.match(text, end).end()  # type: ignore[union-attr]
+    if text[position:position + 1] == ")":
+        position += 1
+    formatted = _PY_FORMATTED.match(text, position)
+    if formatted is None:
+        return False
+    several = formatted.group(0).endswith("(") or text[formatted.end()] == "("  # .format(a, b), % (a, b) and % a
+    start = formatted.end() + (several and not formatted.group(0).endswith("("))
+    values = [re.sub(r"^\s*\w+\s*=(?!=)", "", text[slice(*span)]) for span in _arguments(text, start, 20, {}, several)]
+    if values and all(_is_accepted_value(value, marks) for value in values):
+        return False
+    return any(_takes_a_value(body[:field.start()], query) for field in _PY_FORMAT_FIELD.finditer(body))
+
+
+def _js_clause_value(text: str, position: int, marks: _Marks, query: bool) -> bool:
+    """The same for the JavaScript template literal at ``position``."""
+    position, stop = position + 1, position + _CLAUSE_LENGTH
+    start = position
+    token = _TEMPLATE_TEXT.search(text, position, stop)
+    while token and token.group(0) != "`":
+        position = token.end()
+        if token.group(0) == "${":
+            hole = _JS_FIELD.match(text, token.start(), stop)
+            if _takes_a_value(text[start:token.start()], query) and not (hole and _is_accepted_value(hole.group("hole"), marks)):
+                return True
+            position = max(position, hole.end() if hole else position)
+        token = _TEMPLATE_TEXT.search(text, position, stop)
+    return False
+
+
+def _added_clauses(text: str, suffix: str) -> List[int]:
+    """Index of every clause that is added to a query and holds a value: see ``_CLAUSE_ADDED``."""
+    language = ".js" if suffix in _JS_SUFFIXES else suffix
+    if language not in _CLAUSE_ADDED:
+        return []
+    holds_value = {".php": _php_clause_value, ".py": _python_clause_value, ".js": _js_clause_value}[language]
+    found: List[int] = []
+    for added in _CLAUSE_ADDED[language].finditer(text):
+        opening = _LITERAL_JOINED.match(text, added.end())
+        word = _CLAUSE_WORD.match(text, opening.end()) if opening else None
+        if word is None:
+            continue
+        query = _QUERY_NAME.search(added.group(1) or text[max(0, added.start() - 60):added.start()]) is not None
+        if (query or not word.group("small")) and holds_value(text, added.end(), _marks_of(text, suffix), query):
+            found.append(added.end())
+    return found
 
 
 def _literal_end(text: str, start: int, quote: str) -> int:
@@ -1513,6 +1811,8 @@ def _in_phrase(text: str, keyword: "re.Match[str]", end: int) -> bool:
         return False
     if word == "SELECT":
         return _SELECT_AS_A_WORD.match(text, start, end) is not None and not re.search(r"\bfrom\b", text[start:end])
+    if re.search(r"[\"'`]", word):
+        return True  # Select "Export" from ${menu}: a quoted column and no other clause
     if not re.fullmatch(r"[A-Za-z][a-z\s]+", word):
         return False  # a list of columns, a quoted name, FROM in capitals
     before = text[max(text.rfind(mark, max(0, start - 200), start) for mark in "\"'`\n") + 1:start]
@@ -1835,9 +2135,70 @@ def _closes_sql(text: str, match: "re.Match[str]", line_start: int) -> bool:
     return text[match.start("after") - 1] == ("'" if single > double else '"')
 
 
+# Only a hole that is alone in the list of IN or VALUES is accepted: see ``_only_marks``.
+_MARK_HINT = re.compile(r"[\"'`(]\s*(?:\?|%s|\$\$\{)|placeholder|mark|ph", re.IGNORECASE)
+_IN_LIST = r"\b(?i:in|values)\s*\(?\s*"
+_LIST_TEXT = r"(?:[^{}\n]|\{[^{}\n]{0,80}\}){1,300}?"
+_LIST_HOLES = (
+    re.compile(_IN_LIST + r"(?P<cut>\$?\{(?P<list>" + _LIST_TEXT + r")\})\s*(?:\)|[\"'`])"),
+    re.compile(_IN_LIST + r"(?P<cut>(?P<q>[\"'])\s*\+\s*(?P<list>[^;\n]{1,300}?)\s*\+\s*(?P=q))\s*\)"),
+)
+_LIST_JOINED = r"(?:[\"'][^\"'\n]{1,5}[\"']\s*\.\s*join\((?:[^()\n]|\([^()\n]{0,100}\)){1,200}\)|[\w.]+(?:\([^()\n]{0,100}\))?)"
+_LIST_FORMATTED = re.compile(
+    _IN_LIST + r"(?:%s|\{\w*\})\s*\)[^\"']{0,500}[\"']{1,3}\s*(?P<cut>(?:%\s*(?:\(\s*(?P<a>" + _LIST_JOINED + r")\s*,?\s*\)|(?P<b>" + _LIST_JOINED + r"))"
+    r"|\.\s*format\(\s*(?:\w+\s*=\s*)?(?P<c>" + _LIST_JOINED + r")\s*\)))")
+
+
+def _without_mark_lists(source: str, suffix: str) -> str:
+    """``source`` with white space where a list of parameter marks is put into the SQL. Every offset stays the same."""
+    def cut(match: "re.Match[str]") -> str:
+        groups = match.groupdict()
+        marks = next(groups[name] for name in ("list", "a", "b", "c") if groups.get(name))
+        if not _only_marks(marks, _marks_of(source, suffix)):
+            return match.group(0)
+        start, end = match.start("cut") - match.start(), match.end("cut") - match.start()
+        return match.group(0)[:start] + _blank(match.group("cut")) + match.group(0)[end:]
+
+    text = source
+    for pattern in (*_LIST_HOLES, _LIST_FORMATTED):
+        text = pattern.sub(cut, text)
+    return text
+
+
+def _rails_fragments(text: str) -> List[Tuple[int, bool]]:
+    """(start, is only a name) of the calls of Rails that receive SQL text with a variable in it.
+
+    A value (``where("name = '#{name}'")``, ``where("id = " + id)``) and the data of the request (``order("#{params[:sort]} ASC")``)
+    are an injection. Another variable where a column goes (``where("#{column} = ?", id)``) is often a name of the project itself.
+    """
+    found: List[Tuple[int, bool]] = []
+    for call in _RUBY_FRAGMENT.finditer(text):
+        body, name, value = "", False, False
+        for piece in _ruby_chain(text, call.end()):
+            holes = [(0, piece)]
+            if piece[0] in "\"'":
+                holes = [(hole.start(), hole.group(0)) for hole in _RUBY_ANY_HOLE.finditer(piece[:-1])] if piece[0] == '"' else []
+            for start, hole in holes:
+                before = body + piece[1:start]
+                if (start and _RUBY_TABLE_HOLE.match(piece, start)) or all(
+                        _RUBY_SQL_SAFE.fullmatch(term) for term in _terms(hole[2:-1] if start else hole, "+-*/|")):
+                    continue
+                marks = itertools.islice(re.finditer("%s", before), 20) if hole is piece else ()  # "name = '%s'" % name
+                if _takes_a_value(before) or _REQUEST.search(hole) or any(_takes_a_value(before[:mark.start()]) for mark in marks):
+                    value = True
+                else:
+                    name = True
+            body += piece[1:-1] if piece[0] in "\"'" else "x"
+        if value or name:
+            found.append((call.end(), not value))
+    return found
+
+
 def find_sql_injection(text_without_comments: str, suffix: str = "") -> List[Tuple[int, str, str, str]]:
     """Return (line, name, severity, category) for SQL built from variables."""
     text = text_without_comments
+    if suffix.lower() != ".php" and _SQL_VERB.search(text) and _MARK_HINT.search(text):
+        text = _without_mark_lists(text, suffix.lower())
     line_starts = [0] + [m.end() for m in re.finditer("\n", text)]
     found: List[Tuple[int, str, str, str]] = []
     seen = set()
@@ -1856,15 +2217,18 @@ def find_sql_injection(text_without_comments: str, suffix: str = "") -> List[Tup
     built: List[Tuple[int, str, bool]] = []
     joined = [line_of(start) for start in _joined_sql_starts(text, suffix.lower(), built)]
     added = [line_of(match.start("q")) for match in _SQL_CLAUSE_ADDED.finditer(text)]
-    if suffix.lower() in _JS_SUFFIXES:
-        added += [line_of(match.start("q")) for match in _SQL_CLAUSE_TEMPLATE.finditer(text)
-                  if not _MARKERS.search(match.group("hole").split("}")[0])]
+    added += [line_of(start) for start in _added_clauses(text_without_comments, suffix.lower())]
     for line in sorted(set(_sql_concatenation_lines(text) + joined + added)):
         add(line, is_phrase(line), *SQL_CONCATENATION)
     script = suffix.lower() in _JS_SUFFIXES and _JS_FORMAT.search(text) is not None and re.search(r"%(?:\d+\$)?s", text) is not None
     if suffix.lower() in {".php", ".rb", ".go", ".java"} or script:
         for line in sorted(set(_literal_sql_lines(_script_only(text) if suffix.lower() in {".vue", ".svelte"} else text, suffix.lower()))):
             add(line, is_phrase(line), *SQL_INTERPOLATION)
+    if suffix.lower() == ".rb":
+        reported = {line for line, *_rule in found}
+        for start, name in _rails_fragments(text):
+            if line_of(start) not in reported:
+                add(line_of(start), name, *SQL_INTERPOLATION)
     f_strings, templates = _interpolated_sql(text)
     for start, phrase in f_strings:
         add(line_of(start), phrase, *SQL_F_STRING)
@@ -1977,6 +2341,19 @@ def _lines(text: str) -> List[str]:
     return text.split("\n")
 
 
+_JWT = re.compile(r"eyJ[A-Za-z0-9_-]{8,2000}\.(eyJ[A-Za-z0-9_-]{8,4000})\.[A-Za-z0-9_-]+")
+
+
+def _supabase_role(payload: str) -> str:
+    """The role of an API key of Supabase, from the payload of its JWT; "" for every other token."""
+    try:
+        data = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+    except (ValueError, RecursionError):  # not base64, not UTF-8, not JSON, or a thousand lists inside one another
+        return ""
+    issued = isinstance(data, dict) and str(data.get("iss", "")).startswith("supabase")
+    return str(data.get("role", "")) if issued else ""
+
+
 def _bearer_severity(content: str, match: "re.Match[str]") -> str:
     """"critical" for a token, "medium" for words where a token goes, "" for the word "bearer" in a phrase."""
     token = match.group(0).split(None, 1)[1]
@@ -2037,6 +2414,17 @@ def scan_secrets(project_path: str, path_filter: Optional[PathFilter] = None) ->
                 severity = "medium"  # shown, but a development default does not fail the default gate
             candidates.append((start, end, secret_type, severity, f"{key[-40:]}: <redacted>"))
 
+        # The two JWT keys of Supabase: ``anon`` is public by design (the browser sends it), ``service_role`` skips every access rule.
+        public = []
+        for match in _JWT.finditer(content) if "eyJ" in content and not key_file else ():
+            role = _supabase_role(match.group(1))
+            if role == "anon":
+                public.append(match.span())
+            elif role == "service_role":
+                candidates.append((*match.span(), "Supabase Secret Key", "critical", _redact(match.group(0))))
+        if public:
+            candidates = [item for item in candidates if not any(start < item[1] and item[0] < end for start, end in public)]
+
         # One secret found by two rules is one finding: the most severe, then the most specific.
         candidates.sort(key=lambda item: -SEVERITY_RANK[item[3]])
         reported: List[Tuple[int, int]] = []  # sorted and disjoint, so only the two neighbours can overlap
@@ -2082,6 +2470,20 @@ _CONSTANT_ARGUMENT = re.compile(
     r"\s*" + _PLAIN_STRING + r"(?:\s*if\s+[\w.]+(?:\(\))?\s*==\s*" + _PLAIN_STRING + r"\s*else\s*" + _PLAIN_STRING + r")?\s*[,)]")
 
 
+def _python_names(code: str) -> Dict[str, str]:
+    """Rule name -> pattern of the calls that reach its functions by an imported or a renamed name."""
+    names: Dict[str, set] = {}
+    for module, imported in _PYTHON_FROM.findall(code):
+        rule, functions = _PYTHON_RULES[module.lower().lstrip("_c")]
+        for name, alias in _PYTHON_IMPORTED.findall(imported.replace("\\", " ")):
+            if functions.fullmatch(name):
+                names.setdefault(rule, set()).add(re.escape(alias or name))
+    for module, alias in _PYTHON_IMPORT_AS.findall(code):
+        rule, functions = _PYTHON_RULES[module.lower().lstrip("_c")]
+        names.setdefault(rule, set()).add(re.escape(alias) + r"\s*\.\s*(?:" + functions.pattern + ")")
+    return {rule: r"(?-i:(?<![\w.])(?:" + "|".join(sorted(calls)) + r")\s*\()" for rule, calls in names.items()}
+
+
 def _is_other_use(name: str, code: str, source: str, start: int, end: int, suffix: str) -> bool:
     """True when the text at ``start:end`` looks like the rule ``name`` and is something else.
 
@@ -2094,6 +2496,8 @@ def _is_other_use(name: str, code: str, source: str, start: int, end: int, suffi
             return True
         if name == "exec() usage" and suffix == ".php" and _PHP_CONSTANT_ARGUMENT.match(source, end):
             return True  # exec('git rev-parse HEAD', $lines): as system() with a constant command
+        if name == "exec() usage" and suffix == ".php" and _php_shell_escaped(source[end:_first_argument_end(code, end - 1)]):
+            return True  # exec("ls " . escapeshellarg($d), $lines): as system()
         if suffix not in _JS_SUFFIXES:
             return False
         if name == "exec() usage" and "child_process" in source and _JS_CONSTANT_ARGUMENT.match(source, end):
@@ -2110,6 +2514,8 @@ def _is_other_use(name: str, code: str, source: str, start: int, end: int, suffi
         return ":" in code[start:end] and _READ_BEFORE.search(code[max(0, start - 200):start]) is not None
     if name in {"v-html", "{@html}"}:
         return _sanitized_directive(source, end)
+    if name in {"os.system usage", "pickle usage", "yaml.load usage"} and _DEFINED_BEFORE.search(code, max(0, start - 60), start):
+        return True  # def load(path): in a file that imports another load
     if name == "os.system usage":
         return _CONSTANT_ARGUMENT.match(source, end) is not None
     if name == "yaml.load usage":
@@ -2147,6 +2553,9 @@ def _is_declared_once(uses: List["re.Match[str]"], code: str) -> bool:
             depth += {"(": 1, "[": 1, "{": 1, ";": 0}.get(bracket.group(0), -1)
             if bracket.group(0) == ";" and depth == 0:
                 break
+            if depth < 0 and bracket.group(0) == "]" and not re.compile(r"\s*=(?!=)").match(code, bracket.end()):
+                depth = 0  # an item of a list, itself read by what closes around it; [NAME] = ... gives it a value
+                continue
             if depth < 0:  # what holds the name closes: a list of parameters goes before "=>", "{" or a type
                 if bracket.group(0) != ")" or re.compile(r"\s*(?:=>|\{|:)").match(code, bracket.end()):
                     return False
@@ -2162,9 +2571,16 @@ def _child_process_calls(code: str, source: str) -> List[Tuple[int, str]]:
     objects = {match.group(1) or match.group(2) for match in _CHILD_PROCESS_NAME.finditer(source)}
     parts = _CHILD_PROCESS_PARTS.findall(source)
     calls: List[Tuple[int, str]] = []
-    if objects or parts:
+    loaded = _CHILD_PROCESS_LOADED.search(source) is not None
+    if loaded:
         # A bare ``exec(`` is the finding "exec() usage" already.
-        functions = {name for part in parts for name in _EXEC_RENAMED.findall(part)} | set(_EXEC_PROMISIFIED.findall(source)) | {"execSync"}
+        functions = {name for part in parts for name in _EXEC_RENAMED.findall(part)} | {"execSync"}
+        for match in _EXEC_PROMISIFIED.finditer(source):
+            if match.group(2) == "exec" or match.group(2) in functions:
+                if match.group(1):
+                    functions.add(match.group(1))
+                elif match.group(3) and code[match.start()] != " ":
+                    found.append((match.start(), match.end()))
         names = [re.escape(name) for name in sorted(functions - {"exec"})] + [re.escape(name) + r"\s*\.\s*exec(?:Sync)?" for name in sorted(objects)]
         found += [(match.start(), match.end()) for match in re.finditer(r"(?<![\w$.])(?:" + "|".join(names) + r")\s*\(", code)]
     constants = _named_constants(source, code) if found else set()
@@ -2172,13 +2588,40 @@ def _child_process_calls(code: str, source: str) -> List[Tuple[int, str]]:
         name = _JS_NAME_ARGUMENT.match(source, end)
         if not _JS_CONSTANT_ARGUMENT.match(source, end) and not (name and name.group(1) in constants):
             calls.append((start, "child_process.exec"))
-    for match in _SPAWN.finditer(code) if objects or parts else ():
+    spawned = list(_SPAWN.finditer(code)) if loaded else []
+    if spawned and not found:
+        constants = _named_constants(source, code)
+    for match in spawned:
         close = _closing_parenthesis(code, match.end() - 1, _CALL_LENGTH)
+        first = _first_argument_end(code, match.end() - 1)
+        command = _JS_SHELL_COMMAND.search(source, first, close) if _JS_SHELL_PROGRAM.search(source, match.end(), first) else None
+        if command:
+            name = _JS_NAME_ARGUMENT.match(source, command.end())
+            if not _JS_CONSTANT_ITEM.match(source, command.end()) and not (name and name.group(1) in constants):
+                calls.append((match.start(), "child_process shell command"))
+                continue
         option = _SHELL_OPTION.search(code, match.end(), close)
         options = code.rfind("{", match.end(), option.start()) if option else -1
         if options != -1 and (re.search(r"[A-Za-z_$]", code[match.end():options]) or "${" in source[match.end():options]):
             calls.append((match.start(), "child_process shell: true"))
     return calls
+
+
+def _is_python_constant(source: str, position: int) -> bool:
+    """True when the item of a list at ``position`` is constant text, or a name in capitals."""
+    if _PY_CONSTANT_ITEM.match(source, position):
+        return True
+    for _ in range(50):
+        literal = _LITERAL_JOINED.match(source, position)
+        if literal is None or "f" in literal.group(0).lower() or literal.group("q") == "`":
+            return False
+        end = _literal_end(source, literal.start("q"), literal.group("q"))
+        if end == -1:
+            return False
+        position = _SPACE.match(source, end).end()  # type: ignore[union-attr]
+        if source[position:position + 1] in tuple(",])"):
+            return True
+    return False
 
 
 def _subprocess_calls(code: str, source: str) -> List[Tuple[int, str]]:
@@ -2199,6 +2642,8 @@ def _subprocess_calls(code: str, source: str) -> List[Tuple[int, str]]:
                     calls.append((callee.start(), "subprocess shell=True"))
                 break
     calls += asynchronous
+    calls += [(match.start(), "subprocess shell command") for match in _PY_SHELL_ARGUMENT.finditer(source)
+              if code[match.start()] != " " and not _is_python_constant(source, match.end())]
     calls += [(match.start(), "subprocess.getoutput") for match in _GETOUTPUT.finditer(code)
               if not _CONSTANT_ARGUMENT.match(source, match.end())
               and not _DEFINED_BEFORE.search(code, max(0, match.start() - 60), match.start())]
@@ -2206,11 +2651,28 @@ def _subprocess_calls(code: str, source: str) -> List[Tuple[int, str]]:
 
 
 _PHP_SHELL = re.compile(r"(?<![\w$>:\\])\\?(?:system|shell_exec|passthru|popen|proc_open)\s*(?=\()", re.IGNORECASE)
+_PHP_ESCAPED_LIST = re.compile(r"\barray_map\s*\(\s*[\"']escapeshellarg[\"']\s*,\s*\$\w+(?:->\w+)?\s*\)", re.IGNORECASE)
+# What may stand beside an escaped argument: text, a constant, and the functions that only put text together.
+_PHP_SHELL_TEXT = re.compile(r"(?:\s|[.,()\[\]\"'\\]|\b[A-Z][A-Z0-9_]*\b(?!\s*\()|\b(?:sprintf|implode|join)\s*(?=\())*")
+_PHP_SHELL_PROGRAM = re.compile(
+    r"[\s(]*(?:(?:\"\s*\"|'\s*')\s*\.\s*)*(?:sprintf\s*\(\s*[\"']\s*[\"']?%(?:1\$)?s[^\"']*[\"']\s*,\s*)?(?:escapeshellarg\s*\([^()\n]*\$|(?:implode|join)\s*\([^$\n]*\barray_map\s*\()", re.IGNORECASE)
 _PHP_SHELL_ESCAPE = re.compile(r"\bescapeshell(?:arg|cmd)\s*\(", re.IGNORECASE)
-_RUBY_SHELL = re.compile(r"(?<![\w.@$:])(?:Kernel\.|IO\.|Open3\.)?(?:system|popen|capture2e?|capture3|spawn)(?:\s*\(\s*|[ \t]+)(?=\")")
+_RUBY_SHELL = re.compile(
+    r"(?<![\w.@$:])(?:Kernel\.|IO\.|Open3\.|Process\.)?(?:system|popen[23]?e?|capture2e?|capture3|spawn)(?:\s*\(\s*|[ \t]+)(?=[\"']|params\[|request\.)")
+_RUBY_PERCENT_X = re.compile(  # %x(ls #{dir})
+    r"(?<![\w)\]])%x(?:\((?:#\{[^{}\n]*\}|#(?!\{)|[^()#])*\)|\[(?:#\{[^{}\n]*\}|#(?!\{)|[^\[\]#])*\]"
+    r"|\{(?:#\{[^{}\n]*\}|#(?!\{)|[^{}#])*\}|(?P<mark>[|!/])[^\n]*?(?P=mark))")
 _RUBY_HOLE = re.compile(r"#\{(?!\s*(?:Shellwords\.|[\w.@]+\.shellescape\b))")
 _SHELL_LITERAL = r"(?:\"(?:[^\"\\\n]|\\.)*\"|`[^`]{0,5000}`)"  # Go, Java: a constant command may be joined over lines
 _SHELL_ARGUMENT = re.compile(r"\"(?:/bin/|/usr/bin/)?(?:ba|z)?sh\"\s*,\s*\"-l?c\"\s*,(?!\s*" + _SHELL_LITERAL + r"(?:\s*\+\s*" + _SHELL_LITERAL + r")*\s*[,)}])")
+# What a Ruby string is joined to: "ls " + dir, "ls %s" % dir. A name in capitals is a constant.
+_RUBY_LITERAL = re.compile(r"\"(?:#\{[^{}\n]*\}|#(?!\{)|[^\"\\#]|\\.)*\"|'(?:[^'\\]|\\.)*'", re.DOTALL)
+_RUBY_JOIN = re.compile(r"\s*(?:\+|<<|%(?!\w)|\\\r?\n)\s*")
+_RUBY_OPERAND = re.compile(r"(?=[A-Za-z_@$:\[(])(?:[\w.:@$!?&]|\([^()\n]*\)|\[[^\[\]\n]*\])+")
+_RUBY_SHELL_SAFE = re.compile(r"\bShellwords\.|\.shell(?:escape|join)\b|\.to_[if]\b")
+_RUBY_CONSTANT = re.compile(r"(?:::)?[A-Z]\w*(?:::[A-Z]\w*)*")
+_JAVA_RUNTIME = re.compile(r"\bRuntime\s+(\w+)\s*[=;,)]")
+_JAVA_REQUEST = re.compile(r"\.\s*(?:getParameter(?:Values)?|getHeader|getQueryString|getPathInfo)\s*\(")
 _JAVA_EXEC = re.compile(r"\bgetRuntime\s*\(\s*\)\s*\.\s*exec\s*(?=\()|\b(?:runtime|rt)\s*\.\s*exec\s*(?=\()")
 
 
@@ -2225,7 +2687,25 @@ def _first_argument_end(code: str, start: int) -> int:
     return stop
 
 
+def _ruby_chain(text: str, start: int) -> List[str]:
+    """The strings (with their quotes) and the other operands of the Ruby expression that starts at ``start``, in order."""
+    pieces: List[str] = []
+    position = start
+    for _ in range(50):
+        limit = position + _ARGUMENTS_LENGTH
+        piece = _RUBY_LITERAL.match(text, position, limit) or _RUBY_OPERAND.match(text, position, limit)
+        if piece is None:
+            break
+        pieces.append(piece.group(0))
+        join = _RUBY_JOIN.match(text, piece.end())
+        if join is None:
+            break
+        position = join.end()
+    return pieces
+
+
 def _without_shell_escapes(argument: str) -> str:
+    argument = _PHP_ESCAPED_LIST.sub("", argument)
     escape = _PHP_SHELL_ESCAPE.search(argument)
     for _ in range(20):
         if escape is None:
@@ -2233,6 +2713,22 @@ def _without_shell_escapes(argument: str) -> str:
         argument = argument[:escape.start()] + argument[_closing_parenthesis(argument, escape.end() - 1):]
         escape = _PHP_SHELL_ESCAPE.search(argument)
     return argument
+
+
+def _php_shell_variable(argument: str) -> bool:
+    """True when the command line ``argument`` of PHP receives a variable that ``escapeshellarg`` does not cover."""
+    return re.search(r"(?<!\\)\$[A-Za-z_]", re.sub(r"'(?:[^'\\]|\\.)*'", "''", _without_shell_escapes(argument))) is not None
+
+
+def _php_shell_escaped(argument: str) -> bool:
+    """True when every value of the command line ``argument`` is an argument that ``escapeshellarg`` covers, and there is one.
+
+    ``escapeshellcmd`` lets a value add options to the command, and a variable in the first word is the program itself.
+    """
+    rest = _without_shell_escapes(argument)
+    if rest == argument or _php_shell_variable(argument) or re.search(r"\bescapeshellcmd\b", argument, re.IGNORECASE) or _PHP_SHELL_PROGRAM.match(argument):
+        return False
+    return _PHP_SHELL_TEXT.fullmatch(re.sub(r"'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"", "", rest)) is not None
 
 
 def _shell_calls(text: str, code: str, source: str, suffix: str) -> List[Tuple[int, str]]:
@@ -2252,19 +2748,32 @@ def _shell_calls(text: str, code: str, source: str, suffix: str) -> List[Tuple[i
             argument = source[match.end() + 1:_first_argument_end(code, match.end())]
             if match.group().strip().lower().endswith("proc_open") and re.match(r"\s*(?:\[|array\s*\()", argument, re.IGNORECASE):
                 continue  # a list of arguments runs without a shell
-            if re.search(r"(?<!\\)\$[A-Za-z_]", re.sub(r"'(?:[^'\\]|\\.)*'", "''", _without_shell_escapes(argument))):
+            if _php_shell_variable(argument):
                 calls.append((match.start(), "shell command"))
     elif suffix == ".rb":
         for match in _RUBY_SHELL.finditer(source):
-            end = _REST_OF_STRING['"'].match(source, match.end() + 1).end()  # type: ignore[union-attr]
-            if code[match.start()] == source[match.start()] and _RUBY_HOLE.search(source, match.end(), end):
+            if code[match.start()] != source[match.start()]:
+                continue  # inside a string
+            if source[match.end()] == '"' and _RUBY_HOLE.search(source, match.end(), _REST_OF_STRING['"'].match(source, match.end() + 1).end()):  # type: ignore[union-attr]
                 calls.append((match.start(), "shell command"))
+                continue
+            if any(_RUBY_HOLE.search(piece) if piece[0] == '"' else
+                   piece[0] != "'" and not _RUBY_SHELL_SAFE.search(piece) and not _RUBY_CONSTANT.fullmatch(piece)
+                   for piece in _ruby_chain(source, match.end())):
+                calls.append((match.start(), "shell command"))
+        for match in _RUBY_PERCENT_X.finditer(text):  # the views read its "#{" as a comment
+            if code[match.start()] == "%" and _RUBY_HOLE.search(match.group(0)):
+                calls.append((match.start(), "shell command (%x)"))
     else:
         calls += [(match.start(), "shell command") for match in _SHELL_ARGUMENT.finditer(source)]
     if suffix == ".java":
-        for match in _JAVA_EXEC.finditer(code):
+        runtimes = [re.escape(name) for name in sorted(set(_JAVA_RUNTIME.findall(code)))]
+        named = re.compile(r"\b(?:" + "|".join(runtimes) + r")\s*\.\s*exec\s*(?=\()").finditer(code) if runtimes else ()
+        for match in {match.end(): match for match in itertools.chain(_JAVA_EXEC.finditer(code), named)}.values():
             argument = code[match.end():_closing_parenthesis(code, match.end())]
-            if re.search(r"\+\s*[A-Za-z_]|[A-Za-z_\])]\s*\+|\bString\s*\.\s*format\s*\(|\.\s*formatted\s*\(", argument):
+            if _JAVA_REQUEST.search(code, match.end(), _first_argument_end(code, match.end())) and not re.match(r"\(\s*new\s+String\b", argument):
+                calls.append((match.start(), "Runtime.exec"))  # the request gives the command
+            elif re.search(r"\+\s*[A-Za-z_]|[A-Za-z_\])]\s*\+|\bString\s*\.\s*format\s*\(|\.\s*formatted\s*\(", argument):
                 calls.append((match.start(), "Runtime.exec"))
     return calls
 
@@ -2393,9 +2902,12 @@ def scan_code_patterns(project_path: str, path_filter: Optional[PathFilter] = No
         raw_inner_html = _raw_inner_html_lines(without_strings, without_comments)  # a sanitized value is not a finding
         found: Dict[Tuple[int, int], Tuple[str, str, str]] = {}
         command_lines = set()
+        renamed = _python_names(without_strings) if suffix == ".py" else {}
         for order, (pattern, name, severity, category) in enumerate(DANGEROUS_PATTERNS):
             if suffix not in RULE_SUFFIXES.get(name, CODE_EXTENSIONS):
                 continue
+            if name in renamed:
+                pattern = f"{pattern}|{renamed[name]}"
             for match in re.finditer(pattern, without_strings, re.IGNORECASE):
                 line_number = bisect.bisect_right(line_starts, match.start())
                 if (line_number, order) in found or (name == "dangerouslySetInnerHTML" and line_number not in raw_inner_html):

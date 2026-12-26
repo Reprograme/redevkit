@@ -34,10 +34,13 @@ test("RF-66: plan keeps the approval of an approved feature that it makes active
 
 test("RF-67: code-review-graph registers only its MCP server unless the user agrees to the rest", () => {
   const text = raw("skills", "code-review-graph", "references", "installation.md");
-  const installs = text.match(/code-review-graph install --platform [^`\n]*/g);
-  assert.ok(installs.length >= 2);
-  for (const line of installs) for (const option of ["--no-hooks", "--no-skills", "--no-instructions"]) assert.ok(line.includes(option), `${line}: ${option}`);
-  for (const what of ["git hooks", "agent hooks", "`CLAUDE.md`", "`~/.codex`", "explicit consent"]) assert.ok(flat(text).includes(what), what);
+  // PER-01, PER-02: its own installer mixes projects in Codex and writes absolute paths in Claude Code.
+  assert.doesNotMatch(text, /code-review-graph install --platform/);
+  assert.match(flat(text), /Do not use `code-review-graph install` for this/);
+  assert.match(text, /^claude mcp add code-review-graph -- code-review-graph serve$/m);
+  assert.match(text, /^\[mcp_servers\.code-review-graph\]$/m);
+  for (const option of ["--no-hooks", "--no-skills", "--no-instructions"]) assert.ok(text.includes(option), option);
+  for (const what of ["git hooks", "agent hooks", "`CLAUDE.md`", "`~/.codex/config.toml`", "explicit consent"]) assert.ok(flat(text).includes(what), what);
   assert.match(flat(raw("skills", "code-review-graph", "SKILL.md")), /MCP registration changes a configuration/);
 });
 
@@ -88,7 +91,7 @@ test("RF-74, RF-76: a pnpm workspace is driven by pnpm, with names that exist", 
   assert.match(flat(mono), /create the `apps\/` folder/);
   assert.match(mono, /pnpm --filter web dev/);
   assert.doesNotMatch(mono, /--filter @repo\/web/);
-  assert.match(flat(raw("skills", "lint-and-validate", "SKILL.md")), /In a pnpm project, run them with `pnpm exec <tool>`/);
+  assert.match(flat(raw("skills", "lint-and-validate", "SKILL.md")), /In a pnpm project, run the tools with `pnpm exec <tool>`/);
 });
 
 test("RF-75: the Next.js templates generate the types before tsc", () => {

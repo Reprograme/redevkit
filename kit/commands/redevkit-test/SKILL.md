@@ -143,11 +143,19 @@ Every run is non-interactive and bounded:
    prints `Scope: paths (N)`, or `Scope: full suite (reason)` when the test command cannot take
    files: then the report's Scope is `spec (full suite)`.
    A line `SKIPPED (<suite> suite found, but the detected test command does not name it: …)` (JSON
-   `suites_not_run`) names a suite of another stack that did not run: that `PASS` says nothing about
-   it. Run each one with its own command (`--cmd`) and its own `--log` file, and judge all the runs
-   as one; one that cannot run is an `environment` failure (step 4). Only when the spec test set
+   `suites_not_run`) names a suite that did not run: that `PASS` says nothing about it. Run each one
+   with its own command (`--cmd`) and its own `--log` file, and judge all the runs as one; for one
+   with a folder, `pytest (backend/)`, give the runner that folder instead of `.`, without `--cmd`
+   (`--paths` are then relative to it); one that cannot run is an `environment` failure (step 4). Only when the spec test set
    selects files may a suite that holds none of them stay out (each command gets only its own files):
    name it under **Not verified**, the verify runs it.
+   A `FLAKY: N test(s)` line (JSON `tests_flaky`) does not change the verdict: name those tests in the
+   report, never as plain green.
+   A Playwright project with `dependencies` (a timing test that runs after the others) does not run
+   when one of them fails. In scope `spec`, give its files a run of their own, after the others, with
+   `--no-deps` in the `--cmd` of that run only (`npx --no-install playwright test --no-deps {paths}`), never in `tech.md`,
+   and judge the two runs as one. In scope `global` one command runs everything: a test that did not
+   run because its dependency failed is under **Not verified**, not a failure of its own.
    When `tech.md` has no test command, the runner detects it in every run and that is enough.
    Record the command it printed (`Running:`, with the bare executable name) only when all of
    this holds; otherwise leave `tech.md` without one:

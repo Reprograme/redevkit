@@ -41,8 +41,8 @@ available before relying on it:
    (`pipx install code-review-graph==<version>`, version resolved and recorded as
    [installation](references/installation.md) Step 1 says) and building a local map.
    Installing packages is the user's call: never install or build without confirmation. Say in the
-   request that the MCP registration changes a configuration: the project's, or for Codex the user's
-   (`~/.codex/config.toml`).
+   request that the MCP registration changes a configuration: the user's own for this project in
+   Claude Code, or the project's `.codex/config.toml` in Codex.
 5. If the user declines, or Python/pip is unavailable, continue without the graph and say so.
 
 For steps 3–4 follow the shared question protocol; as a subagent, return the question to the
@@ -83,7 +83,8 @@ Layer 4: SERVE    → MCP exposes graph to the agent
 - **Nodes:** files, functions, methods, classes, imports, tests
 - **Edges:** "A calls B", "X imports Y", "TestZ covers FunctionW", "ClassA extends ClassB"
 - **Metadata:** name, type, file path, line range per node
-- **Privacy:** structural metadata only, NO source code content in the graph
+- **Privacy:** a local SQLite file with names, signatures, docstrings and absolute file paths;
+  function bodies are not stored
 
 ### Supported Languages
 

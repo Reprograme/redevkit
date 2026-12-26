@@ -99,7 +99,7 @@ Don't:
 
 | Need | Async Library |
 |------|---------------|
-| HTTP client | httpx |
+| HTTP client | httpx2 (the continuation Pydantic maintains, also used by Starlette's TestClient); keep httpx where the project already uses it or a library asks for its client |
 | PostgreSQL | asyncpg |
 | Redis | redis-py (`redis.asyncio`) |
 | File I/O | aiofiles |
@@ -221,7 +221,7 @@ By feature:
 ## 5. Framework Details
 
 Django (async views, ORM practices), FastAPI (`async def` vs `def`, dependency injection,
-Pydantic v2) and background tasks (Celery, ARQ, RQ, `BackgroundTasks`) are in
+Pydantic v2) and background tasks (Celery, RQ, Dramatiq, `BackgroundTasks`) are in
 [frameworks](references/frameworks.md). Read it when the project uses one of them.
 
 ---

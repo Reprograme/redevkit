@@ -132,13 +132,15 @@ WHAT TYPE OF DATA?
 ```text
 CLIENT SIDE:
 ├── User makes change → Write to local DB
-├── Add to sync queue → { action, data, timestamp, retries }
+├── Add to sync queue → { id, action, data, timestamp, retries } (id: UUID created here, once per change)
 ├── Network available → Process queue FIFO
 ├── Success → Remove from queue
-├── Failure → Retry with backoff (max 5 retries)
+├── Failure → Retry with backoff (max 5 retries), always with the same id
+├── After the 5th failure → Keep the item, mark it failed and show it to the user
 └── Conflict → Apply resolution strategy
 
 SERVER SIDE:
+├── Ignore an id already applied (idempotency key): a lost response makes the client send again
 ├── Accept change with client timestamp
 ├── Compare with server version
 ├── Apply conflict resolution

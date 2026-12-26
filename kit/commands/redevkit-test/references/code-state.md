@@ -7,7 +7,8 @@ commands record it in the **Code state** table of their report run; the verify c
 Two code states are the **same** when their **Tree fingerprint** is equal. The fingerprint is
 a hash of the contents of the project's files, so it changes whenever a file is added,
 removed, renamed or edited, tracked by git or not, and it does not depend on the shell or on the
-commit history. A commit made after a run does not change it. Two fingerprints are comparable only
+commit history. A commit made after a run does not change it, except one that adds files that did not
+count while untracked: a new file under `vendor/`, `build/` or `dist/`. Two fingerprints are comparable only
 when both were computed the same way: the `Files hashed:` line of the script names it
 (`git ls-files …`, or `directory walk …` without git). After a `git init` the same files may give
 another fingerprint, which reads as different code.

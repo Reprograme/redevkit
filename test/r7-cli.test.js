@@ -438,8 +438,8 @@ test("CLI-04: update leaves out the entries the user removed; --restore and targ
 test("CLI-05: no allow entry covers a command that writes a file with --output or lets npx install a package", () => {
   const { claudeAllow } = loadRuntimeEntries();
   for (const e of claudeAllow) {
-    assert.doesNotMatch(e, /^Bash\(git (diff|log|show)\b/, "git diff/log/show accept --output=<file>");
-    if (/\bnpx\b/.test(e)) assert.match(e, /^Bash\(npx --no-install /);
+    assert.doesNotMatch(e, /^\w+\(git (diff|log|show)\b/, "git diff/log/show accept --output=<file>");
+    if (/\bnpx\b/.test(e)) assert.match(e, /^(?:Bash|PowerShell)\(npx --no-install /); // 2.1.1 writes both forms (CLI-01)
   }
   for (const runner of ["vitest run", "jest", "playwright test"]) assert.ok(claudeAllow.includes(`Bash(npx --no-install ${runner} *)`));
 });

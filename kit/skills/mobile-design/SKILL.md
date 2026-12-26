@@ -90,7 +90,7 @@ question protocol (as a subagent, return the question to the caller):
 | --- | --- | --- |
 | Tokens in `AsyncStorage` | Readable on rooted devices | `SecureStore` / Keychain / Android Keystore-backed storage (`EncryptedSharedPreferences` is deprecated) |
 | Hard-coded API keys | Extracted from the APK/IPA | Server-side secrets, short-lived tokens |
-| No certificate pinning for sensitive APIs | MITM possible | Pin certificates in production |
+| Certificate pinning by default, or without backup pins | A new certificate or CA cuts off every installed app (Android advises against pinning) | The system's TLS checks; pin only when the threat model asks for it, with backup pins (one key you control), an expiration date and a rotation plan |
 | Logging sensitive data | Logs can be extracted | Never log tokens, passwords, PII |
 
 ### Architecture

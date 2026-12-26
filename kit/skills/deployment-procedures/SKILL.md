@@ -161,7 +161,8 @@ commit, so it also needs the user's consent.
 
 | Platform | Rollback Method |
 |----------|----------------|
-| **Vercel/Netlify** | Redeploy previous commit |
+| **Vercel** | Instant Rollback to a previous production deployment, no rebuild (Hobby plan: only the last one). New pushes stop going live until a deployment is promoted |
+| **Netlify** | Publish a previous deploy, no rebuild. With auto publishing on, the next production deploy replaces it: lock it first |
 | **Railway/Render** | Rollback in dashboard |
 | **VPS + PM2** | Restore backup, restart |
 | **Docker** | Previous image tag |

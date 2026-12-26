@@ -104,7 +104,7 @@ async def create(user: UserCreate) -> UserResponse:
 |----------|----------|
 | **BackgroundTasks** | Simple, in-process tasks |
 | **Celery** | Distributed, complex workflows |
-| **ARQ** | Async, Redis-based |
+| **ARQ** | Async, Redis-based; in maintenance only mode: keep it where it is used, not for new projects |
 | **RQ** | Simple Redis queue |
 | **Dramatiq** | Actor-based, simpler than Celery |
 
@@ -117,7 +117,7 @@ FastAPI BackgroundTasks:
 ├── Fire-and-forget
 └── Same process
 
-Celery/ARQ:
+Celery/Dramatiq:
 ├── Long-running tasks
 ├── Need retry logic
 ├── Distributed workers

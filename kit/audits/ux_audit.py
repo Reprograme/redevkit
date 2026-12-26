@@ -118,7 +118,7 @@ from audit_common import (  # noqa: E402
 # JSX-aware tag reading (``onClick={() => go()}`` does not end the tag) and comment removal.
 from accessibility_checker import (  # noqa: E402
     MARKUP_SUFFIXES, MAX_LISTED, SERVER_ATTRIBUTES, SPREAD, _has_any, _opening_tag_attributes, _word, field_needs_label,
-    is_never_seen,
+    is_never_seen, lower_html_tags,
     strip_comments, tag_attributes,
 )
 
@@ -170,8 +170,10 @@ _BEFORE_COLOR = re.compile(
     r"|theme-color[\"']\s+content\s*=\s*[\"'])\Z")
 _URL = re.compile(r"\burl\(\s*[\"']?(?!data:)[^()\"'\s]{0,2000}[\"']?\s*\)", re.IGNORECASE)
 _COLOR_FUNCTION = re.compile(r"(?<![\w-])(rgb|hsl|oklch|oklab)a?\(([^()]{5,80})\)", re.IGNORECASE)
-# ``--primary: 262.1 83.3% 57.8%``, read as ``hsl(var(--primary))`` (shadcn/ui on Tailwind 3); a chart series is not an accent.
-_HSL_CHANNELS = re.compile(r"(?<![\w-])--(?!chart)[\w-]+\s*:\s*([\d.]+(?:deg)?\s+[\d.]+%\s+[\d.]+%)\s*(?=[;}])")
+# ``--primary: 262.1 83.3% 57.8%``, read as ``hsl(var(--primary))`` (shadcn/ui on Tailwind 3).
+_HSL_CHANNELS = re.compile(r"(?<![\w-])--[\w-]+\s*:\s*([\d.]+(?:deg)?\s+[\d.]+%\s+[\d.]+%)\s*(?=[;}])")
+# ``--chart-4: oklch(...)`` of the default theme of shadcn/ui, in any notation: a chart series is not an accent.
+_CHART_VARIABLE = re.compile(r"(?<![\w-])--(?:color-)?chart-[\w-]+[\"']?\s*:\s*[\"']?(?:var\(\s*|hsl\(\s*)?\Z")
 _COLOR_NUMBER = re.compile(r"([-+]?(?:\d+\.?\d*|\.\d+))(%|deg|turn|rad)?")
 _ANCHOR = re.compile(r"\bhref\s*=\s*\{?\s*[\"'`]#[^\"'`\s]*")
 FAINT = 0.2  # alpha below which a color is a tint
@@ -286,7 +288,7 @@ def _purple_colors(content: str) -> tuple[list[str], list[str]]:
         for value in pattern.finditer(content):
             found += [(value.start(1) + name.start(), name.group(), _PALE_PURPLE.fullmatch(name.group()) is not None)
                       for name in _PURPLE_NAME.finditer(value.group(1))]
-    found.sort()
+    found = sorted(item for item in found if not _CHART_VARIABLE.search(content, max(0, item[0] - 60), item[0]))
     return [text for _, text, pale in found if not pale], [text for _, text, pale in found if pale]
 
 
@@ -599,6 +601,7 @@ class UXAuditor:
             return
         if content is None:
             return  # a PHP file without markup (controller, model): not a view
+        content = lower_html_tags(content, filepath)
 
         self.files_checked += 1
         filename = Path(os.path.relpath(filepath, self.root)).as_posix() if self.root else os.path.basename(filepath)

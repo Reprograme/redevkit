@@ -39,7 +39,7 @@ attributes, SSR guards, polyfills).
 | `scroll-state(snapped)` query | Limited (Chromium only) | No highlight, or observer class |
 | `scroll-initial-target` | Limited (Chromium only) | `scrollIntoView()` at load |
 | Promise from `scrollIntoView()` | Limited (Chromium only) | `scrollend` wrapper |
-| `scroll-axis-lock` | Limited (Chrome only) | Native axis locking |
+| `scroll-axis-lock` | Limited (Chromium only) | Native axis locking |
 
 ## CSS Scroll-Driven Animations
 

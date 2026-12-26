@@ -103,8 +103,9 @@ report lists findings per action with a preliminary severity, the post-quantum a
 already present, trust material (path and kind only), crypto libraries, runtime declarations,
 gaps and what a static scan does not cover. Everything in it is a lead for step 3, never a
 verdict. A private-key or SSH private-key FILE not ignored by git is a `critical` finding
-(`PQ115`) of this scanner, because `security_scan.py` does not read key files; a key pasted
-into source code stays with `security_scan.py` in the verify audits.
+(`PQ115`) of this scanner. `security_scan.py` reports the same file in the verify audits
+(`Private Key`, `critical`): it is one problem, so count it once. A key pasted into source
+code is reported by `security_scan.py` only.
 
 ### 3. Audit lanes (read-only, in parallel)
 

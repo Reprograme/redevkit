@@ -43,9 +43,10 @@ commands recorded in `.redevkit/memory/tech.md`. The commands below are the usua
 1. **Lint/Fix:** `npm run lint` or `npx --no-install eslint "path" --fix`
 2. **Types:** `npx --no-install tsc --noEmit`. Next.js App Router without a build yet: run
    `npx --no-install next typegen` first, or `LayoutProps` and `PageProps` are unknown names
-3. **Security:** `npm audit --audit-level=high`
+3. **Security:** `npm audit --audit-level=high`; in a pnpm project `pnpm audit --audit-level high`
+   (without a `package-lock.json`, npm stops with `ENOLOCK`: no result, not a finding)
 
-In a pnpm project, run them with `pnpm exec <tool>`: npm and its runner refuse a project whose
+In a pnpm project, run the tools with `pnpm exec <tool>`: npm and its runner refuse a project whose
 `devEngines` asks for pnpm (`EBADDEVENGINES`).
 
 Run a Node tool only when the project has it (`node_modules/.bin/<tool>`, its own or a parent

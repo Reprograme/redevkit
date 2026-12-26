@@ -117,6 +117,11 @@ How AI engines select content to cite (rough heuristic weights, not published by
 Crawler names change; confirm them against each vendor's current documentation before editing
 `robots.txt`.
 
+Google's generative AI features have their own switch, apart from `robots.txt`: Search Console, Settings >
+Search generative AI. A site is included by default; an excluded one appears in none of them (AI Overviews, AI
+Mode), whatever its content. Ask the owner to confirm it
+([Google](https://developers.google.com/search/docs/appearance/ai-features)).
+
 ### Access Decision
 
 | Strategy | When |
@@ -131,7 +136,7 @@ Crawler names change; confirm them against each vendor's current documentation b
 
 | Metric | How to Track |
 |--------|--------------|
-| AI citations | Manual monitoring |
+| AI citations | Google: the Generative AI performance report of Search Console (AI Overviews, AI Mode). Other engines: manual monitoring |
 | "According to [Brand]" mentions | Search in AI |
 | Competitor citations | Compare share |
 | AI-referred traffic | Referrer host in analytics (for example `chatgpt.com`, `perplexity.ai`), plus any UTM the engine itself adds (for example `utm_source=chatgpt.com`); you cannot tag the links an engine cites, so expect undercounting |
@@ -161,7 +166,10 @@ Crawler names change; confirm them against each vendor's current documentation b
 
 | Audit | Purpose |
 | --- | --- |
-| `geo_checker.py` | AI citation readiness of public pages: structured data, author, dates, FAQ |
+| `geo_checker.py` | AI citation readiness of public pages. Required: one `<h1>`; in an article also two `<h2>`, an author and a date. Bonus: structured data, FAQ, lists, tables, data. It fails below an average of 60% |
+
+Do not invent subheadings to raise the score: a login or a contact page needs none. Google sets
+[no ideal number of headings](https://developers.google.com/search/docs/fundamentals/seo-starter-guide).
 
 In the verify command's audit step (not during implementation, unless the task's VERIFY names it), when its orchestrator did not already run it, run `.redevkit/audits/geo_checker.py <project_path>` with the Python interpreter detected per
 `.redevkit/audits/README.md`. If no Python is available, the audit is `SKIPPED (no Python)`:

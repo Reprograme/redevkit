@@ -112,6 +112,7 @@ detected per `.redevkit/audits/README.md`:
 | Video | `retain-on-failure` |
 
 A test that only passes on retry is flaky: record it in the report, do not count it as green.
+`test_runner.py` sets `CI=1`, so those retries are on: it prints `FLAKY: N test(s) ...` (JSON `tests_flaky`).
 
 ## 7. Visual Testing
 

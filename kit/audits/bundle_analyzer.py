@@ -5,14 +5,16 @@ Only known build-output roots are scanned, and SKIP_DIRS (node_modules, ...)
 is pruned by path segment inside them. Build output is what this audit
 measures, so the shared defaults and .gitignore (which exclude dist/ and
 build/) do not apply here; the user's patterns (.redevkit/audit-ignore and
---exclude) do. Without build output, or with build output that holds no
-JavaScript or CSS asset, the audit is SKIPPED: build the project first.
+--exclude) do. Code that only the server runs is not counted (see
+_server_output and _node_entries). Without build output, or with build output
+that holds no JavaScript or CSS asset, the audit is SKIPPED: build the project first.
 """
 from __future__ import annotations
 
 import argparse
 import gzip
 import json
+import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -73,6 +75,35 @@ def human_bytes(value: int) -> str:
     return f"{value} B"
 
 
+def _node_entries(root: Path) -> set[Path]:
+    """The files that package.json gives to Node.js: the ``bin`` commands and ``node dist/server.js`` in a ``start`` script."""
+    try:
+        package = json.loads((root / "package.json").read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return set()
+    package = package if isinstance(package, dict) else {}
+    commands, scripts = package.get("bin"), package.get("scripts")
+    names = list(commands.values()) if isinstance(commands, dict) else [commands]
+    for name, script in (scripts.items() if isinstance(scripts, dict) else ()):
+        if name.split(":")[0] == "start" and isinstance(script, str):
+            names += re.findall(r"(?<![\w./-])node(?:[ \t]+-[^\s]+)*[ \t]+[\"']?([^\s\"'-][^\s\"']*)", script)
+    paths = [(root / name).resolve() for name in names if isinstance(name, str)]
+    return {*paths, *(path.with_name(path.name + ".js") for path in paths)}  # "node dist/main" is dist/main.js
+
+
+def _server_output(path: Path, build_root: Path) -> bool:
+    """A file that browsers never load: below ``server/`` next to ``client/`` or ``browser/`` (Astro, Angular,
+    Vite SSR), or below ``_worker.js/`` (Cloudflare)."""
+    folder = build_root
+    for name in path.relative_to(build_root).parts[:-1]:
+        if name in ("client", "browser"):
+            return False  # a "server" folder below it is part of what the browser loads
+        if name == "_worker.js" or name == "server" and any((folder / other).is_dir() for other in ("client", "browser")):
+            return True
+        folder = folder / name
+    return False
+
+
 def analyze(root: Path, file_warn_kib: int, file_fail_kib: int, total_fail_kib: int,
             path_filter: Optional[PathFilter] = None) -> dict[str, Any]:
     path_filter = path_filter if path_filter is not None else bundle_filter(root)
@@ -80,6 +111,8 @@ def analyze(root: Path, file_warn_kib: int, file_fail_kib: int, total_fail_kib: 
     seen: set[Path] = set()
     exported: dict[str, bytes] = {}  # out/_next/static: path below it -> content
     measured: list[str] = []
+    node_entries = _node_entries(root)
+    server_files = 0
     for relative in BUILD_ROOTS:
         build_root = root / relative
         if not build_root.is_dir():
@@ -93,6 +126,9 @@ def analyze(root: Path, file_warn_kib: int, file_fail_kib: int, total_fail_kib: 
             if resolved in seen:
                 continue
             seen.add(resolved)
+            if resolved in node_entries or _server_output(path, build_root):
+                server_files += 1
+                continue
             try:
                 data = path.read_bytes()
             except OSError:
@@ -131,6 +167,7 @@ def analyze(root: Path, file_warn_kib: int, file_fail_kib: int, total_fail_kib: 
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "build_roots_checked": measured,
         "asset_count": len(assets),
+        "server_files_not_counted": server_files,
         "totals": {
             "bytes": sum(a["bytes"] for a in assets),
             "gzip_bytes": sum(a["gzip_bytes"] for a in assets),
@@ -174,6 +211,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         reason = "no build output found (" + ", ".join(BUILD_ROOTS) + "); build the project first"
     elif not report["asset_count"]:
         reason = "no JavaScript or CSS asset in " + ", ".join(report["build_roots_checked"]) + "; nothing to measure"
+        if report["server_files_not_counted"]:
+            reason = reason.replace("asset in", "asset for the browser in", 1)
     if reason:
         if args.output == "json":
             # One JSON object (no text after it); its "verdict" is the SKIPPED line.
@@ -189,6 +228,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         totals = report["totals"]
         print(f"Bundle Analysis: {root}")
         print(f"Assets: {report['asset_count']} | Raw: {human_bytes(totals['bytes'])} | Gzip: {human_bytes(totals['gzip_bytes'])}")
+        if report["server_files_not_counted"]:
+            print(f"Not counted: {report['server_files_not_counted']} server file(s) that browsers do not load")
         for asset in report["largest_assets"][:10]:
             print(f"{human_bytes(asset['bytes']):>10} ({human_bytes(asset['gzip_bytes'])} gzip)  {asset['file']}")
         for finding in report["findings"]:

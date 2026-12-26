@@ -490,7 +490,7 @@ test("1.4.0 PQ: approval items are never assumed and lanes respect the orchestra
 });
 
 test("1.4.0 PQ: one owner per check: key files here, keys pasted in code in security_scan, the inventory out of the verify audits", () => {
-  assert.match(read(PQ), /A private-key or SSH private-key FILE not ignored by git is a `critical` finding \(`PQ115`\) of this scanner, because `security_scan\.py` does not read key files; a key pasted into source code stays with `security_scan\.py`/);
+  assert.match(read(PQ), /A private-key or SSH private-key FILE not ignored by git is a `critical` finding \(`PQ115`\) of this scanner\. `security_scan\.py` reports the same file in the verify audits \(`Private Key`, `critical`\): it is one problem, so count it once\. A key pasted into source code is reported by `security_scan\.py` only/); // SEG-07: security_scan.py reads key files since 1.5.4
   assert.match(read("skills/vulnerability-scanner/SKILL.md"), /never part of the verify audits/);
   assert.doesNotMatch(raw("audits/verify_all.py"), /pqc_audit/);
   assert.doesNotMatch(raw("audits/checklist.py"), /pqc_audit/);

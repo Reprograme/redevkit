@@ -50,16 +50,37 @@ export const offeredEntries = (config) => {
   };
 };
 
-/** True when `entry`, which is not in the list `allow`, was offered before (also under its old text). */
-export const removedByUser = (entry, allow, offered) => offered.includes(entry) || (offered.includes(oldText(entry)) && !allow.includes(oldText(entry)));
+/**
+ * True when `entry`, which is not in the list `allow`, was offered before (also under its old text). A
+ * PowerShell entry, new in 2.1.1, follows the decision about its Bash twin.
+ */
+export const removedByUser = (entry, allow, offered) => {
+  if (offered.includes(entry) || (offered.includes(oldText(entry)) && !allow.includes(oldText(entry)))) return true;
+  const twin = entry.replace(/^PowerShell\(/, "Bash(");
+  return twin !== entry && !allow.includes(twin) && removedByUser(twin, allow, offered);
+};
+
+const hasRule = (permissions, tool, lists) => lists.some((k) => Array.isArray(permissions?.[k]) && permissions[k].some((e) => typeof e === "string" && (e === tool || e.startsWith(`${tool}(`))));
+
+/**
+ * The entries that would weaken a rule of the user. On Windows with Git Bash, a Bash deny rule turns the
+ * PowerShell tool off, because the rule does not cover it, and a PowerShell rule keeps the tool on
+ * (code.claude.com/docs/en/tools-reference, "Bash deny rules also turn off the PowerShell tool"). So a
+ * file that denies a Bash command and has no PowerShell rule does not get the PowerShell entries.
+ */
+export const heldByDeny = (entries, permissions) =>
+  hasRule(permissions, "Bash", ["deny"]) && !hasRule(permissions, "PowerShell", ["allow", "ask", "deny"]) ? entries.filter((e) => e.startsWith("PowerShell(")) : [];
+
+/** True when the PowerShell tool stays on beside a Bash deny rule that has no PowerShell form. */
+export const denyMissesPowerShell = (permissions) => hasRule(permissions, "Bash", ["deny"]) && hasRule(permissions, "PowerShell", ["allow"]) && !hasRule(permissions, "PowerShell", ["ask", "deny"]);
 
 /**
  * Merge allow entries into settings.json text.
  * `managed` lists the entries the CLI added before (manifest config.claudeAllow) and `offered` those
  * the user has already seen (offeredEntries). An offered one that is no longer in the file was
  * removed by the user and stays out, unless `restore` (CLI-04); a managed one that left the kit is
- * taken out of the file (CLI-05).
- * Returns { ok, text, added, retired, owned and offered (for the manifest), error, created }. On
+ * taken out of the file (CLI-05). `held` are the ones a deny rule of the user keeps out (heldByDeny).
+ * Returns { ok, text, added, retired, held, owned and offered (for the manifest), error, created }. On
  * invalid JSON: ok=false and nothing to write.
  */
 export const mergeClaudeSettings = (existing, entries, { managed = [], offered = managed, restore = false } = {}) => {
@@ -92,9 +113,10 @@ export const mergeClaudeSettings = (existing, entries, { managed = [], offered =
   const before = data.permissions.allow ?? [];
   const retired = before.filter((e) => left.has(e));
   const allow = before.filter((e) => !left.has(e));
+  const held = heldByDeny(entries, data.permissions);
   const added = [];
   for (const e of entries) {
-    if (!allow.includes(e) && (restore || !removedByUser(e, before, offered))) {
+    if (!allow.includes(e) && !held.includes(e) && (restore || !removedByUser(e, before, offered))) {
       allow.push(e);
       added.push(e);
     }
@@ -105,8 +127,9 @@ export const mergeClaudeSettings = (existing, entries, { managed = [], offered =
     text: withEolOf(`${JSON.stringify(data, null, 2)}\n`, existing),
     added,
     retired,
+    held,
     owned: [...new Set([...ours, ...added])],
-    offered: [...entries],
+    offered: entries.filter((e) => !held.includes(e) || offered.includes(e)),
     created,
     changed: added.length > 0 || retired.length > 0 || created,
   };

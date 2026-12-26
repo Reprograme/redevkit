@@ -86,14 +86,18 @@ flowchart LR
 ### 1. Install the kit in your project
 
 ```bash
-npx redevkit init            # in the current directory
-npx redevkit init my-app     # in another directory (created if missing)
+npx redevkit@latest init            # in the current directory
+npx redevkit@latest init my-app     # in another directory (created if missing)
 ```
+
+Keep the `@latest`. Without it, `npx` runs the copy already installed on your machine, even an old one, and
+on Node.js below 26 it may pick an older version of the kit without a warning.
 
 Or install the CLI globally and use `redevkit` directly:
 
 ```bash
-npm install -g redevkit
+npm install -g redevkit@latest
+redevkit --version      # the version you are about to use
 redevkit init my-app
 ```
 
@@ -123,12 +127,18 @@ kit ships inside the package.
 | `--force` | Overwrite conflicting files, restore missing managed files and re-add removed config entries (after a backup) |
 | `--verbose` | List every file action |
 | `--allow-downgrade` | Allow rewriting an installation made by a newer CLI version |
+| `--allow-home` | Allow installing in your home directory |
 
 Running `init` again on an installed project reuses the manifest's targets and language
 without asking and behaves like `redevkit update`. `--lang` switches the language. `--target`
 replaces the targets: the files of the one left out are removed, after a backup (a terminal is
 asked first, unless `--yes`). `--force` resolves conflicts, restores missing managed files and
 re-adds the config entries you removed, after a backup.
+
+`init` shows the project directory before the questions. It refuses your home directory (exit code
+2), because `~/.claude` and `~/.codex` are the configuration of the agents for every project of
+yours: go to the project directory first. Only `--allow-home` installs there; `--force` does not. If the kit
+is already installed there, `init` refuses too, and `redevkit update` still works.
 
 ### 2. Start in the agent
 
@@ -301,7 +311,12 @@ Project trust:
   `validation_runner.py`, `lint_runner.py`, `type_coverage.py`, `pqc_audit.py`,
   `lighthouse_audit.py` and `playwright_runner.py`. The entries are not network-free: the `npx`
   ones never install a package but may query the npm registry, and the security audit may run
-  `npm audit`, which queries it too. `git diff`,
+  `npm audit`, which queries it too. Each entry exists as `Bash(...)` and as `PowerShell(...)`, the tool
+  Claude Code prefers on Windows. On Windows with Git Bash, a `Bash` rule in your `permissions.deny`
+  turns the PowerShell tool off, and a `PowerShell` rule keeps it on. So `init` and `update` leave the
+  `PowerShell` entries out when the project's `settings.json` denies a `Bash` command and has no
+  `PowerShell` rule. If you deny commands in your own or in the local settings, which the CLI does not read,
+  repeat those rules as `PowerShell(...)`. `git diff`,
   `git log` and `git show` are not in the list because an option makes them write their output to
   a file; Claude Code already runs their read-only forms without asking. Remove entries if you
   prefer: `update` leaves them out, and `redevkit update --restore` adds them back.
@@ -309,14 +324,18 @@ Project trust:
   otherwise the orchestrator applies the personas inline by reading their TOML. The CLI writes
   only two Codex keys, `features.default_mode_request_user_input = true` and
   `skills.max_context_tokens = 10000`. A value you set, before or after the installation, wins,
-  and a key you remove stays out until `update --restore`. `redevkit doctor` warns when the
-  project is not trusted.
+  and a key you remove stays out until `update --restore`. The first key is a feature that Codex
+  still marks as under development, so Codex shows a warning about unstable features when it starts:
+  that is expected. To silence it, set `suppress_unstable_features_warning = true` in your
+  `~/.codex/config.toml` (it hides the warning for every such feature) or remove the key.
+  `redevkit doctor` warns when the project is not trusted, and when an `AGENTS.override.md` in the
+  project makes Codex skip `AGENTS.md`.
 
 ## CLI reference
 
 | Command | Options | What it does |
 | --- | --- | --- |
-| `redevkit init [dir]` | `--here`, `--target`, `--lang`, `--dry-run`, `--yes`, `--force`, `--verbose`, `--allow-downgrade` | Installs the kit: renders the targets, writes the `AGENTS.md` block, migrates `CLAUDE.md`, merges the config and creates the manifest |
+| `redevkit init [dir]` | `--here`, `--target`, `--lang`, `--dry-run`, `--yes`, `--force`, `--verbose`, `--allow-downgrade`, `--allow-home` | Installs the kit: renders the targets, writes the `AGENTS.md` block, migrates `CLAUDE.md`, merges the config and creates the manifest |
 | `redevkit update` | `--dry-run`, `--no-backup`, `--restore`, `--conflict-report <file>`, `--verbose`, `--allow-downgrade` | Three-way update of the managed files (see [Updating and recovery](#updating-and-recovery)); `--restore` re-adds the managed files and config entries that are missing. Never touches memory, specs or `DESIGN.md`. Refuses an installation made by a newer CLI unless `--allow-downgrade` |
 | `redevkit rollback` | `--backup <id>`, `--list`, `--dry-run` | Restores a backup, saving the current state first |
 | `redevkit status` | `--quiet`, `--json` | Installed version, targets, language and changed or missing managed files; works offline |
@@ -380,7 +399,10 @@ A first `init` that changed no file of yours creates no backup, so `rollback` ha
 undo: use `redevkit uninstall` (`CLAUDE.md`, the `AGENTS.md` it points to and the backup of the
 removal stay).
 
-Without `--backup`, `rollback` undoes the latest operation (the backup it created). With
+Without `--backup`, `rollback` undoes the latest operation (the backup it created). The files that
+operation changed go back whole, so changes you made to `AGENTS.md`, to the config or to a kit file
+after that operation leave the project too: `rollback` (also with `--dry-run`) names these files, and
+the `pre-rollback` backup keeps your version. With
 `--backup <id>` of an older operation, it undoes the chain, newest first, down to that one;
 when a link has no backup (a run with `--no-backup`), nothing changes. Every backup of the
 chain is checked before anything is written (an incomplete backup is refused), and after the
@@ -398,6 +420,13 @@ changed nothing (`--list` shows `preparing`, or `unreadable` when the record of 
 damaged): `rollback` says so and names the backup that undoes
 the operation before it. An interrupted run without a backup (`--no-backup`, or a
 first `init` that changed no file of yours) has nothing to restore: repeat the command.
+
+When `.redevkit/manifest.json` cannot be read (a merge conflict in it, for example), take a valid
+version from git and update: `git checkout HEAD -- .redevkit/manifest.json`, then
+`redevkit update`. Without a valid version in git, move the file out of the project and run
+`redevkit init` with the same CLI version, targets and language: it recognizes the installed files
+and keeps the ones you changed. In that state, `rollback` refuses a backup from before the
+installation, which would remove the kit, unless you name it with `--backup`.
 
 Versions up to 1.5.2 did not record whether an operation finished, nor the files it created:
 `rollback` reads the outcome from the backups and the project files. When they cannot tell, it
@@ -426,11 +455,12 @@ gives a warning.
 
 | Symptom | Fix |
 | --- | --- |
-| `redevkit` is not recognized | Use `npx redevkit …`, or check the global npm install and your `PATH`; reopen the terminal. |
+| `redevkit` is not recognized | Use `npx redevkit@latest …`, or check the global npm install and your `PATH`; reopen the terminal. |
 | A non-interactive run asks for confirmation | Add `--yes`, plus `--target` and `--lang` to make the choices explicit. A non-interactive `--dry-run` does not need `--yes`. |
 | The skills do not show up | Check the installed target, open the project folder itself in the agent and restart the session. |
 | Codex ignores the config or the personas | Trust the project and run `redevkit doctor`. Untrusted, the personas still run inline. |
 | Claude Code refuses an audit or the test runner in `claude -p` | Nobody can answer the permission prompt there. Allow the scripts you want for that run or in your own `permissions.allow`; a rule for `test_runner.py` approves any program it is given. |
+| `claude -p` ends with work unfinished, sometimes with exit code 0 | Claude Code stops the subagents still running in the background 10 minutes after the last turn. Set `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` for that run, so that they run in the foreground, or raise the limit with `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS` (`0` waits without a limit). |
 | Audits show `SKIPPED` | Read the reason: Python, an external tool, the app URL or applicability may be missing. |
 | `update` reported conflicts | Compare your file with the new version in `.redevkit/conflicts/` and merge by hand; the next `update` takes the edited file as settled. |
 | The project has a `CLAUDE.md`, `memory-bank/` or another kit | Read the [migration guide](docs/migracao.md) and run `init --dry-run` first. |
@@ -452,7 +482,7 @@ The guides are in Brazilian Portuguese, except the audits guide and the kit auth
 | [Runtime notes](docs/notas-runtime.md) | Dated compatibility notes for each agent |
 | [Kit authoring](docs/kit-authoring.md) | Contract for editing `kit/` (English) |
 | [Acceptance](docs/aceite.md) | Decisions mapped to implementation and checks |
-| [E2E](e2e/README.md), [results](e2e/RESULTS.md) | Real-agent scenarios and their recorded runs |
+| [E2E](e2e/README.md), [results](e2e/RESULTS.md) | Real-agent scenarios and their recorded runs, all on Windows: 12 of 12 passed on 2.0.0, and two repeats of the web app failed; on 2.1.0 only the game and the web app ran, before one change was reverted; on 2.1.1, only the preview. Codex ran end to end up to 1.3.x |
 | [Changelog](CHANGELOG.md) | Release history |
 
 ## Development

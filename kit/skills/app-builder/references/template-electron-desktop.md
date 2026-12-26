@@ -68,13 +68,24 @@ project-name/
 1. `npm create @quick-start/electron@<version> <project-name> -- --template react-ts --skip`
    (without a terminal and without `--skip`, it asks about plugins, exits 0 and creates nothing)
 2. Move it to the project root (`SKILL.md`, Application Root), then `npm install`
-3. Add Tailwind v4: `npm install tailwindcss @tailwindcss/vite`, add `tailwindcss()` to `renderer.plugins`
+3. Add Tailwind v4: `npm install -D tailwindcss @tailwindcss/vite` (a production dependency would go into the installer), add `tailwindcss()` to `renderer.plugins`
    in `electron.vite.config.ts`, and start the renderer CSS with `@import "tailwindcss";`
 4. Turn the sandbox on (the scaffold writes `sandbox: false`): set `sandbox: true` in
    `src/main/index.ts` and `preload: { build: { externalizeDeps: false } }` in
    `electron.vite.config.ts`. A sandboxed preload cannot load npm modules at run time, so they are
    bundled into it
-5. In `electron-builder.yml`, replace the `files` list of the scaffold with what the app needs. It only has
+5. Replace the preload of the scaffold. Its `electronAPI` gives the page every IPC channel and a copy of
+   `process.env`, secrets included. In `src/preload/index.ts` and `index.d.ts`, remove `electronAPI` and
+   `window.electron`, and expose only named functions:
+
+   ```typescript
+   contextBridge.exposeInMainWorld('api', { ping: () => ipcRenderer.invoke('app:ping') })
+   ```
+
+   Declare them in `index.d.ts` (`interface Window { api: … }`) and change the demo files that use
+   `window.electron` (`App.tsx`, `components/Versions.tsx`). In `src/main/index.ts`, call
+   `shell.openExternal(details.url)` only when `new URL(details.url).protocol === 'https:'`
+6. In `electron-builder.yml`, replace the `files` list of the scaffold with what the app needs. It only has
    exclusions, so everything else in the project root, the kit's folders, `specs/` and the project memory
    included, would go into the installer:
 
@@ -84,7 +95,6 @@ project-name/
      - resources/**
    ```
 
-6. Define IPC types in `src/preload/index.d.ts`
 7. `npm run dev`
 
 ---

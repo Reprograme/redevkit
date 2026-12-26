@@ -28,7 +28,7 @@ import json
 import re
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
 
 sys.dont_write_bytecode = True  # importing the shared helper must not leave __pycache__ behind
 if str(Path(__file__).resolve().parent) not in sys.path:
@@ -271,12 +271,17 @@ def find_locale_files(root: Path, path_filter: Optional[PathFilter] = None) -> L
     return sorted(found)
 
 
+def _entries(value: Any, prefix: str) -> Iterator[Tuple[str, Any]]:
+    """(key, value) below ``value``. A list of objects (``faq: [{ q, a }]``) is read as an object, by index: ``faq.0.q``."""
+    for key, child in value.items() if isinstance(value, dict) else ():
+        if isinstance(child, list) and (not child or any(isinstance(item, dict) for item in child)):
+            child = {str(index): item for index, item in enumerate(child)}
+        yield f"{prefix}.{key}" if prefix else str(key), child
+
+
 def flatten_keys(value: Any, prefix: str = "") -> set[str]:
     keys: set[str] = set()
-    if not isinstance(value, dict):
-        return keys
-    for key, child in value.items():
-        name = f"{prefix}.{key}" if prefix else str(key)
+    for name, child in _entries(value, prefix):
         if isinstance(child, dict):
             keys.update(flatten_keys(child, name))
         else:
@@ -287,8 +292,7 @@ def flatten_keys(value: Any, prefix: str = "") -> set[str]:
 def empty_keys(value: Any, prefix: str = "") -> set[str]:
     """The keys whose text is empty."""
     keys: set[str] = set()
-    for key, child in value.items() if isinstance(value, dict) else ():
-        name = f"{prefix}.{key}" if prefix else str(key)
+    for name, child in _entries(value, prefix):
         if isinstance(child, dict):
             keys |= empty_keys(child, name)
         elif isinstance(child, str) and not child.strip():
@@ -465,7 +469,7 @@ def check_hardcoded_strings(root: Path, code_files: list[Path], enforce: bool) -
             break
     notes = []
     if len(issues) >= MAX_STRINGS:
-        notes.append(f"The search for hard-coded strings stopped at the first {MAX_STRINGS}, after {checked} of {len(code_files)} code files.")
+        notes.append(f"The search for hard-coded strings stopped at the first {MAX_STRINGS} strings, after {checked} of {len(code_files)} code files.")
     if len(code_files) > MAX_CODE_FILES:
         notes.append(f"Found {len(code_files)} code files; only the first {MAX_CODE_FILES} were checked for hard-coded strings.")
     return {"status": "checked", "files_checked": checked, "files_using_i18n": files_using_i18n, "issues": issues, "notes": notes}

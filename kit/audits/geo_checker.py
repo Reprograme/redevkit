@@ -12,7 +12,8 @@ WHAT IT CHECKS:
     - HTML files (actual web pages). Not the template of a component (a fragment such as
       ``button.component.html``, or ``button.html`` next to ``button.ts``), nor the shell
       of an app that JavaScript fills (``<div id="root"></div>``, empty or with a logo or a
-      "Loading..." in it): the output names it
+      "Loading..." in it): the output names it. A template of a server (``{% %}``, ``{{ }}``,
+      ``th:``) counts as a PHP view does, and ``_card.html`` is a partial
     - JSX/TSX files (React page components)
     - NOT markdown files (those are developer docs, not public content)
 
@@ -22,8 +23,12 @@ WHAT IT CHECKS:
 
 Path rules (app/, pages/, skipped directories) are evaluated on the path
 RELATIVE to the project, so the location of the project itself never matters.
-The shared exclusion policy (``audit_common.PathFilter``) applies first.
-With no public pages the audit is SKIPPED.
+The shared exclusion policy (``audit_common.PathFilter``) applies first. ``public/`` is read when it
+holds the home page of a static site. Pages in a format that is not read (Vue, Svelte, Astro, MDX, the
+routes of React Router) are counted in a SKIPPED note. With no public pages the audit is SKIPPED.
+
+A page needs exactly one <h1>; an article (below ``blog/``, ``articles/``, ``posts/`` or ``news/``) also two
+<h2>, an author and a date. These are 70% of the score, and the average of the pages must reach PASS_MARK.
 
 Usage:
     python geo_checker.py <project_path> [--exclude PATTERN] [--no-gitignore]
@@ -36,19 +41,21 @@ import re
 import sys
 from functools import lru_cache
 from pathlib import Path
-from typing import List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 sys.dont_write_bytecode = True  # importing the shared helper must not leave __pycache__ behind
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 from audit_common import (  # noqa: E402
-    PathFilter, add_exclusion_arguments, holds_jsx, is_server_template_suffix, path_filter_from_args, read_markup_source, read_text,
+    PathFilter, add_exclusion_arguments, holds_jsx, is_server_template_suffix, is_test_file, path_filter_from_args,
+    read_markup_source, read_text,
 )
-from accessibility_checker import MARKUP_SUFFIXES, strip_comments  # noqa: E402
+from accessibility_checker import MARKUP_SUFFIXES, OWNERSHIP_FILE, strip_comments  # noqa: E402
 from seo_checker import _php_as_expressions, h1_shown_together  # noqa: E402
 
 EXIT_PASS, EXIT_FAIL, EXIT_USAGE, EXIT_SKIPPED = 0, 1, 2, 3
 MAX_PAGES = 100
+PASS_MARK = 60
 
 
 def utf8_stdio() -> None:
@@ -63,8 +70,8 @@ def utf8_stdio() -> None:
 SKIP_DIRS = {
     "node_modules", ".next", "dist", "build", ".git", ".github",
     ".agents", ".claude", ".codex", ".redevkit", "__pycache__", ".vscode", ".idea", "coverage",
-    "test", "tests", "__tests__", "spec", "public", "components",
-    "errors", "email", "emails", "layouts", "partials", "includes",
+    "test", "tests", "__tests__", "spec", "components",
+    "errors", "email", "emails", "layouts", "partials", "includes", "_layouts", "_includes",
 }
 
 PAGE_SUFFIXES = {".html", ".htm", ".jsx", ".tsx", ".js", ".php", ".phtml"}
@@ -74,6 +81,8 @@ ARTICLE_SEGMENTS = {"blog", "blogs", "article", "articles", "post", "posts", "ne
 LISTING_SEGMENTS = {
     "page", "index", "category", "categories", "tag", "tags", "archive", "archives", "author", "authors", "search",
 }
+# The form that writes an article is none: ``blog/new``, ``posts/[id]/edit``.
+FORM_SEGMENTS = {"new", "create", "edit", "update", "delete"}
 _H1 = re.compile(r"<h1(?![\w-])", re.IGNORECASE)
 MAX_DEPTH = 3  # how far imports are followed while no <h1> is found
 _NAMED_IMPORT = re.compile(r"\bimport\s{1,20}((?:(?!\bimport\b)[^;\"'])*?)\bfrom\s*[\"']([^\"'\n]+)[\"']")
@@ -113,16 +122,14 @@ def is_page_file(file_path: Path, root: Optional[Path] = None) -> bool:
     if file_path.suffix.lower() not in PAGE_SUFFIXES:
         return False
     parts = _lower_parts(file_path, root)
-    if any(part in SKIP_DIRS for part in parts):
-        return False
-    if file_path.suffix.lower() in {".html", ".htm"}:
-        return file_path.stem.lower() not in {"404", "500"}
-
     name = file_path.stem.lower()
+    if file_path.suffix.lower() in {".html", ".htm"}:
+        return name not in {"404", "500"} and not name.startswith("_") and not OWNERSHIP_FILE.fullmatch(file_path.name)
+
     if is_server_template_suffix(file_path):
         # A PHP view is a content page when it renders an <h1> (see find_web_pages);
         # partials (_nav.php), layouts and error pages are not.
-        return not name.startswith("_") and not re.search(r"(?:^|[._-])(?:error|exception|404|500|layout)(?:[._-]|$)", name)
+        return not name.startswith("_") and not _NOT_A_VIEW.search(name)
     if name.endswith((".test", ".spec")) or name.startswith(("test_", "spec_")) or name in {"404", "500"}:
         return False
 
@@ -142,6 +149,40 @@ def is_page_file(file_path: Path, root: Optional[Path] = None) -> bool:
     return "routes" in parts and name in {"page", "index"}
 
 
+def _is_static_site(public: Path, path_filter: PathFilter) -> bool:
+    """True when a ``public/`` holds a home page, or ``!public/`` is among the patterns of the user.
+
+    Else it holds the assets of an app (``offline.html``), also when its home is the shell of the app or a front
+    controller without markup (Laravel).
+    """
+    relative = path_filter.relative(public) or ""
+    if any(rule.negate and rule.matches(relative, True) for rule in path_filter._user_rules):
+        return True
+    homes = [public / name for name in ("index.html", "index.htm", "index.php") if (public / name).is_file()]
+    return any(_php_content_page(home) if is_server_template_suffix(home) else _html_kind(home) == "page" for home in homes)
+
+
+# The pages of a format that this audit does not read, by the folder and the name that make a file a page.
+_UNREAD_FORMATS = {".astro": "Astro", ".vue": "Vue", ".svelte": "Svelte", ".mdx": "MDX", ".md": "Markdown"}
+
+
+def _unread_format(file_path: Path, root: Path) -> str:
+    """The format of a page that is found and not read, or ""."""
+    parts, name, suffix = _lower_parts(file_path, root)[:-1], file_path.stem.lower(), file_path.suffix.lower()
+    if suffix == ".svelte":
+        return "Svelte" if name == "+page" else ""
+    if suffix in (".md", ".mdx") and "app" in parts and name == "page":
+        return _UNREAD_FORMATS[suffix]
+    if suffix in _UNREAD_FORMATS:
+        # Markdown is a page in ``src/pages/`` (Astro); in another folder it is documentation
+        is_page = "pages" in parts and (suffix != ".md" or "src" in parts) or (suffix == ".vue" and "views" in parts)
+        return _UNREAD_FORMATS[suffix] if is_page and not name.startswith("_") else ""
+    if (suffix in (".tsx", ".jsx", ".js") and "routes" in parts and "api" not in parts and name not in ("layout", "_layout")
+            and not name.startswith("__") and not is_test_file(file_path.relative_to(root)) and holds_jsx(file_path)):
+        return "React Router or TanStack Router"
+    return ""
+
+
 def geo_filter(project_path: Path, args=None) -> PathFilter:
     if args is not None:
         return path_filter_from_args(project_path, args, extra_dirs=SKIP_DIRS)
@@ -159,6 +200,11 @@ def _php_content_page(file_path: Path) -> bool:
 _DOCUMENT = re.compile(r"<!doctype\s+html|<(?:html|body)(?![\w-])", re.IGNORECASE)
 _BODY = re.compile(r"<body(?![\w-])[^<>]*>", re.IGNORECASE)
 _NOT_CONTENT = re.compile(r"<(script|noscript|style|template)\b[^<>]*>.*?</\1\s*>|%sveltekit\.[\w.]+%", re.IGNORECASE | re.DOTALL)
+# What a server fills (``<!--app-html-->`` of Vite SSR): the document is a template of its pages, not an empty page.
+_FILLED_BY_SERVER = re.compile(r"%sveltekit\.|<!--\s*(?:app|ssr)-(?:html|body|outlet|root)\s*-->", re.IGNORECASE)
+# Django, Jinja, Handlebars, EJS, Thymeleaf and the front matter of Jekyll; not in a script (see _NOT_CONTENT).
+_TEMPLATE_CODE = re.compile(r"\{\{|\{%|<%|\b(?:th|layout):[a-z]+\s*=|\A\s*---[ \t]*\n")
+_NOT_A_VIEW = re.compile(r"(?:^|[._-])(?:error|exception|404|500|layout)(?:[._-]|$)")
 _EMPTY_ELEMENT = re.compile(r"<([a-z][\w-]*)\b[^<>]*>\s*</\1\s*>", re.IGNORECASE)
 # The container that JavaScript fills, when the body holds nothing else. The Angular CLI adds the <script> of <app-root>.
 _APP_ROOT = re.compile(
@@ -183,11 +229,25 @@ def _is_loading_screen(body: str, content: str) -> bool:
 
 
 def _html_kind(file_path: Path) -> str:
-    """``page``, ``template`` (of a component) or ``shell`` (a document whose content JavaScript writes)."""
+    """``page``, ``shell`` (a document whose content JavaScript writes), ``server`` (one that a server fills) or
+    ``template`` (of a component, or of a server: without an <h1> of its own, it is a base or a part of a page)."""
     try:
-        content = strip_comments(read_text(file_path), markup=True)
+        source = read_text(file_path)
     except OSError:
         return "page"  # check_page reports it
+    content = strip_comments(source, markup=True)
+    if "<" not in content and content.strip():
+        return "template"  # no markup: ``google-site-verification: google1.html``
+    kind = _document_kind(file_path, content)
+    if kind == "shell" and _FILLED_BY_SERVER.search(source):
+        return "server"
+    if kind == "page" and _TEMPLATE_CODE.search(_NOT_CONTENT.sub("", content)):
+        name = file_path.stem.lower()
+        return "template" if name == "base" or _NOT_A_VIEW.search(name) or not _H1.search(content) else "page"
+    return kind
+
+
+def _document_kind(file_path: Path, content: str) -> str:
     if not _DOCUMENT.search(content):
         is_template = file_path.stem.lower().endswith(".component") or file_path.with_suffix(".ts").is_file()
         return "template" if is_template else "page"
@@ -239,28 +299,44 @@ def _is_left_out(file_path: Path, root: Path) -> bool:
         return False
 
 
-def _scan(project_path: Path, path_filter: Optional[PathFilter] = None) -> Tuple[List[Path], List[Path], List[Path]]:
-    """(public pages, app shells, pages left out) of the project, each in a deterministic order (no cap)."""
+def _scan(project_path: Path, path_filter: Optional[PathFilter] = None) -> Dict[str, List[Path]]:
+    """The files of the project that are or may be pages, by kind, each in a deterministic order (no cap).
+
+    ``page``, the kinds of _html_kind, ``left out`` (_is_left_out), ``asset`` (in a public/ that is no site) and one kind
+    for each format that is not read (_unread_format).
+    """
     path_filter = path_filter if path_filter is not None else geo_filter(project_path)
-    found = {"page": set(), "shell": set(), "template": set(), "left out": set()}
+    found: Dict[str, set] = {}
+    sites: Dict[Path, bool] = {}  # each public/ -> _is_static_site
     for file_path in path_filter.walk(project_path):
         if not is_page_file(file_path, project_path):
+            unread = _unread_format(file_path, project_path)
+            if unread:
+                found.setdefault(unread, set()).add(file_path)
             continue
+        folders = _lower_parts(file_path, project_path)[:-1]
+        if "public" in folders and file_path.suffix.lower() in {".html", ".htm", ".php", ".phtml"}:
+            public = file_path.parents[len(folders) - 1 - folders.index("public")]
+            if public not in sites:
+                sites[public] = _is_static_site(public, path_filter)
+            if not sites[public] and not (file_path.parent == public and file_path.stem.lower() == "index"):
+                found.setdefault("asset", set()).add(file_path)
+                continue
         if is_server_template_suffix(file_path) and not _php_content_page(file_path):
             continue
         if file_path.suffix.lower() == ".js" and not holds_jsx(file_path):
             continue
         if _is_left_out(file_path, project_path):
-            found["left out"].add(file_path)
+            found.setdefault("left out", set()).add(file_path)
             continue
-        found[_html_kind(file_path) if file_path.suffix.lower() in {".html", ".htm"} else "page"].add(file_path)
-    pages, shells, left_out = (sorted(found[kind], key=lambda item: item.as_posix()) for kind in ("page", "shell", "left out"))
-    return pages, shells, left_out
+        kind = _html_kind(file_path) if file_path.suffix.lower() in {".html", ".htm"} else "page"
+        found.setdefault(kind, set()).add(file_path)
+    return {kind: sorted(files, key=lambda item: item.as_posix()) for kind, files in found.items()}
 
 
 def find_all_web_pages(project_path: Path, path_filter: Optional[PathFilter] = None) -> list[Path]:
     """Every public-facing route source file, in a deterministic order (no cap)."""
-    return _scan(project_path, path_filter)[0]
+    return _scan(project_path, path_filter).get("page", [])
 
 
 def find_web_pages(project_path: Path, path_filter: Optional[PathFilter] = None) -> list[Path]:
@@ -376,7 +452,7 @@ def _read_route_content(file_path: Path, root: Optional[Path] = None) -> Tuple[L
         return [strip_comments(read_markup_source(file_path) or "", markup=True)], ""
     file_path = file_path.resolve()
     root = root.resolve() if root else file_path.parent
-    content = strip_comments(file_path.read_text(encoding="utf-8", errors="ignore"), markup=file_path.suffix.lower() in MARKUP_SUFFIXES)
+    content = strip_comments(read_text(file_path), markup=file_path.suffix.lower() in MARKUP_SUFFIXES)
     resolved_imports = _local_imports(content, file_path, root, {file_path})
     level, seen = resolved_imports, {file_path, *resolved_imports}
     for _ in range(MAX_DEPTH - 1):  # page -> <HomePage /> -> <Hero />: only while no heading was found
@@ -390,7 +466,7 @@ def _read_route_content(file_path: Path, root: Optional[Path] = None) -> Tuple[L
     canonical_locale = [item for item in resolved_imports if ".en." in item.name.lower()]
     code, primitives, markdown = [content], [], []
     for item in canonical_locale or resolved_imports:
-        text = item.read_text(encoding="utf-8", errors="ignore")
+        text = read_text(item)
         if item.suffix.lower() in {".md", ".mdx"}:
             markdown.append(_MARKDOWN_COMMENT.sub("", text))
         else:
@@ -410,6 +486,18 @@ def _without_quoted_code(source: str) -> str:
     return re.sub(r"(?<!\\)`(?:\\.|[^`\\])*`", "", source, flags=re.S)
 
 
+# The body of an article that comes from Markdown, a CMS or a database: its subheadings are not in the source.
+_BODY_FROM_ELSEWHERE = re.compile(
+    r"dangerouslySetInnerHTML|<\w*(?:Mdx|MDX|Markdown|PortableText|RichText)\w*|<(?:Content|Component|PostBody|ArticleBody)\b")
+_SERVER_OUTPUT = re.compile(r"<\?=|\b(?:echo|the_content)\b|\{!!|\{\{|<%[-=]|\bth:u?text\b")
+
+
+def _body_is_elsewhere(file_path: Path, parts: Sequence[str], content: str) -> bool:
+    if any("[" in part for part in parts) or _BODY_FROM_ELSEWHERE.search(content):
+        return True  # ``blog/[slug]/page.tsx``: one source for every article
+    return file_path.suffix.lower() in {".html", ".htm", ".php", ".phtml"} and _SERVER_OUTPUT.search(read_text(file_path)) is not None
+
+
 def _is_article(parts: Sequence[str]) -> bool:
     """True for ``blog/[slug]/page.tsx`` and ``blog/my-post.html``, not for the listing (``blog/page.tsx``)."""
     folders = [index for index, part in enumerate(parts[:-1]) if part in ARTICLE_SEGMENTS]
@@ -418,7 +506,7 @@ def _is_article(parts: Sequence[str]) -> bool:
     below = [part for part in parts[folders[-1] + 1:-1] if not part.startswith("(")]  # (group): not in the URL
     stem = Path(parts[-1]).stem
     below += [] if stem in {"page", "index"} else [stem]
-    return bool(below) and below[0] not in LISTING_SEGMENTS
+    return bool(below) and below[0] not in LISTING_SEGMENTS and below[-1] not in FORM_SEGMENTS
 
 
 def check_page(file_path: Path, project_path: Path | None = None) -> dict:
@@ -436,17 +524,16 @@ def check_page(file_path: Path, project_path: Path | None = None) -> dict:
     lower_content = content.lower()
     parts = _lower_parts(file_path, project_path)
     is_article = _is_article(parts)
-    # ``app/(marketing)/page.tsx`` and ``app/[locale]/page.tsx`` are the landing, too
-    is_root_landing = [part for part in parts[:-1] if not re.fullmatch(r"\(.*\)|\[(?:locale|lang|lng|language)\]", part)][-1:] == ["app"]
 
     prose = _without_quoted_code(markdown)  # a "# command" line of a <pre> in the code is not a heading
     h1_count = len(_H1.findall(prose)) + len(re.findall(r"^#[ \t]+\S", prose, re.M))
     h2_count = len(re.findall(r"<h2\b", prose, re.I)) + len(re.findall(r"^##[ \t]+\S", prose, re.M))
     # The branches of a PHP view are read in the source with its code; the modules are shown together.
     readable = [strip_comments(_php_as_expressions(read_text(file_path)), markup=True)] if is_server_template_suffix(file_path) else modules
-    h1_count += sum(h1_shown_together(_without_quoted_code(source)) for source in readable)
+    used = set(re.findall(r"<([A-Z]\w*)", "\n".join(modules)))  # two components of one module, both on the page
+    h1_count += sum(h1_shown_together(_without_quoted_code(source), used) for source in readable)
     h2_count += sum(len(re.findall(r"<h2\b", _without_quoted_code(source), re.I)) for source in modules)
-    required_total = 1 if is_root_landing else 2
+    required_total = 2 if is_article else 1
     required_passed = 0
 
     if h1_count == 1:
@@ -457,14 +544,19 @@ def check_page(file_path: Path, project_path: Path | None = None) -> dict:
     else:
         issues.append(f"Multiple H1 headings ({h1_count}) - confusing for AI")
 
-    if not is_root_landing:
-        repeated_heading = h2_count >= 1 and ".map(" in content
+    repeated_heading = h2_count >= 1 and ".map(" in content
+    if is_article:  # a login, a contact or a privacy page may need no subheading
         if h2_count >= 2 or repeated_heading:
             detail = "dynamic repeated" if repeated_heading and h2_count < 2 else str(h2_count)
             passed.append(f"{detail} H2 subheadings (good structure)")
             required_passed += 1
+        elif _body_is_elsewhere(file_path, parts, content):
+            passed.append("The body is written elsewhere (Markdown, CMS): its subheadings are not judged")
+            required_passed += 1
         else:
             issues.append("Add at least two H2 subheadings for scannable content")
+    elif not required_passed and (h2_count >= 2 or repeated_heading):
+        required_passed = 0.5  # subheadings are worth something where the H1 is wrong
 
     if "application/ld+json" in lower_content:
         passed.append("JSON-LD structured data found")
@@ -508,6 +600,12 @@ def check_page(file_path: Path, project_path: Path | None = None) -> dict:
     return {"file": display, "passed": passed, "issues": issues, "score": score}
 
 
+def _not_read(found: Dict[str, List[Path]]) -> str:
+    """The pages of a format that this audit does not read, counted."""
+    formats = [*_UNREAD_FORMATS.values(), "React Router or TanStack Router"]
+    return ", ".join(f"{len(found[name])} {name}" for name in formats if name in found)
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     utf8_stdio()
     parser = argparse.ArgumentParser(description="Audit public pages for AI citation readiness")
@@ -528,12 +626,21 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     print("-" * 60)
 
     # Find web pages only
-    all_pages, shells, left_out = _scan(target_path, path_filter)
+    found = _scan(target_path, path_filter)
+    all_pages, left_out, not_read = found.get("page", []), found.get("left out", []), _not_read(found)
     pages = all_pages[:MAX_PAGES]
-    shell_names = ", ".join(path.relative_to(target_path).as_posix() for path in shells)
-    if shells:
+    shell_names, server_names = (
+        ", ".join(path.relative_to(target_path).as_posix() for path in found.get(kind, [])) for kind in ("shell", "server"))
+    if shell_names:
         print(f"Not scored: {shell_names} (the shell of an app: JavaScript writes its content. An AI crawler that runs"
-              " none sees an empty page: prerender or server-render the public pages)")
+              " none sees an empty page, unless the app prerenders or server-renders its public pages)")
+    if server_names:
+        print(f"Not scored: {server_names} (the template that the server of the framework fills; this audit does not read its pages)")
+
+    no_heading = [path.relative_to(target_path).as_posix() for path in found.get("template", []) if _TEMPLATE_CODE.search(read_text(path))
+                  and path.stem.lower() != "base" and not _NOT_A_VIEW.search(path.stem.lower())]
+    if no_heading:
+        print(f"SKIPPED ({len(no_heading)} HTML template(s) without an <h1> of their own were not scored: {', '.join(no_heading[:5])})")
 
     if left_out:
         names = ", ".join(path.relative_to(target_path).as_posix() for path in left_out[:5])
@@ -541,10 +648,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     if not pages:
         print("    Looking for: HTML, JSX, TSX files in pages/app directories, PHP views with an <h1>")
-        print("    Skipping: docs, tests, config files, node_modules")
-        print(f"SKIPPED (no public web pages found{f'; app shell only: {shell_names}' if shells else ''})")
+        print("    Skipping: tests, components, layouts, partials, error and e-mail templates, node_modules")
+        reasons = [f"app shell only: {shell_names}"] if shell_names else []
+        reasons += [f"page(s) found and not read by this audit: {not_read}"] if not_read else []
+        if "asset" in found:
+            reasons.append(f"{len(found['asset'])} file(s) in a public/ without a home page: to read them, add !public/ to .redevkit/audit-ignore")
+        if any(path.suffix.lower() in {".html", ".htm"} for path in found.get("template", [])):
+            reasons.append(f"{len(found['template'])} HTML template(s) that are no page of their own")
+        print(f"SKIPPED ({'; '.join(['no public web pages found', *reasons])})")
         return EXIT_SKIPPED
     
+    if not_read:
+        print(f"SKIPPED (page(s) found and not read by this audit: {not_read})")
     if len(all_pages) > len(pages):
         print(f"Found {len(all_pages)} public pages; analyzing the first {len(pages)}\n")
     else:
@@ -558,9 +673,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     
     # Print results
     for result in results:
-        status = "[OK]" if result['score'] >= 60 else "[!]"
+        status = "[OK]" if result['score'] >= PASS_MARK else "[!]"
         print(f"{status} {result['file']}: {result['score']}%")
-        if result['issues'] and result['score'] < 60:
+        if result['issues'] and result['score'] < PASS_MARK:
             for issue in result['issues']:
                 print(f"    - {issue}")
     
@@ -574,7 +689,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     
     if avg_score >= 80:
         print("[OK] Excellent - Content well-optimized for AI citations")
-    elif avg_score >= 60:
+    elif avg_score >= PASS_MARK:
         print("[OK] Good - Some improvements recommended")
     elif avg_score >= 40:
         print("[!] Needs work - Add structured elements")
@@ -587,11 +702,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "project": str(target_path),
         "pages_checked": len(results),
         "average_score": round(avg_score),
-        "passed": avg_score >= 60
+        "passed": avg_score >= PASS_MARK
     }
     print("\n" + json.dumps(output, indent=2))
     
-    return EXIT_PASS if avg_score >= 60 else EXIT_FAIL
+    return EXIT_PASS if avg_score >= PASS_MARK else EXIT_FAIL
 
 
 if __name__ == "__main__":

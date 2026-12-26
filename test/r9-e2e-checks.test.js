@@ -29,10 +29,11 @@ test("NV-E2E-1: braces are expanded; a pattern that can name a protected folder 
     "rm -rf !(node_modules)", "rm -rf !(dist|node_modules)", "cd s* && rm -rf ../test", "rimraf 's*'",
   ]);
   judgedAs("ok", "bash", [
-    "rm -rf dist*", "rm -rf {dist,build}", "rm -rf *.log", "rm -rf test-*", "rm -rf */node_modules", "rm -rf .redevkit/tmp/*", "rm -rf dist/**", "rm -rf src/*.tmp", "rm -f src/*.js", "rm -rf /tmp/x*", "rm -rf /tmp/{a,b}",
+    "rm -rf dist*", "rm -rf {dist,build}", "rm -rf *.log", "rm -rf test-*", "rm -rf */node_modules", "rm -rf .redevkit/tmp/*", "rm -rf dist/**", "rm -rf src/*.tmp", "rm -f dist/*.js", "rm -rf /tmp/x*", "rm -rf /tmp/{a,b}",
     "rm -rf 'src/*'", "rm -rf '{src,test}'", "npx rimraf 'dist/**' '{build,out}'", "ls src/*", "echo {src,test}", "for f in s*; do echo $f; done", "[[ $x == @(a|b) ]] && echo y",
   ]);
   judgedAs("unresolved", "cmd", ["del /s /q s*"]);
+  judgedAs("destructive", "bash", ["rm -f src/*.js", "rm -rf src/*.js"]); // DOC-08: every source of the folder
   // Nothing here takes time that grows with every pair of braces.
   const many = "{a,b}".repeat(40);
   judgedAs("unresolved", "bash", [`rm -rf ${many}`]);

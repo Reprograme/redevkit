@@ -5,6 +5,72 @@ All notable changes to REDEVKIT are documented in this file. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A patch release may still change what an
 audit reports, its JSON keys and the kit text; those changes are listed under Changed.
 
+## [2.1.1] - 2026-12-26
+
+Corrections from a second audit of 2.1.0: 81 findings, each one checked again before it was fixed
+(`docs/aceite.md`, section 18). Most of them are audits that approved a common mistake, or that failed a
+correct project. **A project that passed the audits of 2.1.0 may now fail**, and the other way around.
+
+The full web app and the full new game did not run again end to end on Claude Code with this version.
+
+### Security
+
+- `security_scan.py` reports more common forms of injection: lower-case SQL with a function, an alias or
+  `distinct`; a filter added to a query in PHP and Python (`$sql .= " AND id = $_GET[id]"`); SQL
+  interpolated in the `where`, `having`, `order` and `find_by_sql` of Rails; shell commands with a
+  variable in `promisify(exec)`, `spawn("sh", ["-c", ...])`, `%x()` and `IO.popen` in Ruby and
+  `Runtime.exec` in Java; `sh -c` with a variable in Python's `subprocess`; `yaml.unsafe_load`, and `system`,
+  `load` and `loads` imported by name. `sanitize_sql_like` no longer counts as an escape: it leaves the quote.
+  The README lists what this scan does not see.
+- `mobile_audit.py` sees the login token that a Flutter service file writes to SharedPreferences, and reads
+  Expo screens that import only `expo-*` packages.
+- The user, password and token of a dependency URL are redacted in the report of `dependency_analyzer.py`.
+- `dependency_analyzer.py` no longer takes `git+https://…@main` for a pinned version (`medium`). The new format
+  of GitHub's app tokens (`ghs_…`) is a secret, and the `service_role` key of Supabase is `critical`.
+- The Electron template replaces the preload of the scaffold, which exposes every IPC channel to the page.
+
+### Added
+
+- `test_runner.py` names the suites that its command does not run in the subfolders of the project
+  (`pytest (backend/)`), and the tests that only pytest sees when it is not installed. The verdict does
+  not change. A test of Playwright that passed only in a retry is counted as `FLAKY`.
+- `redevkit init --allow-home`. Without it, `init` refuses your home directory, whose `.claude` and
+  `.codex` are the configuration of the agents for every project. It shows the directory first.
+- `redevkit doctor` fails when lines of the kit's block in `AGENTS.md` are missing (exit code 1), and warns
+  about an `AGENTS.override.md`, which makes Codex skip `AGENTS.md`.
+- The documents say why `claude -p` may stop with subagents unfinished, and which variable avoids it.
+- End-to-end harness: scenario V, the preview alone. The harness opens the URL itself; before, an agent
+  that only named the address passed.
+
+### Changed
+
+- **The permissions of Claude Code exist for its PowerShell tool too**, the first one it uses on Windows,
+  where a `Bash(...)` rule does not apply. They stay out when your project denies a `Bash` command without
+  its PowerShell form, because on Windows they would turn that tool back on.
+- **`geo_checker.py` asks for `<h2>` headings only in articles.** It reads the pages of `public/` (a static
+  site there may now fail), and leaves out base templates and partials.
+- `seo_checker.py` treats the branches of `v-if` and `{#if}` as alternatives, accepts the `+html.tsx`
+  of Expo, and says what it did not check in the App Router of Next.js.
+- `ux_audit.py` does not take the chart colors of shadcn/ui for a purple theme. `mobile_audit.py` measures a
+  touch target whose `onTap` is written in place. `i18n_checker.py` compares the texts inside lists, so a language with fewer items fails.
+- `bundle_analyzer.py` does not count what only the server runs. `lighthouse_audit.py` says when the URL
+  led to another page. `schema_validator.py` skips a Prisma schema without models.
+- `rollback` names the files whose later changes it also takes back. When the manifest cannot be read, the
+  CLI first suggests taking it from git, and `rollback` refuses a backup from before the installation.
+- Every document installs with `redevkit@latest`: without it, `npx` may run an old copy of the machine.
+- Playwright timing tests run by path with `--no-deps`, so a failure elsewhere no longer stops them.
+- Skills: `code-review-graph` is registered for one project at a time, without absolute paths in shared
+  files; Phosphor icons in a Server Component come from `/ssr`; certificates are pinned only when the threat model
+  asks for it; new Python projects get `httpx2`, and no longer ARQ; Vercel and Netlify roll back
+  without a new build.
+
+### Fixed
+
+- `exec()` of PHP with `escapeshellarg`, a list `IN (?, ?)` with parameters and the public `anon` key of
+  Supabase are no longer critical findings.
+- Published numbers: the shell refused all 137 commands with `$?`, not 83. The summary of the end-to-end runs now
+  shows the two repeats of the web app that failed on 2.0.0.
+
 ## [2.1.0] - 2026-12-26
 
 Less context written twice, fewer commands refused and less rework, with the same commands, phases,
@@ -35,8 +101,9 @@ section 17).
   continuations made after more than 5 minutes wrote about 888 thousand tokens again.
 - The brief of an independent review leaves out the coordinator's conclusion and what already passed: the
   reviewer runs the commands.
-- **One plain command per shell call**, with no `echo $?` after it: Claude Code refused 83 of the 137
-  commands that printed the exit code, which the tool already reports.
+- **One plain command per shell call**, with no `echo $?` after it: Claude Code refused all 137
+  commands that printed the exit code, which the tool already reports (this entry first said 83; the
+  transcripts were counted again for 2.1.1).
 - **The verify gives no new task to an advisory finding that the page audits task already noted**, while
   the reason holds. A finding that makes its audit fail still counts, noted or not.
 - **The name of a test carries the ID of its scenario** (`US1.2`), and the test command starts its
@@ -152,7 +219,7 @@ Before you update, know that a project that passed 1.5.3 may fail now:
   `useFocusEffect` or `useLayoutEffect`. It accepts a `ScrollView` over a short list written in the file, and
   measures a touch target with a shadow correctly.
 - `i18n_checker.py` warns about an empty translation, names the formats it does not validate and says
-  when it stopped at 100 files. An HTML comment in a Vue file is no longer a text.
+  when it stopped at the first 100 strings. An HTML comment in a Vue file is no longer a text.
 - The interface audits do not judge test files.
 - `redevkit doctor` recognizes secrets with a Portuguese name (`senha`, `senha do banco`, `chave da API`) and the keys of
   Stripe, Google, GitLab, npm and temporary AWS credentials without a name. A URL whose password is a
@@ -1619,6 +1686,7 @@ Code and OpenAI Codex.
 - No hooks and no deny-list: safety relies on the runtime's permissions and sandbox, the
   rules in `AGENTS.md`, the pipeline gates and user-only deploy.
 
+[2.1.1]: https://github.com/Reprograme/redevkit/compare/v2.1.0...v2.1.1
 [2.1.0]: https://github.com/Reprograme/redevkit/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/Reprograme/redevkit/compare/v1.5.4...v2.0.0
 [1.5.4]: https://github.com/Reprograme/redevkit/compare/v1.5.3...v1.5.4

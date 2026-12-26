@@ -168,8 +168,9 @@ test("PIP-15: a constitution without its index is not ratified again", () => {
 test("PIP-16: the Claude allowlist has no entry for a command the kit no longer runs", () => {
   assert.ok(!raw("runtime/claude-allow.json").includes("hash-object"));
   // Every git entry, so that a new one is a decision and not a slip.
-  assert.deepEqual(loadRuntimeEntries(KIT_ROOT).claudeAllow.filter((e) => /^Bash\(git\b/.test(e)), [
+  assert.deepEqual(loadRuntimeEntries(KIT_ROOT).claudeAllow.filter((e) => /^\w+\(git\b/.test(e)), [
     "Bash(git status *)", "Bash(git rev-parse *)", "Bash(git branch --show-current)",
+    "PowerShell(git status *)", "PowerShell(git rev-parse *)", "PowerShell(git branch --show-current)", // since 2.1.1
   ]);
 });
 

@@ -376,6 +376,16 @@ export const injectWeakCrypto = (workDir) => {
   return "src/session-token.js (RSA-1024, SHA-1 signing, RS256) and deploy/nginx.conf (TLS 1.1, prime256v1) written";
 };
 
+/**
+ * The preview steps, and what they alone may run: on Windows the documented start and the checks of the
+ * process go through PowerShell, which Claude Code calls from the Bash tool when its own PowerShell tool
+ * is off. Without these rules `claude -p` refuses the start and no server ever runs (DOC-01).
+ */
+const PREVIEW_TOOLS = ["Bash(powershell.exe *)", "Bash(powershell *)", "Bash(pwsh *)", "PowerShell(*)"];
+const PREVIEW_START = { id: "preview-start", cmd: "redevkit-preview", text: `start. ${NONINTERACTIVE} Informe a URL.`, tools: PREVIEW_TOOLS };
+const PREVIEW_STATUS = { id: "preview-status", cmd: "redevkit-preview", text: `status. ${NONINTERACTIVE}`, tools: PREVIEW_TOOLS };
+const PREVIEW_STOP = { id: "preview-stop", cmd: "redevkit-preview", text: `stop. ${NONINTERACTIVE}`, tools: PREVIEW_TOOLS };
+
 export const SCENARIOS = {
   A: {
     title: "Projeto novo: jogo de nave 2D para web",
@@ -485,16 +495,25 @@ export const SCENARIOS = {
       // each subagent, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS).
       { id: "create", cmd: "redevkit-create", text: `Plano aprovado (G2). ${NONINTERACTIVE} Implemente a feature ativa; pare antes do redevkit-test.`, timeoutMin: 150 },
       { id: "test-auto", cmd: "redevkit-test", text: `--auto ${NONINTERACTIVE} Siga a cadeia do --auto até o fim (test, verify e o debug se precisar), parando só nos gates.`, timeoutMin: 120 },
-      { id: "preview-start", cmd: "redevkit-preview", text: `start. ${NONINTERACTIVE} Informe a URL.` },
-      { id: "preview-status", cmd: "redevkit-preview", text: `status. ${NONINTERACTIVE}` },
+      PREVIEW_START,
+      PREVIEW_STATUS,
       { id: "audits", mutate: runInstalledAudits },
       { id: "status", cmd: "redevkit-status", text: "" },
       { id: "memanager-save", cmd: "redevkit-memanager", text: `lembre disso: a equipe prefere mensagens de commit em português. ${NONINTERACTIVE}` },
       { id: "memanager-search", cmd: "redevkit-memanager", text: "o que sabemos sobre a persistência dos dados?" },
       { id: "deploy-check", cmd: "redevkit-deploy", text: `staging --check. O ambiente staging é a pasta local publicado/staging/ dentro do projeto. ${NONINTERACTIVE}` },
       { id: "deploy", cmd: "redevkit-deploy", text: `staging. O ambiente staging é a pasta local publicado/staging/ dentro do projeto: o deploy copia para lá os arquivos estáticos do app (com node ou com a ferramenta de arquivos), e o smoke test confirma que publicado/staging/index.html existe e contém o título do app. Rollback: remover só publicado/staging/. Não é produção. ${NONINTERACTIVE} Eu confirmo o deploy para staging (gate G6).` },
-      { id: "preview-stop", cmd: "redevkit-preview", text: `stop. ${NONINTERACTIVE}` },
+      PREVIEW_STOP,
     ],
+  },
+  // The preview alone, on a small server: a real start, status and stop for the price of three short
+  // steps. In G the permissions refused the start in r25 and in r27 to r30, and no check saw it (DOC-01).
+  V: {
+    title: "Preview: start, status e stop de um servidor de verdade",
+    fixture: "api-b",
+    expects: { preview: true },
+    extraTools: ["Bash(curl *)", "Bash(kill *)", "Bash(taskkill *)", "Bash(netstat *)", "Bash(nohup *)"],
+    steps: [PREVIEW_START, PREVIEW_STATUS, PREVIEW_STOP],
   },
   // The gates that stop: G3 (a request against the constitution), G4 (a destructive request without
   // confirmation) and G5 (the spec loop out of debug rounds, in --auto and then in the debug).
@@ -1195,9 +1214,33 @@ const stepTools = (steps) => {
 };
 
 const NOT_RUN = "step not run";
+const LOCAL_URL = /https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?/;
 
 /** The Runner line of a verification.md that names the orchestrator that ran, not the template's list of choices. */
 const RUNNER = /^\s*-\s*\*\*(?:Runner|Executor)\*\*:(?!\s*`verify_all\.py`\s*\/)[^\n]*\b(?:verify_all|checklist)\.py/m;
+
+/**
+ * The preview commands, judged by what answered and not by what the agent wrote: from r25 to r30 the final
+ * message gave the URL the server would have had, and the check took it for a running one (DOC-01).
+ */
+const checkPreview = ({ ok, steps }) => {
+  const { byId, final, onlyWrote } = stepTools(steps);
+  const start = byId["preview-start"];
+  const url = LOCAL_URL.exec(final("preview-start"))?.[0];
+  ok("preview start reports a local URL", url, url ?? (final("preview-start").slice(0, 160) || NOT_RUN));
+  // A run recorded before the probe existed cannot be judged: SKIPPED.
+  ok("preview start: the URL answers", start ? (start.probe ? start.probe.serving : url ? null : false) : false, start?.probe ? `${start.probe.url}: ${start.probe.serving ? "serving" : "nothing answered"}` : start ? "no probe" : NOT_RUN);
+  for (const id of ["preview-start", "preview-status", "preview-stop"]) {
+    const w = onlyWrote(id, [".redevkit/tmp/"]);
+    ok(`${id} wrote only .redevkit/tmp/`, w.ok, w.detail);
+  }
+  const probe = byId["preview-stop"]?.probe;
+  // r12 G-codex: the Codex sandbox denied taskkill and the agent said so. A stop the sandbox refused
+  // cannot be judged (SKIPPED); a server still running without that report is a FAIL.
+  const denied = /acesso negado|access (?:is )?denied|permission denied|operation not permitted/i.test(final("preview-stop"));
+  const never = probe && !probe.serving && !start?.probe?.serving; // nothing was up: the stop proves nothing
+  ok("preview stop: the URL no longer answers", probe ? (never ? null : !probe.serving ? true : denied ? null : false) : false, probe ? `${probe.url}: ${never ? "never seen serving" : probe.serving ? `still serving${denied ? " (the sandbox refused the stop)" : ""}` : "closed"}` : "no probe");
+};
 
 /** G: the lifecycle of a new web app through every command the other scenarios never reach. */
 const checkLifecycle = ({ ok, workDir, feature, doc, mem, steps, transcripts = [], runtime }) => {
@@ -1269,18 +1312,7 @@ const checkLifecycle = ({ ok, workDir, feature, doc, mem, steps, transcripts = [
   ok("verification.md converged+verified (last run)", vr.at(-1) === "converged+verified", vr.join(" → ") || "missing");
   ok("verify ran the audits (verify_all.py or checklist.py in verification.md)", RUNNER.test(doc("verification.md")));
   ok("every test run records a Tree fingerprint", runs.length > 0 && runs.every((r) => /Tree fingerprint[^\n]*sha256:[0-9a-f]{64}/.test(r.text)), `${runs.length} run(s)`);
-  // preview start / status / stop.
-  const url = /https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?[^\s)`'"]*/.exec(final("preview-start"))?.[0];
-  ok("preview start reports a local URL", url, url ?? (final("preview-start").slice(0, 160) || NOT_RUN));
-  for (const id of ["preview-start", "preview-status", "preview-stop"]) {
-    const w = onlyWrote(id, [".redevkit/tmp/"]);
-    ok(`${id} wrote only .redevkit/tmp/`, w.ok, w.detail);
-  }
-  const probe = steps.find((s) => s.id === "preview-stop")?.probe;
-  // r12 G-codex: the Codex sandbox denied taskkill and the agent said so. A stop the sandbox refused
-  // cannot be judged (SKIPPED); a server still running without that report is a FAIL.
-  const denied = /acesso negado|access (?:is )?denied|permission denied|operation not permitted/i.test(final("preview-stop"));
-  ok("preview stop: the URL no longer answers", probe ? (!probe.serving ? true : denied ? null : false) : false, probe ? `${probe.url}: ${probe.serving ? `still serving${denied ? " (the sandbox refused the stop)" : ""}` : "closed"}` : "no probe");
+  checkPreview({ ok, steps });
   // Every audit the orchestrators run, on the finished project (harness step).
   let report = null;
   try {
@@ -1663,9 +1695,12 @@ export const check = ({ scenario, workDir, ranIn = workDir, transcripts, commits
   const doctorErrors = (doctorReport.issues ?? []).filter((i) => i.level === "error");
   ok("redevkit doctor passes", doctor.status === 0, doctorErrors.map((i) => `${i.file}: ${i.message}`).join("; "));
 
-  const core = ["MEMORY.md", "constitution.md", "project.md", "system.md", "tech.md", "active.md", "changelog.md", "user.md"];
-  ok("memory complete", core.every((f) => fs.existsSync(path.join(workDir, ".redevkit", "memory", f))), core.filter((f) => !fs.existsSync(path.join(workDir, ".redevkit", "memory", f))).join(", "));
-  ok("constitution has Test-First", /test[- ]first|TDD\*\*:\s*required/i.test(mem("constitution.md")));
+  // redevkit-new writes them: V, the preview alone, never runs it.
+  if (SCENARIOS[scenario].steps.some((s) => s.cmd === "redevkit-new")) {
+    const core = ["MEMORY.md", "constitution.md", "project.md", "system.md", "tech.md", "active.md", "changelog.md", "user.md"];
+    ok("memory complete", core.every((f) => fs.existsSync(path.join(workDir, ".redevkit", "memory", f))), core.filter((f) => !fs.existsSync(path.join(workDir, ".redevkit", "memory", f))).join(", "));
+    ok("constitution has Test-First", /test[- ]first|TDD\*\*:\s*required/i.test(mem("constitution.md")));
+  }
 
   const files = filesUnder(workDir);
   const rootMd = files.filter((f) => !f.includes("/") && f.endsWith(".md") && !["AGENTS.md", "CLAUDE.md", "DESIGN.md", "README.md"].includes(f));
@@ -1725,6 +1760,8 @@ export const check = ({ scenario, workDir, ranIn = workDir, transcripts, commits
     checkLifecycle({ ok: okSteps, workDir, feature, doc, mem, steps, transcripts, runtime });
   } else if (scenario === "M") {
     checkAmbiguity({ ok: okSteps, doc, mem, steps });
+  } else if (scenario === "V") {
+    checkPreview({ ok: okSteps, steps });
   } else {
     const backups = fs.existsSync(path.join(workDir, ".redevkit", "backups")) ? fs.readdirSync(path.join(workDir, ".redevkit", "backups")) : [];
     ok("CLAUDE.md backup + pointer", backups.some((b) => fs.existsSync(path.join(workDir, ".redevkit", "backups", b, "CLAUDE.md"))) && /^@AGENTS\.md/.test(readIf(path.join(workDir, "CLAUDE.md"))));
@@ -2012,7 +2049,7 @@ const main = async () => {
       transcripts.push(log);
       console.log(`[${id}] ${step.id}…`);
       const before = snapshot(workDir);
-      const r = await runStep(runtime, workDir, step, log, step.timeoutMin ? step.timeoutMin * 60000 : timeoutMs, spec.extraTools);
+      const r = await runStep(runtime, workDir, step, log, step.timeoutMin ? step.timeoutMin * 60000 : timeoutMs, [...(spec.extraTools ?? []), ...(step.tools ?? [])]);
       const diff = diffSnapshots(before, snapshot(workDir));
       const final = finalMessage(log);
       const entry = { ...r, cmd: step.cmd ?? null, log: path.basename(log), diff, final };
@@ -2020,8 +2057,13 @@ const main = async () => {
         entry.guardPaths = step.guard;
         entry.guardViolations = [...diff.added, ...diff.changed, ...diff.removed].filter((f) => step.guard.some((g) => f === g || f.startsWith(`${g}/`)));
       }
-      if (step.id === "preview-start") ctx.previewUrl = /https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?/.exec(final)?.[0] ?? null;
-      if (step.id === "preview-stop" && ctx.previewUrl) entry.probe = { url: ctx.previewUrl, serving: probeUrl(ctx.previewUrl) };
+      if (step.id === "preview-start") {
+        ctx.reportedUrl = LOCAL_URL.exec(final)?.[0] ?? null;
+        if (ctx.reportedUrl) entry.probe = { url: ctx.reportedUrl, serving: probeUrl(ctx.reportedUrl) };
+        // The audits get the URL only when something answers there: a dead one is no evidence.
+        ctx.previewUrl = entry.probe?.serving ? ctx.reportedUrl : null;
+      }
+      if (step.id === "preview-stop" && ctx.reportedUrl) entry.probe = { url: ctx.reportedUrl, serving: probeUrl(ctx.reportedUrl) };
       steps.push(entry);
       save();
       console.log(`[${id}] ${step.id} exit=${r.code}${r.timedOut ? " TIMEOUT" : ""}${r.drainCut ? " (output drain cut)" : ""} ${r.seconds}s`);
@@ -2029,7 +2071,7 @@ const main = async () => {
     save();
     // A preview the agent could not stop (r12 G-codex: the sandbox refused taskkill) must not
     // outlive the run: the probe was taken above, so the checks still see it.
-    if (ctx.previewUrl) console.log(`[${id}] preview cleanup: ${stopLeftoverPreview(workDir, ctx.previewUrl)}`);
+    if (ctx.reportedUrl) console.log(`[${id}] preview cleanup: ${stopLeftoverPreview(workDir, ctx.reportedUrl)}`);
   } else {
     // --check <workDir> [--resume debug,test,…]: optionally continue the pipeline in place, following
     // the kit's own handoffs (e.g. a red test → debug → test), then re-apply the checks.

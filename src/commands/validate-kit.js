@@ -11,7 +11,7 @@ export const runValidateKit = async (opts, { log = console.log, kitRoot = KIT_RO
     return { ok: errors.length === 0, issues, budgets, blocks };
   }
   log(`skills: ${kit.skills.length} · personas: ${kit.personas.length}`);
-  for (const [t, b] of Object.entries(budgets)) log(`catalog ${t}: ${b.count} entries, ${b.total}/${b.limit} chars (fallback listing budget ${b.softLimit})`);
+  for (const [t, b] of Object.entries(budgets)) log(`catalog ${t}: ${b.count} entries, ${b.total}/${b.limit} chars of descriptions, ${b.names} of names (fallback listing budget ${b.softLimit})`);
   for (const [k, b] of Object.entries(blocks)) log(`AGENTS.md block (${k}): ${b.lines} lines, ${b.bytes} bytes`);
   for (const i of issues) log(`${i.level.toUpperCase().padEnd(5)} ${i.file}: ${i.message}`);
   log(errors.length ? `${errors.length} error(s)` : "Kit valid.");

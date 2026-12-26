@@ -13,7 +13,7 @@ import { printConfigPreview, printMessages, printMissing, printOutcome, printPla
 
 export const requireManifest = (projectDir) => {
   const { manifest, error } = loadManifest(projectDir);
-  if (error) throw new CliError(t("manifestError", { v: error }), 1);
+  if (error) throw new CliError(t("manifestError", { v: error, recover: t("manifestRecover") }), 1);
   if (!manifest) throw new CliError(t("notInstalled"), 1);
   setLang(manifest.lang);
   return manifest;

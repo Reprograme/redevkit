@@ -62,8 +62,13 @@ test("A13: init over an existing but invalid manifest writes nothing and points 
     assert.deepEqual(treeState(dir), before, "nothing is written: no defaults, no new targets, no language switch");
     assert.ok(!has(dir, ".claude") && !has(dir, "CLAUDE.md"));
 
-    // The suggested recovery works with the broken manifest and says what it cannot know.
-    const rb = cli(["rollback"], dir);
+    // This only backup is from before the installation: since 2.1.1, restoring it needs its id (audit of
+    // 2.1.0, CLI-03), because a rollback without one removed the whole kit with exit code 0.
+    const refused = cli(["rollback"], dir);
+    assert.equal(refused.status, 1, refused.stdout);
+    assert.deepEqual(treeState(dir), before);
+    // By id it works with the broken manifest and says what it cannot know.
+    const rb = cli(["rollback", "--backup", /--backup (\S+)/.exec(refused.stderr)[1]], dir);
     assert.equal(rb.status, 0, rb.stderr);
     assert.match(rb.stdout, /Manifesto atual inválido|manifest is invalid/i);
   } finally {

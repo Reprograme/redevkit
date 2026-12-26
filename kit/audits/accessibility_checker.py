@@ -204,12 +204,33 @@ def strip_comments(content: str, tokens: "re.Pattern[str]" = _COMMENT_OR_STRING,
     return "".join(pieces) + content[copied:]
 
 
+# HTML ignores the case of a tag name; in JSX, Vue, Svelte and Astro <Input> is a component.
+_HTML_SUFFIXES = {".html", ".htm", ".php", ".phtml"}
+_UPPER_TAG = re.compile(r"</?[A-Z][\w:-]*(?![\w:.-])")
+
+
+def lower_html_tags(content: str, path: Path | str) -> str:
+    """The source of an HTML or PHP file with its tag names in lower case, except in a script (React in the page)."""
+    if Path(path).suffix.lower() not in _HTML_SUFFIXES or not _UPPER_TAG.search(content):
+        return content
+    pieces, copied = [], 0
+    for start, end in [match.span() for match in _CODE_ELEMENT.finditer(content)] + [(len(content), len(content))]:
+        opened = min(end, _opening_tag_end(content, start)) if start < end else start  # <SCRIPT> itself is a tag, too
+        pieces += (_UPPER_TAG.sub(lambda tag: tag.group().lower(), content[copied:opened]), content[opened:end])
+        copied = end
+    return "".join(pieces)
+
+
+# The file that proves to a search engine who owns the site: Google (no markup in it), Yandex and Pinterest.
+OWNERSHIP_FILE = re.compile(r"(?:google[0-9a-f]{12,}|yandex_[0-9a-f]{12,}|pinterest-[0-9a-z]{5,})\.html", re.IGNORECASE)
+
+
 def find_html_files(project_path: Path, path_filter: Optional[PathFilter] = None) -> list[Path]:
     """Markup files to check; PHP files count only when they hold markup (views)."""
     path_filter = path_filter if path_filter is not None else PathFilter(project_path)
     files = []
     for path in path_filter.walk(project_path):
-        if path.suffix.lower() not in SUFFIXES or is_test_file(path.relative_to(project_path)):
+        if path.suffix.lower() not in SUFFIXES or is_test_file(path.relative_to(project_path)) or OWNERSHIP_FILE.fullmatch(path.name):
             continue
         if path.suffix.lower() == ".js" and not holds_jsx(path):
             continue
@@ -489,14 +510,20 @@ def _has_skip_link(content: str, navigation: int) -> bool:
     return False
 
 
-# Packages whose components draw an icon and nothing else (Lucide sets aria-hidden on it).
+# Packages whose components draw an icon and nothing else (Lucide sets aria-hidden on it), and the modules that hold
+# one icon: ``import X from "@lucide/svelte/icons/x"``, ``import DeleteIcon from "@mui/icons-material/Delete"``.
 _ICON_IMPORT = re.compile(
-    r"\bimport\s*\{([^{}]*)\}\s*from\s*[\"'](?:lucide-react|react-icons/\w+|@heroicons/react/[\w/]+|@tabler/icons-react"
-    r"|@radix-ui/react-icons|@phosphor-icons/react|react-feather|lucide-vue-next|lucide-svelte|@mui/icons-material)[\"']")
+    r"\bimport\s*\{([^{}]*)\}\s*from\s*[\"'](?:lucide-(?:react|vue-next|svelte)|@lucide/(?:vue|svelte)|react-icons/\w+"
+    r"|@heroicons/(?:react|vue)/[\w/]+|@tabler/icons-(?:react|vue|svelte)|@radix-ui/react-icons|@phosphor-icons/(?:react|vue)"
+    r"|react-feather|@mui/icons-material)[\"']")
+_ONE_ICON_IMPORT = re.compile(
+    r"\bimport\s+([A-Z]\w*)\s+from\s*[\"'](?:(?:lucide-(?:react|svelte)|@lucide/(?:vue|svelte))/(?:dist/esm/)?icons/[\w.-]+"
+    r"|@mui/icons-material/\w+)[\"']")
 
 
 def _icon_components(content: str) -> frozenset[str]:
-    return frozenset(name.split(" as ")[-1].strip() for names in _ICON_IMPORT.findall(content) for name in names.split(","))
+    return frozenset(_ONE_ICON_IMPORT.findall(content)).union(
+        name.split(" as ")[-1].strip() for names in _ICON_IMPORT.findall(content) for name in names.split(","))
 
 
 def _body_names_nothing(body: str, icons: frozenset[str] = frozenset()) -> bool:
@@ -523,6 +550,8 @@ def _body_names_nothing(body: str, icons: frozenset[str] = frozenset()) -> bool:
             if _has_text(named, "alt"):
                 return False
         elif name in icons and attributes.endswith("/>"):
+            if _has_any(named, "titleaccess"):  # MUI: the <title> of its SVG
+                return False
             continue
         elif name != "svg" and (name[0].isupper() if svg_depth else (
                 name not in _BUTTON_WRAPPERS or _FILLED_BY_SCRIPT.search(attributes))):
@@ -654,7 +683,7 @@ _NATIVE_NAVIGATION = re.compile(r"<(?:nav|header)(?![\w-])|role\s*=\s*[\"']navig
 
 def _renders_skip_link(file_path: Path) -> bool:
     try:
-        return _has_skip_link(strip_comments(read_markup_source(file_path) or ""), 0)
+        return _has_skip_link(strip_comments(lower_html_tags(read_markup_source(file_path) or "", file_path)), 0)
     except OSError:
         return False
 
@@ -665,7 +694,9 @@ def check_accessibility(file_path: Path) -> list[str]:
     except OSError:
         return []
     suffix = file_path.suffix.lower()
-    return check_content(content, suffix in MARKUP_SUFFIXES, suffix in {".html", ".htm"}) if content is not None else []
+    if content is None:
+        return []
+    return check_content(lower_html_tags(content, file_path), suffix in MARKUP_SUFFIXES, suffix in {".html", ".htm"})
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -693,7 +724,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     all_issues, skip_link_somewhere = [], any(_renders_skip_link(path) for path in files)
     for file_path in files:
         issues = check_accessibility(file_path)
-        if SKIP_LINK_ISSUE in issues and skip_link_somewhere and not _NATIVE_NAVIGATION.search(read_markup_source(file_path) or ""):
+        if SKIP_LINK_ISSUE in issues and skip_link_somewhere and not _NATIVE_NAVIGATION.search(
+                lower_html_tags(read_markup_source(file_path) or "", file_path)):
             issues.remove(SKIP_LINK_ISSUE)  # ``<Header />``: the component may render the link that another file holds
         if issues:
             all_issues.append({"file": file_path.relative_to(project_path).as_posix(), "issues": issues})

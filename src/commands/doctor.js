@@ -9,10 +9,10 @@ import { blockInner, findBlock, hasContentBesidesPointer, importsAgents, isLinkT
 import { exists, isSafeRelative, listFiles, readText, readUtf8, resolveInside } from "../core/fsutil.js";
 import { parseFrontmatter } from "../core/frontmatter.js";
 import { getLang, setLang } from "../core/i18n.js";
-import { claudeLinksToAgents, CONFIG_FILES, isPipelineCore } from "../core/install.js";
+import { claudeLinksToAgents, CONFIG_FILES, hasCodexOverride, isPipelineCore } from "../core/install.js";
 import { loadManifest } from "../core/manifest.js";
-import { LANGS, loadRuntimeEntries, renderClaudePointer } from "../core/render.js";
-import { codexEntriesPresent, offeredEntries, removedByUser } from "../core/runtime-config.js";
+import { LANGS, loadRuntimeEntries, packageVersion, renderAgentsBlock, renderClaudePointer } from "../core/render.js";
+import { codexEntriesPresent, denyMissesPowerShell, heldByDeny, offeredEntries, removedByUser } from "../core/runtime-config.js";
 import { validateAgentsBlock, validateRendered } from "../core/validate.js";
 import { managedDrift } from "./status.js";
 
@@ -443,7 +443,7 @@ export const runDoctor = async (opts, { log = console.log, projectDir = process.
   } else if (!tools.python) add("warn", "tools", "Python not found (audits will be SKIPPED; project commands are used instead)");
 
   const { manifest, error } = loadManifest(projectDir);
-  if (error) add("error", ".redevkit/manifest.json", error);
+  if (error) add("error", ".redevkit/manifest.json", `${error} (with a valid version in git: git checkout HEAD -- .redevkit/manifest.json, then redevkit update; redevkit init tells the other ways)`);
   if (!manifest && !error) add("error", ".redevkit/manifest.json", "REDEVKIT is not installed here (run redevkit init)");
   let budgets = {};
   if (manifest) {
@@ -493,6 +493,8 @@ export const runDoctor = async (opts, { log = console.log, projectDir = process.
       return true;
     };
 
+    if (manifest.targets.includes("codex") && hasCodexOverride(projectDir)) add("warn", "AGENTS.override.md", "Codex reads this file instead of AGENTS.md, so it does not see the REDEVKIT rules: move its content to AGENTS.md");
+
     // AGENTS.md
     const agentsAbs = path.join(projectDir, "AGENTS.md");
     if (!exists(agentsAbs)) add("error", "AGENTS.md", "missing");
@@ -502,7 +504,19 @@ export const runDoctor = async (opts, { log = console.log, projectDir = process.
       if (size > AGENTS_MAX && manifest.targets.includes("codex")) add("error", "AGENTS.md", `${size} bytes: above the 32 KiB Codex default, it will be truncated`);
       try {
         if (!findBlock(text)) add("error", "AGENTS.md", "REDEVKIT block missing (run redevkit update)");
-        else for (const i of validateAgentsBlock(blockInner(text), { kitRules: false }).issues) issues.push(i);
+        else {
+          const inner = blockInner(text);
+          const found = validateAgentsBlock(inner, { kitRules: false }).issues;
+          issues.push(...found);
+          // Only the CLI version that installed the block can render it again: another one does not compare.
+          if (!found.length && manifest.version === packageVersion()) {
+            const lines = (s) => s.split("\n").map((l) => l.trim()).filter(Boolean);
+            const [wanted, now] = [lines(renderAgentsBlock({ targets: manifest.targets, lang: manifest.lang })), lines(inner)];
+            const lost = wanted.filter((l) => !now.includes(l)).length;
+            if (lost) add("error", "AGENTS.md", `${lost} line(s) of the REDEVKIT block are missing or changed: run redevkit update, which writes the block again`);
+            else if (wanted.join("\n") !== now.join("\n")) add("warn", "AGENTS.md", "the REDEVKIT block was edited, and redevkit update writes it again: move your text out of the block");
+          }
+        }
       } catch (err) {
         add("error", "AGENTS.md", err.message);
       }
@@ -536,10 +550,14 @@ export const runDoctor = async (opts, { log = console.log, projectDir = process.
           // M3: a non-list would throw (reported as invalid JSON) or, as a string, match substrings.
           if (!Array.isArray(allow)) add("error", CONFIG_FILES.claude, "permissions.allow is not an array");
           else {
-            const missing = entries.claudeAllow.filter((e) => !allow.includes(e));
+            const { permissions } = JSON.parse(readText(abs)) ?? {};
+            const held = heldByDeny(entries.claudeAllow, permissions);
+            const missing = entries.claudeAllow.filter((e) => !allow.includes(e) && !held.includes(e));
             const removed = missing.filter((e) => removedByUser(e, allow, offered.claude)).length;
             if (removed) add("info", CONFIG_FILES.claude, `${removed} managed allow entr(ies) absent: removed by you (kept out by update; redevkit update --restore adds them back)`);
             if (missing.length > removed) add("warn", CONFIG_FILES.claude, `${missing.length - removed} managed allow entr(ies) never added (run redevkit update)`);
+            if (held.length) add("info", CONFIG_FILES.claude, `${held.length} PowerShell allow entries left out: permissions.deny has a Bash rule with no PowerShell form, and they would keep the PowerShell tool on beside it`);
+            if (denyMissesPowerShell(permissions)) add("warn", CONFIG_FILES.claude, "permissions.deny has Bash rules, which do not cover the PowerShell tool, and the PowerShell allow entries keep that tool on (Windows): add the PowerShell form of the deny rules");
           }
         } catch (err) {
           add("error", CONFIG_FILES.claude, `invalid JSON: ${err.message}`);

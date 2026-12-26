@@ -472,8 +472,10 @@ const OLD_AUDITS = ["python", "python3", "py -3"].map((py) => `Bash(${py} .redev
 test("DOC-01, CLI-04: an audit entry names one script in full, and only one that runs no program and writes no file", () => {
   const audits = loadRuntimeEntries().claudeAllow.filter((e) => e.includes("audits"));
   assert.ok(audits.length);
+  // Each rule in the two forms (audit of 2.1.0, CLI-01): the PowerShell ones are checked as their Bash twins.
+  assert.deepEqual(audits.filter((e) => e.startsWith("PowerShell(")).map((e) => e.replace("PowerShell(", "Bash(")), audits.filter((e) => e.startsWith("Bash(")));
   const byInterpreter = {};
-  for (const e of audits) {
+  for (const e of audits.filter((x) => !x.startsWith("PowerShell("))) {
     // The text before the first * is all that limits the rule; * matches "../" too.
     const m = /^Bash\((python|python3|py -3) \.redevkit\/audits\/(\w+)\.py \*\)$/.exec(e);
     assert.ok(m, e);
@@ -498,16 +500,19 @@ test("DOC-01, CLI-04: an audit entry names one script in full, and only one that
 
 test("DOC-01: update replaces the old wildcard, and respects a user who had removed it", () => {
   const { claudeAllow } = loadRuntimeEntries();
-  const others = claudeAllow.filter((e) => !e.includes("audits"));
+  // An installation from before the PowerShell twins (2.1.1): each one follows the decision about its Bash entry.
+  const others = claudeAllow.filter((e) => e.startsWith("Bash(") && !e.includes("audits"));
+  const twins = (list) => list.map((e) => e.replace(/^Bash\(/, "PowerShell("));
   const all = [...others, ...OLD_AUDITS];
   const merge = (allow) => {
     const r = mergeClaudeSettings(json({ permissions: { allow } }), claudeAllow, { managed: all, offered: all });
     return JSON.parse(r.text).permissions.allow;
   };
   assert.deepEqual(merge(all), claudeAllow, "replaced");
-  assert.deepEqual(merge(others), others, "removed by the user: no new entry");
+  assert.deepEqual(merge(others), [...others, ...twins(others)], "removed by the user: no audit entry, in any form");
   const onlyPython = merge([...others, OLD_AUDITS[0]]);
   assert.ok(onlyPython.some((e) => e.startsWith("Bash(python .redevkit/audits/")));
+  assert.ok(onlyPython.some((e) => e.startsWith("PowerShell(python .redevkit/audits/")));
   assert.ok(!onlyPython.some((e) => /python3|py -3/.test(e)), "decided per interpreter");
   // The user's own wildcard, not written by the CLI, stays.
   const own = mergeClaudeSettings(json({ permissions: { allow: [OLD_AUDITS[0]] } }), claudeAllow, { managed: [], offered: [] });
@@ -518,7 +523,7 @@ test("DOC-01: the same through the CLI, over an installation of 1.5.2, with doct
   const dir = tmpProject();
   try {
     init(dir, "claude");
-    const others = loadRuntimeEntries().claudeAllow.filter((e) => !e.includes("audits"));
+    const others = loadRuntimeEntries().claudeAllow.filter((e) => e.startsWith("Bash(") && !e.includes("audits"));
     const as152 = (allow) => {
       write(dir, SETTINGS, json({ permissions: { allow } }));
       const m = manifestOf(dir);
@@ -528,9 +533,10 @@ test("DOC-01: the same through the CLI, over an installation of 1.5.2, with doct
     };
     const allowNow = () => JSON.parse(read(dir, SETTINGS)).permissions.allow;
     as152(others);
-    assert.deepEqual(issuesOf(dir).filter((i) => i.file === SETTINGS).map((i) => i.level), ["info"], "removed by you");
+    // The removed audits (info), and the PowerShell twins of the others, which no version had offered (warn).
+    assert.deepEqual(issuesOf(dir).filter((i) => i.file === SETTINGS).map((i) => i.level), ["info", "warn"], "removed by you");
     ok(["update"], dir);
-    assert.deepEqual(allowNow(), others);
+    assert.deepEqual(allowNow(), [...others, ...others.map((e) => e.replace(/^Bash\(/, "PowerShell("))]);
     as152([...others, ...OLD_AUDITS]);
     ok(["update"], dir);
     assert.deepEqual(allowNow(), loadRuntimeEntries().claudeAllow);

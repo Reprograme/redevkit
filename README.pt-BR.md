@@ -86,14 +86,18 @@ flowchart LR
 ### 1. Instale o kit no projeto
 
 ```bash
-npx redevkit init            # no diretório atual
-npx redevkit init meu-app    # em outro diretório (criado se não existir)
+npx redevkit@latest init            # no diretório atual
+npx redevkit@latest init meu-app    # em outro diretório (criado se não existir)
 ```
+
+Mantenha o `@latest`. Sem ele, o `npx` roda a cópia já instalada na sua máquina, mesmo antiga, e, num
+Node.js abaixo do 26, pode escolher uma versão mais antiga do kit sem avisar.
 
 Ou instale a CLI globalmente e use `redevkit` direto:
 
 ```bash
-npm install -g redevkit
+npm install -g redevkit@latest
+redevkit --version      # a versão que você vai usar
 redevkit init meu-app
 ```
 
@@ -123,12 +127,18 @@ vem dentro do pacote.
 | `--force` | Sobrescreve arquivos em conflito, restaura arquivos gerenciados ausentes e devolve as entradas de config removidas (depois do backup) |
 | `--verbose` | Lista cada ação por arquivo |
 | `--allow-downgrade` | Permite regravar uma instalação feita por uma CLI mais nova |
+| `--allow-home` | Permite instalar na sua pasta pessoal |
 
 Rodar o `init` de novo num projeto já instalado reaproveita os alvos e o idioma do manifesto,
 sem perguntar, e funciona como um `redevkit update`. O `--lang` troca o idioma. O `--target`
 substitui os alvos: os arquivos do omitido são removidos, depois do backup (num terminal, a CLI
 pergunta antes, salvo com `--yes`). O `--force` resolve os conflitos, restaura os arquivos
 gerenciados ausentes e devolve as entradas de config que você removeu, depois do backup.
+
+O `init` mostra a pasta do projeto antes das perguntas. Ele recusa a sua pasta pessoal (código de
+saída 2), porque `~/.claude` e `~/.codex` são a configuração dos agentes para todos os seus
+projetos: entre antes na pasta do projeto. Só o `--allow-home` instala ali; o `--force` não. Se o kit já
+está instalado ali, o `init` também recusa, e o `redevkit update` continua funcionando.
 
 ### 2. Comece no agente
 
@@ -304,7 +314,13 @@ Confiança no projeto:
   `verify_all.py`, `validation_runner.py`, `lint_runner.py`, `type_coverage.py`, `pqc_audit.py`,
   `lighthouse_audit.py` e `playwright_runner.py`. As entradas não são livres de rede: as de
   `npx` nunca instalam pacote, mas podem consultar o registro do npm, e a auditoria de segurança
-  pode rodar `npm audit`, que também o consulta. `git diff`, `git log` e `git show` ficam fora da
+  pode rodar `npm audit`, que também o consulta. Cada entrada existe como `Bash(...)` e como
+  `PowerShell(...)`, a ferramenta que o Claude Code prefere no Windows. No Windows com Git Bash, uma
+  regra `Bash` no seu `permissions.deny` desliga a ferramenta PowerShell, e uma regra `PowerShell` a
+  mantém ligada. Por isso o `init` e o `update` deixam as entradas `PowerShell` de fora quando o
+  `settings.json` do projeto nega um comando `Bash` e não tem regra `PowerShell`. Se você nega comandos
+  na sua configuração pessoal ou na local, que a CLI não lê, repita essas regras na forma
+  `PowerShell(...)`. `git diff`, `git log` e `git show` ficam fora da
   lista porque uma opção deles grava a saída num arquivo; o Claude Code já roda as formas de
   leitura sem perguntar. Remova entradas se preferir: o `update` não as recoloca, e o
   `redevkit update --restore` as traz de volta.
@@ -312,14 +328,18 @@ Confiança no projeto:
   confiável (*trusted*); sem isso, o orquestrador aplica as personas inline, lendo o TOML. A CLI
   grava só duas chaves do Codex, `features.default_mode_request_user_input = true` e
   `skills.max_context_tokens = 10000`. Um valor seu, definido antes ou depois da instalação,
-  prevalece, e uma chave que você remover só volta com `update --restore`. O `redevkit doctor`
-  avisa quando o projeto não é confiável.
+  prevalece, e uma chave que você remover só volta com `update --restore`. A primeira chave é um
+  recurso que o Codex ainda marca como em desenvolvimento, então ele mostra um aviso de recurso
+  instável ao iniciar: é esperado. Para silenciá-lo, ponha `suppress_unstable_features_warning = true`
+  no seu `~/.codex/config.toml` (isso esconde o aviso de todos esses recursos) ou remova a chave. O
+  `redevkit doctor` avisa quando o projeto não é confiável e quando um `AGENTS.override.md` no projeto
+  faz o Codex ignorar o `AGENTS.md`.
 
 ## Referência da CLI
 
 | Comando | Opções | O que faz |
 | --- | --- | --- |
-| `redevkit init [dir]` | `--here`, `--target`, `--lang`, `--dry-run`, `--yes`, `--force`, `--verbose`, `--allow-downgrade` | Instala o kit: renderiza os alvos, grava o bloco do `AGENTS.md`, migra o `CLAUDE.md`, faz merge da config e cria o manifesto |
+| `redevkit init [dir]` | `--here`, `--target`, `--lang`, `--dry-run`, `--yes`, `--force`, `--verbose`, `--allow-downgrade`, `--allow-home` | Instala o kit: renderiza os alvos, grava o bloco do `AGENTS.md`, migra o `CLAUDE.md`, faz merge da config e cria o manifesto |
 | `redevkit update` | `--dry-run`, `--no-backup`, `--restore`, `--conflict-report <arq>`, `--verbose`, `--allow-downgrade` | Atualização em 3 vias dos arquivos gerenciados (ver [Atualização e recuperação](#atualização-e-recuperação)); `--restore` recria os arquivos gerenciados e as entradas de config que estão ausentes. Nunca toca memória, specs ou `DESIGN.md`. Recusa uma instalação feita por CLI mais nova, salvo com `--allow-downgrade` |
 | `redevkit rollback` | `--backup <id>`, `--list`, `--dry-run` | Restaura um backup, salvando antes o estado atual |
 | `redevkit status` | `--quiet`, `--json` | Versão instalada, alvos, idioma e arquivos gerenciados alterados ou ausentes; funciona offline |
@@ -384,7 +404,10 @@ Um primeiro `init` que não alterou nenhum arquivo seu não cria backup, então 
 tem o que desfazer: use `redevkit uninstall` (o `CLAUDE.md`, o `AGENTS.md` para o qual ele aponta
 e o backup da remoção ficam).
 
-Sem `--backup`, o `rollback` desfaz a última operação (o backup que ela criou). Com
+Sem `--backup`, o `rollback` desfaz a última operação (o backup que ela criou). Os arquivos que essa
+operação alterou voltam inteiros, então o que você mudou no `AGENTS.md`, na config ou num arquivo do
+kit depois dessa operação também sai do projeto: o `rollback` (e também o `rollback --dry-run`) diz quais são
+esses arquivos, e o backup `pre-rollback` guarda a sua versão. Com
 `--backup <id>` de uma operação mais antiga, desfaz em cadeia, da mais recente até ela; se um
 elo não tiver backup (uma execução com `--no-backup`), nada é alterado. Todos os backups da
 cadeia são conferidos antes de qualquer escrita (um backup incompleto é recusado) e, depois de
@@ -403,6 +426,13 @@ está danificado): o `rollback` avisa e diz
 qual backup desfaz a operação anterior. Uma execução interrompida sem
 backup (`--no-backup`, ou um primeiro `init` que não alterou nenhum arquivo seu) não tem o que
 restaurar: repita o comando.
+
+Quando o `.redevkit/manifest.json` não pode ser lido (por exemplo, por um conflito de merge nele),
+pegue uma versão válida no git e atualize: `git checkout HEAD -- .redevkit/manifest.json` e depois
+`redevkit update`. Sem uma versão válida no git, mova o arquivo para fora do projeto e rode
+`redevkit init` com a mesma versão da CLI, os mesmos alvos e o mesmo idioma: ele reconhece os arquivos
+instalados e mantém os que você alterou. Nesse estado, o `rollback` recusa um backup de antes da
+instalação, que removeria o kit, a menos que você o indique com `--backup`.
 
 As versões até a 1.5.2 não registravam se uma operação terminou nem os arquivos que ela criou: o
 `rollback` descobre o resultado pelos backups e pelos arquivos do projeto. Quando eles não
@@ -431,11 +461,12 @@ precisam gravar só gera um aviso.
 
 | Sintoma | Como resolver |
 | --- | --- |
-| `redevkit` não é reconhecido | Use `npx redevkit …`, ou confira a instalação global do npm e o `PATH`; reabra o terminal. |
+| `redevkit` não é reconhecido | Use `npx redevkit@latest …`, ou confira a instalação global do npm e o `PATH`; reabra o terminal. |
 | A execução sem terminal interativo pede confirmação | Acrescente `--yes`, e também `--target` e `--lang` para deixar as escolhas explícitas. Um `--dry-run` não interativo dispensa o `--yes`. |
 | As skills não aparecem | Confira o alvo instalado, abra no agente a própria pasta do projeto e reinicie a sessão. |
 | O Codex ignora a config ou as personas | Marque o projeto como confiável e rode `redevkit doctor`. Sem confiança, as personas ainda rodam inline. |
 | O Claude Code recusa uma auditoria ou o executor de testes em `claude -p` | Ali ninguém pode responder ao pedido de permissão. Libere os scripts que você quer para aquela execução ou no seu próprio `permissions.allow`; uma regra para o `test_runner.py` aprova qualquer programa que ele receber. |
+| O `claude -p` termina com trabalho pela metade, às vezes com código de saída 0 | O Claude Code encerra os subagentes que ainda estão em segundo plano 10 minutos depois do último turno. Defina `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` nessa execução, para que rodem em primeiro plano, ou aumente o limite com `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS` (`0` espera sem limite). |
 | Auditorias aparecem como `SKIPPED` | Leia o motivo: pode faltar Python, uma ferramenta externa, a URL da aplicação ou o projeto não ter o que auditar. |
 | O `update` reportou conflitos | Compare o seu arquivo com a versão nova em `.redevkit/conflicts/` e faça o merge à mão; o próximo `update` considera resolvido o arquivo editado. |
 | O projeto tem `CLAUDE.md`, `memory-bank/` ou outro kit | Leia o [guia de migração](docs/migracao.md) e rode `init --dry-run` antes. |
@@ -455,7 +486,7 @@ a saída antes de compartilhá-la.
 | [Notas de runtime](docs/notas-runtime.md) | Notas datadas de compatibilidade de cada agente |
 | [Autoria do kit](docs/kit-authoring.md) | Contrato para quem edita `kit/` (em inglês) |
 | [Aceite](docs/aceite.md) | Decisões mapeadas para a implementação e as verificações |
-| [E2E](e2e/README.md), [resultados](e2e/RESULTS.md) | Cenários com agentes reais e as execuções registradas |
+| [E2E](e2e/README.md), [resultados](e2e/RESULTS.md) | Cenários com agentes reais e as execuções registradas, todas no Windows: 12 de 12 passaram na 2.0.0, e duas repetições do app web reprovaram; na 2.1.0 rodaram só o jogo e o app web, antes de uma mudança ser revertida; na 2.1.1, só o preview. O Codex rodou de ponta a ponta até a 1.3.x |
 | [Changelog](CHANGELOG.md) | Histórico de versões (em inglês) |
 
 ## Desenvolvimento

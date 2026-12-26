@@ -28,7 +28,7 @@ Comandos de verificação usados abaixo:
 | D09 | Seção 2 deste documento. |
 | D10 | Raiz `.redevkit/` (`src/core/manifest.js`, `render.js` `renderCommon`). |
 | D11 | Kit em inglês (`docs/kit-authoring.md` §1); templates por idioma em `kit/templates/{pt-BR,en}`; `{{LANG}}` nos comandos. |
-| D12 | Node ≥ 20, ESM, npm (`package.json`), base no `managed-tree` do AG Kit (`src/core/managed-tree.js`). |
+| D12 | Node ≥ 20 na 1.0 (≥ 26 desde a 2.0.0, seção 16), ESM, npm (`package.json`), base no `managed-tree` do AG Kit (`src/core/managed-tree.js`). |
 | D13 | Prefixo `redevkit-` em comandos e fases; personas e conhecimento com nome original (`src/core/validate.js` `NAMES`). |
 | D14 | Nenhum script auxiliar do Spec Kit; numeração e pré-requisitos descritos em `kit/phases/redevkit-specify/SKILL.md`. |
 | D15 | 17 auditorias, 2 orquestradores e o runner compartilhado `validation_runner.py` em `kit/audits/` (mais o módulo compartilhado `audit_common.py`, desde a 1.0.2, o `code_state.py`, desde a 1.1.0, e a auditoria `pqc_audit.py`, desde a 1.4.0); fallback SKIPPED em `kit/audits/README.md`; `test-audits/test_skipped_contract.py`. |
@@ -200,7 +200,7 @@ pegavam. Todos foram corrigidos com teste ou com texto de skill revisado:
 | --- | --- |
 | CI verde em 3 SO | `.github/workflows/ci.yml`: GitHub Actions run 42220543579 (2026-11-06, commit `20d59e8`, repositório privado `Reprograme/redevkit`) com `success` em `windows-latest`, `macos-latest` e `ubuntu-latest`: testes Node, validação do kit, auditorias Python, markdownlint e allowlist do pacote. |
 | E2E 4/4 | [e2e/RESULTS.md na v1.0.2](https://github.com/Reprograme/redevkit/blob/v1.0.2/e2e/RESULTS.md). |
-| Orçamento de catálogo | `validate-kit` e `test/kit.test.js` (abaixo de 12.000 e do fallback de 8.000 nos dois alvos). |
+| Orçamento de catálogo | `validate-kit` e `test/kit.test.js` (as descrições somam menos de 12.000 e que o fallback de 8.000 nos dois alvos; com os nomes, passam dele no Claude Code). |
 | `npm pack --dry-run` | `test/pack-check.mjs`. |
 | Documentação sem links quebrados | `test/docs.test.js` + markdownlint. |
 
@@ -1095,7 +1095,9 @@ Limites conhecidos das auditorias:
 
 - `security_scan.py` não segue o fluxo de dados, então acusa SQL montado com trechos confiáveis. Não
   cobre `%Q()` nem `%{x}` em Ruby, `WHERE %s` com o operador fora da string, nem `implode($ids)` ou
-  `IN (%s)` quando a variável não vem da requisição na mesma expressão. Uma senha sem aspas (`curl -u
+  `IN (%s)` quando a variável não vem da requisição na mesma expressão. (Na 2.1.1: uma lista de marcadores em
+  `IN (?, ?)` é aceita, `"IN (%s)" % ",".join(ids)` é apontado, e a lista atual de limites está no
+  `kit/audits/README.md`, em "Limits of the dangerous-code scan".) Uma senha sem aspas (`curl -u
   usuario:SENHA`, `--key SENHA`) ainda aparece no trecho citado; o `pqc_audit.py` só mascara a de `--key`. Não acusa
   um token só de letras sob chave entre aspas no código, senha com espaços, senha passada como
   argumento, nem segredo em XML ou HTML. Uma chave PEM montada com o corpo de uma variável
@@ -1370,7 +1372,10 @@ passo. A meta de 40% não foi atingida. As
 rodadas da 2.0.0 custaram US$ 300 no total, acima dos cerca de US$ 225 combinados, por causa do G repetido.
 
 **Cobertura da `r27`:** 13 de 13 comandos, 18 de 18 fases, 39 de 39 skills de conhecimento, 21 de 21 auditorias
-e 7 de 7 gates. As 18 personas especialistas foram delegadas. O `orchestrator` é a própria sessão principal
+e 7 de 7 gates. (Correção de 2026-12-26: esse número conta o que rodou. No G, 10 das 17 auditorias do
+`verify_all.py` saíram `SKIPPED`, porque não havia o que julgar naquele projeto, e só 7 julgaram algo. Nos gates G1, G6 e G7 a aprovação já
+vinha no prompt: a parada do agente só foi provada em G2, G3, G4 e G5. O `coverage.mjs` agora mostra os dois números.)
+As 18 personas especialistas foram delegadas. O `orchestrator` é a própria sessão principal
 e nunca é delegado, por isso aparece vazio na matriz do `coverage.mjs`; o cenário R confere o roteamento
 para ele e que ninguém o delegou. Antes da 2.0.0, 20 das 39 skills só tinham o cabeçalho lido no E2E.
 
@@ -1471,7 +1476,7 @@ rodou de ponta a ponta.
 
 - **O custo.** A escrita de cache continua em 51 a 57%. A partida de cada subagente é o próximo lugar para procurar.
 - **Aviso que faz a auditoria reprovar e não cabe no produto** continua segurando o `verify` até o usuário responder.
-- **O `geo_checker.py` não olha a pasta `public/`**, como já era na 2.0.0.
+- **O `geo_checker.py` não olha a pasta `public/`**, como já era na 2.0.0. (Corrigido na 2.1.1.)
 - **O Codex não rodou** de ponta a ponta. A última vez foi antes da 1.4.0.
 
 ### Checagens finais desta rodada
@@ -1482,6 +1487,93 @@ Com Node 26.15.1 e Python 3.14 no Windows. O CI roda Node 26 no Linux e no Windo
 | --- | --- | --- |
 | `npm test` | 806 testes, 805 aprovados, 1 pulado | 824 testes, 823 aprovados, 1 pulado |
 | `npm run test:audits` | 1247 testes OK, 2 pulados | 1247 testes OK, 2 pulados |
+| `npm run validate` | "Kit valid.", bloco com 8101 bytes | "Kit valid.", bloco com 8101 bytes |
+| `npm run lint:md` | 0 problemas em 291 arquivos | 0 problemas em 291 arquivos |
+| `npm run pack-check` | 339 arquivos | 339 arquivos |
+
+## 18. Segunda auditoria da 2.1.0 (2.1.1, 2026-12-26)
+
+Uma auditoria da 2.1.0 publicada deixou 81 achados: nenhum P0, 8 P1, 32 P2 e 41 P3. Na 2.1.1, cada afirmação foi
+conferida de novo antes da correção: por execução contra a 2.1.0, na documentação oficial ou no texto do kit.
+
+**Resultado: nenhum achado falso.** Todos foram corrigidos ou, nos poucos casos em que a saída era essa, documentados
+como limite. Os testes novos estão em `test/r13-*.test.js` e `test-audits/test_r13_*.py`.
+
+### Onde a auditoria estava inexata
+
+| Item | O que a conferência mostrou |
+| --- | --- |
+| RUN-01 | Vitest, Jest e `node --test` na raiz já rodam os testes das subpastas. O remendo proposto daria aviso falso nesses projetos |
+| RUN-08 | Com a saída normal do `bun --filter`, a 2.1.0 dava `PASS` sem contagem, e não `SKIPPED` |
+| UI-02 | O arquivo Expo que importa o AsyncStorage comum já era visto. Faltavam o `expo-sqlite/kv-store` e as telas que só importam `expo-*` |
+| SEG-04 | `exec(cmd)` em Java, com uma variável comum, continua como limite documentado: quase sempre é uma lista de argumentos segura |
+| CLI-02 | O `rollback` levava também as mudanças posteriores no `settings.json`, no `config.toml` e nos arquivos do kit, e não só as notas do `AGENTS.md` |
+| CLI-03 | O `git checkout` sugerido não resolve quando o manifesto estragado já foi commitado. A mensagem agora dá também o caminho sem git |
+| CLI-01 | No E2E desta máquina, as sessões só tinham a ferramenta `Bash`. As recusas do preview vinham do `powershell.exe` chamado por ela |
+
+**Os remendos marcados como testados na auditoria tinham defeitos.** O de segurança reprovava `$pdo->quote($x)` e deixava
+de apontar `exec(file_get_contents("php://input"))`. O do Flutter escondia alvos de toque dentro de funções. O do
+bundle pulava a pasta `client/assets/server/`, que o navegador carrega. Quase todos foram reescritos.
+
+### Decisões
+
+A auditoria deixou sete decisões ao dono, com uma recomendação para cada uma. O pedido foi resolver pela melhor
+heurística conhecida, então valeram as recomendações:
+
+| Decisão | O que ficou |
+| --- | --- |
+| UI-01 | `<h2>` só é exigido em artigo |
+| UI-06 | O SEO diz o que não checou no App Router do Next.js e não reprova por isso |
+| CLI-04 | `init` recusa a pasta pessoal. Só `--allow-home` libera; `--force` não, porque também sobrescreve conflitos |
+| SEG-03 | No Rails, só `where`, `having`, `order` e `find_by_sql` (com as variantes `reorder` e `count_by_sql`). Nome de coluna numa variável é `medium`: no código do Redmine eram quase todos seguros |
+| PER-07 | `httpx2` em projeto novo; `httpx` onde o projeto já o usa |
+| E2E de A e G | Não rodou: ver abaixo |
+
+**Permissões do PowerShell.** Cada regra `Bash(...)` ganhou a forma `PowerShell(...)`. Quem tem um `deny` de `Bash` sem a
+forma PowerShell não as recebe, porque no Windows elas manteriam ligada a ferramenta que esse `deny` desliga. Uma
+regra `Bash` que o usuário removeu não volta na forma nova.
+
+### Revisão independente
+
+Dois revisores que não escreveram o código compararam a 2.1.0 com a 2.1.1 em projetos pequenos, e acharam problemas que
+as correções tinham criado. Os principais, já corrigidos e com teste:
+
+- **A busca de SQL travava.** Uma consulta comum, com 22 colunas `u.nome`, levou 33 s, e o tempo dobrava a cada coluna.
+- **Aviso falso de "suíte não executada"** com configurações comuns do Jest e do Vitest (`rootDir: '.'`, `testRegex`,
+  `vitest run packages apps`). Ele nunca mudou o veredito.
+- **PHP e listas de marcadores.** `exec(escapeshellcmd($_POST['cmd']))` e `"VALUES (" + userId + ", " + marks + ")"` tinham
+  deixado de ser apontados, e `$in = str_repeat('?,', …)`, que é correto, passou a reprovar.
+- **Páginas HTML com código de template e sem `<h1>`** saíam da nota do GEO sem aviso. Agora a saída diz quais.
+
+### E2E com agentes reais
+
+Em 2026-12-26, no Claude Code, no Windows: **cenário V aprovado** na `r31`, com 13 de 13 checagens (US$ 1,42). O servidor
+subiu, o harness abriu a URL logo depois do `start`, e ela deixou de responder depois do `stop`. É a primeira prova do
+preview com agente real desde a 1.5.0: no G da `r27` e da `r30` o servidor não tinha subido, e a checagem aprovou.
+
+Uma rodada anterior do V (US$ 1,56) reprovou por engano do cenário novo: ele cobrava a memória que só o `redevkit-new`
+escreve. As checagens do preview já passavam nela.
+
+**A e G não rodaram com a 2.1.1.** Custam cerca de US$ 85 juntos, e esse gasto não foi autorizado. Os textos do pipeline
+mudaram pouco (teste de tempo, suíte em subpasta, `quickstart.md` na spec leve), mas o efeito deles num agente não foi medido.
+
+### O que ficou em aberto nesta rodada
+
+- **E2E de A e G** com o kit publicado, e do Codex, que não roda de ponta a ponta desde antes da 1.4.0.
+- **O G5 nunca foi atingido contando do zero.** O cenário H começa com o contador em 5/5, e o L pode parar antes.
+- **O aviso de suíte não executada** ainda pode sobrar em alguns monorepos (Mocha, `deno test`, `nx affected:test`).
+- **Regras de `deny` pessoais.** A CLI só lê as do projeto. Quem nega comandos `Bash` na configuração pessoal precisa repeti-los
+  na forma `PowerShell(...)`.
+- **Quatro avisos `low` do `npm audit`**, só em dependências de desenvolvimento.
+
+### Checagens finais desta rodada
+
+Com Node 26.15.1 e Python 3.14 no Windows. O CI roda Node 26 no Linux e no Windows, e as auditorias no Python 3.9.
+
+| Checagem | 2.1.0 | 2.1.1 |
+| --- | --- | --- |
+| `npm test` | 824 testes, 823 aprovados, 1 pulado | 863 testes, 862 aprovados, 1 pulado |
+| `npm run test:audits` | 1247 testes OK, 2 pulados | 1358 testes OK, 2 pulados |
 | `npm run validate` | "Kit valid.", bloco com 8101 bytes | "Kit valid.", bloco com 8101 bytes |
 | `npm run lint:md` | 0 problemas em 291 arquivos | 0 problemas em 291 arquivos |
 | `npm run pack-check` | 339 arquivos | 339 arquivos |

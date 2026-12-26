@@ -65,9 +65,11 @@ export const printConfigPreview = (sync, { out = console.log } = {}) => {
       const counts = [add || (c.created && !del) ? `+${add}` : "", change ? `~${change}` : "", del ? `-${del}` : ""].filter(Boolean);
       if (counts.length) out(`  config ${file}: ${counts.join(" ")}`);
     }
+    if (c.held?.length) out(`! ${t("configHeld", { file, n: c.held.length })}`);
     for (const k of c.kept ?? []) out(`  ${t("configKept", { file, key: `${k.table}.${k.key}`, val: JSON.stringify(k.userValue) })}`);
     for (const k of c.skipped ?? []) out(`! ${t("configSkipped", { file, key: `${k.table}.${k.key}`, table: k.table, val: k.value })}`);
   }
+  if (sync.codexOverride) out(t("codexOverride"));
   // Targets being removed (M6): what leaves their config file.
   for (const [target, c] of Object.entries(sync.unconfig ?? {})) {
     if (!c) continue;

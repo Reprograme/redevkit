@@ -232,7 +232,9 @@ Use when sequential user actions hit multiple endpoints needing the same data wi
 
 **With Vercel's [Fluid Compute](https://vercel.com/docs/fluid-compute):** LRU caching is especially effective because multiple concurrent requests can share the same function instance and cache. This means the cache persists across requests without needing external storage like Redis.
 
-**In traditional serverless:** Each invocation runs in isolation, so consider Redis for cross-process caching.
+**In traditional serverless:** A warm instance keeps module state between invocations, but each instance has its own copy, so a hit is never guaranteed: use Redis for a shared cache.
+
+**Module state outlives the request.** Never keep the data of one user in a module variable without a key per user. Delete the entry on every write (`cache.delete(id)`), and do not authorize from a cached role: another instance can hold the old row until the TTL ends.
 
 Reference: [https://github.com/isaacs/node-lru-cache](https://github.com/isaacs/node-lru-cache)
 

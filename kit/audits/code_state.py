@@ -10,7 +10,9 @@ their ``Tree fingerprint`` is equal.
 
 The fingerprint is a SHA-256 over the sorted list of ``<file sha256>  <path>``
 lines, so it changes whenever a file is added, removed, renamed or edited,
-tracked by git or not. It never depends on the shell or on the commit history.
+tracked by git or not. It never depends on the shell or on the commit history: a
+commit changes it only when it adds files that did not count while untracked (a new
+file under ``vendor/``, ``build/`` or ``dist/``: see below).
 Two fingerprints are comparable only when both were computed the same way (the
 ``Files hashed`` line names it: ``git ls-files`` or ``directory walk``), because
 the two lists differ: a tracked ``.vscode/settings.json`` is in the first only.
@@ -36,7 +38,8 @@ the two lists differ: a tracked ``.vscode/settings.json`` is in the first only.
 The executable bit counts too. A file whose git index mode is ``100755`` (for
 an untracked file or without git: a file with an execute bit, on a POSIX file
 system only; Windows has none) is hashed as ``<file sha256>+x  <path>``, so
-``chmod +x`` or ``git update-index --chmod=+x`` changes the fingerprint. Any
+``git update-index --chmod=+x`` changes the fingerprint, and so does ``chmod +x`` (of
+a tracked file: once it is staged). Any
 other file keeps the plain line: the fingerprint of a project without
 executable files does not change with this rule.
 

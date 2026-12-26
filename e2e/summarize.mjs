@@ -1,15 +1,18 @@
 #!/usr/bin/env node
 // Builds e2e/RESULTS.md from the result.json of the given run directories.
-// Usage: node e2e/summarize.mjs <runDir> [<runDir> …]
+// Usage: node e2e/summarize.mjs [--note <text>] <runDir> [<runDir> …]
+// Pass the runs that failed too: a summary with only the approved ones misleads (DOC-03).
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const dirs = process.argv.slice(2);
-if (!dirs.length) {
+const ni = dirs.indexOf("--note");
+const note = ni >= 0 ? dirs.splice(ni, 2)[1] : null;
+if (!dirs.length || (ni >= 0 && !note?.trim())) {
   // B6: without run directories there is nothing to summarize; never overwrite RESULTS.md with "0 de 0".
-  console.error("Usage: node e2e/summarize.mjs <runDir> [<runDir> …]");
+  console.error("Usage: node e2e/summarize.mjs [--note <text>] <runDir> [<runDir> …]");
   process.exit(2);
 }
 const readJson = (file) => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : null);
@@ -63,6 +66,7 @@ const out = [
   "",
   `**Resultado:** ${rows.filter((r) => r.includes("| PASS |")).length} de ${rows.length} aprovados${allPass ? "." : " (ver detalhes)."}`,
   "",
+  ...(note ? [note.trim(), ""] : []),
   "## Detalhes",
   "",
   ...details,

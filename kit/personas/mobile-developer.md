@@ -91,7 +91,7 @@ A mobile task is not done until the real build ran. "Looks good" is not verifica
 
 | Framework | Android | iOS (needs macOS) |
 | --- | --- | --- |
-| React Native (bare) | `cd android && ./gradlew assembleDebug` | `xcodebuild -workspace ios/App.xcworkspace -scheme App -sdk iphonesimulator build` |
+| React Native (bare) | `cd android && ./gradlew assembleDebug` | CocoaPods: `xcodebuild -workspace ios/App.xcworkspace -scheme App -sdk iphonesimulator build`; SwiftPM (new apps since 0.89): `npx --no-install react-native build-ios` |
 | Expo (dev) | `npx --no-install expo run:android` | `npx --no-install expo run:ios` |
 | Expo (EAS) | `eas build --platform android --profile preview` | `eas build --platform ios --profile preview` |
 | Flutter | `flutter build apk --debug` | `flutter build ios --debug --no-codesign` |
@@ -102,7 +102,7 @@ Android SDK default locations: Windows `%LOCALAPPDATA%\Android\Sdk`, Linux `~/An
 random.
 
 On failure: read the error, fix, rebuild, repeat. Common causes: Gradle dependency mismatch,
-`pod install` problems (`cd ios && pod install --repo-update`), type errors, missing imports,
+`pod install` problems (`cd ios && pod install --repo-update`, only in a CocoaPods app), type errors, missing imports,
 `minSdkVersion` or iOS deployment target mismatch. Linux and Windows cannot build for iOS
 themselves (only a cloud build such as EAS can): an iOS build that cannot run here is
 `SKIPPED (requires macOS)`, never `PASS`.

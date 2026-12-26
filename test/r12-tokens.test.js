@@ -35,7 +35,7 @@ test("a brief copies the excerpt a persona needs; the brief of an independent re
 });
 
 test("M5: every subagent and the coordinator run plain commands, and never print the exit code", () => {
-  // 83 of 137 commands with `$?` were refused in r27-r29, against 82 of 731 that start with `cd`.
+  // All 137 commands with `$?` were refused in r27-r29, and 250 of the 731 that start with `cd`.
   const rule = /One plain command per shell call: no `echo \$\?` \(the tool reports a command that fails\), loops, `\{a,b\}` lists, `\$\{\.\.\.\}` or `VAR=x` prefixes/;
   assert.match(read(BRIEFS), rule);
   assert.match(read(BRIEFS), /A command that `tech\.md` or a skill gives runs as written/);

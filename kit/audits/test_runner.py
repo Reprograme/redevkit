@@ -67,6 +67,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import fnmatch
 import functools
 import importlib.util
 import json
@@ -543,7 +544,7 @@ def _empty_result() -> Dict[str, Any]:
         "paths_skip_reason": None,  # why --paths files cannot be handed to a framework that takes files
         "only_runner": None,  # the test runner, when the command runs nothing else (see _judge_output)
         "skip_reason": "no test framework detected",
-        "other_suites": [],  # suites of other stacks that the command does not run
+        "other_suites": [],  # suites that the command does not run
     }
 
 
@@ -939,11 +940,13 @@ def _python_test_modules(project_path: Path) -> List[Path]:
             if path.name.endswith("_test.py") or (path.name.startswith("test") and path.name.endswith(".py"))]
 
 
-def _undeclared_pytest_use(project_path: Path) -> Optional[str]:
+def _undeclared_pytest_use(project_path: Path, by_name: bool = False) -> Optional[str]:
     """What the test modules say about pytest when no file declares it: ``"required"`` when one
     imports pytest, ``"needed"`` when some tests are invisible to unittest (test functions, plain
-    ``Test`` classes, ``*_test.py`` modules, folders its discovery does not reach), else None."""
+    ``Test`` classes, ``*_test.py`` modules, folders its discovery does not reach), else None.
+    ``by_name`` leaves the folders out: Django has a discovery of its own."""
     needed = False
+    plain, mixins = set(), set()  # ``class Common:`` with tests, and those that ``class FooTest(Common, TestCase)`` runs
     starts = _unittest_start_dirs(project_path)
     for path in _python_test_modules(project_path):
         try:
@@ -958,13 +961,17 @@ def _undeclared_pytest_use(project_path: Path) -> Optional[str]:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test"):
                 needed = True
             if isinstance(node, ast.ClassDef):
+                if len(node.bases) > 1:
+                    mixins |= {base.id if isinstance(base, ast.Name) else getattr(base, "attr", "") for base in node.bases}
                 tests = any(isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name.startswith("test")
                             for item in node.body)
                 folder = path.parent.relative_to(project_path).as_posix()
-                if tests and (not node.bases or not path.name.startswith("test")
-                              or not any(_discovery_reaches(project_path, start, folder) for start in starts)):
+                if tests and not node.bases and path.name.startswith("test"):
+                    plain.add(node.name)
+                elif tests and (not path.name.startswith("test")
+                              or not by_name and not any(_discovery_reaches(project_path, start, folder) for start in starts)):
                     needed = True
-    return "needed" if needed else None
+    return "needed" if needed or plain - mixins else None
 
 
 def _django_project(project_path: Path) -> bool:
@@ -998,6 +1005,7 @@ def _detect_python(project_path: Path, result: Dict[str, Any], require_tests: bo
         # without pytest-django cannot import the models. It must not ask about an old test database.
         if not python_module_available("django", python):
             return _not_runnable(result, "django", f"django is not installed for {python}")
+        result["pytest_only_tests"] = _undeclared_pytest_use(project_path, by_name=True) == "needed"
         return _runnable(result, "django", [python, "manage.py", "test", "--noinput"])
     if (declared or undeclared_use) and python_module_available("pytest", python):
         # pytest reads test_*.py only: without a declaration, the files unittest reads count too.
@@ -1011,6 +1019,7 @@ def _detect_python(project_path: Path, result: Dict[str, Any], require_tests: bo
     if declared or undeclared_use == "required":
         return _not_runnable(result, "pytest", f"pytest is not installed for {python}")
     result["only_runner"] = "unittest"
+    result["pytest_only_tests"] = undeclared_use == "needed"
     return _runnable(result, "unittest", _unittest_command(python, project_path))
 
 
@@ -1097,13 +1106,27 @@ def detect_test_framework(project_path: Path) -> Dict[str, Any]:
     tests cannot be found lets the next one try (a Laravel ``package.json`` without a test
     script, a Python helper ``requirements.txt`` in a Go project). Python claims the project
     early only when it has Python tests or a pytest configuration; otherwise it comes last,
-    with unittest discovery as the fallback.
+    with unittest discovery as the fallback. ``other_suites`` names the suites that the command
+    leaves out: other stacks of the root, and the suites of its subfolders (``pytest (backend/)``).
     """
+    found = _detect(project_path)
+    suites = found["other_suites"]
+    found["other_suites"] = [name for _, name in suites]
+    if found["framework"]:
+        # The pytest that is not installed (see _detect) comes last: it would read every folder.
+        found["other_suites"] += _folder_suites(project_path, found, dict([(found["type"], found["framework"]), *suites]))
+    return found
+
+
+def _detect(folder: Path) -> Dict[str, Any]:
+    """The first stack of ``folder`` with a test command; ``other_suites`` holds (stack, name) pairs."""
     result = _empty_result()
     for index, detector in enumerate(_DETECTORS):
-        found = detector(project_path, result)
+        found = detector(folder, result)
         if found is not None:
-            found["other_suites"] = _other_suites(project_path, found, _DETECTORS[index + 1:-1])
+            found["other_suites"] = _other_suites(folder, found, _DETECTORS[index + 1:-1])
+            if found.get("pytest_only_tests"):  # tests that the command cannot see, and pytest is not installed
+                found["other_suites"].insert(0, ("python", "pytest"))
             return found
     return result
 
@@ -1139,7 +1162,8 @@ def _holds_tests(project_path: Path, kind: str) -> bool:
         return True
     ends, content = _STACK_TESTS[kind]
     for path in _project_files(project_path):
-        if path.name.endswith(ends):
+        # Android Studio, React Native and Capacitor write these two samples in every new android/ folder.
+        if path.name.endswith(ends) and path.stem not in ("ExampleUnitTest", "ExampleInstrumentedTest"):
             try:
                 if re.search(content, path.read_text("utf-8", errors="ignore")):
                     return True
@@ -1148,8 +1172,302 @@ def _holds_tests(project_path: Path, kind: str) -> bool:
     return False
 
 
-def _other_suites(project_path: Path, found: Dict[str, Any], detectors: Sequence[Any]) -> List[str]:
-    """The test suites of the other stacks of the project, which the detected command does not name."""
+# Workspace conventions: a folder of one of these names holds packages, each with its own suite.
+_PACKAGE_FOLDERS = {"apps", "packages", "services", "libs", "modules", "projects", "crates", "src"}
+_SAMPLE_FOLDERS = {"example", "examples", "sample", "samples", "demo", "demos", "template", "templates", "testdata",
+                   "third_party", "external", "target", "out", "coverage", "tmp", "temp"}
+_JS_TEST_FILE = re.compile(r"(?:^|/)(?:__tests__|tests?|specs?|e2e)/(?:[^/]+/)*[^/]+\.[cm]?[jt]sx?$"
+                           r"|(?:[._-]|(?:^|/))(?:test|spec|cy|e2e)\.[cm]?[jt]sx?$")
+# The files a runner collects below the folder it starts in, when nothing narrows it.
+_COLLECTED = {"vitest": re.compile(r"\.(?:test|spec)\.[cm]?[jt]sx?$"),
+              "jest": re.compile(r"\.(?:test|spec)\.[cm]?[jt]sx?$|/__tests__/.*\.[cm]?[jt]sx?$"),
+              "bun": re.compile(r"[._](?:test|spec)\.[cm]?[jt]sx?$")}  # node --test: _NODE_TEST_FILE
+_JS_VALUE_OPTIONS = VITEST_VALUE_OPTIONS | {
+    "--require", "--import", "--loader", "--experimental-loader", "--env-file", "--test-reporter", "--test-concurrency",
+    "--test-reporter-destination", "--test-name-pattern", "--test-timeout", "--env", "--testEnvironment", "-w",
+    "--coverageDirectory", "--reporters", "--timeout",
+}
+_JS_NARROWING = re.compile(r"(?:--(?:root|dir|rootDir|roots|testMatch|testRegex|testPathPatterns?|projects?|selectProjects)(?:=|$))")
+_CONFIG_LIST = r"""\[(?:"[^"\n]*"|'[^'\n]*'|`[^`]*`|[^\]"'`]){0,2000}\]"""  # the limit keeps the search linear
+_CONFIG_KEY = re.compile(r"\b(exclude|testPathIgnorePatterns|include|dir|root|rootDir|roots|testMatch|projects|workspace)\b"
+                         rf"""["']?\s*:\s*({_CONFIG_LIST}|"[^"\n]*"|'[^'\n]*')""")
+_CONFIG_COVERAGE = re.compile(r"\b(?:coverage|typecheck)[\"']?\s*:\s*\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}")
+_CONFIG_STRING = re.compile(r"""["'`]([^"'`\n]*)["'`]""")
+_LEFT_OUT = re.compile(r"(?:--(?:exclude|ignore|ignore-glob|testPathIgnorePatterns|deselect)(?:=|\s+)|(?<!\S)[\"']?!)\S+")
+# Commands whose steps are in a file of the project.
+_STEP_FILES = {"make": ("GNUmakefile", "makefile", "Makefile"), "just": ("justfile", "Justfile", ".justfile"),
+               "task": ("Taskfile.yml", "Taskfile.yaml"), "tox": ("tox.ini",), "nox": ("noxfile.py",)}
+_SCRIPT_HOSTS = {"node", "tsx", "ts-node", "bun", "deno", "bash", "sh", "zsh", "pwsh", "powershell", "python", "python3", "py"}
+
+
+def _names_folder(text: str, names: Sequence[str]) -> bool:
+    return any(re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", text) for name in names)
+
+
+def _pattern_reaches(entry: str, rel: str) -> bool:
+    """True when the path or glob ``entry`` holds files of ``rel`` ("packages", "packages/*/tests", "**/x")."""
+    entry = re.sub(r"^(?:\./)+|/+$", "", entry)
+    for want, have in zip(entry.split("/"), rel.split("/")):
+        if want == "**" or entry in ("", "."):
+            return True
+        if not any(fnmatch.fnmatchcase(have, option) for option in (want[1:-1].split(",") if re.fullmatch(r"\{[^{}]*\}", want) else [want])):
+            return False
+    return True
+
+
+def _pattern_is_folder(entry: str, names: Sequence[str]) -> bool:
+    """True when ``entry`` leaves out the whole folder, not a part of it (``tests/e2e`` for ``tests``)."""
+    entry = re.sub(r"^.*?(?:=|\s)|[\"']", "", entry) if entry.startswith("-") else entry
+    entry = re.sub(r"^[\"'!]*(?:<rootDir>)?(?:\.?/)*(?:\*\*/)?|(?:/\*{1,2})*/?[\"']?$", "", entry)
+    return any(name == entry or name.startswith(entry + "/") for name in names if entry)
+
+
+def _file_text(path: Path) -> str:
+    try:
+        return path.read_text("utf-8", errors="ignore")[:200_000]
+    except OSError:
+        return ""
+
+
+def _all_commands(project_path: Path, found: Dict[str, Any]) -> List[List[str]]:
+    """Every command that the detected one starts, its npm hooks and the scripts behind ``run-p test:*`` or
+    ``concurrently "npm:test:*"`` included."""
+    if found["type"] == "node":
+        scripts = _read_json(project_path / "package.json").get("scripts")
+        scripts = scripts if isinstance(scripts, dict) else {}
+        queue = [name for name in ("pretest", "test", "posttest") if name in scripts]
+    elif found["framework"] == "composer test":
+        scripts = _read_json(project_path / "composer.json").get("scripts")
+        # "@test:unit" is another script, as "npm run test:unit" in a package.json; "@php" and "@composer" are commands.
+        scripts = {name: " && ".join(re.sub(r"^@(?!php |composer |putenv )", "npm run ", str(step)) for step in
+                                     (steps if isinstance(steps, list) else [steps]))
+                   for name, steps in scripts.items()} if isinstance(scripts, dict) else {}
+        queue = ["test"]
+    else:
+        scripts, queue = {}, []
+    if not queue:
+        return [[Path(word).stem for word in found["cmd"] or [found["framework"]]]]
+    commands: List[List[str]] = []
+    for name in queue:  # the loop also reads the names it adds
+        for command in _script_commands(scripts, name):
+            commands.append(command)
+            inner = [step for word in command if " " in word for step in _script_steps(word) or []]
+            commands += inner
+            for step in (command, *inner):
+                if step[0] in (*PACKAGE_MANAGERS, "npm-run-all", "npm-run-all2", "run-s", "run-p", "concurrently"):
+                    words = [re.sub(r"^(?:npm|pnpm|yarn|bun):", "", word) for word in step[1:]]
+                    queue += [script for script in scripts if script not in queue
+                              and any(fnmatch.fnmatchcase(script, word) for word in words)]
+    return commands
+
+
+def _step_files_text(project_path: Path, commands: Sequence[Sequence[str]]) -> str:
+    """The text of the project's scripts that the commands start: ``bash scripts/test.sh``, ``make test``."""
+    text = ""
+    for command in commands:
+        names = list(_STEP_FILES.get(command[0], ())) if command else []
+        if command and "--test" not in command and (command[0] in _SCRIPT_HOSTS or "/" in command[0]):
+            names += [word for word in command if re.search(r"\.(?:[cm]?[jt]s|sh|ps1|cmd|bat|py)$", word)][:1]
+        text += "".join("\n" + _file_text(project_path / name) for name in names)
+    return text
+
+
+def _workspace_patterns(project_path: Path) -> List[str]:
+    """The folders of the JavaScript workspace packages ("packages/*"), as the root declares them."""
+    declared = _read_json(project_path / "package.json").get("workspaces")
+    if isinstance(declared, dict):  # Yarn 1: {"packages": [...], "nohoist": [...]}
+        declared = declared.get("packages")
+    patterns = [*(declared if isinstance(declared, list) else [])]
+    block = re.search(r"^packages:[ \t]*(\[[^\]]*\]|(?:\n(?:[ \t]*-[^\n]*|[ \t]*(?:#[^\n]*)?))+)",
+                      _file_text(project_path / "pnpm-workspace.yaml").replace("\r", ""), re.MULTILINE)
+    if block:
+        patterns += re.findall(r"""(?:^[ \t]*-|[\[,])[ \t]*["']?([^"'#,\]\n]+)""", block.group(1), re.MULTILINE)
+    listed = _read_json(project_path / "lerna.json").get("packages")
+    patterns += listed if isinstance(listed, list) else []
+    return [re.sub(r"^\./|/+$", "", str(pattern).strip()) for pattern in patterns]
+
+
+def _runs_package(project_path: Path, folder: Path, command: Sequence[str]) -> bool:
+    """True when a command that goes through the packages (``pnpm -r test``, ``turbo run test``) reaches ``folder``."""
+    words = {Path(word).stem if "/" in word else word for word in command}
+    values = [word.split("=", 1)[1] if "=" in word else after for word, after in zip(command, [*command[1:], ""])
+              if re.match(r"(?:--(?:filter|scope|projects)|-F)(?:=|$)", word) or (word == "-p" and "nx" in words)]
+    filtered = bool(values)
+    values = [value for value in values if not value.startswith("!")]
+    nx = "nx" in words and bool(words & {"run-many", "affected"})
+    through = (nx or bool(words & {"turbo", "lerna", "lage", "moon", "rush"})
+               or "npm" in words and bool(words & {"--workspaces", "--ws", "-ws", "--workspaces=true"})
+               or "pnpm" in words and bool(words & {"-r", "--recursive"}) or "yarn" in words and "workspaces" in words
+               or filtered and bool(words & {"pnpm", "bun"}))
+    # A filter without a wildcard selects the packages it names, and this one is not among them.
+    if not through or (values and not any("*" in value or "..." in value or value.startswith("[") for value in values)):
+        return False
+    if nx and (folder / "project.json").is_file():
+        return True
+    package = _read_json(folder / "package.json")
+    scripts: Any = package.get("scripts") if isinstance(package.get("scripts"), dict) else {}
+    if not package or not (nx or any(word.lstrip(":") in scripts for word in command)):
+        return False
+    patterns = _workspace_patterns(project_path)
+    rel = folder.relative_to(project_path).as_posix()
+    return not patterns or (any(fnmatch.fnmatchcase(rel, pattern) for pattern in patterns if not pattern.startswith("!"))
+                            and not any(fnmatch.fnmatchcase(rel, pattern[1:]) for pattern in patterns if pattern.startswith("!")))
+
+
+def _config_reaches(text: str, rel: str) -> bool:
+    """False when a Vitest or Jest configuration limits the tests to folders other than ``rel``."""
+    name, top = rel.rsplit("/", 1)[-1], rel.split("/")[0]
+    for key, value in _CONFIG_KEY.findall(_CONFIG_COVERAGE.sub("", _JS_COMMENT.sub("", text))):
+        entries = [re.sub(r"^(?:<rootDir>)?(?:\.?/)*", "", entry) for entry in _CONFIG_STRING.findall(value)]
+        if key in ("exclude", "testPathIgnorePatterns"):
+            if any(_pattern_is_folder(entry, [rel, name]) for entry in entries):
+                return False
+        elif entries and not all(entry.endswith(".json") for entry in entries) and (key != "include" or "*" in value) and not any(  # optimizeDeps.include names packages
+                entry in ("", ".") or entry.startswith("**") or entry.split("/")[0] == "*" and "/" in entry or fnmatch.fnmatchcase(rel, entry)
+                or _names_folder(entry.split("/")[0], [top]) for entry in entries):
+            return False
+    return True
+
+
+def _js_runner_reaches(project_path: Path, folder: Path, command: Sequence[str]) -> bool:
+    """True when a command that starts Vitest, Jest, ``bun test`` or ``node --test`` in the root collects a
+    test file of ``folder`` too: they read every folder below unless an argument or their configuration says less."""
+    stems = [Path(word).stem.lower() for word in command]
+    tool: Optional[str] = next((name for name in ("vitest", "jest") if name in stems), None)
+    if tool:
+        arguments = list(command[stems.index(tool) + 1:])
+    elif stems[:2] == ["bun", "test"]:
+        tool, arguments = "bun", list(command[2:])
+    elif "--test" in command and stems[0] != "bun" and {"node", "tsx"} & set(stems):  # also "c8 node --test"
+        start = next(index for index, name in enumerate(stems) if name in ("node", "tsx"))
+        tool, arguments = "node", [word for word in command[start + 1:] if word != "--test"]
+    else:
+        return False
+    if tool == "vitest" and arguments[:1] and arguments[0] in ("run", "watch", "dev"):
+        arguments = arguments[1:]
+    if tool != "node" and any(_JS_NARROWING.match(word) or tool == "vitest" and word in ("-r", "-p") for word in arguments):
+        return False
+    chosen = [word for index, word in enumerate(arguments) if not word.startswith("-")
+              and (index == 0 or arguments[index - 1] not in _JS_VALUE_OPTIONS | {"-r"})]
+    rel = folder.relative_to(project_path).as_posix()
+    if chosen and not any(_pattern_reaches(word, rel) for word in chosen):
+        return False
+    if tool in ("vitest", "jest"):
+        given = [word.split("=", 1)[1] if "=" in word else after for word, after in zip(arguments, [*arguments[1:], ""])
+                 if re.match(r"(?:--config|-c)(?:=|$)", word)]
+        files = [project_path / name for name in given] or [
+            path for name in (("vitest.config", "vite.config") if tool == "vitest" else ("jest.config",))
+            for path in sorted(project_path.glob(name + ".*"))]
+        texts = [_file_text(path) for path in files]
+        if tool == "jest":
+            texts.append(json.dumps(_read_json(project_path / "package.json").get("jest") or {}))
+        texts += ["projects: [" + ",".join(f'"{entry}"' for entry in _CONFIG_STRING.findall(_file_text(path))) + "]"
+                  for path in project_path.glob("vitest.workspace.*") if tool == "vitest"]
+        if not all(_config_reaches(text, rel) for text in texts):
+            return False
+    collected = _COLLECTED.get(str(tool), _NODE_TEST_FILE)
+    return any(collected.search("/" + path.relative_to(project_path).as_posix()) for path in _project_files(folder))
+
+
+def _python_tests(folder: Path) -> List[Path]:
+    """The test modules of ``folder`` that define a test."""
+    return [path for path in _python_test_modules(folder)
+            if re.search(r"^[ \t]*(?:async[ \t]+)?def[ \t]+test", _file_text(path), re.MULTILINE)]
+
+
+def _python_reaches(project_path: Path, folder: Path, framework: str) -> bool:
+    """True when the Python suite of the root collects the tests of ``folder`` too."""
+    rel = folder.relative_to(project_path).as_posix()
+    if framework == "pytest":
+        for name in ("pytest.ini", "pyproject.toml", "tox.ini", "setup.cfg"):
+            text = _file_text(project_path / name).replace("\r", "")
+            if any(_pattern_is_folder(entry, [rel]) for entry in _LEFT_OUT.findall(text)):
+                return False
+            for key, value in re.findall(r"^[ \t]*(testpaths|norecursedirs)[ \t]*=[ \t]*(\[[^\]]*\]|[^\n]*(?:\n[ \t]+[^\n]*)*)",
+                                         text, re.MULTILINE):
+                entries = [re.sub(r"^\./|/+$", "", entry) for entry in re.split(r"[\s,\[\]\"']+", value) if entry]
+                named = any(entry in (".", rel) or rel.startswith(entry + "/") or fnmatch.fnmatchcase(rel, entry) for entry in entries)
+                if key == "norecursedirs" and named:
+                    return False
+                if key == "testpaths" and entries and not any(_pattern_reaches(entry, rel) for entry in entries) and not any(entry.startswith(rel + "/") for entry in entries):
+                    return False
+        return True
+    starts = ["."] if framework == "django" else _unittest_start_dirs(project_path)
+    return all(any(_discovery_reaches(project_path, start, path.parent.relative_to(project_path).as_posix()) for start in starts)
+               for path in _python_tests(folder))
+
+
+def _manifest_reaches(project_path: Path, folder: Path, kind: str) -> bool:
+    """True when the manifest of the root says that its suite includes ``folder``, of the same stack."""
+    rel = folder.relative_to(project_path).as_posix()
+    if kind == "rust":  # without default-members, a root crate is the only one that "cargo test" runs
+        text = _file_text(project_path / "Cargo.toml")
+        lists = dict(re.findall(r"^[ \t]*(default-members|members)[ \t]*=[ \t]*(\[[^\]]*\])", text, re.MULTILINE))
+        members = lists.get("default-members") or ("" if re.search(r"^\[package\]", text, re.MULTILINE) else lists.get("members", ""))
+        return any(fnmatch.fnmatchcase(rel, re.sub(r"^\./|/+$", "", entry)) for entry in _CONFIG_STRING.findall(members))
+    files = {"php": ("phpunit*.xml*",), "java": ("pom.xml", "settings.gradle*"), "dotnet": ("*.sln", "*.slnx")}.get(kind, ())
+    return any(_names_folder(_file_text(path).replace("\\", "/"), [rel]) for name in files for path in project_path.glob(name))
+
+
+def _folder_suites(project_path: Path, found: Dict[str, Any], roots: Dict[str, str]) -> List[str]:
+    """The suites of the folders of the project (``backend/``, ``apps/api/``) that no command of the root
+    reaches, as ``pytest (backend/)``. ``roots`` maps each stack of the root to its framework."""
+    commands = _all_commands(project_path, found)
+    text = " ".join(word for command in commands for word in command)
+    skipped = _LEFT_OUT.findall(text)
+    text = _LEFT_OUT.sub(" ", text)
+    files_text = _step_files_text(project_path, commands)
+
+    def covered(folder: Path, kind: str) -> bool:
+        names = [folder.relative_to(project_path).as_posix(), folder.name]
+        package = _read_json(folder / "package.json").get("name")
+        names += [package] if isinstance(package, str) and package else []
+        if any(_pattern_is_folder(entry, names) for entry in skipped):
+            return False
+        if _names_folder(text + files_text, names) or any(_runs_package(project_path, folder, command) for command in commands):
+            return True
+        if kind == "node":
+            tools = r"npm|pnpm|yarn|bun|npx" if found["type"] != "node" else r"(?!)"
+            return any(_js_runner_reaches(project_path, folder, command) for command in commands) or _names_tool(text, tools)
+        if kind == "python":
+            runner = roots.get("python") or next((name for name in ("pytest", "unittest") if _names_tool(text, name)), None)
+            return _python_reaches(project_path, folder, runner) if runner else _names_tool(text, "tox|nox")
+        return _manifest_reaches(project_path, folder, kind) if kind in roots else _names_tool(text, _STACK_COMMANDS[kind])
+
+    def has_tests(folder: Path, kind: str) -> bool:
+        if kind == "node" and any(_JS_TEST_FILE.search(path.relative_to(folder).as_posix()) for path in _project_files(folder)):
+            return True
+        return bool(_python_tests(folder)) if kind in ("node", "python") else _holds_tests(folder, kind)
+
+    suites: List[str] = []
+    queue = [(folder, True) for folder in _subfolders(project_path)]
+    for folder, direct in queue:
+        inner = _detect(folder)
+        if inner["framework"]:
+            rel = folder.relative_to(project_path).as_posix()
+            suites += [f"{name} ({rel}/)" for kind, name in [(inner["type"], inner["framework"]), *inner["other_suites"]]
+                       if (kind != inner["type"] or name == inner["framework"]) and has_tests(folder, kind) and not covered(folder, kind)]
+        elif direct and folder.name in _PACKAGE_FOLDERS:
+            queue += [(package, False) for package in _subfolders(folder)]
+    return suites
+
+
+def _subfolders(folder: Path) -> List[Path]:
+    """The folders directly below that may hold a part of the project: no dependencies, build output, samples or links."""
+    try:
+        return sorted(path for path in folder.iterdir() if path.is_dir() and not path.is_symlink() and not path.name.startswith(".")
+                      and path.name not in _SKIPPED_TEST_DIRS | _NOT_PROJECT_CODE | _SAMPLE_FOLDERS
+                      and not (path / "pyvenv.cfg").is_file())
+    except OSError:
+        return []
+
+
+def _names_tool(text: str, tools: str) -> bool:
+    return re.search(rf"(?<![\w-])(?:{tools})(?![\w-])", text) is not None
+
+
+def _other_suites(project_path: Path, found: Dict[str, Any], detectors: Sequence[Any]) -> List[Tuple[str, str]]:
+    """(stack, framework) of the other stacks of the folder, which the detected command does not name."""
     commands = [[Path(word).stem for word in found["cmd"] or []]]
     if found["type"] == "node":
         scripts = _read_json(project_path / "package.json").get("scripts")
@@ -1157,12 +1475,12 @@ def _other_suites(project_path: Path, found: Dict[str, Any], detectors: Sequence
     elif found["type"] == "php":
         commands.append([json.dumps(_read_json(project_path / "composer.json").get("scripts") or {})])
     words = " ".join(word for command in commands for word in command)
-    suites: List[str] = []
+    suites: List[Tuple[str, str]] = []
     for detector in detectors:
         other = detector(project_path, _empty_result())
         if other and other["type"] != found["type"] and _holds_tests(project_path, other["type"]) \
-                and not re.search(rf"(?<![\w-])(?:{_STACK_COMMANDS[other['type']]})(?![\w-])", words):
-            suites.append(other["framework"])
+                and not _names_tool(words, _STACK_COMMANDS[other["type"]]):
+            suites.append((other["type"], other["framework"]))
     return suites
 
 
@@ -1596,8 +1914,9 @@ _LINE_PREFIXES = {
     "compose": re.compile(r"^((?!ok\b|FAILED\b)[A-Za-z][\w.-]*()) +\|(?: |$)"),                # docker compose: "web-1  | "
 }
 # "web: " and "packages/web test: " may be ordinary text ("Error: ", "Test Files: "). They are names when the
-# same prefix also announces a script ("web: > web@1.0.0 test", "packages/web test$ vitest run").
-_ANNOUNCED = {"pnpm": re.compile(r"^(\S+ [A-Za-z][\w:.-]*)\$ "),
+# same prefix also announces a script ("web: > web@1.0.0 test", "packages/web test$ vitest run"); "bun run --filter"
+# names it only at the end ("web test: Exited with code 0").
+_ANNOUNCED = {"pnpm": re.compile(r"^(\S+ [A-Za-z][\w:.-]*)(?:\$ |: Exited with code \d+$)"),
               "nx": re.compile(r"^((?:@[\w.-]+/)?[\w.-]+): (?:> |\$ |npm notice run )")}
 _NX_TASK = re.compile(r"^> nx run ((?:@[\w.-]+/)?[^\s:]+):(\S+)")
 _LERNA_TASK = re.compile(r"^> ((?:@[\w.-]+/)?[^\s:]+):(\S+)")  # only in the output of Lerna: npm echoes commands with "> " too
@@ -1713,6 +2032,7 @@ def _parse_counts(output: str, result: Dict[str, Any]) -> bool:
             for m in _PLAYWRIGHT_COUNT.finditer(output):
                 totals[m.group(2)] = totals.get(m.group(2), 0) + int(m.group(1))
             passed = totals.get("passed", 0) + totals.get("flaky", 0)  # flaky: passed in a retry
+            result["tests_flaky"] = totals.get("flaky", 0)  # shown apart: a retry must not hide them
             failed = totals.get("failed", 0) + totals.get("interrupted", 0)
             skipped = totals.get("skipped", 0) + totals.get("did not run", 0)
             run = passed + failed + skipped
@@ -1996,7 +2316,7 @@ def _only_summary_counts(section: str, runner: str) -> str:
     return "\n".join(line for line in section.split("\n") if shape.match(line) or not _GENERIC.search(line))
 
 
-_COUNT_KEYS = ("tests_run", "tests_passed", "tests_failed", "tests_skipped", "tests_expected_failures")
+_COUNT_KEYS = ("tests_run", "tests_passed", "tests_failed", "tests_skipped", "tests_expected_failures", "tests_flaky")
 
 
 def _js_module(folder: Path, name: str) -> Optional[Path]:
@@ -2133,6 +2453,7 @@ def run_tests(cmd: List[str], cwd: Path, timeout: Optional[float] = None,
         "tests_failed": 0,
         "tests_skipped": 0,
         "tests_expected_failures": 0,
+        "tests_flaky": 0,
     }
     started = time.monotonic()
     try:
@@ -2312,7 +2633,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         # The same keys as a run (nothing ran: no exit code, no scope, zero counts), so a reader needs no special case.
         output.update({
             "command": None, "status": "skipped", "timed_out": False, "exit_code": None, "duration_seconds": 0.0,
-            "tests_run": 0, "tests_passed": 0, "tests_failed": 0, "tests_skipped": 0, "counts_parsed": False,
+            "tests_run": 0, "tests_passed": 0, "tests_failed": 0, "tests_skipped": 0, "tests_flaky": 0,
+            "counts_parsed": False,
             "coverage": "skipped (no test command)" if args.coverage else "not requested", "scope": None,
             "reason": skip_reason,
         })
@@ -2374,7 +2696,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     print("SUMMARY")
     print("=" * 60)
     if result["status"] == "passed":
-        print("[PASS] All tests passed" + (f" (not run: {', '.join(other_suites)})" if other_suites else ""))
+        flaky = [f"{result['tests_flaky']} only in a retry"] if result["tests_flaky"] else []
+        left_out = [f"not run: {', '.join(other_suites)}"] if other_suites else []
+        print("[PASS] All tests passed" + (f" ({'; '.join([*flaky, *left_out])})" if flaky or left_out else ""))
     elif result["status"] == "skipped":
         print(f"SKIPPED ({result['error']})")
     elif result["status"] == "timeout":
@@ -2388,6 +2712,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             f"Tests: {result['tests_run']} total, {result['tests_passed']} passed, "
             f"{result['tests_failed']} failed{skipped}"
         )
+    if result["tests_flaky"]:
+        print(f"FLAKY: {result['tests_flaky']} test(s) failed and passed only in a retry: not green, record them in the report")
     if log_path:
         print(f"Log: could not write {log_path}: {log_error}" if log_error else f"Log: {log_path}")
 
@@ -2401,6 +2727,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "tests_passed": result["tests_passed"],
         "tests_failed": result["tests_failed"],
         "tests_skipped": result["tests_skipped"],
+        "tests_flaky": result["tests_flaky"],
         "counts_parsed": result["counts_parsed"],
         "coverage": coverage,
         "scope": "paths" if scope.startswith("paths") else "full suite",

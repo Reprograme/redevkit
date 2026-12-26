@@ -31,9 +31,9 @@ it as `SKIPPED (no Python)`. To measure at any other time, use the Fallback colu
 
 | Metric | Good | Poor | Measures |
 | --- | --- | --- | --- |
-| **LCP** | < 2.5 s | > 4.0 s | Loading |
-| **INP** | < 200 ms | > 500 ms | Interactivity |
-| **CLS** | < 0.1 | > 0.25 | Stability |
+| **LCP** | ≤ 2.5 s | > 4.0 s | Loading |
+| **INP** | ≤ 200 ms | > 500 ms | Interactivity |
+| **CLS** | ≤ 0.1 | > 0.25 | Stability |
 
 | Stage | Tool |
 | --- | --- |

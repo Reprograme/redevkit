@@ -38,6 +38,12 @@ _GIT_URL = re.compile(r"(?:git[+:@]|ssh:|https?://(?:www\.)?(?:github\.com|gitla
                       r"|\.git(?:#|$)")
 _GIT_SHORTHAND = re.compile(r"(?:(?:github|gitlab|bitbucket|gist):\S+|[a-z0-9][\w-]*/[\w.-]+(?:#\S*)?)")  # owner/repo is GitHub
 _COMMIT_REF = re.compile(r"#[0-9a-f]{7,64}$")
+# A version-control URL of pip: git+https://host/a/b.git@<ref>#egg=b. Only a commit cannot change (a revision number in Subversion);
+# neither can an archive, except the one of a branch.
+_VCS_REQUIREMENT = re.compile(r"(?:^|@|\s)\s*(?P<vcs>git|hg|svn|bzr)\+[\w+.-]+:(?://[^/\s]*)?(?P<path>[^\s#;]*)", re.IGNORECASE)
+_VCS_COMMIT = re.compile(r"@(?:[0-9a-f]{7,64})$", re.IGNORECASE)
+_BRANCH_ARCHIVE = re.compile(r"/archive/(?:refs/heads/|(?:HEAD|main|master|develop|trunk)(?:/|\.(?:zip|tar)))")
+_EDITABLE = re.compile(r"^[ \t]*(?:-e|--editable)(?:[ \t]+|=)[\"']?((?:git|hg|svn|bzr)\+[^\s\"']+)", re.MULTILINE | re.IGNORECASE)
 _REQUIREMENT = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*\s*(?:\[[^]]*\])?\s*(?=$|[(<>=!~])")
 
 
@@ -56,7 +62,14 @@ def iter_manifests(root: Path, path_filter: Optional[PathFilter] = None):
             yield path
 
 
+def _without_credentials(detail: str) -> str:
+    """The report goes to files and chats: git+https://oauth2:<token>@host loses its user and password ("git" alone is no secret)."""
+    detail = re.sub(r"(?<=://)(?!git@)[^/\s]+@", "<redacted>@", detail)
+    return re.sub(r"([?&][\w-]*(?:token|key|password|secret|sig|signature)=)[^&\s#]+", r"\1<redacted>", detail, flags=re.IGNORECASE)
+
+
 def add(findings: list[dict[str, Any]], severity: str, issue: str, path: Path, detail: str) -> None:
+    detail = _without_credentials(detail)
     findings.append({"severity": severity, "issue": issue, "file": path.as_posix(), "detail": detail})
 
 
@@ -126,7 +139,8 @@ def analyze_package_json(path: Path, root: Path, findings: list[dict[str, Any]],
 
 def analyze_requirements(path: Path, root: Path, findings: list[dict[str, Any]]) -> dict[str, Any]:
     try:
-        requirements = requirement_lines(read_text(path))
+        text = read_text(path)
+        requirements = requirement_lines(text) + _EDITABLE.findall(text)  # -e git+https://...: an option that names a dependency
     except OSError as exc:
         add(findings, "high", "Unreadable requirements file", path.relative_to(root), str(exc))
         return {"file": path.relative_to(root).as_posix(), "dependencies": 0}
@@ -137,11 +151,17 @@ def analyze_requirements(path: Path, root: Path, findings: list[dict[str, Any]])
 
 
 def _exactly_pinned(requirement: str) -> bool:
-    """True for ``name==1.2`` (a ``==`` in the environment marker is no pin) and for a URL or a local path."""
+    """True for ``name==1.2`` (a ``==`` in the environment marker is no pin), a local path and a URL that cannot change."""
     text = requirement.split(";", 1)[0]
+    remote = _VCS_REQUIREMENT.search(text)
+    if remote:
+        revision = r"@\d+$" if remote.group("vcs").lower() in ("svn", "bzr") else _VCS_COMMIT
+        return re.search(revision, remote.group("path")) is not None
+    if _BRANCH_ARCHIVE.search(text):
+        return False
     name = _REQUIREMENT.match(text)
     if not name:
-        return True  # name @ URL, git+https://..., ./package.whl
+        return True  # name @ https://.../package.whl, ./package.whl
     versions = text[name.end():].strip().strip("()").split(",")
     return any(re.fullmatch(r"\s*={2,3}\s*[^\s*]+\s*", version) for version in versions)
 

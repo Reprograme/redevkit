@@ -1,5 +1,6 @@
 // redevkit init [dir]  (§10)
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { applySync, assertMigratable, computeSync, detectProject } from "../core/install.js";
 import { isYes, setLang, t } from "../core/i18n.js";
@@ -46,6 +47,28 @@ const assertProjectDir = (projectDir) => {
   }
 };
 
+/**
+ * True when `dir` is the user's home directory: the same folder on disk, whatever the case, the 8.3
+ * name, or the link or junction that leads to it. A folder inside it is not.
+ */
+export const isHomeDir = (dir, homedir = os.homedir) => {
+  let home;
+  try {
+    home = homedir();
+  } catch {
+    return false; // a user without an entry in the system (a container): there is no home to protect
+  }
+  if (!home || !path.isAbsolute(home)) return false;
+  if (path.relative(home, dir) === "") return true; // also when neither exists yet
+  try {
+    const [a, b] = [home, dir].map((p) => fs.statSync(p, { bigint: true }));
+    if (a.ino && a.ino === b.ino && a.dev === b.dev) return true;
+    return fs.realpathSync.native(home) === fs.realpathSync.native(dir); // a file system without file ids
+  } catch {
+    return false; // one of them does not exist, or the drive cannot tell the real path
+  }
+};
+
 export const runInit = async (dir, opts, { log = console.log } = {}) => {
   // The refusals and the lock messages below come before the manifest is read.
   const lang = LANGS.includes(opts.lang) ? opts.lang : null;
@@ -55,6 +78,9 @@ export const runInit = async (dir, opts, { log = console.log } = {}) => {
   if (opts.here && dir) throw new CliError(t("hereWithDir", { v: dir }), 2);
   const projectDir = resolveProjectDir(dir, opts);
   assertProjectDir(projectDir);
+  // CLI-04: ~/.claude and ~/.codex are the configuration of the agents for every project of the user.
+  // --force does not allow it: it also overwrites conflicting files, which is another decision.
+  if (!opts.allowHome && isHomeDir(projectDir)) throw new CliError(t("homeRefused", { v: projectDir }), 2);
   // B14: the manifest is read under the write lock. A project directory that does not exist yet is
   // locked right after it is created (see below).
   if (opts.dryRun || !fs.existsSync(projectDir)) return initProject(projectDir, opts, log, false);
@@ -67,7 +93,7 @@ const initProject = async (projectDir, opts, log, locked) => {
   else if (previous?.lang) setLang(previous.lang);
   // A13: a manifest that exists but cannot be read is not a first install. Writing defaults over it
   // would orphan the installed files and could switch targets and language: stop, write nothing.
-  if (manifestError) throw new CliError(t("manifestInvalidInit", { v: manifestError }), 1);
+  if (manifestError) throw new CliError(t("manifestInvalidInit", { v: manifestError, recover: t("manifestRecover") }), 1);
   if (previous) assertNoDowngrade(previous, opts); // A14
 
   const interactive = isInteractive();
@@ -80,6 +106,7 @@ const initProject = async (projectDir, opts, log, locked) => {
   if (opts.lang && !LANGS.includes(opts.lang)) throw new CliError(t("invalidLang", { v: opts.lang }), 2);
   let lang = opts.lang ?? null;
 
+  log(t("initDir", { v: projectDir })); // before the questions: a new terminal may be in another folder
   if (!targets) {
     if (previous) targets = previous.targets;
     else if (interactive && !opts.yes) {

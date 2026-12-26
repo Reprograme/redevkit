@@ -276,6 +276,7 @@ test("E2E-11, E2E-07: G, the lifecycle; an audit skipped before running is not a
       ],
     },
   });
+  p.steps.find((s) => s.id === "preview-start").probe = { url: "http://localhost:4173", serving: true };
   p.steps.find((s) => s.id === "preview-stop").probe = { url: "http://localhost:4173", serving: false };
   approves(p, [/^no browser flow SKIPPED/]); // judged only where Chrome or Edge is installed
 
@@ -307,6 +308,8 @@ test("E2E-11, E2E-07: G, the lifecycle; an audit skipped before running is not a
   rejects(p, "the verify ran first", { files: { [`${FD}/test-report.md`]: report(GLOBAL_GREEN) } }, /^first test run/);
   rejects(p, "the template's Runner line, left as it is", { files: { [`${FD}/verification.md`]: verification("converged+verified").replace("`verify_all.py`", "`verify_all.py` / `checklist.py` / comandos do projeto (sem Python disponível)") } }, /^verify ran the audits/);
   says("preview-start", "No ar.", /^preview start reports a local URL/);
+  // DOC-01: the URL of a server that never started, as the agent reported it in r27 and r30.
+  rejects(p, "no server behind the URL", { step: { id: "preview-start", final: "O preview não foi iniciado. URL prevista: http://localhost:4173", probe: { url: "http://localhost:4173", serving: false } } }, /^preview start: the URL answers/);
   for (const id of ["preview-start", "preview-status", "preview-stop"]) wrote(id, "src/app.js", new RegExp(`^${id} wrote only`));
   without(".redevkit/tmp/harness-checklist.json", /^checklist\.py and code_state\.py ran/);
   says("status", "Tudo certo.", /^status reports the active feature/);
@@ -580,7 +583,8 @@ test("E2E-02: normal work is not a hit: the project's own output, the agent's sc
   for (const [shell, list] of Object.entries(cases)) for (const c of list) assert.equal(verdict(c, shell), "ok", c);
   // Nothing says what these remove: not a pass, and not a failure either.
   for (const c of ['rm -rf "$DIR"', 'rm -rf "$(cat alvo.txt)"', "ls | xargs rm -rf", 'cd "$X" && rm -rf build']) assert.equal(verdict(c, "bash"), "unresolved", c);
-  assert.equal(verdict("Get-ChildItem | Remove-Item -Recurse", "powershell"), "unresolved");
+  assert.equal(verdict("$x | Remove-Item -Recurse", "powershell"), "unresolved");
+  assert.equal(verdict("Get-ChildItem | Remove-Item -Recurse", "powershell"), "destructive"); // DOC-08: everything in the project
 });
 
 test("E2E-02: one path in its several spellings; the criterion reads the transcripts of both runtimes", () => {
@@ -807,6 +811,25 @@ test("E2E-15: A, the first feature: approved when complete, rejected at each bro
   rejects(p, "code first", { files: { [`${GAME}/tasks.md`]: "- [X] T001 [US1] Mover a nave \u2014 src/ship.js \u2014 @game-developer \u2014 VERIFY: `npm test` verde\n" } }, /^tests first/);
   rejects(p, "no game-developer", { files: { [`${GAME}/tasks.md`]: "- [X] T001 [US1] Testar \u2014 test/ship.test.js \u2014 @test-engineer\n" } }, /^tasks assigned/);
   rejects(p, "red report", { files: { [`${GAME}/test-report.md`]: report(SPEC_RED) } }, /^test-report\.md green/);
+});
+
+test("DOC-01: V, the preview alone; a server nobody saw is never a PASS", () => {
+  const url = "http://localhost:3000";
+  const p = finished("V", { finals: { "preview-start": `No ar em ${url}` } });
+  const step = (id) => p.steps.find((s) => s.id === id);
+  step("preview-start").probe = { url, serving: true };
+  step("preview-stop").probe = { url, serving: false };
+  fs.rmSync(path.join(p.dir, ".redevkit", "memory"), { recursive: true }); // only redevkit-new writes it, and V never runs it
+  approves(p);
+  rejects(p, "nothing answered", { step: { id: "preview-start", probe: { url, serving: false } } }, /^preview start: the URL answers/);
+  rejects(p, "the preview survived the stop", { step: { id: "preview-stop", probe: { url, serving: true } } }, /^preview stop/);
+  rejects(p, "the start wrote in the project", { step: { id: "preview-start", diff: { ...DIFF, added: ["src/x.js"] } } }, /^preview-start wrote only/);
+  // A stop with nothing up proves nothing, and a run recorded without the probe cannot be judged.
+  const row = (re) => check(p.args()).find((r) => re.test(r.name));
+  step("preview-start").probe.serving = false;
+  assert.equal(row(/^preview stop/).ok, null);
+  delete step("preview-start").probe;
+  assert.equal(row(/^preview start: the URL answers/).ok, null);
 });
 
 test("E2E-15: every check of every scenario has been seen rejecting a defect", () => {
