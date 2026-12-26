@@ -162,8 +162,8 @@ and out-of-scope findings never do (Audits step 6). In scope:
   with the round the verify decided in its step 2): a task in the first convergence round only; in
   a later round it is listed under Polish (not blocking), gets no task and does not change the
   verdict. So a finding that comes back in every run never keeps the loop going.
-  - One that already has its `MANUAL` note under a done page audits task, with a reason that still
-    holds, was judged: no task and no citation. List it in the audit's Notes, with the task ID.
+  - One that already has its `MANUAL` note under a done page audits task of a feature in scope, with a
+    reason that still holds, was judged: no task and no citation. List it in the audit's Notes, with the task ID.
     A note never settles a finding that counts.
   - Its task may group the advisory findings of one audit. The audit may already exit `0`, so the
     VERIFY is that the finding is gone from its output.

@@ -13,7 +13,7 @@ Every brief contains these fields:
 Task: T012 [P] [US1] <description> — <path> — @<persona> — VERIFY: <criterion>
       <a group: one exact line per task, in the order to run them>
 Goal and why: <what this task achieves for which user story; link to spec/plan sections>
-Read: <file › section heading (lines n-m) of each spec, contract, data model or DESIGN.md part the
+Read: <file › section heading (lines n-m) of each spec, plan, contract, data model or DESIGN.md part the
        task needs. The heading decides; the lines are a shortcut. When a section does not answer,
        read the whole file and say what you had to look for>
 Context already known: <what no file says: a decision taken now, your conclusion, what you checked;
@@ -32,7 +32,7 @@ Stop when: <done and verified; same failure twice; a change outside allowed path
 Return: summary · changed paths · commands run with results (the summary line and the failing
         assertions, never a whole log; the path of the log when there is one) · VERIFY result of each task ·
         questions (with options and recommendation) · assumptions · risks{{#claude}} ·
-        the time (`date`, run beside your last command){{/claude}}
+        the time (`date`, called after your last command, in the same message){{/claude}}
 Rules: do not ask the user; do not edit tasks.md; do not delegate; project language for artifacts
        is <lang from .redevkit/manifest.json>. One plain command per shell call: no `echo $?`
        (the tool reports a command that fails), loops, `{a,b}` lists, `${...}` or `VAR=x` prefixes;
@@ -58,6 +58,10 @@ Good: "In src/game/collision.ts add isColliding(a, b) for axis-aligned boxes, as
 ```
 
 ## Templates
+
+A template words the fields of the contract; it never replaces them (`Allowed paths`, `Return` and
+`Rules` stay in every brief). The brief of an independent review gives neither your conclusion nor
+what already ran green: the reviewer runs the commands.
 
 **Test first (red):**
 

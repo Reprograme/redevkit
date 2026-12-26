@@ -18,7 +18,7 @@
 | description | Imperative, specific, one outcome, never starting with `[`; small (minutes, not hours); quote data-model constraints verbatim |
 | path | Repo-relative file or directory the task touches; several paths separated by a comma and a space |
 | `@persona` | Persona chosen with `{{SKILL:redevkit-route}}`, never `@orchestrator` |
-| `VERIFY:` | Observable criterion: a command and its expected result, or a concrete check that the agent can run. A check only a person can make (timing a person, a real screen reader, a visual review, a reference device) is not a VERIFY: it stays a manual step of `quickstart.md` (see Manual checks). An audit in a VERIFY is one script of `.redevkit/audits/`, never `checklist.py` or `verify_all.py` (see Audits in a VERIFY) |
+| `VERIFY:` | Observable criterion: a command and its expected result, or a concrete check that the agent can run. A check only a person can make (timing a person, a real screen reader, a visual review, a reference device) is not a VERIFY: it stays a manual step of `quickstart.md` (see Manual checks). An audit in a VERIFY is one script of `.redevkit/audits/`, never `checklist.py` or `verify_all.py`; the page audits task names four, each run on its own (see Audits in a VERIFY) |
 
 Separators are ` — ` (space, em dash, space). The tokens `T001`, `[P]`, `[US1]`, `@persona`
 and `VERIFY:` are structural: they stay identical in every project language. Only the

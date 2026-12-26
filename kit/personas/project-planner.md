@@ -89,7 +89,7 @@ failing tests (`test-engineer`) → core (`backend-specialist`) → UI (`fronten
 
 | Principle | Rule |
 | --- | --- |
-| Verifiable | Every task has a VERIFY criterion with an observable result. An audit in it is a single script, never `checklist.py` or `verify_all.py`: those run only in the verify command |
+| Verifiable | Every task has a VERIFY criterion with an observable result. An audit in it is a single script (the page audits task names four, each run on its own), never `checklist.py` or `verify_all.py`: those run only in the verify command |
 | Explicit dependencies | Only hard blockers; no "maybe" relationships |
 | Small and focused | One clear outcome, roughly 2-10 minutes of work |
 | Context-rich | Says why it matters, not just what |

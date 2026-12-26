@@ -75,8 +75,8 @@ Read the acceptance scenarios of `spec.md` (user stories, `## Clarifications` /
 test file and name → `covered` or `missing`. Both scopes map the active feature only.
 
 **Start from the names.** Before delegating, search the test files of this feature (the paths in
-`tasks.md`) for the scenario IDs (`US1.2` or `us1_2`, as a whole ID: `US1.1` is not `US1.10`;
-`{{SKILL:testing-patterns}}` § 8) and fill the table with what you find. The IDs repeat in every
+`tasks.md`) for the scenario IDs (`US1.2` or `us1_2`, ignoring case; an ID ends where no digit
+follows, so `US1.1` is not `US1.10`; `{{SKILL:testing-patterns}}` § 8) and fill the table with what you find. The IDs repeat in every
 feature: never search the whole suite for them. Give each persona its part of the table: it reads
 the assertions of each test found and says whether they prove the scenario, then looks for the
 scenarios with no test. An ID is a claim, not a proof. A scenario without an ID in any test is

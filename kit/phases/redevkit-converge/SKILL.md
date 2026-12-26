@@ -46,7 +46,7 @@ When nothing remains, `tasks.md` stays byte-for-byte unchanged (no empty header)
 ## Steps
 
 1. **Load intent** (progressive): from the spec, FR-/SC- items that need buildable work,
-   user stories and acceptance scenarios (`US1/AC2`), edge cases; from the plan, decisions,
+   user stories and acceptance scenarios (`US1.2`), edge cases; from the plan, decisions,
    data model, contracts and named files; from `tasks.md`, IDs, phases and paths; from the
    constitution, MUST and SHOULD statements and the `**TDD**` line.
 2. **Bound the scope.** The files named in the plan and tasks, plus a keyword search for each

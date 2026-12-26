@@ -102,7 +102,8 @@ Change `- [ ]` to `- [X]` for a task only after its VERIFY criterion was observe
 exception is a part of the VERIFY that only a person can make, or that needs a tool that is
 not installed: the task becomes `[X]` once the rest is observed, with a `MANUAL` or `SKIPPED`
 note (`{{SKILLDIR:redevkit-tasks}}/references/task-format.md` › Manual checks; an advisory audit
-finding the code cannot resolve ends the same way, › Advisory audit findings). Save
+finding the code cannot resolve ends the same way, › Advisory audit findings, and so does the page
+audits task). Save
 `tasks.md` as each task or group returns, and report progress then.
 
 ### 7. Failures

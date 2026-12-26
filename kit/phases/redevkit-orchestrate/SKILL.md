@@ -157,7 +157,7 @@ for an independent check, or when a failure needs a different approach
 {{#claude}}
 **Only while its cache is warm.** Five minutes after its last request a subagent's cache expires,
 and continuing it writes its whole context again. The report ends with the time it was written
-(`date`); run `date` yourself beside your last check before the next delegation. Continue the
+(`date`); run `date` yourself after your last check, in the same message. Continue the
 subagent only when less than 4 minutes passed between the two. Otherwise, or when the report has no
 time, start a new one with a complete brief.
 {{/claude}}

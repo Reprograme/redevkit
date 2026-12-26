@@ -224,7 +224,7 @@ test("F1: a finding that does not make its audit fail is a task in the first con
   assert.match(e, /Every other in-scope finding is \*\*advisory\*\*: a warning, any finding of an audit that passed, and one below that severity in an audit that failed for another finding\. Whatever its severity, it follows the round rule of a LOW convergence finding \(`\{\{SKILL:redevkit-converge\}\}` step 6, with the round the verify decided in its step 2\): a task in the first convergence round only; in a later round it is listed under Polish \(not blocking\), gets no task and does not change the verdict/);
   assert.match(e, /The audit may already exit `0`, so the VERIFY is that the finding is gone from its output/);
   assert.match(e, /While an advisory finding of the Security Scan is still reported, list it also under \*\*Not verified\*\*, as a known risk/);
-  assert.match(e, /every audit finding that counts and is not under \*\*failed\*\* below and, in the first convergence round, every advisory one: appended as tasks/);
+  assert.match(e, /every audit finding that counts and is not under \*\*failed\*\* below and, in the first convergence round, every advisory one that no such note settled: appended as tasks/);
   assert.match(e, /One that counts and is LOW .* follows the same round rule as an advisory one/);
   assert.match(e, /An in-scope finding that an open `\[ \]` or blocked `\[!\]` Convergence task already covers is cited with that task ID, not appended again/);
   const v = cmd("verify");
@@ -251,7 +251,7 @@ test("F1: the task of an advisory finding the code cannot resolve ends done with
   assert.match(format, /the task becomes `- \[X\]` with a `MANUAL` note that says who resolves or accepts it, and the evidence/);
   assert.match(format, /A change that breaks the build or the tests is undone, not noted/);
   // The two phases that mark tasks know the exception.
-  assert.match(phase("orchestrate"), /it ends `\[X\]` with a `MANUAL` note when the code cannot resolve the finding, never `\[!\]`/);
+  assert.match(phase("orchestrate"), /The exceptions are a Convergence task for an advisory audit finding and the page audits task of the Polish phase: they end `\[X\]` with a `MANUAL` note for a finding that stays, never `\[!\]` for it/);
   assert.match(phase("implement"), /an advisory audit finding the code cannot resolve ends the same way, › Advisory audit findings/);
 });
 

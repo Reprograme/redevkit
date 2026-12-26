@@ -21,7 +21,7 @@ test("M2: on Claude Code a subagent is continued only while its cache is warm, b
   assert.match(claude, /Continue the subagent only when less than 4 minutes passed between the two/);
   assert.match(claude, /when the report has no time, start a new one with a complete brief/);
   assert.match(claude, /continuing the same subagent when the runtime supports it and its cache is warm \(step 5\)/);
-  assert.match(forTarget(BRIEFS, "claude"), /the time \(`date`, run beside your last command\)/);
+  assert.match(forTarget(BRIEFS, "claude"), /the time \(`date`, called after your last command, in the same message\)/);
   assert.match(forTarget(PATTERNS, "claude"), /Any "continue" above, 4 minutes or more after the subagent's report: a new subagent with a complete brief/);
   // Not measured on Codex, whose cache lasts longer: no clock there.
   for (const f of [ORCHESTRATE, BRIEFS, PATTERNS]) assert.doesNotMatch(forTarget(f, "codex"), /`date`|4 minutes|cache is warm/, f);
@@ -29,7 +29,7 @@ test("M2: on Claude Code a subagent is continued only while its cache is warm, b
 
 test("M4: a brief cites the section to read instead of copying it, and the whole file stays within reach", () => {
   const briefs = read(BRIEFS);
-  assert.match(briefs, /Read: <file › section heading \(lines n-m\) of each spec, contract, data model or DESIGN\.md part the task needs/);
+  assert.match(briefs, /Read: <file › section heading \(lines n-m\) of each spec, plan, contract, data model or DESIGN\.md part the task needs/);
   assert.match(briefs, /The heading decides; the lines are a shortcut/);
   assert.match(briefs, /When a section does not answer, read the whole file and say what you had to look for/);
   assert.match(briefs, /Context already known: <what no file says/);
@@ -38,6 +38,7 @@ test("M4: a brief cites the section to read instead of copying it, and the whole
   // The coordinator still needs the evidence: less log, never no result.
   assert.match(briefs, /commands run with results \(the summary line and the failing assertions, never a whole log/);
   assert.match(read(ORCHESTRATE), /the sections to read \(cited, not copied\)/);
+  assert.match(briefs, /The brief of an independent review gives neither your conclusion nor what already ran green/);
   for (const f of ["commands/redevkit-create/SKILL.md", "phases/redevkit-implement/SKILL.md"]) {
     assert.match(read(f), /the sections of the spec, plan and contracts it needs \(file and heading, not a copy\), the reference files the plan's Domain Routing gives its part/, f);
     assert.doesNotMatch(read(f), /excerpts/, f);
@@ -86,9 +87,16 @@ test("R1: a note settles an advisory finding only, and never by changing the spe
   assert.match(format, /the fix would change the spec, a contract or `DESIGN\.md`, which an audit never decides/);
   assert.match(format, /The note settles an advisory finding only: one that makes its audit fail is still a gap for the verify/);
   const execution = read(EXECUTION);
-  assert.match(execution, /already has its `MANUAL` note under a done page audits task, with a reason that still holds, was judged: no task and no citation/);
+  assert.match(execution, /already has its `MANUAL` note under a done page audits task of a feature in scope, with a reason that still holds, was judged: no task and no citation/);
   assert.match(execution, /A note never settles a finding that counts/);
   assert.match(execution, /every advisory one that no such note settled/);
+});
+
+test("R1: every file that marks or reads a task knows the page audits task", () => {
+  assert.match(read("commands/redevkit-create/SKILL.md"), /and the page audits task: it ends `\[X\]` with a `MANUAL` note/);
+  assert.match(read("phases/redevkit-implement/SKILL.md"), /and so does the page audits task/);
+  assert.match(read("phases/redevkit-tasks/SKILL.md"), /an enhancement that creates a page ends its own phase with it/);
+  for (const f of [FORMAT, "personas/project-planner.md"]) assert.match(read(f), /the page audits task names four, each run on its own/, f);
 });
 
 test("R1: noindex needs the spec or the user, and is never sold as protection", () => {
@@ -96,6 +104,9 @@ test("R1: noindex needs the spec or the user, and is never sold as protection", 
   assert.match(stage, /`not listed` needs the spec or an explicit answer: in `--auto`, or with no answer, it is `public`/);
   assert.match(stage, /It never protects data/);
   assert.match(stage, /never add it to silence an audit/);
+  // Recorded and then read: by the parallel writers and by the tasks phase.
+  assert.match(stage, /the same block of decisions: Project Type, Search visibility,/);
+  assert.match(read("phases/redevkit-tasks/SKILL.md"), /Search visibility \(`not listed` needs a task that puts `noindex` on the pages\)/);
   assert.match(raw("templates/en/plan.md"), /^\*\*Search visibility\*\*: /m);
   assert.match(raw("templates/pt-BR/plan.md"), /^\*\*Visibilidade na busca\*\*: /m);
 });
@@ -109,6 +120,9 @@ test("R2: the test name carries the scenario ID, and an ID is a claim that someo
   assert.equal(read(BRIEFS).match(/scenario ID in each test name/g)?.length, 2, "both test-writing templates ask for it");
   const command = read("commands/redevkit-test/SKILL.md");
   assert.match(command, /search the test files of this feature \(the paths in `tasks\.md`\) for the scenario IDs/);
+  // `\b` and `grep -w` find no `us1_1` in `test_us1_1_add`: the underscore is a word character.
+  assert.match(command, /ignoring case; an ID ends where no digit follows, so `US1\.1` is not `US1\.10`/);
+  assert.match(read("commands/redevkit-enhance/SKILL.md"), /The scenarios of an existing story continue its numbering/);
   assert.match(command, /The IDs repeat in every feature: never search the whole suite/);
   assert.match(command, /An ID is a claim, not a proof/);
   assert.match(command, /A scenario without an ID in any test is mapped by reading the tests, never counted as `missing` for that/);
@@ -119,4 +133,6 @@ test("R2: a test that measures time does not share the CPU with the others", () 
   const tasks = read("phases/redevkit-tasks/SKILL.md");
   assert.match(tasks, /A test that fails above a time limit also gets a file of its own, run without other tests beside it/);
   assert.match(tasks, /A file of its own is not enough: runners execute files in parallel/);
+  // Two commands joined by `&&` would break `test_runner.py --paths`. The Vitest form was run for real.
+  assert.match(tasks, /so that the test command stays one command that still runs everything/);
 });

@@ -41,7 +41,8 @@ that block of decisions, and is completed from `plan.md` before step 10.
    `---`, one `key: value` per line, closing `---`, no blank line inside.
 2. **Existing file.** If `tasks.md` exists and mode is `generate`, see Existing tasks.md
    below before continuing.
-3. **Load context.** From the plan: stack, Project Type, source structure, Domain Routing
+3. **Load context.** From the plan: stack, Project Type, Search visibility (`not listed` needs a
+   task that puts `noindex` on the pages), source structure, Domain Routing
    table, Design Source-of-Truth deltas. From the spec: user stories in priority order,
    acceptance scenarios, FR-/SC- IDs, edge cases. From data-model and contracts: entities,
    constraints, interfaces. From the constitution: MUST principles and whether TDD is
@@ -61,11 +62,13 @@ that block of decisions, and is completed from `plan.md` before step 10.
      and a test file of its own, so that running the other tests does not run it.
      A test that fails above a time limit also gets a file of its own, run without other tests
      beside it: a busy CPU makes it fail for nothing. A file of its own is not enough: runners
-     execute files in parallel. The project's test command runs that file apart, one worker
-     (Playwright `--workers=1`, Vitest `--no-file-parallelism`, Jest `--runInBand`). Or the test
-     asserts a relative growth instead of milliseconds, when that proves the requirement.
+     execute files in parallel. Set that in the configuration of the runner, so that the test
+     command stays one command that still runs everything: in Playwright, a project with
+     `workers: 1` and `dependencies` on the others; in Vitest, a project with
+     `fileParallelism: false` and a later `sequence.groupOrder`. In a runner without that, the test
+     compares two sizes of input instead of asserting milliseconds, when that proves the requirement.
      When the feature writes web pages (`web`, `fullstack` or a web `game`), Polish has one page
-     audits task, after the cleanup. Its VERIFY names `seo_checker.py`, `accessibility_checker.py`,
+     audits task, after the cleanup; an enhancement that creates a page ends its own phase with it. Its VERIFY names `seo_checker.py`, `accessibility_checker.py`,
      `ux_audit.py` and `geo_checker.py`, each run on its own
      ([task-format](references/task-format.md) › Audits in a VERIFY): what they find is fixed while
      the code is being written, not in a second round of the verify.

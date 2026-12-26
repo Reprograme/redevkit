@@ -68,7 +68,8 @@ Search `specs/` for the feature the change belongs to (spec titles, user stories
   made obsolete, which are redrafted first.
 - **Feature exists**, and neither line above applies: draft a dated section in its `spec.md` —
   `## Enhancements` › `### YYYY-MM-DD — <title>` with changed or added requirements,
-  acceptance scenarios and assumptions. Draft the tasks for `tasks.md` under
+  acceptance scenarios and assumptions. The scenarios of an existing story continue its numbering, so
+  that `US1.3` never names two. Draft the tasks for `tasks.md` under
   `## Phase N: Enhancement YYYY-MM-DD`, following the rules of `{{SKILL:redevkit-tasks}}`
   (grammar, TDD first, `@persona` from `{{SKILL:redevkit-route}}`, numbering continues).
   Completed tasks are never rewritten. In `pt-BR` artifacts the headings are
