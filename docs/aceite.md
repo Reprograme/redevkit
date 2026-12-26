@@ -1403,3 +1403,85 @@ Python 3.9.
 | `npm run validate` | "Kit valid.", bloco com 8101 bytes | "Kit valid.", bloco com 8101 bytes |
 | `npm run lint:md` | 0 problemas em 291 arquivos | 0 problemas em 291 arquivos |
 | `npm run pack-check` | 338 arquivos | 339 arquivos |
+
+## 17. Contexto regravado, comandos recusados e retrabalho (2.1.0, 2026-12-26)
+
+O pedido foi gastar menos tokens e tempo com o mesmo escopo. O plano saiu das transcrições de quatro execuções
+da 2.0.0 (A na `r27` e na `r28`, G na `r27` e na `r29`). Antes de implementar, cada afirmação dele foi
+refeita contra as transcrições, o código e a documentação oficial. Os testes novos estão em
+`test/r12-tokens.test.js` e `test/r12-timing.test.js`.
+
+### Decisões do dono
+
+- **E2E de A e G antes de publicar**, uma vez cada. A 2.1.0 só sai se os dois passarem.
+- Os outros dez cenários e a repetição de A e G não rodaram.
+
+### Os itens
+
+| Item | Resultado | O que a `r30` mostrou |
+| --- | --- | --- |
+| Continuar um subagente só com o cache quente (Claude Code) | fica | Nenhuma regravação. Eram 2 e 6 no A, 1 no G da `r27` |
+| Brief que cita a seção em vez de copiá-la | **revertido** | O brief não encolheu e os subagentes leram mais |
+| Um comando simples por chamada, sem `echo $?` | fica | Recusas: 27 no A (eram 40 e 72) e 54 no G (eram 92 e 116) |
+| Auditorias de página no Polimento | fica | O primeiro `verify` do G não abriu tarefa para nenhum aviso |
+| ID do cenário no nome do teste | fica | 17 de 17 cenários achados pela busca no A, 22 de 22 no G |
+| Teste de tempo separado dos outros | fica | No A, dois arquivos de desempenho num projeto próprio do executor |
+
+**Por que a citação saiu.** No `create` do G, os subagentes leram 303 vezes um arquivo inteiro e 15 vezes um
+trecho. O brief médio ficou em 4,6 mil caracteres no A (eram 4,5 e 4,7 mil) e em 4,3 mil no G (eram 3,0 e 3,8 mil).
+O que um subagente novo grava no cache antes da primeira edição subiu nas três personas que dá para comparar: de 12
+a 45% no A (contra a `r28`) e de 4 a 21% no G (contra a `r29`). Parte pode vir da regra de ler vários arquivos numa
+mensagem só, que ficou. O plano já previa reverter nesse caso.
+
+**Por que a regra do cache fica.** Ela cria mais subagentes: 20 no `create` do A, contra 13. Mesmo assim, começar um
+novo custou menos do que regravar o contexto do anterior da mesma persona: 1,22 contra 1,40 milhão de tokens no A,
+e 1,45 contra 1,80 milhão no G. É uma estimativa feita na própria `r30`, não uma medida com e sem a regra.
+
+**Correção da seção 16.** O S12 foi descartado porque "a leitura de cache já domina o consumo". Isso vale para a
+contagem de tokens. No custo, quem domina é a escrita de cache, com 50 a 57%.
+
+### Revisão independente
+
+Dois revisores que não escreveram o texto não acharam como contornar um gate. Os problemas confirmados foram corrigidos
+antes do E2E. Entre eles: um teste de tempo que partia o comando de teste em dois; o campo de visibilidade na busca que
+ninguém lia; páginas criadas por um `enhance` sem a tarefa de auditoria; e uma busca por ID que confundia `US1.1` com
+`US1.10`.
+
+### E2E com agentes reais
+
+Em 2026-12-25 e 26, no Claude Code, com Node 26.15.1 no Windows e o kit do commit `c6c8ed7`: **A e G aprovados** na
+`r30`, na primeira tentativa, com 14 de 14 e 45 de 45 checagens.
+
+| Medida | 2.0.0 (`r27`) | 2.0.0, repetição (A na `r28`, G na `r29`) | 2.1.0 (`r30`) |
+| --- | --- | --- | --- |
+| A, jogo novo | 63 min, US$ 26,88 | 70 min, US$ 33,32 | 70 min, US$ 35,16 |
+| A, só o `create` | 43 min | 49 min | 48 min |
+| G, app web completo | 81 min, US$ 47,55 | 90 min, US$ 49,68 (reprovado) | 81 min, US$ 50,75 |
+| G, só o `create` | 35 min | 50 min | 41 min |
+
+**O custo não caiu, e a meta do plano não foi atingida.** Ela pedia no máximo US$ 30,10 no A e US$ 47,55 no G. O A
+ficou 17% acima da média da 2.0.0, e o G, 7% acima. O tempo ficou dentro do que já variava. Com uma execução de
+cada, não dá para separar o efeito do kit do acaso: o próprio A da 2.0.0 variou 24% no custo entre duas execuções.
+
+**O kit publicado não é idêntico ao que rodou na `r30`.** A citação de seções saiu depois, e os trechos dela voltaram ao
+texto da 2.0.0, que passou nos 12 cenários da `r27`. A combinação final passou nos testes do repositório, mas não
+rodou de ponta a ponta.
+
+### O que ficou em aberto nesta rodada
+
+- **O custo.** A escrita de cache continua em 51 a 57%. A partida de cada subagente é o próximo lugar para procurar.
+- **Aviso que faz a auditoria reprovar e não cabe no produto** continua segurando o `verify` até o usuário responder.
+- **O `geo_checker.py` não olha a pasta `public/`**, como já era na 2.0.0.
+- **O Codex não rodou** de ponta a ponta. A última vez foi antes da 1.4.0.
+
+### Checagens finais desta rodada
+
+Com Node 26.15.1 e Python 3.14 no Windows. O CI roda Node 26 no Linux e no Windows, e as auditorias no Python 3.9.
+
+| Checagem | 2.0.0 | 2.1.0 |
+| --- | --- | --- |
+| `npm test` | 806 testes, 805 aprovados, 1 pulado | 824 testes, 823 aprovados, 1 pulado |
+| `npm run test:audits` | 1247 testes OK, 2 pulados | 1247 testes OK, 2 pulados |
+| `npm run validate` | "Kit valid.", bloco com 8101 bytes | "Kit valid.", bloco com 8101 bytes |
+| `npm run lint:md` | 0 problemas em 291 arquivos | 0 problemas em 291 arquivos |
+| `npm run pack-check` | 339 arquivos | 339 arquivos |

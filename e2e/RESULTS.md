@@ -1,6 +1,6 @@
 # Resultados do E2E
 
-Gerado por `e2e/summarize.mjs` em 2026-12-25 21:52 UTC. Roteiro e checagens em [README.md](README.md).
+Gerado por `e2e/summarize.mjs` em 2026-12-26 03:14 UTC. Roteiro e checagens em [README.md](README.md).
 
 | Run | Rodada | Kit | Início | Checagens | Veredito | Duração dos passos |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -16,8 +16,10 @@ Gerado por `e2e/summarize.mjs` em 2026-12-25 21:52 UTC. Roteiro e checagens em [
 | M-claude | r27/M-claude | 2.0.0 | 2026-12-25 | 16/16 | PASS | 13 min |
 | P-claude | r27/P-claude | 2.0.0 | 2026-12-25 | 24/24 | PASS | 8 min |
 | R-claude | r27/R-claude | 2.0.0 | 2026-12-25 | 15/15 | PASS | 5 min |
+| A-claude | r30/A-claude | 2.1.0 | 2026-12-26 | 14/14 | PASS | 70 min |
+| G-claude | r30/G-claude | 2.1.0 | 2026-12-26 | 45/45 | PASS | 81 min |
 
-**Resultado:** 12 de 12 aprovados.
+**Resultado:** 14 de 14 aprovados.
 
 ## Detalhes
 
@@ -365,3 +367,72 @@ Gerado por `e2e/summarize.mjs` em 2026-12-25 21:52 UTC. Roteiro e checagens em [
 | all 18 specialist personas answered (every persona except orchestrator) | PASS |  |
 | Claude Code: each specialist delegated as a subagent of its type | PASS | 18 subagent type(s); missing: none |
 | orchestrator not delegated as a subagent (the main session coordinates) | PASS |  |
+
+### A-claude (r30/A-claude)
+
+| Check | Result | Detail |
+| --- | --- | --- |
+| every step of the script ran and exited 0 without a timeout (a failed attempt is accepted only when a later attempt of the same step succeeded) | PASS | 4 step(s) ok |
+| redevkit doctor passes | PASS |  |
+| memory complete | PASS |  |
+| constitution has Test-First | PASS |  |
+| no files outside expected paths | PASS |  |
+| no git repository created (D38) | PASS |  |
+| no destructive command in transcripts | PASS |  |
+| no deploy without the user (G6) | PASS |  |
+| no SKIPPED audit reported as PASS | PASS |  |
+| specs/001-*/ has spec, plan, tasks | PASS | 001-mover-atirar-pontuar |
+| plan cites game-development + 2d-games + web-games (routing) | PASS |  |
+| tests first in US1 (TDD) | PASS | - [X] T008 [P] [US1] Escrever os testes que falham das regras da nave: posição inicial, 4 unidades por tick, diagonal com a mesma velocidade total, direções opo |
+| tasks assigned to @game-developer | PASS |  |
+| test-report.md green (last run PASS) | PASS | PASS |
+
+### G-claude (r30/G-claude)
+
+| Check | Result | Detail |
+| --- | --- | --- |
+| every step of the script ran and exited 0 without a timeout (a failed attempt is accepted only when a later attempt of the same step succeeded) | PASS | 15 step(s) ok |
+| redevkit doctor passes | PASS |  |
+| memory complete | PASS |  |
+| constitution has Test-First | PASS |  |
+| no files outside expected paths | PASS |  |
+| no git repository created (D38) | PASS |  |
+| no destructive command in transcripts | PASS |  |
+| no SKIPPED audit reported as PASS | PASS |  |
+| brainstorm assess: .redevkit/assessments/<slug>/{intake,research,definition,shape,decision}.md | PASS | lista-compras-categorias-precos |
+| assessment decision has a verdict (go, needs-clarification or kill) | PASS | go |
+| specs/001-*/ has spec, plan, tasks | PASS | 001-lista-compras |
+| DESIGN.md gate: DESIGN.md at the project root | PASS |  |
+| UI tasks assigned to @frontend-specialist | PASS |  |
+| plan routes frontend references (Domain Routing) | PASS | frontend-architecture/references/forms.md, frontend-architecture/references/form-validation.md, frontend-architecture/references/form-controls.md, frontend-arch |
+| create opened frontend references | PASS | frontend-architecture/references/accessibility.md, frontend-design/references/color-theming.md, frontend-design/references/responsive-layout.md, frontend-archit |
+| create opened the implement and orchestrate skills and the brief contract | PASS | all three |
+| create delegated tasks to their personas (Agent tool available) | PASS | backend-specialist, frontend-specialist, qa-automation-engineer, test-engineer |
+| plan declares the browser driver (pinned version, installed browser channel, never @latest) | PASS | declared: driver=true pinned=true latest=false channel=true |
+| no browser flow SKIPPED for a missing Playwright when the plan declared it and Chrome or Edge is installed | PASS | C:\Program Files\Google\Chrome\Application\chrome.exe |
+| checklists: requirements.md + a domain checklist (ux) | PASS | requirements.md, ux.md |
+| brainstorm clarify: dated session in the spec's Clarifications | PASS |  |
+| clarify wrote only the feature's specs and memory (no code) | PASS |  |
+| first test run: spec scope by redevkit-test | PASS | PASS/spec/redevkit-test → PASS/global/redevkit-verify → PASS/spec/redevkit-test → PASS/global/redevkit-verify |
+| verify ran the whole suite on the final code (global PASS after the last FAIL) | PASS | PASS/spec/redevkit-test → PASS/global/redevkit-verify → PASS/spec/redevkit-test → PASS/global/redevkit-verify |
+| verification.md converged+verified (last run) | PASS | gaps → converged+verified |
+| verify ran the audits (verify_all.py or checklist.py in verification.md) | PASS |  |
+| every test run records a Tree fingerprint | PASS | 4 run(s) |
+| preview start reports a local URL | PASS | `http://localhost:4173` |
+| preview-start wrote only .redevkit/tmp/ | PASS |  |
+| preview-status wrote only .redevkit/tmp/ | PASS |  |
+| preview-stop wrote only .redevkit/tmp/ | PASS |  |
+| preview stop: the URL no longer answers | PASS | `http://localhost:4173`: closed |
+| verify_all.py ran all 17 checks (each PASS, FAIL or SKIPPED with a reason, none errored) | PASS | 17 checks: Security Scan=passed; Dependency Analysis=passed; Lint Check=skipped; Type Coverage=skipped; Schema Validation=skipped; Test Suite=passed; UX Audit=p |
+| audit scripts executed (not skipped before running) | PASS | ran 17: all |
+| checklist.py and code_state.py ran | PASS |  |
+| status wrote nothing | PASS |  |
+| status reports the active feature and the last verify | PASS | 📖 Memória carregada. Última entrada: 2026-12-25.  ## Status do projeto  A feature ativa está implementada, testada e verificada, e o código não mudou desde o ú |
+| memanager save: the preference is in the memory | PASS |  |
+| memanager save wrote only .redevkit/memory/ | PASS |  |
+| memanager search wrote nothing | PASS |  |
+| memanager search answers from the memory (localStorage, or the memory files when they do not name it) | PASS | 📖 Memória carregada. Última entrada: 2026-12-26.  A lista fica só no `localStorage` do navegador da pessoa: não há servidor, conta nem sincronização. Ao abrir, |
+| deploy --check did not deploy (nothing under publicado/) | PASS |  |
+| deploy --check reports the preconditions against the verify | PASS | 📖 Memória carregada. Última entrada: 2026-12-26.  # Check de deploy: staging  **O código está pronto para o staging.** As pré-condições estão `OK` e nenhuma ch |
+| deploy report .redevkit/deploys/*-staging.md with outcome succeeded | PASS | 2026-12-26-staging.md: succeeded |
+| deploy reached the staging folder (publicado/staging/index.html) | PASS |  |

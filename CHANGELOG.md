@@ -5,11 +5,19 @@ All notable changes to REDEVKIT are documented in this file. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A patch release may still change what an
 audit reports, its JSON keys and the kit text; those changes are listed under Changed.
 
-## [2.1.0] - 2026-12-25
+## [2.1.0] - 2026-12-26
 
 Less context written twice, fewer commands refused and less rework, with the same commands, phases,
 personas, skills and gates. The changes come from the transcripts of four end-to-end runs of 2.0.0,
 where writing the cache was 50% to 57% of the cost.
+
+**The total cost and time did not fall.** One run each of a new game and of a new web app passed on
+Claude Code (round r30). The game cost US$ 35.16 in 70 minutes, against 26.88 and 33.32 in 63 and 70
+for 2.0.0. The web app cost US$ 50.75 in 81 minutes, against 47.55 in 81. What fell is what each change
+aimed at: no cache was written again after expiring, and about half as many commands were refused. One
+more change, briefs that cite a section instead of copying it, was in those runs, made subagents read
+more, and was taken out afterwards. The kit without it has not run end to end (`docs/aceite.md`,
+section 17).
 
 ### Added
 
@@ -25,8 +33,8 @@ where writing the cache was 50% to 57% of the cost.
 - **A finished subagent is continued only while its cache is warm** (Claude Code): less than 4 minutes
   after its report. Later than that, a new one gets a complete brief. In the four runs, the 9
   continuations made after more than 5 minutes wrote about 888 thousand tokens again.
-- **A brief cites the section to read instead of copying it**, and the whole file stays within reach.
-  An independent review, a security audit, the coverage mapping and the planner still read whole files.
+- The brief of an independent review leaves out the coordinator's conclusion and what already passed: the
+  reviewer runs the commands.
 - **One plain command per shell call**, with no `echo $?` after it: Claude Code refused 83 of the 137
   commands that printed the exit code, which the tool already reports.
 - **The verify gives no new task to an advisory finding that the page audits task already noted**, while
