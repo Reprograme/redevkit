@@ -5,6 +5,36 @@ All notable changes to REDEVKIT are documented in this file. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A patch release may still change what an
 audit reports, its JSON keys and the kit text; those changes are listed under Changed.
 
+## [2.1.0] - 2026-12-25
+
+Less context written twice, fewer commands refused and less rework, with the same commands, phases,
+personas, skills and gates. The changes come from the transcripts of four end-to-end runs of 2.0.0,
+where writing the cache was 50% to 57% of the cost.
+
+### Added
+
+- The feature with web pages has one task in Polish that runs the SEO, accessibility, UX and GEO audits,
+  one at a time. What they find is fixed before the verify, or gets a note with the reason.
+- `plan.md` has a **Search visibility** field for web pages. `noindex` needs the spec or your explicit
+  answer, never an audit, and it is not a protection for private data.
+- `e2e/timing.mjs` counts the tokens written again after a cache expired, the refused commands by shape
+  and the cost by type of token.
+
+### Changed
+
+- **A finished subagent is continued only while its cache is warm** (Claude Code): less than 4 minutes
+  after its report. Later than that, a new one gets a complete brief. In the four runs, the 9
+  continuations made after more than 5 minutes wrote about 888 thousand tokens again.
+- **A brief cites the section to read instead of copying it**, and the whole file stays within reach.
+  An independent review, a security audit, the coverage mapping and the planner still read whole files.
+- **One plain command per shell call**, with no `echo $?` after it: Claude Code refused 83 of the 137
+  commands that printed the exit code, which the tool already reports.
+- **The verify gives no new task to an advisory finding that the page audits task already noted**, while
+  the reason holds. A finding that makes its audit fail still counts, noted or not.
+- **The name of a test carries the ID of its scenario** (`US1.2`), and the test command starts its
+  coverage table from a search for them. Someone still reads whether each assertion proves the scenario.
+- A test that fails above a time limit has a file of its own and runs without other tests beside it.
+
 ## [2.0.0] - 2026-12-25
 
 The pipeline spends less time waiting and repeating, with the same commands, phases, personas, skills
@@ -1581,6 +1611,7 @@ Code and OpenAI Codex.
 - No hooks and no deny-list: safety relies on the runtime's permissions and sandbox, the
   rules in `AGENTS.md`, the pipeline gates and user-only deploy.
 
+[2.1.0]: https://github.com/Reprograme/redevkit/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/Reprograme/redevkit/compare/v1.5.4...v2.0.0
 [1.5.4]: https://github.com/Reprograme/redevkit/compare/v1.5.3...v1.5.4
 [1.5.3]: https://github.com/Reprograme/redevkit/compare/v1.5.2...v1.5.3

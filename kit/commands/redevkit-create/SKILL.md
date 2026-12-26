@@ -114,8 +114,9 @@ does not replace them:
   Convergence task that carries another feature's task ("carries <feature> T0NN") also
   marks that original `[X]` in its own `tasks.md` (the only edit there). A task still failing when its retry budget is spent is marked `[!]` with its `BLOCKED` note
   (`{{SKILL:redevkit-orchestrate}}` step 7), except a Convergence task for an advisory audit
-  finding when only the finding remains, and the page audits task: it ends `[X]` with a `MANUAL` note
-  (`{{SKILLDIR:redevkit-tasks}}/references/task-format.md` › Advisory audit findings). It is never left as a plain `[ ]`.
+  finding when only the finding remains: it ends `[X]` with a `MANUAL` note
+  (`{{SKILLDIR:redevkit-tasks}}/references/task-format.md` › Advisory audit findings), and so does
+  the page audits task of the Polish phase. It is never left as a plain `[ ]`.
 - A task that would violate the constitution stops the run (G3), except for what a violation the
   user accepted in the plan covers (`{{SKILLDIR:redevkit-plan}}/references/plan-stage.md` §
   Accepted violation). A destructive or

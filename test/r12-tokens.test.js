@@ -93,7 +93,7 @@ test("R1: a note settles an advisory finding only, and never by changing the spe
 });
 
 test("R1: every file that marks or reads a task knows the page audits task", () => {
-  assert.match(read("commands/redevkit-create/SKILL.md"), /and the page audits task: it ends `\[X\]` with a `MANUAL` note/);
+  assert.match(read("commands/redevkit-create/SKILL.md"), /› Advisory audit findings\), and so does the page audits task of the Polish phase/);
   assert.match(read("phases/redevkit-implement/SKILL.md"), /and so does the page audits task/);
   assert.match(read("phases/redevkit-tasks/SKILL.md"), /an enhancement that creates a page ends its own phase with it/);
   for (const f of [FORMAT, "personas/project-planner.md"]) assert.match(read(f), /the page audits task names four, each run on its own/, f);
