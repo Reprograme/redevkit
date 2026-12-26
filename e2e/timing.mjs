@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Time and token breakdown of E2E runs. The stream of `claude -p` and `codex exec --json` is only
 // useful for this while it arrives, so run.mjs records each stdout line in NN-<step>.timing.jsonl beside
-// the transcript. Those files hold arrival times, event types, tool names, ids and numbers, never a
-// prompt, a command, a path, the text of a file or the output of a tool.
+// the transcript. Those files hold arrival times, event types, tool names, ids, numbers, model names and
+// the fixed labels of commandShapes, never a prompt, a command, a path, the text of a file or the output
+// of a tool.
 // Usage: node e2e/timing.mjs <run-folder> [--json]   (one scenario folder, or a round with several)
 import fs from "node:fs";
 import path from "node:path";
@@ -46,8 +47,64 @@ const sessionUsage = (modelUsage) => {
   return Object.values(totals).every(Number.isFinite) ? totals : undefined;
 };
 
-/** What one stdout line leaves in the timing file, `t` ms after the step started. Only listed fields. */
-export const compactEvent = (line, t) => {
+// ---------------------------------------------------------------- shapes of a shell command
+
+const HEREDOC = /(?<!<)<<(?!<)-?[ \t]*\\?(['"]?)([A-Za-z_]\w*)\1([^\n]*)(?:\n[\s\S]*?)??(?:\n[ \t]*\2(?![\w-])|$)/g;
+/** An escaped character, a quoted string or a comment: what the shell does not read as syntax. */
+const NOT_SYNTAX = /\\[\s\S]|("(?:\\[\s\S]|[^"\\])*")|'[^']*'|(?<![^\s;&|(])#[^\n]*/g;
+
+const slashes = (p) => {
+  const found = p.replace(/\\+/g, "/").replace(/^\/([a-z])(?=\/)/i, "$1:").replace(/(?<=.)\/+$/, "");
+  return /^[a-z]:/i.test(found) ? found.toLowerCase() : found;
+};
+/** The first word of the command is a `cd` to the folder the shell already starts in. */
+const cdToProject = (command, project) => {
+  const target = command.match(/^\s*cd\s+(?:--\s+)?("(?:\\.|[^"\\])*"|'[^']*'|(?:\\.|[^\s;&|<>])+)/)?.[1];
+  if (!target) return false;
+  const bare = /^["']/.test(target) ? target.slice(1, -1) : target.replace(/\\(.)/g, "$1");
+  return [".", "./", "$PWD", "${PWD}", "$(pwd)"].includes(bare) || (typeof project === "string" && slashes(bare) === slashes(project));
+};
+
+/**
+ * The avoidable shapes of a Bash command, as fixed labels: the only trace of a command that reaches a
+ * timing file. A loop or a brace list counts only as shell syntax, not inside quotes or a here-document
+ * (a `for` of Python is not one); PIPESTATUS also inside double quotes, where the shell expands it.
+ */
+export const commandShapes = (command, project) => {
+  if (typeof command !== "string") return [];
+  const outer = command.replace(HEREDOC, "$3");
+  const syntax = outer.replace(NOT_SYNTAX, "Q");
+  return [
+    cdToProject(command, project) && "cd",
+    /(?:^\s*|[\n;&|({]\s*|\b(?:do|then|else)\s+)(?:for|while|until)\b[\s\S]*?[;\n]\s*do\b/.test(syntax) && "loop",
+    /(?<!\$)\{[^{}\s;]*,[^{}\s;]*\}/.test(syntax) && "brace",
+    /PIPESTATUS/.test(outer.replace(NOT_SYNTAX, "$1")) && "pipestatus",
+  ].filter(Boolean);
+};
+
+// ---------------------------------------------------------------- the timing file
+
+/**
+ * The tokens of each model of a session, with the cache writes apart by lifetime (their prices differ).
+ * Left out when a model lacks one of the numbers.
+ */
+const modelUsageOf = (modelUsage) => {
+  const models = Object.entries(modelUsage ?? {}).map(([name, m]) => ({
+    model: word(name.replace(/\[1m\]$/, "")),
+    input: m?.inputTokens,
+    output: m?.outputTokens,
+    cache_read: m?.cacheReadInputTokens,
+    cache_write_5m: m?.cacheCreationEphemeral5mInputTokens,
+    cache_write_1h: m?.cacheCreationEphemeral1hInputTokens,
+  }));
+  return models.length && models.every((m) => Object.values(m).slice(1).every(Number.isFinite)) ? models : undefined;
+};
+
+/**
+ * What one stdout line leaves in the timing file, `t` ms after the step started. Only listed fields.
+ * `state` carries the project folder of the session from its init event to the commands that follow.
+ */
+export const compactEvent = (line, t, state = {}) => {
   let e = null;
   try {
     e = JSON.parse(line);
@@ -56,10 +113,15 @@ export const compactEvent = (line, t) => {
   }
   const type = word(e?.type);
   if (!type) return { t, type: "text" };
+  if (type === "system" && e.subtype === "init" && typeof e.cwd === "string") state.cwd = e.cwd;
+  const shapes = (c) => {
+    const found = c.name === "Bash" ? commandShapes(c.input?.command, state.cwd) : [];
+    return found.length ? found : undefined;
+  };
   const content = Array.isArray(e.message?.content) ? e.message.content : [];
   const uses = content
     .filter((c) => c?.type === "tool_use")
-    .map((c) => ({ id: word(c.id), name: word(c.name), subagent_type: c.name === "Agent" || c.name === "Task" ? word(c.input?.subagent_type) : undefined }));
+    .map((c) => ({ id: word(c.id), name: word(c.name), subagent_type: c.name === "Agent" || c.name === "Task" ? word(c.input?.subagent_type) : undefined, shapes: shapes(c) }));
   const results = content.filter((c) => c?.type === "tool_result").map((c) => ({ id: word(c.tool_use_id), is_error: c.is_error === true }));
   // JSON.stringify leaves the undefined fields out.
   return {
@@ -69,7 +131,10 @@ export const compactEvent = (line, t) => {
     tool_use: uses.length ? uses : undefined,
     tool_result: results.length ? results : undefined,
     ...(type === "assistant" ? { message_id: word(e.message?.id), usage: numbers(e.message?.usage, CLAUDE_USAGE) } : {}),
-    ...(type === "result" ? { ...numbers(e, ["num_turns", "total_cost_usd", "duration_ms"]), session_usage: sessionUsage(e.modelUsage) } : {}),
+    ...(type === "system" && e.subtype === "permission_denied" ? { subtype: "permission_denied", tool_use_id: word(e.tool_use_id) } : {}),
+    ...(type === "result" ? { ...numbers(e, ["num_turns", "total_cost_usd", "duration_ms"]), session_usage: sessionUsage(e.modelUsage), model_usage: modelUsageOf(e.modelUsage) } : {}),
+    // Its presence also says that this file records the refusals.
+    ...(type === "result" && Array.isArray(e.permission_denials) ? { permission_denials: e.permission_denials.length } : {}),
     ...(e.item && typeof e.item === "object" ? { item: { id: word(e.item.id), type: word(e.item.type) } } : {}),
     ...(type === "turn.completed" ? { usage: numbers(e.usage, CODEX_USAGE) } : {}),
   };
@@ -114,9 +179,10 @@ export const timingRecorder = (file, started) => {
   } catch {
     // no timing for this step
   }
+  const state = {};
   const lines = lineSplitter((line) => {
     try {
-      fs.writeSync(fd, `${JSON.stringify(compactEvent(line, Date.now() - started))}\n`);
+      fs.writeSync(fd, `${JSON.stringify(compactEvent(line, Date.now() - started, state))}\n`);
     } catch {
       // the step matters, not its timing
     }
@@ -267,6 +333,120 @@ export const stepTiming = (events, seconds) => {
   };
 };
 
+// ---------------------------------------------------------------- counters of the token changes
+
+/**
+ * USD per million input tokens at list price, one per model the recorded runs used; the other classes
+ * are RATIO times that. Input price x ratios gives the recorded cost of every one of those runs. A model
+ * that is not here, or a price that changed, leaves the shares "not measured" (see dollars).
+ */
+const INPUT_PRICE = { "claude-opus-5-5": 4, "claude-opus-5-6": 4, "claude-sonnet-5-5": 2, "claude-haiku-5-5": 0.1 };
+const RATIO = { input: 1, output: 5, cache_write_5m: 1.25, cache_write_1h: 2, cache_read: 0.05 };
+/** Below this, a cache that reads less than it held is noise, not an expiry. */
+const REWRITE_MIN = 5000;
+
+const COUNTERS = [
+  ["sub_rewrites", "sub rewrites"], ["sub_rewritten_tokens", "sub rewritten"],
+  ["main_rewrites", "main rewrites"], ["main_rewritten_tokens", "main rewritten"],
+  ["refused", "refused"], ["refused_cd", "cd"], ["refused_loop", "loop"], ["refused_brace", "brace list"], ["refused_pipestatus", "PIPESTATUS"],
+  ["share_cache_write", "cost: cache write"], ["share_output", "output"], ["share_cache_read", "cache read"], ["share_input", "input"],
+];
+const CLASSES = ["cache_write", "output", "cache_read", "input"];
+
+/**
+ * The cache an agent had to write again: between two of its requests, what was cached (read plus written)
+ * and the next one did not read. One request per message id, with its last usage, in order of arrival.
+ */
+const rewrites = (events) => {
+  const requests = new Map();
+  for (const e of events) {
+    const u = e.usage;
+    if (e.message_id && u && u.input_tokens + u.cache_read_input_tokens + u.cache_creation_input_tokens > 0) requests.set(e.message_id, { agent: e.parent ?? "", u });
+  }
+  if (!requests.size) return {};
+  const cached = new Map();
+  const found = { sub_rewrites: 0, sub_rewritten_tokens: 0, main_rewrites: 0, main_rewritten_tokens: 0 };
+  for (const { agent, u } of requests.values()) {
+    const again = (cached.get(agent) ?? 0) - u.cache_read_input_tokens;
+    const who = agent ? "sub" : "main";
+    if (again > REWRITE_MIN) {
+      found[`${who}_rewrites`] += 1;
+      found[`${who}_rewritten_tokens`] += again;
+    }
+    cached.set(agent, u.cache_read_input_tokens + u.cache_creation_input_tokens);
+  }
+  return found;
+};
+
+/**
+ * The refused commands and their shapes. A transcript always holds the refusals; a timing file only if
+ * it shows one or the count of the result (those of older runs do not: zero would be a guess).
+ */
+const refusals = (events, transcript) => {
+  if (!events.some((e) => e.type === "assistant")) return {};
+  const denied = events.filter((e) => e.subtype === "permission_denied");
+  if (!transcript && !denied.length && !events.some((e) => Number.isInteger(e.permission_denials))) return {};
+  const shapes = new Map(events.flatMap((e) => e.tool_use ?? []).map((c) => [c.id, c.shapes ?? []]));
+  const having = (label) => denied.filter((d) => shapes.get(d.tool_use_id)?.includes(label)).length;
+  return { refused: denied.length, refused_cd: having("cd"), refused_loop: having("loop"), refused_brace: having("brace"), refused_pipestatus: having("pipestatus") };
+};
+
+/** The cost of a step in USD by token class; null when the list prices do not give the recorded cost. */
+const dollars = (events) => {
+  const result = events.findLast((e) => e.model_usage);
+  if (!(result?.total_cost_usd > 0)) return null;
+  const usd = Object.fromEntries(CLASSES.map((c) => [c, 0]));
+  for (const m of result.model_usage) {
+    if (!Object.hasOwn(INPUT_PRICE, m.model)) return null;
+    const of = (k) => (m[k] * RATIO[k] * INPUT_PRICE[m.model]) / 1e6;
+    usd.input += of("input");
+    usd.output += of("output");
+    usd.cache_read += of("cache_read");
+    usd.cache_write += of("cache_write_5m") + of("cache_write_1h");
+  }
+  const computed = Object.values(usd).reduce((a, b) => a + b, 0);
+  return Math.abs(computed - result.total_cost_usd) <= result.total_cost_usd / 100 ? usd : null;
+};
+
+/** What the events of one step give; a key that is not known is left out. */
+const measure = (events, transcript) => {
+  const usd = dollars(events);
+  return { ...rewrites(events), ...refusals(events, transcript), ...(usd ? { usd } : {}) };
+};
+
+/** The counters as reported: the dollars become shares, and every counter not known is NOT_MEASURED. */
+const reported = ({ usd, ...found }) => {
+  const total = usd && Object.values(usd).reduce((a, b) => a + b, 0);
+  const shares = usd ? Object.fromEntries(CLASSES.map((c) => [`share_${c}`, usd[c] / total])) : {};
+  return Object.fromEntries(COUNTERS.map(([key]) => [key, found[key] ?? shares[key] ?? NOT_MEASURED]));
+};
+
+/** The counters of the events of one step; `transcript` when they are all of its transcript. */
+export const stepCounters = (events, { transcript = false } = {}) => reported(measure(events, transcript));
+
+/** Counts and dollars add up before the shares; one step without a value leaves the total without it. */
+const totalCounters = (steps) => {
+  const sum = (values) => (values.length && values.every((v) => v !== undefined) ? values.reduce((a, b) => a + b, 0) : undefined);
+  const usd = steps.length && steps.every((s) => s.usd) ? Object.fromEntries(CLASSES.map((c) => [c, sum(steps.map((s) => s.usd[c]))])) : undefined;
+  return reported({ ...Object.fromEntries(COUNTERS.map(([key]) => [key, sum(steps.map((s) => s[key]))])), usd });
+};
+
+/** The events a transcript would have left in a timing file (without arrival times). */
+const transcriptEvents = (file) => {
+  if (!fs.existsSync(file)) return [];
+  const state = {};
+  return fs.readFileSync(file, "utf8").split("\n").map((line) => compactEvent(line, 0, state));
+};
+
+/** The counters of one step: from its timing file, and what that one lacks from the transcript beside it. */
+const countersOfStep = (dir, step) => {
+  const timing = measure(readEvents(path.join(dir, `${step}.timing.jsonl`)), false);
+  const complete = timing.usd && COUNTERS.every(([key]) => key.startsWith("share_") || key in timing);
+  return complete ? timing : { ...measure(transcriptEvents(path.join(dir, `${step}.jsonl`)), true), ...timing };
+};
+
+// ---------------------------------------------------------------- the report
+
 /** The total of the steps: a metric missing in any of them is not measured, never a partial sum. */
 const totalOf = (steps) =>
   Object.fromEntries(
@@ -290,8 +470,8 @@ const readEvents = (file) =>
 const timingNames = (dir) => fs.readdirSync(dir).filter((f) => f.endsWith(".timing.jsonl")).sort();
 const isRunFolder = (dir) => fs.existsSync(path.join(dir, "steps.json")) || timingNames(dir).length > 0;
 
-/** The agent steps of one scenario folder and their total. Harness steps run no agent and are left out. */
-export const scenarioTiming = (dir) => {
+/** The agent steps of a scenario folder with their seconds. Harness steps run no agent and are left out. */
+const agentSteps = (dir) => {
   let recorded = [];
   try {
     recorded = JSON.parse(fs.readFileSync(path.join(dir, "steps.json"), "utf8")).steps.filter((s) => !s.harness);
@@ -303,30 +483,47 @@ export const scenarioTiming = (dir) => {
     const name = f.replace(/\.timing\.jsonl$/, "");
     if (!seconds.has(name)) seconds.set(name, undefined);
   }
+  return seconds;
+};
+
+/** The times of the agent steps of one scenario folder and their total. */
+export const scenarioTiming = (dir) => {
+  const seconds = agentSteps(dir);
   const steps = [...seconds].map(([step, s]) => ({ step, ...stepTiming(readEvents(path.join(dir, `${step}.timing.jsonl`)), s) }));
   return { name: path.basename(path.resolve(dir)), steps, total: totalOf(steps) };
 };
 
-/** The scenarios of a folder: itself, or else the scenario folders inside it. */
-export const runTiming = (dir) => {
-  if (isRunFolder(dir)) return [scenarioTiming(dir)];
+/** The counters of the agent steps of one scenario folder and their total. */
+export const scenarioCounters = (dir) => {
+  const found = [...agentSteps(dir).keys()].map((step) => ({ step, ...countersOfStep(dir, step) }));
+  return {
+    name: path.basename(path.resolve(dir)),
+    steps: found.map(({ step, ...counters }) => ({ step, ...reported(counters) })),
+    total: totalCounters(found),
+  };
+};
+
+/** The scenario folders of a folder: itself, or else the ones inside it. */
+export const runFolders = (dir) => {
+  if (isRunFolder(dir)) return [dir];
   return fs
     .readdirSync(dir, { withFileTypes: true })
     .filter((e) => e.isDirectory() && isRunFolder(path.join(dir, e.name)))
     .map((e) => e.name)
     .sort()
-    .map((name) => scenarioTiming(path.join(dir, name)));
+    .map((name) => path.join(dir, name));
 };
 
-const table = (scenario) => {
-  const cell = (key, v) => (v === NOT_MEASURED ? v : key.endsWith("_s") ? v.toFixed(1) : key === "cost_usd" ? v.toFixed(2) : String(v));
+const table = (scenario, columns) => {
+  const cell = (key, v) =>
+    v === NOT_MEASURED ? v : key.endsWith("_s") ? v.toFixed(1) : key === "cost_usd" ? v.toFixed(2) : key.startsWith("share_") ? `${(v * 100).toFixed(1)}%` : String(v);
   const rows = [
-    ["step", ...METRICS.map(([, title]) => title)],
-    ...[...scenario.steps, { ...scenario.total, step: "total" }].map((s) => [s.step, ...METRICS.map(([key]) => cell(key, s[key]))]),
+    ["step", ...columns.map(([, title]) => title)],
+    ...[...scenario.steps, { ...scenario.total, step: "total" }].map((s) => [s.step, ...columns.map(([key]) => cell(key, s[key]))]),
   ];
   const widths = rows[0].map((_, i) => Math.max(...rows.map((r) => r[i].length)));
   const line = (r) => `| ${r.map((c, i) => (i ? c.padStart(widths[i]) : c.padEnd(widths[i]))).join(" | ")} |`;
-  return [`## ${scenario.name}`, "", line(rows[0]), line(widths.map((w) => "-".repeat(w))), ...rows.slice(1).map(line)].join("\n");
+  return [line(rows[0]), line(widths.map((w) => "-".repeat(w))), ...rows.slice(1).map(line)].join("\n");
 };
 
 const main = () => {
@@ -343,9 +540,12 @@ const main = () => {
     process.exitCode = 2;
     return;
   }
-  const scenarios = runTiming(dir);
-  if (given.values.json) console.log(JSON.stringify({ scenarios }, null, 2));
-  else console.log(scenarios.length ? scenarios.map(table).join("\n\n") : `${dir}: ${NOT_MEASURED} (no steps.json and no timing file)`);
+  const folders = runFolders(dir);
+  const scenarios = folders.map(scenarioTiming);
+  const counters = folders.map(scenarioCounters);
+  const sections = scenarios.map((s, i) => [`## ${s.name}`, table(s, METRICS), table(counters[i], COUNTERS)].join("\n\n"));
+  if (given.values.json) console.log(JSON.stringify({ scenarios, counters }, null, 2));
+  else console.log(sections.length ? sections.join("\n\n") : `${dir}: ${NOT_MEASURED} (no steps.json and no timing file)`);
 };
 
 // Real paths on both sides, as in run.mjs (M11).

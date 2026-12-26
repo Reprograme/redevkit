@@ -233,8 +233,11 @@ isso o executor grava, ao lado de cada transcript, um `NN-<passo>.timing.jsonl` 
 do stdout, na hora em que ela chega: `t` (ms desde o início do passo), o tipo do evento, o pai, o id e
 o nome de cada chamada (e o `subagent_type` de Agent e Task), o id e o `is_error` de cada resultado, o
 `message.id` e o `usage` das mensagens e os totais do evento `result`; no Codex, o tipo, o item (id e
-tipo) e o `usage` de `turn.completed`. Nunca há prompt, comando, caminho, conteúdo de arquivo nem saída
-de ferramenta, e uma falha ao gravar não muda o passo nem o transcript.
+tipo) e o `usage` de `turn.completed`. Para os contadores abaixo, grava também, no Claude Code: o
+evento de cada recusa (`permission_denied`, com o id da chamada), rótulos fixos da forma de cada comando
+Bash (`cd`, `loop`, `brace`, `pipestatus`) e, do evento `result`, o número de recusas e os tokens por
+modelo, com a escrita de cache de 5 minutos e a de 1 hora separadas. Nunca há prompt, comando, caminho,
+conteúdo de arquivo nem saída de ferramenta, e uma falha ao gravar não muda o passo nem o transcript.
 
 ```bash
 node e2e/timing.mjs e2e/runs/<rodada>              # ou a pasta de um cenário
@@ -253,3 +256,27 @@ também:
   porque o `usage` de uma mensagem no stream é parcial.
 - Codex: a espera é a das chamadas de colaboração; delegações, SendMessage, máximo simultâneo e custo
   não aparecem no stream, e um turn é a invocação inteira.
+
+### Contadores
+
+Abaixo dos tempos, uma segunda tabela (no `--json`, o campo `counters`, ao lado de `scenarios`) traz,
+por passo e no total, um contador para julgar cada mudança de tokens. Só o Claude Code é medido.
+
+- **Cache regravado** (`sub_rewrites`, `sub_rewritten_tokens` e, da sessão principal, `main_*`): entre
+  duas requisições seguidas do mesmo agente (um `message.id` cada), o que a anterior tinha em cache
+  (leitura mais escrita) menos o que a seguinte leu, quando passa de 5.000 tokens. O stream não traz a
+  última resposta só de texto de um subagente, então o valor fica cerca de 1% abaixo do medido nos
+  arquivos de sessão do Claude Code.
+- **Recusas** (`refused`): eventos `permission_denied`, de qualquer ferramenta. `refused_cd` conta o
+  comando que começa com `cd` para a própria pasta do projeto; `refused_loop`, o laço do shell;
+  `refused_brace`, a lista entre chaves; `refused_pipestatus`, o uso de `PIPESTATUS`. Um comando com
+  mais de uma forma conta em cada uma, então a soma pode passar de `refused`. O texto entre aspas ou em
+  here-document não conta como laço nem como lista.
+- **Custo por tipo de token** (`share_cache_write`, `share_output`, `share_cache_read`, `share_input`):
+  calculado dos tokens do `modelUsage` com o preço de lista da entrada de cada modelo (tabela
+  `INPUT_PRICE` do `timing.mjs`) e as razões entrada 1, saída 5, escrita de cache 1,25 (5 minutos) e 2
+  (1 hora), leitura 0,05. Aparece `not measured` se o modelo não está na tabela ou se a conta difere
+  mais de 1% do custo gravado. No total, os valores em dólar são somados antes das frações.
+
+Nas rodadas antigas, cujo arquivo de tempos não tem as recusas nem o `modelUsage`, esses valores saem do
+transcript `NN-<passo>.jsonl` ao lado; sem ele, `not measured`.
