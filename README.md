@@ -311,7 +311,9 @@ Project trust:
   `validation_runner.py`, `lint_runner.py`, `type_coverage.py`, `pqc_audit.py`,
   `lighthouse_audit.py` and `playwright_runner.py`. The entries are not network-free: the `npx`
   ones never install a package but may query the npm registry, and the security audit may run
-  `npm audit`, which queries it too. Each entry exists as `Bash(...)` and as `PowerShell(...)`, the tool
+  `npm audit`, which queries it too. It also runs Semgrep, which downloads its
+  rules from `semgrep.dev`, and Gitleaks, when they are installed outside the project
+  (`REDEVKIT_EXTERNAL_TOOLS=off` leaves both out). Each entry exists as `Bash(...)` and as `PowerShell(...)`, the tool
   Claude Code prefers on Windows. On Windows with Git Bash, a `Bash` rule in your `permissions.deny`
   turns the PowerShell tool off, and a `PowerShell` rule keeps it on. So `init` and `update` leave the
   `PowerShell` entries out when the project's `settings.json` denies a `Bash` command and has no
@@ -482,7 +484,7 @@ The guides are in Brazilian Portuguese, except the audits guide and the kit auth
 | [Runtime notes](docs/notas-runtime.md) | Dated compatibility notes for each agent |
 | [Kit authoring](docs/kit-authoring.md) | Contract for editing `kit/` (English) |
 | [Acceptance](docs/aceite.md) | Decisions mapped to implementation and checks |
-| [E2E](e2e/README.md), [results](e2e/RESULTS.md) | Real-agent scenarios and their recorded runs, all on Windows: 12 of 12 passed on 2.0.0, and two repeats of the web app failed; on 2.1.0 only the game and the web app ran, before one change was reverted; on 2.1.1, only the preview. Codex ran end to end up to 1.3.x |
+| [E2E](e2e/README.md), [results](e2e/RESULTS.md) | Real-agent scenarios and their recorded runs, all on Windows: 12 of 12 passed on 2.0.0, and two repeats of the web app failed; on 2.1.0 only the game and the web app ran, before one change was reverted; on 2.1.1, only the preview; on 2.2.0, the game and the web app passed. Codex ran end to end up to 1.3.x, and once again on 2.2.0, on an existing project |
 | [Changelog](CHANGELOG.md) | Release history |
 
 ## Development

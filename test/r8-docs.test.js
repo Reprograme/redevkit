@@ -159,7 +159,7 @@ test("CLI-02 a user file that is not UTF-8 stops the CLI, and the docs say so", 
 
 test("DOC-01 the READMEs list as asking exactly the audits the allowlist leaves out", () => {
   const { allow } = JSON.parse(readRoot("kit/runtime/claude-allow.json"));
-  const audits = fs.readdirSync(path.join(ROOT, "kit", "audits")).filter((f) => f.endsWith(".py") && f !== "audit_common.py");
+  const audits = fs.readdirSync(path.join(ROOT, "kit", "audits")).filter((f) => f.endsWith(".py") && !["audit_common.py", "external_tools.py"].includes(f));
   const asks = audits.filter((f) => !allow.some((rule) => rule.includes(`/${f}`))).sort();
   assert.ok(asks.includes("test_runner.py"));
   for (const [rel, start, end] of [

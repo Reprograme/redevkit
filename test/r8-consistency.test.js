@@ -171,7 +171,7 @@ test("a run is green only when every suite of its scope ran, and a verify never 
 
 test("DOC-01/CLI-04: the allowlist, its comment and both READMEs split the audits the same way", () => {
   const { $comment, allow } = JSON.parse(raw("kit/runtime/claude-allow.json"));
-  const scripts = walk("kit/audits").filter((f) => f.endsWith(".py") && !f.endsWith("audit_common.py")).map((f) => path.basename(f)).sort();
+  const scripts = walk("kit/audits").filter((f) => f.endsWith(".py") && !/(audit_common|external_tools)\.py$/.test(f)).map((f) => path.basename(f)).sort();
   const entries = allow.filter((e) => e.includes(".redevkit/audits/"));
   const allowed = (py, tool = "Bash") => entries.flatMap((e) => e.match(new RegExp(`^${tool}\\(${py} \\.redevkit/audits/(\\w+\\.py) \\*\\)$`))?.[1] ?? []).sort();
   const runs = allowed("python");

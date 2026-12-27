@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
 """REDEVKIT security scanner.
 
-Performs lightweight, local checks for dependency hygiene, hard-coded secrets,
-dangerous code patterns, and common security misconfiguration.
+Performs lightweight checks for dependency hygiene, hard-coded secrets,
+dangerous code patterns, and common security misconfiguration. The rules run on
+this machine and send nothing; what the external tools send is in the README.
 
-The scanner is intentionally dependency-free. It is a guardrail, not a
+The scanner needs nothing installed. It is a guardrail, not a
 replacement for a full SAST/SCA product.
 
-External tools (``npm audit``) are resolved on PATH (``npm.cmd`` on Windows,
-never one inside the scanned project) and run without a shell. When a sub-tool cannot run, the report
-says ``SKIPPED (<reason>)`` for it; a failure is never silently swallowed.
+External tools (``npm audit``, and Semgrep and Gitleaks when installed) are resolved on PATH
+(``npm.cmd`` on Windows, never one inside the scanned project) and run without a shell. When a sub-tool
+cannot run, the report says ``SKIPPED (<reason>)`` for it; a failure is never silently swallowed.
+
+The rules here are frozen, and only they can fail the audit: what only a tool sees is reported as a warning
+(see ``external_tools``), and only an error of an existing rule is corrected.
 """
 from __future__ import annotations
 
@@ -31,6 +35,7 @@ from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tupl
 sys.dont_write_bytecode = True  # importing the shared helper must not leave __pycache__ behind
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+import external_tools  # noqa: E402  (Semgrep and Gitleaks, when installed; the rules here are frozen)
 from audit_common import (  # noqa: E402
     DEPENDENCY_ECOSYSTEMS, NO_CWD_LOOKUP, PathFilter, add_exclusion_arguments, declares_dependencies,
     has_dependency_manifest, path_filter_from_args, run_external, unlocked_manifest, which,
@@ -2369,7 +2374,9 @@ def _is_browser_key(content: str, start: int, end: int, key: str) -> bool:
         _BROWSER_KEY_NAME.search(key) is not None or _FIREBASE_CONFIG.search(content, max(0, start - 300), end + 300) is not None)
 
 
-def scan_secrets(project_path: str, path_filter: Optional[PathFilter] = None) -> Dict[str, Any]:
+def scan_secrets(project_path: str, path_filter: Optional[PathFilter] = None,
+                 spans: Optional[List[Optional[Tuple[int, int]]]] = None) -> Dict[str, Any]:
+    """``spans``: filled with the columns of each finding on its line (None over several lines), for Gitleaks."""
     project = Path(project_path).resolve()
     result = _new_result("secret_scanner", "[OK] No secrets detected")
     counts = {"critical": 0, "high": 0, "medium": 0, "low": 0}
@@ -2443,8 +2450,15 @@ def scan_secrets(project_path: str, path_filter: Optional[PathFilter] = None) ->
             result["findings"].append({
                 "file": rel, "line": line, "type": secret_type, "severity": severity, "preview": preview,
             })
+            if spans is not None:
+                spans.append((start - line_starts[line - 1], end - line_starts[line - 1]) if last_line == line else None)
             counts[severity] += 1
 
+    _grade_secrets(result, counts)
+    return result
+
+
+def _grade_secrets(result: Dict[str, Any], counts: Dict[str, int]) -> None:
     result["by_severity"] = counts
     if counts["critical"]:
         result["status"] = "[!!] CRITICAL: Potential secrets exposed"
@@ -2452,7 +2466,6 @@ def scan_secrets(project_path: str, path_filter: Optional[PathFilter] = None) ->
         result["status"] = "[!] HIGH: Potential secrets found"
     elif sum(counts.values()):
         result["status"] = "[?] Potential secrets need review"
-    return result
 
 
 # ``def exec``, ``async def eval``, ``def self.exec``, ``function exec``, ``function &exec``.
@@ -2850,10 +2863,33 @@ def _snippet(original: str, source: str, code: str, evidence: Optional["re.Patte
     return _QUOTED_TEXT.sub(lambda m: m.group(0) if len(m.group(2)) < 4 else "<redacted>", line)
 
 
+def _accept_reviewed(finding: Dict[str, Any], line_number: int, views: Tuple[List[str], ...]) -> None:
+    """``redevkit: allow-pattern (reason)`` on the line: the finding stays, as "low"."""
+    if 0 < line_number <= len(views[0]):
+        # In a comment only: the same text in a string is data.
+        marker = ALLOW_PATTERN.search(views[0][line_number - 1])
+        if marker and not ALLOW_PATTERN.search(views[1][line_number - 1]):
+            finding.update(severity="low", accepted=marker.group(1).strip(), severity_before=finding["severity"])
+
+
+def _grade_patterns(result: Dict[str, Any]) -> None:
+    by_category: Dict[str, int] = {}
+    for finding in result["findings"]:
+        by_category[finding["category"]] = by_category.get(finding["category"], 0) + 1
+    result["by_category"] = by_category
+    critical = sum(f["severity"] == "critical" for f in result["findings"])
+    high = sum(f["severity"] == "high" for f in result["findings"])
+    if critical:
+        result["status"] = f"[!!] CRITICAL: {critical} dangerous pattern(s)"
+    elif high:
+        result["status"] = f"[!] HIGH: {high} risky pattern(s)"
+    elif result["findings"]:
+        result["status"] = "[?] Patterns need review"
+
+
 def scan_code_patterns(project_path: str, path_filter: Optional[PathFilter] = None) -> Dict[str, Any]:
     project = Path(project_path).resolve()
     result = _new_result("pattern_scanner", "[OK] No dangerous patterns")
-    by_category: Dict[str, int] = {}
 
     def record(path: Path, line_number: int, name: str, severity: str, category: str, views: Tuple[List[str], ...],
                evidence: Optional["re.Pattern[str]"] = None) -> None:
@@ -2863,12 +2899,8 @@ def scan_code_patterns(project_path: str, path_filter: Optional[PathFilter] = No
             "pattern": name, "severity": severity, "category": category,
             "snippet": _snippet(*(view[line_number - 1] for view in views), evidence) if known else "",
         }
-        # In a comment only: the same text in a string is data.
-        marker = ALLOW_PATTERN.search(views[0][line_number - 1]) if known else None
-        if marker and not ALLOW_PATTERN.search(views[1][line_number - 1]):
-            finding.update(severity="low", accepted=marker.group(1).strip(), severity_before=severity)
+        _accept_reviewed(finding, line_number, views)
         result["findings"].append(finding)
-        by_category[category] = by_category.get(category, 0) + 1
 
     only_secrets = set()
     for path in _iter_files(project, CODE_EXTENSIONS | SECRET_ONLY_CODE, path_filter):
@@ -2935,15 +2967,7 @@ def scan_code_patterns(project_path: str, path_filter: Optional[PathFilter] = No
     if only_secrets and not result["scanned_files"]:
         result["not_covered"] = 1
         _skip(result, f"no rule for dangerous code reads {', '.join(sorted(only_secrets))} files: only their secrets were searched")
-    result["by_category"] = by_category
-    critical = sum(f["severity"] == "critical" for f in result["findings"])
-    high = sum(f["severity"] == "high" for f in result["findings"])
-    if critical:
-        result["status"] = f"[!!] CRITICAL: {critical} dangerous pattern(s)"
-    elif high:
-        result["status"] = f"[!] HIGH: {high} risky pattern(s)"
-    elif result["findings"]:
-        result["status"] = "[?] Patterns need review"
+    _grade_patterns(result)
     return result
 
 
@@ -3229,7 +3253,144 @@ def scan_configuration(project_path: str, path_filter: Optional[PathFilter] = No
     return result
 
 
-def run_full_scan(project_path: str, scan_type: str = "all", path_filter: Optional[PathFilter] = None) -> Dict[str, Any]:
+# --------------------------------------------------------------------------
+# What Semgrep and Gitleaks add, when they are installed (see external_tools)
+# --------------------------------------------------------------------------
+
+_JWT_RULES = frozenset({"jwt", "jwt-base64", "generic-api-key"})
+_LAST_NAME = re.compile(r"([\w.-]+)[\"']?\]?\s*(?:=>|:=|[:=])")
+# ``%q(...)``, ``%{...}``, ``%w[...]``: the views of Ruby do not read these as strings. ``x % (y)`` is a modulo.
+_PERCENT_LITERAL = re.compile(r"%[qQwWiIxsr]?(?!<redacted>)([(\[{<|/!^~])")
+_BRACKETS = {"(": ")", "[": "]", "{": "}", "<": ">"}
+
+
+def _mask_ruby_literals(snippet: str) -> str:
+    """The content of every percent literal of more than three characters masked; an unclosed one, to the end."""
+    pieces: List[str] = []
+    done = 0
+    for match in _PERCENT_LITERAL.finditer(snippet):
+        if match.start() < done:
+            continue  # inside the literal just masked
+        opener, end, depth = match.group(1), match.end(), 1
+        closer = _BRACKETS.get(opener, opener)
+        while end < len(snippet):
+            if snippet[end] == "\\":
+                end += 1
+            elif snippet[end] == closer:
+                depth -= 1
+                if not depth:
+                    break
+            elif snippet[end] == opener:
+                depth += 1
+            end += 1
+        if end - match.end() > 3:
+            pieces.append(snippet[done:match.end()] + "<redacted>")
+            done = end
+    return "".join(pieces) + snippet[done:]
+
+
+def _add_code_findings(project: Path, result: Dict[str, Any], found: List[Dict[str, Any]]) -> None:
+    views_of: Dict[str, Optional[Tuple[List[str], ...]]] = {}
+    added: List[Tuple[Dict[str, Any], int, None]] = []
+    for item in found:
+        name, line = item["file"], item["line"]
+        if name not in views_of:
+            try:
+                text = _read_source(project / name)
+            except OSError:
+                views_of[name] = None
+            else:
+                views_of[name] = (_lines(text), *map(_lines, code_views(text, Path(name).suffix.lower())))
+        views = views_of[name]
+        known = views is not None and 0 < line <= len(views[0])
+        snippet = _snippet(*(view[line - 1] for view in views), None) if known else ""
+        finding = {
+            "file": name, "line": line, "pattern": item["rule_id"].rsplit(".", 1)[-1], "severity": item["severity"],
+            "category": item["category"], "snippet": _mask_ruby_literals(snippet) if name.lower().endswith(".rb") else snippet,
+            "rule_id": item["rule_id"], "cwe": item["cwe"],
+        }
+        if known:
+            _accept_reviewed(finding, line, views)
+        added.append((finding, item["end"], None))
+    warnings = external_tools.merge(result["findings"], added, "semgrep")
+    if warnings:
+        result["warnings"] = warnings
+
+
+def _excepted_secret(lines: List[str], item: Dict[str, Any]) -> bool:
+    """What the built-in secret scan accepts, a finding of Gitleaks accepts too: the marker, the public keys."""
+    first = item["line"]
+    if not 0 < first <= len(lines):
+        return False
+    if any(ALLOW_MARKER.search(line) for line in lines[first - 1:item["end"]]):
+        return True
+    line = lines[first - 1]
+    # Gitleaks counts the columns of a later line one further: a column of margin covers both.
+    start = max(0, item["start_column"] - 2)
+    end = item["end_column"] if item["end"] == first and item["end_column"] else len(line)
+    if item["rule_id"] in _JWT_RULES and any(
+            _supabase_role(match.group(1)) == "anon" and match.start() < end and start < match.end()
+            for match in _JWT.finditer(line)):
+        return True
+    if item["rule_id"] != "generic-api-key":
+        return False
+    names = _LAST_NAME.findall(line[:end])
+    public = any(_PUBLIC_ID.fullmatch(word) for word in re.findall(r"[\w-]+", line[start:end]))
+    return public or bool(names and _SITE_KEY.search(names[-1]))
+
+
+def _add_secret_findings(project: Path, result: Dict[str, Any], found: List[Dict[str, Any]],
+                         spans: List[Optional[Tuple[int, int]]]) -> None:
+    lines_of: Dict[Path, List[str]] = {}
+    added: List[Tuple[Dict[str, Any], int, Tuple[str, int, int]]] = []
+    for item in found:
+        path = item["file"]
+        if path not in lines_of:
+            try:
+                lines_of[path] = _lines(_read_source(path))
+            except OSError:
+                lines_of[path] = []
+        if not _excepted_secret(lines_of[path], item):
+            added.append(({
+                "file": _relative(path, project), "line": item["line"], "type": f"gitleaks: {item['rule_id']}",
+                "severity": item["severity"], "preview": "<redacted>", "rule_id": item["rule_id"],
+            }, item["end"], (item["rule_id"], item["start_column"], item["end_column"])))  # the secret itself is redacted
+    warnings = external_tools.merge(result["findings"], added, "gitleaks", spans)
+    if warnings:
+        result["warnings"] = warnings
+
+
+def _run_tool(name: str, project: Path, path_filter: PathFilter, result: Dict[str, Any],
+              spans: List[Optional[Tuple[int, int]]]) -> Dict[str, Any]:
+    """Runs one tool and puts what only it sees in ``result["warnings"]``; returns what the report says about it."""
+    executable, problem = external_tools.find_tool(name, project)
+    if executable is None:
+        if problem in ("", external_tools.FOUND_INSIDE):
+            return {"status": "absent", "reason": problem}
+        return {"status": "skipped", "reason": problem}
+    if name == "semgrep":
+        rules, problem = external_tools.semgrep_rules(project)
+        if rules is None:
+            return {"status": "skipped", "reason": problem}
+        if external_tools.needs_registry(rules) and not external_tools.registry_reachable():
+            return {"status": "skipped", "rules": rules, "reason": "no network for the rules"}
+        files = [_relative(path, project) for path in _iter_files(project, CODE_EXTENSIONS, path_filter)
+                 if path.suffix.lower() in CODE_EXTENSIONS]  # the files the pattern rules read
+        with external_tools.work_folder() as work:
+            run = external_tools.run_semgrep(executable, project, files, rules, work)
+        _add_code_findings(project, result, run.findings)
+    else:
+        files = list(_iter_files(project, CODE_EXTENSIONS | CONFIG_EXTENSIONS, path_filter, _is_secret_file))
+        with external_tools.work_folder() as work:
+            run = external_tools.run_gitleaks(executable, project, files, work)
+        _add_secret_findings(project, result, run.findings, spans)
+    return run.report()
+
+
+def run_full_scan(project_path: str, scan_type: str = "all", path_filter: Optional[PathFilter] = None,
+                  external: bool = True) -> Dict[str, Any]:
+    """``external``: add the warnings of Semgrep and Gitleaks, when installed and not switched off. They are no
+    part of the findings, the totals, the status or the exit code."""
     project = str(Path(project_path).resolve())
     path_filter = _filter_for(Path(project), path_filter)
     report: Dict[str, Any] = {
@@ -3248,11 +3409,19 @@ def run_full_scan(project_path: str, scan_type: str = "all", path_filter: Option
         "patterns": ("code_patterns", scan_code_patterns),
         "config": ("configuration", scan_configuration),
     }
+    tools = {"secrets": "gitleaks", "patterns": "semgrep"} if external and not external_tools.switched_off() else {}
+    engines: Dict[str, Dict[str, Any]] = {}
     for key, (name, scanner) in scanners.items():
         if scan_type not in {"all", key}:
             continue
-        scan_result = scanner(project, path_filter)
+        spans: List[Optional[Tuple[int, int]]] = []
+        scan_result = scan_secrets(project, path_filter, spans) if key == "secrets" else scanner(project, path_filter)
         report["scans"][name] = scan_result
+        if key in tools and scan_result["scanned_files"]:
+            try:
+                engines[tools[key]] = _run_tool(tools[key], Path(project), path_filter, scan_result, spans)
+            except Exception as exc:  # noqa: BLE001 - a tool that fails changes no verdict
+                engines[tools[key]] = {"status": "skipped", "reason": f"it failed ({type(exc).__name__})"}
         skipped = report["summary"]["skipped"]
         skipped.extend(reason for reason in scan_result.get("skipped", []) if reason not in skipped)  # one file, several scans
         findings = scan_result.get("findings", [])
@@ -3277,6 +3446,20 @@ def run_full_scan(project_path: str, scan_type: str = "all", path_filter: Option
         more = f"; {len(unread) - 1} more" if len(unread) > 1 else ""
         cause = "" if any(scan.get("not_covered") for scan in report["scans"].values()) else "no file could be read: "
         summary["overall_status"] = f"SKIPPED ({cause}{unread[0]}{more})" if unread else f"SKIPPED ({NOTHING_TO_SCAN})"
+    # A tool that is not installed, or only inside the project, is one note; one that is there and did not
+    # do its whole work is a SKIPPED line. Neither changes the status or the exit code.
+    absent = {name: engines[name]["reason"] for name in ("semgrep", "gitleaks")
+              if engines.get(name, {}).get("status") == "absent"}
+    present = {name: engines[name] for name in ("semgrep", "gitleaks") if name in engines and name not in absent}
+    if present:
+        summary["engines"] = present
+        summary["skipped"].extend(f"{name}: {engine['reason']}" for name, engine in present.items() if engine.get("reason"))
+    if absent:
+        summary["note"] = external_tools.absent_note(absent)
+    warned = [finding for scan in report["scans"].values() for finding in scan.get("warnings", [])
+              if not finding.get("accepted")]
+    if warned:
+        summary["tool_warnings"] = external_tools.count_by_severity(warned, ("critical", "high", "medium", "low"))
     return report
 
 
@@ -3316,6 +3499,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "--fail-on", choices=["none", "low", "medium", "high", "critical"], default="high",
         help="Return exit code 1 when a finding at or above this severity exists (default: high)",
     )
+    parser.add_argument("--no-external-tools", action="store_true",
+                        help="Built-in rules only, also when Semgrep or Gitleaks is installed (or REDEVKIT_EXTERNAL_TOOLS=off)")
     add_exclusion_arguments(parser)
     args = parser.parse_args(argv)
     project = Path(args.project_path).resolve()
@@ -3324,7 +3509,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return EXIT_USAGE
 
     path_filter = path_filter_from_args(project, args)
-    report = run_full_scan(str(project), args.scan_type, path_filter)
+    report = run_full_scan(str(project), args.scan_type, path_filter, external=not args.no_external_tools)
     report["excluded"] = path_filter.describe()
     if args.output == "summary":
         summary = report["summary"]
@@ -3333,8 +3518,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(f"Status: {summary['overall_status']}")
         print(f"Total Findings: {summary['total_findings']}")
         print(f"  Critical: {summary['critical']}\n  High: {summary['high']}\n  Medium: {summary['medium']}\n  Low: {summary['low']}")
+        if "tool_warnings" in summary:
+            print(external_tools.warnings_line(summary["tool_warnings"], "finding(s) that only a tool saw", "audit"))
         for reason in summary["skipped"]:
             print(f"  SKIPPED ({reason})")
+        tools_line = external_tools.describe(summary)
+        if tools_line:
+            print(tools_line)
         print("=" * 60)
         for name, scan in report["scans"].items():
             print(f"\n{name.upper()}: {scan['status']}")
@@ -3345,6 +3535,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 print(f"  - {finding}")
             if len(findings) > 10:
                 print(f"  ... {len(findings) - 10} more in the JSON output")
+            warnings = scan.get("warnings", [])
+            if warnings:
+                print("  Warnings (only a tool saw them; a `redevkit:` marker or an exclusion silences one):")
+                for finding in warnings[:10]:
+                    print(f"    - {finding}")
+                if len(warnings) > 10:
+                    print(f"    ... {len(warnings) - 10} more in the JSON output")
     else:
         print(json.dumps(report, indent=2, ensure_ascii=False))
     if report["summary"].get("nothing_scanned"):

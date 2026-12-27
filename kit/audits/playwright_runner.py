@@ -5,6 +5,12 @@ Playwright is an optional dependency, imported in a guarded block. The page
 opens in the browser already installed (Chrome, then Edge, then a Chromium that
 Playwright already has); nothing is downloaded. When the package or every
 browser is missing, the audit is SKIPPED (exit 3), never PASS.
+
+When a package.json of the project declares axe-core and it is installed, its
+rules also run, inside the page only (see ``external_tools.find_axe``). Its
+results are warnings: only the checks of this script pass or fail the page. It
+runs after them, and a watchdog outside the page stops the browser when it does
+not end. The checks here are frozen.
 """
 from __future__ import annotations
 
@@ -13,10 +19,17 @@ import json
 import re
 import sys
 import tempfile
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional, Sequence
 from urllib.parse import urlparse
+
+sys.dont_write_bytecode = True  # importing the shared helper must not leave __pycache__ behind
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+import external_tools  # noqa: E402
+from audit_common import kill_pid_tree  # noqa: E402
 
 try:  # optional dependency
     from playwright.sync_api import TimeoutError as PlaywrightTimeout, sync_playwright
@@ -77,7 +90,50 @@ def launch_installed(runtime):
     return None
 
 
-def run_test(url: str, screenshot: bool, accessibility_only: bool, timeout_ms: int) -> dict:
+def run_axe(context, page, source: str) -> dict:
+    """axe-core in the page, over the DevTools protocol: its time limit also stops a script that never yields."""
+    try:
+        reply = context.new_cdp_session(page).send("Runtime.evaluate", {
+            "expression": external_tools.axe_expression(source), "awaitPromise": True, "returnByValue": True,
+            "timeout": external_tools.AXE_TIMEOUT_MS,
+        })
+        if "exceptionDetails" in reply:
+            details = reply["exceptionDetails"]
+            raise RuntimeError((details.get("exception") or {}).get("description") or details.get("text"))
+        return external_tools.axe_report(reply["result"]["value"])
+    except Exception as exc:  # noqa: BLE001 - the other checks of the page stand without it
+        lines = str(exc).strip().splitlines()
+        return {"status": "skipped", "reason": lines[0][:200] if lines else type(exc).__name__}
+
+
+def browser_process(browser) -> Optional[int]:
+    """The process of the browser, asked before anything can hang; None when it does not say."""
+    try:
+        processes = browser.new_browser_cdp_session().send("SystemInfo.getProcessInfo")["processInfo"]
+        return next((int(one["id"]) for one in processes if one["type"] == "browser"), None)
+    except Exception:  # noqa: BLE001 - then nothing that could hang is started
+        return None
+
+
+class Watchdog:
+    """Stops the browser from outside the page when what follows takes longer than ``seconds``: no time limit
+    inside the page ends a page that never yields again, and a call of Playwright that waits for it has none."""
+
+    def __init__(self, pid: int, seconds: float) -> None:
+        self.pid = pid
+        self.fired = False
+        self.timer = threading.Timer(seconds, self.stop)
+        self.timer.daemon = True
+        self.timer.start()
+
+    def stop(self) -> None:
+        self.fired = True  # set first: the call that the kill ends reads it
+        kill_pid_tree(self.pid)  # the whole tree: a busy renderer outlives its browser
+
+
+def run_test(url: str, screenshot: bool, accessibility_only: bool, timeout_ms: int,
+             project: Optional[Path] = None) -> dict:
+    """``project``: where to look for axe-core; None runs the checks of this script only."""
     if sync_playwright is None:
         return {"url": url, "status": "skipped", "passed": False, "reason": "Playwright is not installed for this Python",
                 "fix": "pip install playwright==<version> (pin the version, as for any dependency; "
@@ -150,6 +206,7 @@ def run_test(url: str, screenshot: bool, accessibility_only: bool, timeout_ms: i
                 "console_errors": console_errors[:20],
                 "page_errors": page_errors[:20],
             })
+            is_page = not content_type or content_type.startswith(HTML_TYPES)
 
             if not accessibility_only:
                 navigation = page.evaluate(
@@ -179,17 +236,58 @@ def run_test(url: str, screenshot: bool, accessibility_only: bool, timeout_ms: i
                 page.screenshot(path=str(screenshot_path), full_page=True)
                 result["screenshot"] = str(screenshot_path)
 
-            context.close()
-            browser.close()
+            # axe-core last: it is code of the project in the page, so nothing after it may need the page, and
+            # nothing of the verdict comes from it.
+            smoke_errors = list(page_errors)
+            axe: dict = {}
+            watchdog: Optional[Watchdog] = None
+            if project is not None and is_page and not external_tools.switched_off():
+                try:
+                    source, problem = None, ""
+                    if external_tools.axe_declared(project):
+                        source, problem = external_tools.find_axe(project)
+                        if source is None and not problem:
+                            result["axe_note"] = external_tools.AXE_NOT_INSTALLED
+                    else:
+                        result["axe_note"] = external_tools.AXE_NOTE
+                    pid = browser_process(browser) if source is not None else None
+                    if source is not None and pid is None:
+                        problem = "the browser does not give its process, so a page that hangs could not be stopped"
+                    if problem:
+                        axe = {"status": "skipped", "reason": problem}
+                    elif source is not None:
+                        watchdog = Watchdog(pid, external_tools.AXE_WATCHDOG_SECONDS)
+                        axe = run_axe(context, page, source)
+                except Exception as exc:  # noqa: BLE001 - a tool that fails changes no verdict
+                    axe = {"status": "skipped", "reason": f"it failed ({type(exc).__name__})"}
+            try:
+                context.close()
+                browser.close()
+            except Exception:  # noqa: BLE001 - every check is done: what axe-core left of the browser changes nothing
+                if watchdog is None:
+                    raise
+            finally:
+                if watchdog is not None:
+                    watchdog.timer.cancel()
+            if axe:
+                if watchdog is not None and watchdog.fired and axe["status"] == "skipped":
+                    axe["reason"] = (f"it did not finish in {external_tools.AXE_WATCHDOG_SECONDS} s "
+                                     "(the page stopped answering); the browser was stopped")
+                result["axe"] = axe
+                if axe["status"] == "skipped":
+                    result["axe_verdict"] = f"SKIPPED (axe-core: {axe['reason']})"
+                elif axe["warnings"]:
+                    counts = external_tools.count_by_severity(axe["warnings"], external_tools.AXE_LEVELS)
+                    result["note"] = external_tools.warnings_line(counts, "from axe-core", "page")
 
             blocking_a11y = sum(accessibility[key] for key in ("images_without_alt", "buttons_without_name", "links_without_name", "inputs_without_label"))
             loaded = status_code is not None and status_code < 400
-            if loaded and content_type and not content_type.startswith(HTML_TYPES):
+            if loaded and not is_page:
                 # An API answer (JSON, text) has no title and no page to check: not a FAIL, and not verified.
                 result.update({"status": "skipped", "passed": False,
                                "reason": f"the URL did not return an HTML page (content-type: {content_type.split(';')[0]})"})
                 return result
-            result["passed"] = bool(loaded and title and not page_errors and blocking_a11y == 0)
+            result["passed"] = bool(loaded and title and not smoke_errors and blocking_a11y == 0)
             result["status"] = "success" if result["passed"] else "failed"
     except Exception as exc:  # noqa: BLE001 - report any runtime failure
         message = str(exc)
@@ -206,10 +304,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("url", type=valid_url)
     parser.add_argument("--screenshot", action="store_true")
     parser.add_argument("--a11y", action="store_true", help="Run only lightweight accessibility checks")
+    parser.add_argument("--project", default=".", metavar="DIR",
+                        help="Project whose node_modules may hold axe-core (default: the current folder)")
+    parser.add_argument("--no-external-tools", action="store_true",
+                        help="Do not run the axe-core of the project (also REDEVKIT_EXTERNAL_TOOLS=off)")
     parser.add_argument("--timeout-ms", type=positive_ms, default=30000, metavar="MS",
                         help="Time limit of the page navigation in milliseconds (default 30000)")
     args = parser.parse_args(argv)
-    result = run_test(args.url, args.screenshot, args.a11y, args.timeout_ms)
+    result = run_test(args.url, args.screenshot, args.a11y, args.timeout_ms,
+                      project=None if args.no_external_tools else Path(args.project))
     if result.get("status") == "skipped":  # the output is one JSON object: the orchestrators read the verdict from this value
         result["verdict"] = f"SKIPPED ({result['reason']})"
     print(json.dumps(result, indent=2, ensure_ascii=False))

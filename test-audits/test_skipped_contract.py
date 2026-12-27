@@ -19,7 +19,7 @@ EXPECTED_SCRIPTS = set(PROJECT_AUDITS) | {
     "security_scan", "lighthouse_audit", "playwright_runner", "checklist", "verify_all", "validation_runner",
     "code_state",  # code-state fingerprints for the test and verify commands (test_c1_code_state.py)
 }
-HELPER_MODULES = {"audit_common"}  # imported by the audits, never run directly
+HELPER_MODULES = {"audit_common", "external_tools"}  # imported by the audits, never run directly
 
 
 class TestSkippedContract(unittest.TestCase):
@@ -85,7 +85,7 @@ class TestSkippedContract(unittest.TestCase):
                 if path.name != "security_scan.py":  # it only names the pattern it detects
                     self.assertNotIn("shell=True", text)
                 # checklist/verify_all delegate to validation_runner; the helper prints nothing.
-                if path.name not in {"checklist.py", "verify_all.py", "audit_common.py"}:
+                if path.name not in {"checklist.py", "verify_all.py", "audit_common.py", "external_tools.py"}:
                     self.assertIn("reconfigure(encoding=\"utf-8\"", text)
 
     def test_no_bytecode_left_in_kit(self):

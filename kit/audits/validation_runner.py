@@ -60,6 +60,8 @@ AUDITS_DIR = Path(__file__).resolve().parent
 # test_runner.py is a skipped TEST, not a skipped check, and is not copied into the notes.
 SKIP_LINE = re.compile(r"(?:^[ \t]*|(?<=: )|(?<=- )|(?<=\"))SKIPPED \((?P<reason>[^\n]*)\)", re.MULTILINE)
 FLAKY_LINE = re.compile(r"^FLAKY: [^\n]+$", re.MULTILINE)  # test_runner.py: a PASS with tests that needed a retry
+# security_scan.py and playwright_runner.py (in its JSON): what only an external tool saw, which fails nothing.
+WARNING_LINE = re.compile(r"(?:^|(?<=\"))TOOL WARNINGS \(advisory\): [^\n\"]+", re.MULTILINE)
 TRAILING_JSON = re.compile(r"^\{\n(?:[ ][^\n]*\n)*\}\s*\Z", re.MULTILINE)  # json.dumps(..., indent=2) at the end
 TIMEOUT_LINE = re.compile(r"^[ \t]*\[TIMEOUT\][ \t]+(?P<reason>[^\n]+)$", re.MULTILINE)
 
@@ -69,6 +71,9 @@ DEFAULT_CHECK_TIMEOUT = 300
 TEST_CHECK_TIMEOUT = 300 + TIMEOUT_MARGIN        # test_runner.py: TIMEOUT_SECONDS (its --timeout default)
 LINT_CHECK_TIMEOUT = 4 * 120 + TIMEOUT_MARGIN    # lint_runner.py: MAX_LINTERS * TIMEOUT_SECONDS
 LIGHTHOUSE_CHECK_TIMEOUT = 180 + TIMEOUT_MARGIN  # lighthouse_audit.py: --timeout default
+# security_scan.py: its own rules and npm audit keep the limit of any audit; Semgrep 120 s and Gitleaks 60 s
+# come on top, so that a tool that only warns does not use up the time of the rules.
+SECURITY_CHECK_TIMEOUT = DEFAULT_CHECK_TIMEOUT + 120 + 60 + TIMEOUT_MARGIN
 
 
 def utf8_stdio() -> None:
@@ -272,7 +277,7 @@ def run_check(spec: CheckSpec, audits_dir: Path, project: Path, url: Optional[st
         timeout_line = TIMEOUT_LINE.search(stdout)
         if timeout_line:  # the audit hit its own time limit (test_runner.py, lint_runner.py)
             reason += f"; {timeout_line.group('reason').strip()}"
-    notes += [line for line in FLAKY_LINE.findall(stdout) if line not in notes]
+    notes += [line for line in FLAKY_LINE.findall(stdout) + WARNING_LINE.findall(stdout) if line not in notes]
     result = CheckResult(
         spec.name, spec.category, status, spec.required, duration,
         command, stdout, proc.stderr or "", reason=reason, notes=notes,

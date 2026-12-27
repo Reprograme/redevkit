@@ -1120,9 +1120,9 @@ def strip_ansi(text: str) -> str:
     return _ANSI_ESCAPE.sub("", text)
 
 
-def command_env(extra: Optional[Mapping[str, str]] = None) -> Dict[str, str]:
+def command_env(extra: Optional[Mapping[str, str]] = None, unset: Sequence[str] = ()) -> Dict[str, str]:
     """Environment of every external command: non-interactive and without colours."""
-    env = dict(os.environ)
+    env = {name: value for name, value in os.environ.items() if name not in unset}
     if not env.get("CI"):
         env["CI"] = "1"  # vitest, jest, react-scripts, npx: run once, no watch mode, no prompt
     env["NO_COLOR"] = "1"
@@ -1172,14 +1172,14 @@ def _descendant_pids(pid: int) -> List[int]:
     return found
 
 
-def kill_process_tree(proc: "subprocess.Popen[bytes]") -> None:
-    """Kill ``proc`` and every process it started. Call it only while ``proc`` is not reaped."""
+def kill_pid_tree(pid: int) -> None:
+    """Kill the process ``pid`` and every process it started."""
     if os.name == "nt":
         root = os.environ.get("SystemRoot") or os.environ.get("WINDIR") or r"C:\Windows"
         taskkill = os.path.join(root, "System32", "taskkill.exe")
         try:
             subprocess.run(
-                [taskkill if os.path.isfile(taskkill) else "taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                [taskkill if os.path.isfile(taskkill) else "taskkill", "/F", "/T", "/PID", str(pid)],
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 timeout=TREE_KILL_SECONDS, check=False,
             )
@@ -1189,16 +1189,21 @@ def kill_process_tree(proc: "subprocess.Popen[bytes]") -> None:
         # The command leads its own session: its group covers the usual tree. A nested
         # run_external (an audit started by an orchestrator) leads another session, so the
         # descendants are also killed one by one.
-        descendants = _descendant_pids(proc.pid)
+        descendants = _descendant_pids(pid)
         try:
-            os.killpg(proc.pid, signal.SIGKILL)
+            os.killpg(pid, signal.SIGKILL)
         except OSError:
             pass
-        for pid in descendants:
+        for one in [*descendants, pid]:
             try:
-                os.kill(pid, signal.SIGKILL)
+                os.kill(one, signal.SIGKILL)
             except OSError:
                 pass
+
+
+def kill_process_tree(proc: "subprocess.Popen[bytes]") -> None:
+    """Kill ``proc`` and every process it started. Call it only while ``proc`` is not reaped."""
+    kill_pid_tree(proc.pid)
     try:
         proc.kill()
     except OSError:
@@ -1235,10 +1240,12 @@ def run_external(
     timeout: Optional[float] = None,
     env: Optional[Mapping[str, str]] = None,
     merge_stderr: bool = False,
+    unset: Sequence[str] = (),
 ) -> CommandResult:
     """Run an external command without a shell, never interactive, with a real time limit.
 
-    ``env`` holds extra variables added to ``command_env()``. With ``merge_stderr`` the two
+    ``env`` holds extra variables added to ``command_env()``, and ``unset`` names (in upper case) those of
+    this process that the command does not get. With ``merge_stderr`` the two
     streams are read as one (in the order the tool wrote them) and ``stderr`` is empty.
     On timeout the whole process tree is killed and the result has ``timed_out`` True and
     the output produced so far. ``OSError`` (``FileNotFoundError`` included) is raised when
@@ -1266,7 +1273,7 @@ def run_external(
     proc = subprocess.Popen(  # an argument list (or a quoted Windows command line), never a shell
         cmd if isinstance(cmd, str) else [str(part) for part in cmd],
         cwd=str(cwd) if cwd is not None else None,
-        env=command_env(env),
+        env=command_env(env, unset),
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT if merge_stderr else subprocess.PIPE,

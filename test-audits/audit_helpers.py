@@ -27,6 +27,8 @@ os.environ.update(
     GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_CEILING_DIRECTORIES=tempfile.gettempdir(),
     GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="core.excludesFile", GIT_CONFIG_VALUE_0=os.devnull,
 )
+# Semgrep or Gitleaks installed on this machine would add findings: the tests of those tools clear this and fake them.
+os.environ["REDEVKIT_EXTERNAL_TOOLS"] = "off"
 
 TESTS_DIR = Path(__file__).resolve().parent
 AUDITS_DIR = TESTS_DIR.parent / "kit" / "audits"

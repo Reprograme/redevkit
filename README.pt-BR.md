@@ -314,7 +314,9 @@ Confiança no projeto:
   `verify_all.py`, `validation_runner.py`, `lint_runner.py`, `type_coverage.py`, `pqc_audit.py`,
   `lighthouse_audit.py` e `playwright_runner.py`. As entradas não são livres de rede: as de
   `npx` nunca instalam pacote, mas podem consultar o registro do npm, e a auditoria de segurança
-  pode rodar `npm audit`, que também o consulta. Cada entrada existe como `Bash(...)` e como
+  pode rodar `npm audit`, que também o consulta. Ela roda ainda o Semgrep, que baixa as
+  regras de `semgrep.dev`, e o Gitleaks, quando instalados fora do projeto
+  (`REDEVKIT_EXTERNAL_TOOLS=off` deixa os dois de fora). Cada entrada existe como `Bash(...)` e como
   `PowerShell(...)`, a ferramenta que o Claude Code prefere no Windows. No Windows com Git Bash, uma
   regra `Bash` no seu `permissions.deny` desliga a ferramenta PowerShell, e uma regra `PowerShell` a
   mantém ligada. Por isso o `init` e o `update` deixam as entradas `PowerShell` de fora quando o
@@ -486,7 +488,7 @@ a saída antes de compartilhá-la.
 | [Notas de runtime](docs/notas-runtime.md) | Notas datadas de compatibilidade de cada agente |
 | [Autoria do kit](docs/kit-authoring.md) | Contrato para quem edita `kit/` (em inglês) |
 | [Aceite](docs/aceite.md) | Decisões mapeadas para a implementação e as verificações |
-| [E2E](e2e/README.md), [resultados](e2e/RESULTS.md) | Cenários com agentes reais e as execuções registradas, todas no Windows: 12 de 12 passaram na 2.0.0, e duas repetições do app web reprovaram; na 2.1.0 rodaram só o jogo e o app web, antes de uma mudança ser revertida; na 2.1.1, só o preview. O Codex rodou de ponta a ponta até a 1.3.x |
+| [E2E](e2e/README.md), [resultados](e2e/RESULTS.md) | Cenários com agentes reais e as execuções registradas, todas no Windows: 12 de 12 passaram na 2.0.0, e duas repetições do app web reprovaram; na 2.1.0 rodaram só o jogo e o app web, antes de uma mudança ser revertida; na 2.1.1, só o preview; na 2.2.0, o jogo e o app web passaram. O Codex rodou de ponta a ponta até a 1.3.x, e de novo uma vez na 2.2.0, num projeto existente |
 | [Changelog](CHANGELOG.md) | Histórico de versões (em inglês) |
 
 ## Desenvolvimento

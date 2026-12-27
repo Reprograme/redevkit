@@ -4,7 +4,9 @@ Optional, dependency-free Python audits installed in `.redevkit/audits/`. Skills
 commands run them to collect evidence for their reports. They never replace the project's
 own build, test and lint commands; they add static checks on top of them.
 
-Every script uses only the Python standard library (Playwright is an optional import),
+Every script uses only the Python standard library (Playwright is an optional import; Semgrep,
+Gitleaks and axe-core are [optional tools](#optional-tools-semgrep-gitleaks-and-axe-core)
+that only add warnings and never fail an audit),
 runs on Python 3.9 or newer, writes UTF-8 to stdout, never uses `shell=True`, resolves
 executables in the absolute folders of `PATH` (for example `npm.cmd` on Windows; never in the
 current directory, where Windows looks first: an `npm.cmd` or `git.cmd` of the audited project
@@ -119,6 +121,124 @@ tools with their own configuration). Before each check they print
 | `--log FILE` | Write the full combined output (stdout and stderr, in order) of the test command to `FILE`; the console shows only its last 40 lines. A folder is a usage error (exit `2`) before anything runs |
 | `--paths FILE [FILE ...]` | Run only these test files (relative to the project): the spec scope of `redevkit-test`. Vitest, Jest (directly, or through `npm test --` when the script is that one command; see [Test Runner verdict](#test-runner-verdict)), a `node --test` script without positional arguments (not for a path with `[`, `]`, `{`, `}`, `*` or `?`, such as `app/[id]/a.test.js`, which node reads as a glob), pytest, unittest, Django, Pest, PHPUnit (several files from PHPUnit 10.4, one before), RSpec, `rails test`, `go test` (the packages of the files; every package below a folder) and a `--cmd` with `{paths}` take files; any other test command runs the whole suite and the output says `Scope: full suite (<reason>)` (JSON `"scope": "full suite"`, `"paths_ignored"`). A missing path or one outside the project is a usage error (exit `2`) |
 | `--coverage` | Collect coverage when the tool for it is installed (Vitest with `@vitest/coverage-v8` or `@vitest/coverage-istanbul`, Jest, pytest with `pytest-cov`, `go test -cover`). With a `test` script it runs `npm test -- --coverage`, so the script keeps its configuration and its filters. Otherwise the suite runs without coverage and one line says `SKIPPED (coverage provider not installed)` or `SKIPPED (coverage not supported for this test command)`; with `--cmd` it says `SKIPPED (coverage not supported for a declared command (add the coverage flags to --cmd))` |
+
+## Optional tools: Semgrep, Gitleaks and axe-core
+
+**The built-in rules are what counts: they always run, and only they can fail an audit. Semgrep, Gitleaks
+and axe-core are the reserve: what only one of them sees is a warning, which changes no status and no exit
+code.** So a project never fails because a tool is installed. The audits need none of the tools and install
+none. Without one, the audit does what it does without this feature, and says in one line that the tool can
+be installed.
+
+**The built-in rules are frozen**: those of `security_scan.py` (secrets, dangerous code, configuration),
+of `accessibility_checker.py` and of `playwright_runner.py`. New kinds of warning come from these tools;
+only an error of an existing rule is corrected.
+
+| Tool | Warns of | Used by | Install (its official way) |
+| --- | --- | --- | --- |
+| Semgrep CE | Dangerous code that the built-in rules do not see (server-side template injection, open redirect, weak hashes, more deserialization and others), in the code files of the dangerous-code scan | `security_scan.py` | `pipx install semgrep` or `uv tool install semgrep` (Python 3.10 or newer; its Windows support is in beta) |
+| Gitleaks (8.19.1 or newer) | The key shapes of many providers, in the files of the secret scan | `security_scan.py` | A binary of `github.com/gitleaks/gitleaks/releases` (compare its checksum) in a folder of `PATH`, or a build of its source (`make build`) |
+| axe-core | The WCAG and best-practice rules of axe-core, on the page as the browser shows it | `playwright_runner.py` | `npm install --save-dev axe-core` (`@axe-core/playwright` brings it too) |
+
+**Where they are looked for.**
+
+- Semgrep and Gitleaks: in the absolute folders of `PATH` outside the project, or where `REDEVKIT_SEMGREP`
+  or `REDEVKIT_GITLEAKS` say (the absolute path of the executable; environment only, there is no option).
+  The project is the repository that contains the audited folder (the nearest
+  `.git` above it; your home folder and a drive root are not taken for it), or that folder when there is
+  none. A copy inside it, in its `.venv` or `node_modules` too, is never run: the report says
+  `found only inside the project`.
+- axe-core: only when the project **declares** it. A `package.json` of the project (`--project`, default
+  the current folder), or of a folder above it up to the repository root (a workspace or monorepo), names
+  `axe-core` or `@axe-core/playwright` in `dependencies`, `devDependencies`, `peerDependencies` or
+  `optionalDependencies`. A copy that only another package brought into `node_modules` (`eslint-config-next`
+  does) is not run, and the report says how to turn it on. The build is `node_modules/axe-core/axe.min.js`
+  of those folders, or of their `@axe-core/playwright`. It is JavaScript of the project: it runs only inside
+  the page, never in Python or Node.js, and is read only when it is an axe-core build of at most 5 MB.
+- Off: `--no-external-tools` (`security_scan.py`, `playwright_runner.py`) or `REDEVKIT_EXTERNAL_TOOLS=off`
+  (all of them, the orchestrators too).
+
+**How they run.**
+
+- Semgrep: `semgrep scan --metrics=off --disable-version-check --disable-nosem --no-rewrite-rule-ids
+  --json --config <rules> -- <files>`. It gets the files one by one, never the folder, so a
+  `.semgrepignore` of the project has no effect and `nosemgrep` comments are not obeyed. Its settings and
+  log go to a temporary folder (a `semgrep login` of yours is not used).
+- Rules: `p/default`, or `REDEVKIT_SEMGREP_CONFIG`: the absolute path of a rules file outside the project,
+  or a registry name. A rules file of the audited project is never used. A rule counts when its metadata
+  says `category: security` (yours need it too); Semgrep's rules for secrets are left to the secret scan.
+- Gitleaks: `gitleaks dir <project>` with its default rules, the configuration of the kit and no ignore
+  file; its report (secrets redacted) goes to a temporary folder. A `.gitleaks.toml` of the project is not
+  read and `gitleaks:allow` is not obeyed. Only findings in files of the secret scan are kept. Gitleaks
+  also reads a `.gitleaksignore` of the folder it scans, whatever it is told: relative fingerprints there
+  match nothing, but an entry with the absolute path of the project hides a finding, so such a file makes
+  the scan `partial`. Versions before 8.29 have no time limit of their own: the audit stops them after 60 s
+  and keeps nothing of them. An older version may know fewer key shapes.
+
+**What a warning looks like.** It is listed apart from the findings: in `scans.<scan>.warnings` of the
+JSON, with `engines` (such as `["semgrep"]`) and `advisory: true`, and in a `Warnings` block of the scan in
+the text. It is not in `findings`, in the totals, in the status or in the exit code, at any `--fail-on`.
+Its severity is the one the tool gives. Semgrep: `ERROR` is `high`, `WARNING` `medium`, `INFO` `low`.
+Gitleaks: a key of a provider is `critical`; `generic-api-key`, JWTs and passwords in `curl`, Kubernetes,
+NuGet or Terraform `high`; a Google API key `medium`. A leaked key that only Gitleaks sees still reads
+`critical`: act on it.
+
+What a built-in rule and a tool both see is one finding, the built-in one, with its own severity: the tool
+never raises or lowers it. It only gains `engines` (`["builtin", "semgrep"]`), `rule_id` and `cwe`. For
+code, "both" means the same file, overlapping lines and the same class (the class comes from the CWE); for a
+secret, shared characters, so another key on the same line is still shown. There is one warning for each
+file, lines and class, and two keys that Gitleaks tells apart on one line stay two.
+
+To silence a warning that a person has reviewed, use what silences a finding: a
+[`redevkit:` marker](#secret-scan) or an [exclusion](#excluding-paths). For a secret,
+`redevkit: allow-secret` and the public keys (the `anon` key of Supabase, an Analytics ID, a reCAPTCHA site
+key) remove it; in code, `redevkit: allow-pattern (reason)` keeps it listed as accepted and out of the
+count. The snippet of a warning of Semgrep masks the percent literals of Ruby (`%q{...}`).
+
+**In the report.** The number of warnings has a line of its own, also when the status is `[OK] SECURE`:
+`TOOL WARNINGS (advisory): 2 finding(s) that only a tool saw (1 critical, 1 high); they never fail the
+audit`. The orchestrators show that line in the note of the check. In the JSON, `summary.tool_warnings` has
+`total` and the count of each severity (absent without warnings; the text shows 10 of each scan).
+`summary.engines.<tool>` has `status` (`ran`, `partial`, `skipped`), `version`, `rules`, `files_given`,
+`files_scanned` (Semgrep) and `reason`; `summary.note` names the tools that are not installed or were found
+only inside the project. A tool that failed or did only a part has a `SKIPPED (<tool>: <reason>)` line: it
+changes no verdict and never reads as a clean scan by that tool.
+
+`playwright_runner.py` reports `axe` (`status`, `version`, `warnings`: `rule`, `severity` (the impact of
+axe-core: `critical`, `serious`, `moderate`, `minor`), `help`, `elements`, `selectors`) and, when there are
+warnings, the same line in `note`. No result of axe-core fails a page. The values of a query string or
+fragment in a selector are shown as `...`. axe-core runs after every other check. It has 30 s in the page; a
+page that does not stop even then has its browser stopped after 40 s, the other results stand and `axe` is
+`skipped`. Without a declared and installed axe-core the report has `axe_note`; an axe-core that could not
+run gives `axe_verdict`, `SKIPPED (axe-core: <reason>)`.
+
+**What goes over the network.**
+
+| Tool | When | What |
+| --- | --- | --- |
+| Semgrep with `p/default` or another registry name | Every run | First a connection to `semgrep.dev:443` to see that it answers (not with a proxy), then Semgrep downloads the rules (no cache): your IP address, the Semgrep version and command, and a scan ID. No code and no project data; metrics and version check off |
+| Semgrep with a local rules file, Gitleaks, axe-core | - | Nothing |
+
+Offline, the audit says `SKIPPED (semgrep: no network for the rules)` after at most 3 s and the built-in
+rules stand. Behind a proxy that does not reach `semgrep.dev`, Semgrep tries for about 105 s before it fails.
+
+**Licences.** Semgrep CE is LGPL-2.1; the rules that Semgrep maintains in its registry are under the Semgrep
+Rules License v1.0, for internal business use only, not to be redistributed or offered as a service (the kit
+ships no rules). Gitleaks is MIT, axe-core MPL-2.0.
+
+**Measured** (one Windows machine; a guide, not a promise). Semgrep adds 3 s on one file, 12 to 15 s on 207
+files (3 MB) and 61 to 64 s on 2,952 files (32 MB), so a larger project can end `partial` at its 120 s;
+Gitleaks takes 2 s on 32 MB. On 54 vulnerable lines of eight deliberately vulnerable apps, the built-in
+rules fail 26, and with the warnings of Semgrep 39 instead of 26 are shown. A warning can be wrong: of 364
+files of code that the kit's own tests hold as safe, none fails and 51 get a warning, 46 of them a `high`
+one. Of 26 pages with one accessibility defect each, the kit's checks fail 11 and axe-core warns of 12
+others (10 with a `serious` or `critical` result); of 6 clean pages, none fails and one gets a `serious`
+warning.
+
+**Not seen.** Semgrep does not parse UTF-16 and Gitleaks does not read it; Gitleaks passes over a file that
+it cannot open without a word (the secret scan names it). For both, only the files listed above count. A
+file or folder under a name that is not valid Unicode is not checked by them and makes their scan
+`partial`; with such a name for the project folder itself they are `skipped`.
 
 ## Excluding paths
 
@@ -261,16 +381,21 @@ terminal input and a 60 s limit; Playwright is a Python library, not a command):
 | `lint_runner.py`: each linter (at most 4) | 120 s |
 | `type_coverage.py`: `tsc`, `vue-tsc` or `svelte-check` | 180 s for each `tsconfig.json` or referenced project, 240 s for all of them |
 | `security_scan.py`: `npm audit` | 90 s |
+| `security_scan.py`: Semgrep, when installed | 120 s for all its commands |
+| `security_scan.py`: Gitleaks, when installed | 60 s |
+| `playwright_runner.py`: axe-core, when the project declares it | 30 s in the page; the browser is stopped after 40 s |
 | `lighthouse_audit.py`: Lighthouse | 180 s, or `--timeout` |
 | Orchestrator check: Test Runner (Test Suite in `verify_all.py`) | 360 s |
 | Orchestrator check: Lint | 540 s |
 | Orchestrator check: Lighthouse | 240 s |
 | Orchestrator check: Playwright | 120 s |
+| Orchestrator check: Security Scan | 540 s |
 | Orchestrator check: any other audit | 300 s |
 
 A full suite therefore needs more than the default time limit of most agent shell
 tools: give the call a limit that fits (the test command alone may use 300 seconds),
-or run it in the background and read its output, which arrives line by line.
+or run it in the background and read its output, which arrives line by line. The same
+holds for `security_scan.py` alone on a large project with Semgrep installed.
 
 What a timeout looks like:
 
@@ -289,7 +414,7 @@ What a timeout looks like:
 
 | Code | Meaning |
 | --- | --- |
-| `0` | PASS: the audit ran and found nothing at or above its failure threshold |
+| `0` | PASS: the audit ran and found nothing at or above its failure threshold (a warning of an optional tool does not count) |
 | `1` | FAIL: blocking findings; also a timeout of the test command or of a linter (it prints a `[TIMEOUT]` line) |
 | `2` | Usage error or missing input path |
 | `3` | SKIPPED: nothing was checked (the audit could not run or does not apply); it printed `SKIPPED (<reason>)` |
@@ -324,7 +449,7 @@ and `success` (true only for exit `0`); each entry of `results` has its own `sta
 - A partial skip (for example `npm audit` inside `security_scan.py`) keeps the overall
   result of the checks that did run and prints one `SKIPPED (<reason>)` line per skipped
   sub-check. The orchestrators copy those lines into the summary and the JSON report, and the
-  `FLAKY:` line of `test_runner.py` with them.
+  `FLAKY:` line of `test_runner.py` and the `TOOL WARNINGS` line with them.
 - A SKIPPED check does not fail a suite, but the summary counts it and says the suite
   passed with checks "SKIPPED (not verified)". When every check skipped, the suite itself
   is SKIPPED (exit `3`), not PASS. Reports and verify artifacts must list every SKIPPED
@@ -334,7 +459,7 @@ and `success` (true only for exit `0`); each entry of `results` has its own `sta
 
 | Script | Checks | Skips when |
 | --- | --- | --- |
-| `security_scan.py` | Lock files, `npm audit`, hard-coded secrets in code, configuration, shell scripts, Dockerfiles, Terraform and Gradle (see [Secret scan](#secret-scan)), dangerous code in JavaScript and TypeScript (Vue and Svelte components included), Python, PHP, Ruby, Go and Java (`eval`/`exec` builtins, `shell=True`, `os.system`, `getoutput` and the `exec` functions of `child_process` with a variable, `spawn` with `shell: true` and a variable, a shell started with `-c` and a variable (`spawn("sh", ["-c", cmd])`, `subprocess.run(["sh", "-c", cmd])`), `pickle.load`, `yaml.load` without a safe loader, `yaml.full_load` and `yaml.unsafe_load`, also imported by name or renamed, TLS verification turned off, XSS sinks (`dangerouslySetInnerHTML`, `v-html` and `{@html}` are `high`; `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `setHTMLUnsafe`, `parseHTMLUnsafe`, `createContextualFragment`, `document.write` and `document.writeln` are `medium`), shell commands built from variables (`exec`, `shell_exec`, `system`, backticks in PHP and Ruby, `%x()`, `IO.popen` and `Open3` in Ruby, `exec.Command("sh", "-c", ...)` in Go, `Runtime.exec` in Java; a value inside `escapeshellarg` or `Shellwords` is accepted, but in `exec` of PHP not as the program itself, and never inside `escapeshellcmd`), SQL built from variables, also over several lines, with `sprintf`, `util.format` and `format`, in a clause added later (`$sql .= " AND id = $id"`) or in a piece of SQL given to `where`, `having`, `order`, `find_by_sql` or `count_by_sql` of Rails (`medium` when the variable stands for a column, not a value) (`medium` when the text reads as a sentence: `"Select items from the list: " + total`); a parameterised query, also with a list of marks put into `IN (...)` or `VALUES (...)` (`{",".join("?" * len(ids))}`, `${placeholders}`, a variable that the file fills only with marks), and a tagged template such as `` sql`...` `` or `` $queryRaw`...` `` are not reported), risky config (CORS wildcard, quoted or bare, as in nginx `add_header Access-Control-Allow-Origin *;`, read only in configuration files, `next.config.*` and the Next.js middleware; in application code, only a `cors()` that accepts any origin with credentials; missing security headers in a web project, known by its JavaScript, Django, Flask, FastAPI, Rails, Sinatra, Laravel, Symfony, Spring or ASP.NET dependency or by its pages; comments of configuration files are ignored). String literals and comments are masked in the `snippet` of a finding, except the flag or the SQL text it is about, where the value of a password, secret or token column is masked too. A `dangerouslySetInnerHTML`, `v-html` or `{@html}` whose value is one `DOMPurify.sanitize(...)` call is not reported. Security headers of a web project count when they are set by a host or server file (`next.config.*`, `vercel.json`, `netlify.toml`, `_headers`, `staticwebapp.config.json`, `firebase.json`, nginx `.conf`, `.htaccess`, `Caddyfile`, `web.config`, a YAML of Kubernetes or Traefik), by a package that is imported and used (`helmet`, `@fastify/helmet`, `koa-helmet`, `hono/secure-headers`, `nuxt-security`), by a framework (Next.js `middleware.*` or `proxy.*`, Django `SecurityMiddleware`, Rails, Spring Security, ASP.NET `UseHsts`), by hand in the application code (in Next.js, only in a file that the middleware or `next.config.*` imports) or by a CSP `<meta>` tag. One of them is enough: which headers are set, and their values, are not checked | No source, configuration or dependency file to scan; `npm audit` alone is skipped when npm is missing, fails or times out |
+| `security_scan.py` | Lock files, `npm audit`, hard-coded secrets in code, configuration, shell scripts, Dockerfiles, Terraform and Gradle (see [Secret scan](#secret-scan)), dangerous code in JavaScript and TypeScript (Vue and Svelte components included), Python, PHP, Ruby, Go and Java (`eval`/`exec` builtins, `shell=True`, `os.system`, `getoutput` and the `exec` functions of `child_process` with a variable, `spawn` with `shell: true` and a variable, a shell started with `-c` and a variable (`spawn("sh", ["-c", cmd])`, `subprocess.run(["sh", "-c", cmd])`), `pickle.load`, `yaml.load` without a safe loader, `yaml.full_load` and `yaml.unsafe_load`, also imported by name or renamed, TLS verification turned off, XSS sinks (`dangerouslySetInnerHTML`, `v-html` and `{@html}` are `high`; `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `setHTMLUnsafe`, `parseHTMLUnsafe`, `createContextualFragment`, `document.write` and `document.writeln` are `medium`), shell commands built from variables (`exec`, `shell_exec`, `system`, backticks in PHP and Ruby, `%x()`, `IO.popen` and `Open3` in Ruby, `exec.Command("sh", "-c", ...)` in Go, `Runtime.exec` in Java; a value inside `escapeshellarg` or `Shellwords` is accepted, but in `exec` of PHP not as the program itself, and never inside `escapeshellcmd`), SQL built from variables, also over several lines, with `sprintf`, `util.format` and `format`, in a clause added later (`$sql .= " AND id = $id"`) or in a piece of SQL given to `where`, `having`, `order`, `find_by_sql` or `count_by_sql` of Rails (`medium` when the variable stands for a column, not a value) (`medium` when the text reads as a sentence: `"Select items from the list: " + total`); a parameterised query, also with a list of marks put into `IN (...)` or `VALUES (...)` (`{",".join("?" * len(ids))}`, `${placeholders}`, a variable that the file fills only with marks), and a tagged template such as `` sql`...` `` or `` $queryRaw`...` `` are not reported), risky config (CORS wildcard, quoted or bare, as in nginx `add_header Access-Control-Allow-Origin *;`, read only in configuration files, `next.config.*` and the Next.js middleware; in application code, only a `cors()` that accepts any origin with credentials; missing security headers in a web project, known by its JavaScript, Django, Flask, FastAPI, Rails, Sinatra, Laravel, Symfony, Spring or ASP.NET dependency or by its pages; comments of configuration files are ignored). String literals and comments are masked in the `snippet` of a finding, except the flag or the SQL text it is about, where the value of a password, secret or token column is masked too. A `dangerouslySetInnerHTML`, `v-html` or `{@html}` whose value is one `DOMPurify.sanitize(...)` call is not reported. Security headers of a web project count when they are set by a host or server file (`next.config.*`, `vercel.json`, `netlify.toml`, `_headers`, `staticwebapp.config.json`, `firebase.json`, nginx `.conf`, `.htaccess`, `Caddyfile`, `web.config`, a YAML of Kubernetes or Traefik), by a package that is imported and used (`helmet`, `@fastify/helmet`, `koa-helmet`, `hono/secure-headers`, `nuxt-security`), by a framework (Next.js `middleware.*` or `proxy.*`, Django `SecurityMiddleware`, Rails, Spring Security, ASP.NET `UseHsts`), by hand in the application code (in Next.js, only in a file that the middleware or `next.config.*` imports) or by a CSP `<meta>` tag. One of them is enough: which headers are set, and their values, are not checked. Semgrep and Gitleaks, when installed, [add warnings](#optional-tools-semgrep-gitleaks-and-axe-core), which never fail it | No source, configuration or dependency file to scan; `npm audit` alone is skipped when npm is missing, fails or times out, and so is Semgrep or Gitleaks when it fails |
 | `pqc_audit.py` | Post-quantum inventory per NSA action (PP-26-4956): quantum-vulnerable and broken algorithms, TLS versions and group lists, CAs, JWT algorithms, signing steps, private-key files not ignored by git (`.pem`, `.key`, `id_rsa`, `id_ed25519_sk`, `id_rsa_old`, ...), crypto libraries (Node, Python, PHP, Ruby, Go, Rust, Maven, Gradle and .NET manifests), runtime declarations. P-384, P-521 and RSA of 3072 bits or more are inventory (`PQ116`: `info`, or `low` under `cnsa2`), never a problem by themselves; `cnsa2` also reports AES-128, AES-192, SHA-256, ML-KEM-512, ML-KEM-768, ML-DSA-44, ML-DSA-65 and SLH-DSA. Comments are ignored, and so is what a configuration switches off (`!RC4` in a cipher list, `SSLProtocol all -TLSv1 -TLSv1.1`, `OP_NO_TLSv1`, `~SecurityProtocolType.Tls`, `disabledAlgorithms`); `SSLProtocol all` that keeps TLS 1.0 or 1.1 on is reported. `--profile commercial\|cnsa2`, `--only`, `--report` (exit `2` when the file cannot be written), `--fail-on` (test files never fail it). Run only by `redevkit-post-quantum` and the tasks it planned, never by `verify_all.py` or `checklist.py` | No source, configuration, manifest or certificate file to scan, or none that could be read (over 2 MB, binary): the reason names the file |
 | `dependency_analyzer.py` | Open versions (`*`, `""`, `x`, `>=0`, `latest`, `next`; not in `peerDependencies`, nor for a package of the same repository), remote versions (a git URL pinned to a commit passes; `owner/repo` or `github:` without a commit is `medium`), missing or duplicate lock files (a workspace package, npm, Cargo or uv, may use a lock file of a parent folder, for npm, Yarn and pnpm also when only the package is audited; a manifest that declares no dependency needs none: a `pyproject.toml` or `setup.cfg` that only configures tools, a `go.mod` without `require`, a Composer library; `Pipfile`, `Gemfile` and `Cargo.toml` are not parsed and always ask for their lock file), unpinned Python requirements in `requirements*.txt` and `requirements/*.txt` (offline; `medium`, shown without the user and password of a URL; also a `git+https://...` that names no commit, with or without `-e`, and the archive of a branch). The manifests and lock files are one table in `audit_common.py`: npm, Python, Pipenv, Composer, Bundler, Cargo, Go. A missing lock file fails in the project folder, as in `security_scan.py`; for an ecosystem other than npm it is a warning in a subfolder | No dependency manifest |
 | `lint_runner.py` | `npm run lint` or project-local `eslint`; project-local `tsc --noEmit` (`node_modules/.bin` of the project or of a parent folder) on the `tsconfig.json` of the root or of a parent folder and on every project it references, or the [checker of a component framework](#type-check-of-vue-svelte-and-astro); `ruff` and `mypy`, each only when the project configures it, declares it (requirement or pre-commit hook) or has it in its `.venv`/`venv` (then: that environment, else `PATH`, else the current Python). A linter that exceeds 120 s fails with `[TIMEOUT]`. `tsc`, `ruff` and `mypy` write nothing in the project, and `ruff` does not read the folders of the kit | Each linter that is not installed (a command of the `lint` script that is not found; a declared package is looked up in `node_modules/.bin` only; a step after `cd web` and a script such as `node scripts/lint.mjs` are not judged and run as declared), not used by the project, or without a `tsconfig.json`; a `lint` script that only prints a message or exits (`echo "no lint yet"`); all of them skipped |
@@ -351,7 +476,7 @@ and `success` (true only for exit `0`); each entry of `results` has its own `sta
 | `i18n_checker.py` | Missing or extra locale keys, against `en` or, without it, the English variant with the most keys (nested `locales/en/common.json`, at any depth, flat `locales/pt-BR.json`, and `messages.en.json`, `en.common.json` or `translation_en.json`; a JSON outside the layout, such as `locales/config.json` or `data/id.json`, is not a language). A list of objects (`faq: [{ q, a }]`) is compared by index, so a language with fewer items has missing keys; a list of texts is one key. A plural form (`item_one`) is required only in the languages that have it, and a key that a regional variant (`en-GB`) leaves to its language (`en`) is not missing: a note counts them. Without `en`, the keys that another English variant lacks are a warning, and so is an empty text that the base language has. Hard-coded UI strings, in any alphabet, also in files that already use `t()`: the first 100 strings, in up to 500 code files (`.tsx`, `.jsx`, `.ts`, `.js`, `.vue` and `.py`; `.svelte`, `.astro`, `.html` and `.php` are not read), and the output says when it stopped there | No i18n setup or locale files; `.po`, `.ts`, `.js`, `.yml`, `.php` and `.arb` translations are not validated (sub-check), and the audit skips when they are all there is to check |
 | `api_validator.py` | OpenAPI completeness (files named `openapi.*`, `swagger.*`, `*.openapi.*`; a missing version or `paths` fails; from OpenAPI 3.1 on, `components` or `webhooks` is enough). In JSON specs an operation without `responses` also fails (before 3.1, where it is required); in YAML only the presence of the sections is checked. Error handling, status codes and validation in the first 15 route files (warnings; the output says when there are more) | No API files |
 | `lighthouse_audit.py` | Performance, accessibility, best practices and SEO scores against thresholds (needs `--url`). A page that does not load, or a category Lighthouse could not score, is `"status": "error"` with the cause (exit `1`), never a score of 0. `final_url` is the page that was measured and `warnings` holds the ones of Lighthouse. When the URL led to another page (`/dashboard` to `/login`), the scores are of that page: the verdict stays, and `note` holds a `SKIPPED (<url> was not measured: ...)` that the orchestrators show | Lighthouse CLI missing; no installed Chrome; on Windows, a URL with `%` or `!`, which `lighthouse.cmd` cannot receive (cmd.exe expands them even quoted) |
-| `playwright_runner.py` | Smoke test of a URL: status, title, page errors, basic accessibility (needs `--url`) | Playwright missing, or no installed Chrome or Edge and no Chromium that Playwright already has (it never downloads a browser); a URL that answers with something other than HTML (an API's JSON) |
+| `playwright_runner.py` | Smoke test of a URL: status, title, page errors, basic accessibility, and, as warnings, the [axe-core](#optional-tools-semgrep-gitleaks-and-axe-core) of the project when it declares one (needs `--url`) | Playwright missing, or no installed Chrome or Edge and no Chromium that Playwright already has (it never downloads a browser); a URL that answers with something other than HTML (an API's JSON) |
 | `checklist.py` | Fast suite: security, lint, types, schema, tests, UX, accessibility, SEO, runtime | - |
 | `verify_all.py` | Full suite: the fast suite plus dependencies, GEO, bundle, React, mobile, i18n, API | - |
 | `code_state.py` | Content fingerprint of the project's code for the test and verify reports (see [Code state](#code-state)); not an audit, not run by the orchestrators | - |
@@ -437,7 +562,8 @@ by design, so check its restrictions. A reCAPTCHA site key and an Analytics ID (
 Neither is the `anon` key of Supabase, a JWT whose payload says `"role": "anon"` and `"iss": "supabase"`: the browser
 sends it, and the access rules (RLS) protect the data. The `service_role` key skips those rules and is `critical`.
 
-**Limits of the secret scan.** `[OK] SECURE` says nothing about these:
+**Limits of the secret scan.** `[OK] SECURE` says nothing about these (they are those of the built-in rules;
+Gitleaks, when installed, warns of more key shapes):
 
 - Files it does not read: XML, HTML, Markdown, notebooks, PowerShell, `.netrc`, `.pgpass`, keystores
   (`.p12`, `.jks`). A file the project's
@@ -455,7 +581,8 @@ sends it, and the access rules (RLS) protect the data. The `service_role` key sk
   (`z.string().default("...")`), and `https://user:...@host`, which manuals use as an example.
 - Lock files are not searched by name.
 
-**Limits of the dangerous-code scan.** `[OK] SECURE` says nothing about these either:
+**Limits of the dangerous-code scan.** `[OK] SECURE` says nothing about these either (the built-in rules;
+Semgrep, when installed, warns of part of them):
 
 - It reads one expression at a time and does not follow a variable: `q = "... id = " + id` is reported where it is
   built, but not `system(cmd)` in Ruby, `Runtime.exec(cmd)` in Java (only when the command itself comes from
@@ -510,6 +637,9 @@ below; pass them when you run the script on its own. An invalid value is a usage
 | `bundle_analyzer.py` | `--total-js-fail-kib KIB` | All JavaScript assets together of at least this size are a `high` finding (default `2048`). The three limits are whole numbers, `0` or more; `--fail-on` (default `high`) decides which severity fails |
 | `lighthouse_audit.py` | `--min-performance`, `--min-accessibility`, `--min-best-practices`, `--min-seo SCORE` | Minimum score of each category, an integer from `0` to `100` (defaults `50`, `80`, `80`, `80`); a lower score fails and is listed in `failed_thresholds` |
 | `lighthouse_audit.py` | `--timeout SECONDS` | Time limit of Lighthouse, greater than `0` (default `180`) |
+| `security_scan.py` | `--no-external-tools` | The built-in rules only, also when Semgrep or Gitleaks is installed |
+| `playwright_runner.py` | `--project DIR` | Project whose `package.json` may declare axe-core (default: the current folder) |
+| `playwright_runner.py` | `--no-external-tools` | Do not run the axe-core of the project |
 | `i18n_checker.py` | `--strict` | Scan hard-coded UI strings even when no i18n framework or locale file is detected; without it such a project is SKIPPED |
 | `playwright_runner.py` | `--timeout-ms MS` | Time limit of the page navigation (until the `load` event) in milliseconds, greater than `0` (default `30000`). The page then gets up to 5 s for its network to go quiet; one that never does, such as a page that polls, is checked as it is |
 

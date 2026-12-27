@@ -24,7 +24,7 @@ detected per `.redevkit/audits/README.md`:
 
 | Option | Purpose |
 | --- | --- |
-| (none) | Load the page; report status, title, console errors, accessibility checks (an image without `alt`, an unnamed button or link, an unlabeled input fails), timing and element counts |
+| (none) | Load the page; report status, title, console errors, accessibility checks (an image without `alt`, an unnamed button or link, an unlabeled input fails; when the project's `package.json` declares axe-core and it is installed, its results are listed as warnings, which never fail the page: report them), timing and element counts |
 | `--screenshot` | Also save a screenshot |
 | `--a11y` | Only the accessibility checks: skips timing and element counts |
 

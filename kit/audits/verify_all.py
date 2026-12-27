@@ -15,7 +15,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from validation_runner import (  # noqa: E402
-    LIGHTHOUSE_CHECK_TIMEOUT, LINT_CHECK_TIMEOUT, TEST_CHECK_TIMEOUT, CheckSpec, run_suite,
+    LIGHTHOUSE_CHECK_TIMEOUT, LINT_CHECK_TIMEOUT, SECURITY_CHECK_TIMEOUT, TEST_CHECK_TIMEOUT, CheckSpec, run_suite,
 )
 
 VERIFICATION_SUITE = (
@@ -26,6 +26,7 @@ VERIFICATION_SUITE = (
         required=True,
         args=("--output", "summary", "--fail-on", "high"),
         excludes=True,
+        timeout=SECURITY_CHECK_TIMEOUT,
     ),
     CheckSpec("Dependency Analysis", "dependency_analyzer.py", "P0 Security", excludes=True),
     CheckSpec("Lint Check", "lint_runner.py", "P1 Code Quality", required=True, timeout=LINT_CHECK_TIMEOUT),

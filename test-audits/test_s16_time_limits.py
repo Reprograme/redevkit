@@ -34,6 +34,7 @@ test_runner = load_audit("test_runner")
 lint_runner = load_audit("lint_runner")
 type_coverage = load_audit("type_coverage")
 security_scan = load_audit("security_scan")
+external_tools = load_audit("external_tools")
 lighthouse = load_audit("lighthouse_audit")
 validation_runner = load_audit("validation_runner")
 checklist = load_audit("checklist")
@@ -74,7 +75,9 @@ class TestS16OuterLimitsExceedInnerLimits(unittest.TestCase):
                 )
                 self.assertGreaterEqual(self.spec(suite, "lighthouse_audit.py").timeout, lighthouse_default + margin)
                 self.assertGreaterEqual(self.spec(suite, "type_coverage.py").timeout, type_coverage.TSC_TOTAL_BUDGET + margin)
-                self.assertGreater(self.spec(suite, "security_scan.py").timeout, security_scan.NPM_AUDIT_TIMEOUT + margin)
+                # The built-in rules keep the limit of any audit: a tool only warns and must not use up their time.
+                self.assertGreater(self.spec(suite, "security_scan.py").timeout, validation_runner.DEFAULT_CHECK_TIMEOUT
+                                   + external_tools.SEMGREP_TIMEOUT + external_tools.GITLEAKS_TIMEOUT)
 
     def test_lint_runner_never_queues_more_linters_than_the_limit_assumes(self):
         with TempProject() as project, mock.patch.object(lint_runner, "python_tool", return_value=["tool"]), \
