@@ -281,10 +281,23 @@ def _closing_parenthesis(code: str, start: int) -> int:
     return len(code)
 
 
+def _parenthesis_pairs(code: str) -> 'dict[int, int]':
+    """Index of the ``)`` of each ``(`` that is closed (masked code), read once for all of them."""
+    pairs, opened = {}, []
+    for match in re.finditer(r'[()]', code):
+        if match.group() == '(':
+            opened.append(match.start())
+        elif opened:
+            pairs[opened.pop()] = match.start()
+    return pairs
+
+
 # --- The Animated API of React Native ---
 
-# What an import or a require binds (group 1 or 2) and its package.
-_BINDING = r'\bimport\s+([^;\'"]*?)\bfrom\s*[\'"]{0}[\'"]|\b(?:const|let|var)\s+([^=;]*?)=\s*require\(\s*[\'"]{0}[\'"]'
+# What an import or a require binds (group 1 or 2) and its package. A statement ends where the next one starts:
+# without that, each ``import`` with no ``from`` is read to the end of the file, in quadratic time.
+_BINDING = (r'\bimport\s+((?:(?!\bimport\b)[^;\'"])*?)\bfrom\s*[\'"]{0}[\'"]'
+            r'|\b(?:const|let|var)\s+((?:(?!\b(?:const|let|var)\b)[^=;])*?)=\s*require\(\s*[\'"]{0}[\'"]')
 
 
 def uses_react_native_animated(source: str, code: str) -> bool:
@@ -383,10 +396,16 @@ def _returns_cleanup(setup: str) -> bool:
 
 def has_leaking_effect(code: str) -> bool:
     """True when a ``useEffect`` of the masked ``code`` subscribes and returns no cleanup."""
+    pairs = None
     for effect in re.finditer(r'\buse(?:Layout)?Effect\s*\(|\buseFocusEffect\s*\(\s*(?:React\s*\.\s*)?useCallback\s*\(', code):
-        setup = code[effect.end():_closing_parenthesis(code, effect.end())]
-        if _SUBSCRIPTION.search(setup) and not _returns_cleanup(setup):
-            return True
+        if pairs is None:
+            pairs = _parenthesis_pairs(code)
+        setup = code[effect.end():pairs.get(effect.end() - 1, len(code))]
+        if _SUBSCRIPTION.search(setup):
+            if not _returns_cleanup(setup):
+                return True
+        elif effect.end() - 1 not in pairs:
+            return False  # never closed: it held the rest of the file, so no later effect subscribes either
     return False
 
 
@@ -569,8 +588,8 @@ def maps_inside_scrollview(source: str) -> bool:
 
 # ``expo-sqlite/kv-store`` is the replacement of AsyncStorage that Expo ships: not encrypted either.
 _ASYNC_STORAGE_IMPORT = re.compile(
-    r'\bimport\s+(\w+)[^;\'"]*?\bfrom\s*[\'"](?:@react-native-async-storage/async-storage|expo-sqlite/kv-store)[\'"]')
-_IMPORT = re.compile(r'^[ \t]*import\b[^;\'"]*?\bfrom\s*[\'"][^\'"\n]*[\'"]', re.MULTILINE)
+    r'\bimport\s+(\w+)(?:(?!\bimport\b)[^;\'"])*?\bfrom\s*[\'"](?:@react-native-async-storage/async-storage|expo-sqlite/kv-store)[\'"]')
+_IMPORT = re.compile(r'^[ \t]*import\b(?:(?!\bimport\b)[^;\'"])*?\bfrom\s*[\'"][^\'"\n]*[\'"]', re.MULTILINE)
 _TOKEN = re.compile(r'token(?!i[sz](?:e|ing|ation))|jwt', re.IGNORECASE)  # not a tokenizer
 # Tokens that are no credential: the address of a device for push messages, the design tokens of a theme.
 _OTHER_TOKEN = re.compile(

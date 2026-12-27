@@ -5,6 +5,16 @@ All notable changes to REDEVKIT are documented in this file. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A patch release may still change what an
 audit reports, its JSON keys and the kit text; those changes are listed under Changed.
 
+## [2.2.1] - Unreleased
+
+### Fixed
+
+- `mobile_audit.py` and `react_performance_checker.py` read a file with many unfinished statements in linear
+  time. A file of 60,000 characters that repeats `import a b c` took 11 seconds, and over 30 on a slow machine; now it takes
+  less than one. The findings are the same on 8,989 real source files.
+- In code without semicolons, both audits no longer take an `import` or a `const` together with the statement
+  after it.
+
 ## [2.2.0] - 2026-12-27
 
 Subagents read less before their first edit, the audits use Semgrep, Gitleaks and axe-core when you have
@@ -1733,6 +1743,7 @@ Code and OpenAI Codex.
 - No hooks and no deny-list: safety relies on the runtime's permissions and sandbox, the
   rules in `AGENTS.md`, the pipeline gates and user-only deploy.
 
+[2.2.1]: https://github.com/Reprograme/redevkit/compare/v2.2.0...v2.2.1
 [2.2.0]: https://github.com/Reprograme/redevkit/compare/v2.1.1...v2.2.0
 [2.1.1]: https://github.com/Reprograme/redevkit/compare/v2.1.0...v2.1.1
 [2.1.0]: https://github.com/Reprograme/redevkit/compare/v2.0.0...v2.1.0

@@ -61,7 +61,7 @@ FUNCTION_DECLARATION = re.compile(
 # The names (group 1) and the module (group 2) of a value import.
 IMPORT_CLAUSE = re.compile(r"\bimport\s+(?!type\s+(?!from\b))([\w$\s,{}*]{1,2000}?)\s*\bfrom\s*['\"]([^'\"\n]+)['\"]")
 # A value import of a local module: ./ui, ../ui, @/components, ~/components.
-LOCAL_IMPORT = re.compile(r"\bimport\b(?!\s+type\s)[^;'\"]*?\bfrom\s*['\"]((?:[@~]|\.{1,2})/[^'\"]*|\.{1,2})['\"]")
+LOCAL_IMPORT = re.compile(r"\bimport\b(?!\s+type\s)(?:(?!\bimport\b)[^;'\"])*?\bfrom\s*['\"]((?:[@~]|\.{1,2})/[^'\"]*|\.{1,2})['\"]")
 # ``export * from './a'``, ``export { A } from './a'``: the module an index file re-exports.
 RE_EXPORT = re.compile(r"\bexport\s+(?!type\s)(?:\*(?:\s+as\s+\w+)?|\{[^{}]*\})\s*from\s*['\"]([^'\"]+)['\"]")
 

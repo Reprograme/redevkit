@@ -469,7 +469,7 @@ class TestReact(unittest.TestCase):
 class TestLinearTime(unittest.TestCase):
     def test_repeated_openings(self):
         for unit in ("d.map((x, i) => <A key={i} ", "keyExtractor = (a, b) => ", "<ScrollView onPress={() => a.map(", "import a b c ",
-                     "AsyncStorage.setItem('token', encrypt(", "useEffect(load, "):
+                     "const a b c ", "AsyncStorage.setItem('token', encrypt(", "useEffect(load, "):
             source = "import 'react-native';" + unit * (60_000 // len(unit))
             with self.subTest(unit), TempProject() as project:
                 path = project.write("src/a.tsx", source)
@@ -479,7 +479,30 @@ class TestLinearTime(unittest.TestCase):
                 mobile.MobileAuditor().audit_file(str(path))
                 run_main(react, [str(project.root)])
                 run_main(i18n, [str(project.root), "--strict"])
-                self.assertLess(time.monotonic() - started, 30)
+                # Under 0.5 s here. In quadratic time it was 9 s, and over 30 s on a slow CI machine.
+                self.assertLess(time.monotonic() - started, 5)
+
+    def test_a_statement_ends_where_the_next_one_starts(self):
+        # Without a semicolon, the first ``import`` or ``const`` used to take the statements after it with it.
+        animated = "Animated.timing(v, { toValue: 1 }).start();\n"
+        for before in ("", "// import from\n", "import './side'\n", "let count: number\n", "import a\n"):
+            with self.subTest(before):
+                source = before + "const { Animated } = require('react-native')\n" + animated
+                self.assertTrue(mobile.uses_react_native_animated(source, source))
+                source = before + "import Animated from 'react-native-reanimated'\n" + animated
+                self.assertFalse(mobile.uses_react_native_animated(source, source))
+                self.assertEqual(react.LOCAL_IMPORT.findall(before + "import { a } from './ui'\n"), ["./ui"])
+                self.assertEqual(react.LOCAL_IMPORT.findall(before + "import type { A } from './ui'\n"), [])
+
+    def test_effects_around_a_call_that_is_never_closed(self):
+        leak = "useEffect(() => { AppState.addEventListener('change', f) }, [])\n"
+        clean = "useEffect(() => { const s = x.addListener(f); return () => s.remove() }, [])\n"
+        for code, expected in ((leak, True), (clean, False), (") " + leak, True), (clean + leak, True),
+                               ("useEffect(load, " + leak, True), ("useEffect(load, " + clean, False),
+                               ("useEffect(load, useEffect(load, ", False), (leak + "useEffect(load, ", True),
+                               ("useEffect(load, [])\n" + leak, True)):
+            with self.subTest(code):
+                self.assertIs(mobile.has_leaking_effect(code), expected)
 
 
 if __name__ == "__main__":
