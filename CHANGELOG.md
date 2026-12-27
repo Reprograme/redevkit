@@ -5,6 +5,53 @@ All notable changes to REDEVKIT are documented in this file. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A patch release may still change what an
 audit reports, its JSON keys and the kit text; those changes are listed under Changed.
 
+## [2.2.0] - 2026-12-27
+
+Subagents read less before their first edit, the audits use Semgrep, Gitleaks and axe-core when you have
+them, and the end-to-end runs now measure the kit without your personal settings (`docs/aceite.md`,
+section 19).
+
+**What changed in cost.** `redevkit-create` ran three times with 2.1.1 and three times with the new text on
+the same planned project (17 tasks, all done in every run). The new text cost US$ 9.88 on average against
+11.37 (-13%) and wrote 19% less cache, and the two ranges do not overlap. **It is not faster**: 27 minutes on average
+against 25, within the variation of the runs, because fewer subagents work at the same time.
+
+One run each of a new game and of a new web app passed on Claude Code (round r33): US$ 20.88 in 49 minutes and
+US$ 47.17 in 97 minutes. The web app took longer than in 2.1.0 (81 minutes). On Codex, the change to an
+existing project passed too, the first end-to-end run there since before 1.4.0.
+
+**The rules of the kit are the ones that count.** Semgrep, Gitleaks and axe-core are the reserve: what only
+they see is a warning, and no audit fails because one of them is installed.
+`REDEVKIT_EXTERNAL_TOOLS=off` turns the three off.
+
+### Added
+
+- `security_scan.py` runs Semgrep and Gitleaks (8.19.1 or newer) when they are installed outside the
+  project, and `playwright_runner.py` runs axe-core when a `package.json` of the project declares it. They
+  add warnings (`warnings` in the JSON, `TOOL WARNINGS` in the text) and never replace the built-in rules, which always
+  run and alone decide the verdict. The report says which tool ran, was
+  partial or was skipped, and why. The kit installs none of them.
+- Semgrep downloads its rules from `semgrep.dev` on each run. `REDEVKIT_SEMGREP_CONFIG` names a local
+  rule file instead.
+- End-to-end harness: a bench that repeats only `redevkit-create` on a frozen project and compares two
+  kits (`e2e/bench.mjs`), and scenarios S (the permissions of the kit, alone), N (the project that the
+  bench freezes) and Z (the fifth debug of a spec reached from zero, gate G5).
+
+### Changed
+
+- **One brief carries the project rules.** The coordinator copies into the brief, word for word, the rules of the
+  constitution and of `system.md` that the tasks could break. A persona whose brief has them no longer opens those
+  files. Independent reviews still read the files themselves.
+- **All the tests of a user story go to `@test-engineer`**, browser tests included. `@qa-automation-engineer`
+  gets the test infrastructure, the flows that cross stories and the quickstart.
+- The tests of up to two next stories may be written ahead in one brief. Each story still has its own red
+  run, just before its implementation.
+- A later brief names only the references that its own tasks need, and says which ones it left out.
+- The security check of the validation has 540 seconds instead of 300, because of the two tools.
+- The end-to-end runs mark the test folder as trusted, so the permissions of the kit apply, and leave out
+  personal MCP servers, settings and skills. A run now starts with about 28,000 tokens of context, against 52,000 to
+  60,000 before: **the costs of older rounds do not compare with these**.
+
 ## [2.1.1] - 2026-12-26
 
 Corrections from a second audit of 2.1.0: 81 findings, each one checked again before it was fixed
@@ -1686,6 +1733,7 @@ Code and OpenAI Codex.
 - No hooks and no deny-list: safety relies on the runtime's permissions and sandbox, the
   rules in `AGENTS.md`, the pipeline gates and user-only deploy.
 
+[2.2.0]: https://github.com/Reprograme/redevkit/compare/v2.1.1...v2.2.0
 [2.1.1]: https://github.com/Reprograme/redevkit/compare/v2.1.0...v2.1.1
 [2.1.0]: https://github.com/Reprograme/redevkit/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/Reprograme/redevkit/compare/v1.5.4...v2.0.0

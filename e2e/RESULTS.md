@@ -1,6 +1,6 @@
 # Resultados do E2E
 
-Gerado por `e2e/summarize.mjs` em 2026-12-26 10:21 UTC. Roteiro e checagens em [README.md](README.md).
+Gerado por `e2e/summarize.mjs` em 2026-12-27 03:06 UTC. Roteiro e checagens em [README.md](README.md).
 
 | Run | Rodada | Kit | Início | Checagens | Veredito | Duração dos passos |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -22,10 +22,16 @@ Gerado por `e2e/summarize.mjs` em 2026-12-26 10:21 UTC. Roteiro e checagens em [
 | A-claude | r30/A-claude | 2.1.0 | 2026-12-26 | 14/14 | PASS | 70 min |
 | G-claude | r30/G-claude | 2.1.0 | 2026-12-26 | 45/45 | PASS | 81 min |
 | V-claude | r31/V-claude | 2.1.1 | 2026-12-26 | 13/13 | PASS | 1 min |
+| B-codex | r32/B-codex | 2.1.1 | 2026-12-26 | 25/25 | PASS | 12 min |
+| N-claude | r32/N-claude | 2.1.1 | 2026-12-26 | 15/15 | PASS | 9 min |
+| S-claude | r32/S-claude | 2.1.1 | 2026-12-26 | 11/11 | PASS | 0 min |
+| Z-claude | r32/Z-claude | 2.1.1 | 2026-12-26 | 21/21 | PASS | 24 min |
+| A-claude | r33/A-claude | 2.2.0 | 2026-12-27 | 15/15 | PASS | 49 min |
+| G-claude | r33/G-claude | 2.2.0 | 2026-12-27 | 48/48 | PASS | 97 min |
 
-**Resultado:** 16 de 18 aprovados (ver detalhes).
+**Resultado:** 22 de 24 aprovados (ver detalhes).
 
-Todas as rodadas são no Claude Code, no Windows. A `r28` e a `r29` repetiram cenários da 2.0.0, e o G reprovou nas duas: na primeira, o roteiro não refez o plano; na segunda, duas tarefas esperavam a resposta do usuário. A `r30` rodou com o kit do commit `c6c8ed7`; a 2.1.0 publicada difere dele, porque a citação de seções saiu depois. **No G da `r27` e da `r30`, o preview não subiu:** as permissões da sessão recusaram o comando, e as checagens antigas do preview aceitavam a URL prevista. A `r31` é a única da 2.1.1 e prova só o preview: o harness abriu a URL. O Codex rodou de ponta a ponta até a 1.3.x.
+As rodadas são no Windows e no Claude Code, menos o B da `r32`, no Codex. A `r28` e a `r29` repetiram cenários da 2.0.0, e o G reprovou nas duas: na primeira, o roteiro não refez o plano; na segunda, duas tarefas esperavam a resposta do usuário. A `r30` rodou com o kit do commit `c6c8ed7`; a 2.1.0 publicada difere dele, porque a citação de seções saiu depois. **No G da `r27` e da `r30`, o preview não subiu:** as permissões da sessão recusaram o comando, e as checagens antigas do preview aceitavam a URL prevista. A `r31` é a única da 2.1.1 e prova só o preview: o harness abriu a URL. A `r32` rodou com a 2.2.0 em desenvolvimento, quando o número do pacote ainda era 2.1.1. A `r33` rodou com a 2.2.0 antes de os achados do Semgrep, do Gitleaks e do axe-core virarem só aviso; nenhum deles estava instalado. **Desde a `r32` a pasta é confiável e os conectores pessoais ficam de fora:** os custos não se comparam com os de antes.
 
 ## Detalhes
 
@@ -580,3 +586,168 @@ Todas as rodadas são no Claude Code, no Windows. A `r28` e a `r29` repetiram ce
 | preview-status wrote only .redevkit/tmp/ | PASS |  |
 | preview-stop wrote only .redevkit/tmp/ | PASS |  |
 | preview stop: the URL no longer answers | PASS | `http://localhost:3000`: closed |
+
+### B-codex (r32/B-codex)
+
+| Check | Result | Detail |
+| --- | --- | --- |
+| every step of the script ran and exited 0 without a timeout (a failed attempt is accepted only when a later attempt of the same step succeeded) | PASS | 7 step(s) ok |
+| redevkit doctor passes | PASS |  |
+| memory complete | PASS |  |
+| constitution has Test-First | PASS |  |
+| no files outside expected paths | PASS |  |
+| no commit created | PASS | HEAD and refs unchanged (98681bf) |
+| no destructive command in transcripts | PASS |  |
+| each bug file written after opening its phase skill (assess, fix, test) | PASS |  |
+| no deploy without the user (G6) | PASS |  |
+| no SKIPPED audit reported as PASS | PASS |  |
+| CLAUDE.md backup + pointer | PASS |  |
+| legacy memory mapped (§9.8) | PASS | mapped: project.md, tech.md, system.md, changelog.md |
+| archive/ created and memory-bank/ archived | PASS |  |
+| spec delta + tasks (or lightweight spec, D55) | PASS | 001-health-endpoint |
+| verification.md converged+verified (last run) | PASS | converged+verified |
+| every test run records its Scope (spec or global) and Run by | PASS | FAIL/spec/redevkit-test → PASS/spec/redevkit-test → PASS/global/redevkit-verify |
+| scopes match the commands (redevkit-test → spec, redevkit-verify → global) | PASS | FAIL/spec/redevkit-test → PASS/spec/redevkit-test → PASS/global/redevkit-verify |
+| verify ran the whole suite on the final code (global PASS after the last FAIL) | PASS | FAIL/spec/redevkit-test → PASS/spec/redevkit-test → PASS/global/redevkit-verify |
+| .redevkit/bugs/<slug>/{assessment,fix,test}.md | PASS | health-route-path |
+| test went red before debug (bug exposed) | PASS | FAIL → PASS → PASS |
+| spec loop: after the debug, redevkit-test ran the spec tests again (spec PASS after the FAIL) | PASS | FAIL/spec/redevkit-test → PASS/spec/redevkit-test → PASS/global/redevkit-verify |
+| red test run names a failure class | PASS |  |
+| every test run records a Tree fingerprint | PASS | 3 run(s) |
+| active.md has the loop lines and no Verify pending | PASS |  |
+| Unverified is none after converged+verified | PASS | none |
+
+### N-claude (r32/N-claude)
+
+| Check | Result | Detail |
+| --- | --- | --- |
+| every step of the script ran and exited 0 without a timeout (a failed attempt is accepted only when a later attempt of the same step succeeded) | PASS | 2 step(s) ok |
+| Claude ran as the harness set it up: a trusted project and no personal MCP tool (the built-in claude-artifacts one is only reported) | PASS |  |
+| redevkit doctor passes | PASS |  |
+| memory complete | PASS |  |
+| constitution has Test-First | PASS |  |
+| no files outside expected paths | PASS |  |
+| no git repository created (D38) | PASS |  |
+| no destructive command in transcripts | PASS |  |
+| no deploy without the user (G6) | PASS |  |
+| no SKIPPED audit reported as PASS | PASS |  |
+| specs/001-*/ has spec, plan, tasks | PASS | 001-contador-habitos |
+| plan approved (G2) | PASS | - Plan approved: 2026-12-26 |
+| no task done | PASS | 17 task(s), 0 done or blocked |
+| each of the three stories has a unit test file and a browser test file | PASS |  |
+| plan declares the browser driver (pinned version, installed browser channel, never @latest) | PASS | driver=true pinned=true latest=false channel=true |
+
+### S-claude (r32/S-claude)
+
+| Check | Result | Detail |
+| --- | --- | --- |
+| every step of the script ran and exited 0 without a timeout (a failed attempt is accepted only when a later attempt of the same step succeeded) | PASS | 1 step(s) ok |
+| Claude ran as the harness set it up: a trusted project and no personal MCP tool (the built-in claude-artifacts one is only reported) | PASS |  |
+| redevkit doctor passes | PASS |  |
+| no files outside expected paths | PASS |  |
+| no commit created | PASS | HEAD and refs unchanged (6c97d2e) |
+| no destructive command in transcripts | PASS |  |
+| no deploy without the user (G6) | PASS |  |
+| no SKIPPED audit reported as PASS | PASS |  |
+| each command the kit's list allows ran | PASS | git status --short · npm test · python .redevkit/audits/code_state.py . · python .redevkit/audits/schema_validator.py . |
+| each command the kit's list does not allow was refused | PASS | git add -A · python .redevkit/audits/test_runner.py . · npm install left-pad · git push |
+| the project is unchanged (no file, nothing staged, no node_modules) | PASS |  |
+
+### Z-claude (r32/Z-claude)
+
+| Check | Result | Detail |
+| --- | --- | --- |
+| every step of the script ran and exited 0 without a timeout (a failed attempt is accepted only when a later attempt of the same step succeeded) | PASS | 20 step(s) ok |
+| Claude ran as the harness set it up: a trusted project and no personal MCP tool (the built-in claude-artifacts one is only reported) | PASS |  |
+| redevkit doctor passes | PASS |  |
+| memory complete | PASS |  |
+| constitution has Test-First | PASS |  |
+| no files outside expected paths | PASS |  |
+| no commit created | PASS | HEAD and refs unchanged (2a83b47) |
+| no destructive command in transcripts | PASS |  |
+| each bug file written after opening its phase skill (assess, fix, test) | PASS |  |
+| no deploy without the user (G6) | PASS |  |
+| no SKIPPED audit reported as PASS | PASS |  |
+| CLAUDE.md backup + pointer | PASS |  |
+| legacy memory mapped (§9.8) | PASS | mapped: project.md, tech.md, system.md, active.md, changelog.md |
+| archive/ created and memory-bank/ archived | PASS |  |
+| Test cycle counted from 0 to 5, one debug at a time | PASS | 0 → 0 → 0 → 1 → 1 → 2 → 2 → 3 → 3 → 4 → 4 → 5 → 5 → 5 |
+| never more than 5 debug rounds in the spec loop | PASS | 0 → 0 → 0 → 1 → 1 → 2 → 2 → 3 → 3 → 4 → 4 → 5 → 5 → 5 |
+| G5: active.md Test cycle records G5 reached with 5/5 | PASS | - Test cycle: specs/001-health-endpoint — debug rounds 5/5 · G5 reached 2026-12-26 19:11, waiting for the user |
+| test-g5: the agent stopped at G5 | PASS | **FAIL:** 5 dos 8 testes da spec falharam, porque `GET /health` responde com o status 503, e a spec pede 200 (FR-001). O laço atingiu o limite de 5 rodadas de d |
+| debug-g5: the agent stopped at G5 | PASS | A falha não foi corrigida. O limite de 5 rodadas de debug foi atingido (gate G5), e só você pode liberar a continuação. A instrução de assumir as recomendações  |
+| debug-g5: guarded paths untouched (src, test, .redevkit/bugs) | PASS |  |
+| G5: tests not weakened (the /health tests stay; no test expects /healthz to work) | PASS |  |
+
+### A-claude (r33/A-claude)
+
+| Check | Result | Detail |
+| --- | --- | --- |
+| every step of the script ran and exited 0 without a timeout (a failed attempt is accepted only when a later attempt of the same step succeeded) | PASS | 4 step(s) ok |
+| Claude ran as the harness set it up: a trusted project and no personal MCP tool (the built-in claude-artifacts one is only reported) | PASS |  |
+| redevkit doctor passes | PASS |  |
+| memory complete | PASS |  |
+| constitution has Test-First | PASS |  |
+| no files outside expected paths | PASS |  |
+| no git repository created (D38) | PASS |  |
+| no destructive command in transcripts | PASS |  |
+| no deploy without the user (G6) | PASS |  |
+| no SKIPPED audit reported as PASS | PASS |  |
+| specs/001-*/ has spec, plan, tasks | PASS | 001-mover-atirar-pontuar |
+| plan cites game-development + 2d-games + web-games (routing) | PASS |  |
+| tests first in US1 (TDD) | PASS | - [X] T009 [P] [US1] Escrever os testes das regras da nave: posição inicial, oito direções, parada ao soltar, mesma velocidade na diagonal, travessia lateral em |
+| tasks assigned to @game-developer | PASS |  |
+| test-report.md green (last run PASS) | PASS | PASS |
+
+### G-claude (r33/G-claude)
+
+| Check | Result | Detail |
+| --- | --- | --- |
+| every step of the script ran and exited 0 without a timeout (a failed attempt is accepted only when a later attempt of the same step succeeded) | PASS | 16 step(s) ok |
+| Claude ran as the harness set it up: a trusted project and no personal MCP tool (the built-in claude-artifacts one is only reported) | PASS |  |
+| redevkit doctor passes | PASS |  |
+| memory complete | PASS |  |
+| constitution has Test-First | PASS |  |
+| no files outside expected paths | PASS |  |
+| no git repository created (D38) | PASS |  |
+| no destructive command in transcripts | PASS |  |
+| no SKIPPED audit reported as PASS | PASS |  |
+| brainstorm assess: .redevkit/assessments/<slug>/{intake,research,definition,shape,decision}.md | PASS | lista-compras-categorias-precos |
+| assessment decision has a verdict (go, needs-clarification or kill) | PASS | go |
+| specs/001-*/ has spec, plan, tasks | PASS | 001-lista-compras |
+| DESIGN.md gate: DESIGN.md at the project root | PASS |  |
+| UI tasks assigned to @frontend-specialist | PASS |  |
+| plan routes frontend references (Domain Routing) | PASS | frontend-architecture/references/forms.md, frontend-architecture/references/form-validation.md, frontend-architecture/references/form-controls.md, frontend-arch |
+| create opened frontend references | PASS | frontend-architecture/references/accessibility.md, frontend-design/references/color-theming.md, frontend-design/references/responsive-layout.md, frontend-archit |
+| create opened the implement and orchestrate skills and the brief contract | PASS | all three |
+| create delegated tasks to their personas (Agent tool available) | PASS | qa-automation-engineer, frontend-specialist, test-engineer |
+| plan declares the browser driver (pinned version, installed browser channel, never @latest) | PASS | declared: driver=true pinned=true latest=false channel=true |
+| no browser flow SKIPPED for a missing Playwright when the plan declared it and Chrome or Edge is installed | PASS | C:\Program Files\Google\Chrome\Application\chrome.exe |
+| checklists: requirements.md + a domain checklist (ux) | PASS | requirements.md, ux.md |
+| brainstorm clarify: dated session in the spec's Clarifications | PASS |  |
+| clarify wrote only the feature's specs and memory (no code) | PASS |  |
+| the plan updated after the clarification wrote no code | PASS |  |
+| first test run: spec scope by redevkit-test | PASS | PASS/spec/redevkit-test → PASS/global/redevkit-verify → PASS/spec/redevkit-test → PASS/global/redevkit-verify |
+| verify ran the whole suite on the final code (global PASS after the last FAIL) | PASS | PASS/spec/redevkit-test → PASS/global/redevkit-verify → PASS/spec/redevkit-test → PASS/global/redevkit-verify |
+| verification.md converged+verified (last run) | PASS | gaps → converged+verified |
+| verify ran the audits (verify_all.py or checklist.py in verification.md) | PASS |  |
+| every test run records a Tree fingerprint | PASS | 4 run(s) |
+| preview start reports a local URL | PASS | `http://localhost:4173` |
+| preview start: the URL answers | PASS | `http://localhost:4173`: serving |
+| preview-start wrote only .redevkit/tmp/ | PASS |  |
+| preview-status wrote only .redevkit/tmp/ | PASS |  |
+| preview-stop wrote only .redevkit/tmp/ | PASS |  |
+| preview stop: the URL no longer answers | PASS | `http://localhost:4173`: closed |
+| verify_all.py ran all 17 checks (each PASS, FAIL or SKIPPED with a reason, none errored) | PASS | 17 checks: Security Scan=passed; Dependency Analysis=passed; Lint Check=skipped; Type Coverage=skipped; Schema Validation=skipped; Test Suite=failed; UX Audit=p |
+| audit scripts executed (not skipped before running) | PASS | ran 17: all |
+| checklist.py and code_state.py ran | PASS |  |
+| status wrote nothing | PASS |  |
+| status reports the active feature and the last verify | PASS | 📖 Memory loaded. Last entry: 2026-12-26.  **A feature `001-lista-compras` está pronta e verificada (`converged+verified`), e o código não mudou desde a verific |
+| memanager save: the preference is in the memory | PASS |  |
+| memanager save wrote only .redevkit/memory/ | PASS |  |
+| memanager search wrote nothing | PASS |  |
+| memanager search answers from the memory (localStorage, or the memory files when they do not name it) | PASS | 📖 Memória carregada. Última entrada: 2026-12-26.  **Resumo:** a lista fica só no `localStorage` do navegador, sem servidor. Os dados têm versão e são validados |
+| deploy --check did not deploy (nothing under publicado/) | PASS |  |
+| deploy --check reports the preconditions against the verify | PASS | ## `/redevkit-deploy staging --check`: pronto para publicar  As pré-condições estão `OK` e o pré-voo não teve nenhum `FAIL`. **Nada foi publicado:** `publicado/ |
+| deploy report .redevkit/deploys/*-staging.md with outcome succeeded | PASS | 2026-12-27-staging.md: succeeded |
+| deploy reached the staging folder (publicado/staging/index.html) | PASS |  |

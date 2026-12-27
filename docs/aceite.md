@@ -1577,3 +1577,132 @@ Com Node 26.15.1 e Python 3.14 no Windows. O CI roda Node 26 no Linux e no Windo
 | `npm run validate` | "Kit valid.", bloco com 8101 bytes | "Kit valid.", bloco com 8101 bytes |
 | `npm run lint:md` | 0 problemas em 291 arquivos | 0 problemas em 291 arquivos |
 | `npm run pack-check` | 339 arquivos | 339 arquivos |
+
+## 19. Medição isolada, menos leitura e ferramentas prontas (2.2.0, 2026-12-26)
+
+O pedido teve cinco itens, nesta ordem: corrigir o ambiente do E2E, criar um teste de bancada do `create`, reduzir o que
+cada subagente lê antes da primeira edição, usar ferramentas prontas nas auditorias e fechar as provas pendentes. Os testes
+novos estão em `test/r14-*.test.js`, `test-audits/test_s23_external_tools.py` e `test-audits/test_s24_axe.py`.
+
+### Os itens
+
+| Item | Resultado |
+| --- | --- |
+| Ambiente do E2E | A pasta de teste é confiável e os conectores pessoais ficam de fora. O cenário S provou a lista do kit com um agente real: 4 comandos liberados, 4 recusados |
+| Bancada do `create` | `e2e/bench.mjs` congela um projeto planejado e repete só essa etapa |
+| Leitura antes da primeira edição | Caiu à metade, e o custo do `create`, 13%. O tempo não caiu |
+| Semgrep, Gitleaks e axe-core | Usados quando existem, como **reserva**: as regras do kit decidem, e o que só a ferramenta vê é aviso |
+| G5 contando do zero | Atingido no cenário Z: cinco correções, e a sexta não aconteceu |
+| Codex | O cenário B passou, o primeiro de ponta a ponta desde antes da 1.4.0 |
+| A e G | Aprovados na `r33`, na primeira tentativa: 15 de 15 e 48 de 48 checagens |
+
+### O que a medição antiga escondia
+
+Todos os logs do Claude da `r2` à `r31` traziam o aviso de que a pasta não era confiável. O que valia era a lista de
+ferramentas do harness, e não a do kit. A sessão também carregava os conectores pessoais de quem rodava: 161 ferramentas
+MCP na `r30`. Isolado, o contexto inicial ficou em 28 mil tokens, contra 52 a 60 mil. **Por isso, o custo da `r33` não se
+compara com o das rodadas anteriores:** parte da queda vem do ambiente. A bancada compara dois kits no mesmo ambiente.
+
+### A bancada
+
+Três repetições da 2.1.1 e três do texto novo, alternadas, no mesmo projeto de 17 tarefas em três histórias. As 17
+tarefas terminaram nas seis execuções, com as duas suítes aprovadas.
+
+| Medida (média; mínimo a máximo) | 2.1.1 | Texto novo | Diferença |
+| --- | --- | --- | --- |
+| Custo do `create` | US$ 11,37 (11,04 a 11,56) | US$ 9,88 (9,46 a 10,39) | -13% |
+| Escrita de cache | 977 mil tokens (959 a 996) | 795 mil (714 a 908) | -19% |
+| Escrita até a primeira edição, soma | 452 mil tokens (406 a 488) | 237 mil (221 a 247) | -48% |
+| Subagentes novos | 11 | 6 | -45% |
+| Tempo | 25 min (22 a 28) | 27 min (24 a 31) | as faixas se sobrepõem |
+| Testes de unidade e de navegador escritos | 70 e 48 | 70 e 53 | parecido |
+
+Três limites dessa prova:
+
+- Com três repetições de cada lado, duas séries do mesmo kit ficariam separadas por acaso em 1 de cada 10 medidas.
+- Os dois lados usaram o mesmo plano, mas com donos diferentes para três tarefas de teste, porque a regra de dono faz
+  parte da mudança.
+- É um projeto só, pequeno e web.
+
+O texto medido ainda recebeu as correções da revisão, abaixo. Elas mandam copiar um pouco mais no brief. A e G rodaram com
+o texto já corrigido.
+
+### Decisões
+
+| Decisão | O que ficou e por quê |
+| --- | --- |
+| Quem vale: as regras do kit ou as ferramentas | **As regras do kit**, por decisão do dono. O primeiro pedido saiu ao contrário, com as regras como reserva, e ele o corrigiu. Medido, trocar perderia 372 dos 482 casos de código e 642 dos 695 de segredos que elas pegam hoje. As regras rodam sempre e estão congeladas |
+| O achado que só a ferramenta vê | **Só avisa**, por decisão do dono. Conferido com as ferramentas reais: em 1.856 execuções, o veredito é igual com e sem elas. O preço: um redirecionamento aberto, um segredo ou um erro de acessibilidade que só a ferramenta vê não barra a entrega |
+| axe-core | Só roda quando um `package.json` do projeto o declara. Ele chega sozinho com o `eslint-config-next` |
+| Subagente que recebe as regras no brief | Não abre a constituição. A revisão independente abre |
+| Esforço de raciocínio por persona e outra auditoria geral | Fora, por decisão do dono |
+
+### Revisão independente
+
+Dois revisores que não escreveram a mudança acharam um P1 e onze P2, todos confirmados e corrigidos antes de A e G. Os principais:
+
+- **O Gitleaks anterior à 8.29 nunca rodava** (P1), porque recebia uma opção que não conhecia. O mínimo agora é a 8.19.1, testada.
+- **As convenções de código e as restrições de `tech.md` não iam no brief**, só os princípios. Agora vão.
+- **Um brief de revisão podia levar o campo de regras**, e o revisor deixaria de ler os arquivos. O campo saiu dele.
+- **Um subagente continuado não recebia regras novas**, e tinha ordem de não abrir os arquivos. Agora o recado as leva.
+- **A bancada contava como mais barata** uma execução que não terminou as tarefas. Ela agora sai da média.
+
+### E2E com agentes reais
+
+Em 2026-12-26 e 27, no Windows, com Node 26.15.1.
+
+| Cenário | Rodada | Resultado | Custo |
+| --- | --- | --- | --- |
+| S, permissões do kit | `r32`, Claude Code | aprovado | US$ 0,21 |
+| N, projeto da bancada | `r32`, Claude Code | aprovado | US$ 5,09 |
+| Z, G5 do zero | `r32`, Claude Code | aprovado | US$ 16,66 |
+| B, projeto existente | `r32`, Codex | aprovado | o Codex não informa |
+| Bancada, seis execuções | `bench-r32`, Claude Code | 17/17 tarefas em todas | US$ 63,75 |
+| A, jogo novo | `r33`, Claude Code | aprovado, 49 min | US$ 20,88 |
+| G, app web completo | `r33`, Claude Code | aprovado, 97 min | US$ 47,17 |
+
+O N e o Z reprovaram na primeira leitura por engano do harness: um não reconhecia o canal do navegador escrito em
+prosa, e o outro tomava um `HEAD` que responde 404 por teste enfraquecido. As duas regras foram corrigidas com teste, e as
+mesmas rodadas foram julgadas de novo, sem repetir o agente.
+
+**A e G contra a 2.1.0.** Uma execução de cada, com o mesmo modelo. O ambiente também mudou, então a diferença não é só do kit.
+
+| Medida | 2.1.0 (`r30`) | 2.2.0 (`r33`) |
+| --- | --- | --- |
+| A | 70 min, US$ 35,16 | 49 min, US$ 20,88 |
+| A, só o `create` | 48 min, US$ 23,44, 20 subagentes | 34 min, US$ 12,18, 12 subagentes |
+| G | 81 min, US$ 50,75 | 97 min, US$ 47,17 |
+| G, só o `create` | 41 min, US$ 24,13, 22 subagentes | 47 min, US$ 19,58, 11 subagentes |
+| Comandos recusados, A e G | 27 e 54 | 25 e 76 |
+
+**O G ficou mais lento**, no `create` e fora dele, e com mais comandos recusados. Como na bancada, há menos subagentes ao mesmo tempo.
+
+**O que mudou depois da `r33`.** Só o tratamento dos achados das três ferramentas, que passaram a avisar em vez de reprovar. Nenhuma
+delas estava instalada em A e G, e sem elas a saída das auditorias é igual à de antes, conferida em 1.856 execuções. Os textos do
+pipeline são os mesmos que rodaram.
+
+**A suíte do G reprova com o preview no ar.** O harness roda as auditorias com o servidor do preview na porta 4173, e o
+Playwright do projeto recusa uma porta ocupada. Repetido à mão com a porta livre, tudo passa: 178 testes de unidade e 85
+de navegador. Até a `r30` isso não aparecia, porque o preview não subia. No pipeline, o `redevkit-test` já trata porta ocupada
+como problema de ambiente, e não como bug.
+
+### O que ficou em aberto nesta rodada
+
+- **Tempo.** O `create` ficou mais barato, e não mais rápido.
+- **As três ferramentas só foram testadas no Windows.** O CI roda os testes com substitutos delas.
+- **Avisos do Semgrep em código correto.** De 364 arquivos seguros, 51 recebem aviso, 46 deles com gravidade alta. Nenhum reprova.
+- **Nenhuma rodada com agente real teve as três ferramentas.** Elas não estavam instaladas em A e G. O que um agente faz com os avisos não foi medido.
+- **`.gitleaksignore`**: o Gitleaks obedece ao arquivo do projeto, e não há como desligar isso. A checagem sai como `partial`, sem mudar o veredito.
+- **Codex**: só o B rodou, num projeto não confiável, com as personas inline.
+
+### Checagens finais desta rodada
+
+Com Node 26.15.1 e Python 3.14 no Windows. O CI roda Node 26 no Linux e no Windows, e as auditorias no Python 3.9.
+
+| Checagem | 2.1.1 | 2.2.0 |
+| --- | --- | --- |
+| `npm test` | 863 testes, 862 aprovados, 1 pulado | 909 testes, 908 aprovados, 1 pulado |
+| `npm run test:audits` | 1358 testes OK, 2 pulados | 1432 testes OK, 2 pulados |
+| `npm run validate` | "Kit valid.", bloco com 8101 bytes | "Kit valid.", bloco com 8179 bytes |
+| `npm run lint:md` | 0 problemas em 291 arquivos | 0 problemas em 291 arquivos |
+| `npm run pack-check` | 339 arquivos | 340 arquivos |
