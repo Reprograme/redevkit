@@ -150,9 +150,9 @@ possa ser construída, testada e entregue sozinha.
 ### Oportunidades de paralelismo
 
 - Tarefas `[P]` da mesma fase podem rodar juntas.
-- Fases de história não rodam em paralelo, com uma exceção: os testes da próxima história podem
-  ser escritos enquanto a atual é implementada, em arquivos próprios. Eles são executados, e
-  devem FALHAR, antes de a implementação daquela história começar.
+- Fases de história não rodam em paralelo, com uma exceção: os testes da próxima história,
+  e os da seguinte, podem ser escritos enquanto a atual é implementada, em arquivos próprios. Eles são
+  executados, e devem FALHAR, antes de a implementação da própria história começar.
 
 ## Exemplo de Paralelismo: US1
 

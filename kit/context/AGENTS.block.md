@@ -6,7 +6,8 @@ quality gates, execution-based verification and a project memory readable by any
 ## Session start (any agent)
 
 Read, in order: `.redevkit/memory/MEMORY.md`, `.redevkit/memory/constitution.md`,
-`.redevkit/memory/active.md`. If `.redevkit/memory/` does not exist yet, suggest `redevkit-new`.
+`.redevkit/memory/active.md` (a subagent running a kit persona follows that
+persona and its brief instead). If `.redevkit/memory/` does not exist yet, suggest `redevkit-new`.
 {{#claude}}
 
 The import below shows `MEMORY.md` without its frontmatter: Read the file before changing

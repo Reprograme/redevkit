@@ -273,9 +273,14 @@ mesmo motor:
   roda sozinho; o que roda em paralelo usa subagentes novos. No Claude Code, só continua se o
   relatório dele tem menos de 4 minutos: o cache do subagente expira em 5, e retomá-lo depois disso
   regrava o contexto inteiro.
+- O orquestrador lê a memória uma vez, por todos: o brief copia as regras da constituição, os
+  invariantes e os comandos que valem para aquelas tarefas, e a persona não abre esses arquivos de novo.
+  Uma revisão independente lê os arquivos por conta própria.
 - Tarefas `[P]` com arquivos disjuntos rodam em paralelo; o resto roda em ordem. Enquanto uma
-  história é implementada, os testes da próxima já podem ser escritos, em arquivos próprios. A
-  implementação continua sendo de uma história por vez.
+  história é implementada, os testes das duas próximas já podem ser escritos, em arquivos próprios e num
+  só brief. A implementação continua sendo de uma história por vez.
+- Os testes de uma história, unitários e de navegador, ficam com uma persona só (`test-engineer`). O
+  `qa-automation-engineer` cuida da infraestrutura de testes, dos fluxos que atravessam histórias e do quickstart.
 - Com TDD ligado, os testes da história são escritos, executados e vistos falhando pelo motivo
   esperado antes da implementação. Os testes adiantados também: o orquestrador os roda na árvore
   integrada, depois que a história anterior fica verde. A execução que deve falhar usa limites de

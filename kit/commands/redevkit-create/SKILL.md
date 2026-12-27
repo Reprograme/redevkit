@@ -87,14 +87,15 @@ does not replace them:
 - Order: Setup → Foundational → US1..n → Polish, then the appended phases (Enhancement,
   Convergence) in file order. A phase starts when every task of the previous one is `[X]`,
   blocked `[!]`, or skipped because it depends on a blocked task (a skipped task stays `[ ]`). Only
-  the tests of the next user story may be written before that, while the current story is implemented
+  the tests of the next one or two user stories may be written before that, while the current story is implemented
   and inside the requested range (orchestrate step 4); stories are implemented one at a time.
 - Each task goes to the persona in its `@persona` field, for example
   {{DELEGATE:backend-specialist}} for a `@backend-specialist` task. The orchestrator passes
-  the task line, the relevant spec and plan excerpts, the reference files the plan's Domain
+  the task line, the project rules that bind it, the relevant spec and plan excerpts, the reference files the plan's Domain
   Routing gives its part and the files involved; it never delegates the understanding of the
   feature. With the delegation tool available, it never runs the tasks itself in the persona's
-  role. A brief for a part that Domain Routing gives reference paths lists those paths, with
+  role. A brief for a part that Domain Routing gives reference paths lists those paths (less
+  those orchestrate step 5 leaves out), with
   the instruction to read them before changing code. When the plan gives none, they come from
   `{{SKILL:redevkit-route}}` (orchestrate step 5). The delegation sets no model: the persona
   runs on the session's model unless the user named another for subagents.

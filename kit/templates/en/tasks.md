@@ -150,9 +150,9 @@ delivered on its own.
 ### Parallel Opportunities
 
 - `[P]` tasks of the same phase can run together.
-- Story phases do not run in parallel, with one exception: the tests of the next story may be
-  written while the current one is implemented, in files of their own. They are run, and must
-  FAIL, before the implementation of that story starts.
+- Story phases do not run in parallel, with one exception: the tests of the next story,
+  and of the one after it, may be written while the current one is implemented, in files of their own.
+  They are run, and must FAIL, before the implementation of their own story starts.
 
 ## Parallel Example: US1
 

@@ -798,7 +798,7 @@ test("1.5.0 engine: create and enhance Read implement, orchestrate and the brief
   for (const cmd of ["create", "enhance"]) {
     assert.match(flat(read(`commands/redevkit-${cmd}/SKILL.md`)), /before the first task, Read `\{\{SKILL:redevkit-implement\}\}`, `\{\{SKILL:redevkit-orchestrate\}\}` and `\{\{SKILLDIR:redevkit-orchestrate\}\}\/references\/briefs\.md`, then follow them/i, cmd);
   }
-  assert.match(flat(read("commands/redevkit-create/SKILL.md")), /A brief for a part that Domain Routing gives reference paths lists those paths, with the instruction to read them before changing code\./);
+  assert.match(flat(read("commands/redevkit-create/SKILL.md")), /A brief for a part that Domain Routing gives reference paths lists those paths \(less those orchestrate step 5 leaves out\), with the instruction to read them before changing code\./);
 });
 
 test("1.5.0 model-neutral: a delegation sets no model unless the user asks; no kit text names a model for personas", () => {

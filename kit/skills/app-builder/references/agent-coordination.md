@@ -29,7 +29,7 @@ APIs or CLI tools.
 ## Parallelism
 
 Tasks run in parallel only when they are marked `[P]` in `tasks.md` and touch disjoint files, or when
-they write the next story's tests (`{{SKILL:redevkit-orchestrate}}` step 4).
+they write the next stories' tests (`{{SKILL:redevkit-orchestrate}}` step 4).
 Each parallel task goes to its persona as a native subagent; the coordinator synthesizes the
 results. Do not claim parallel work that did not happen.
 

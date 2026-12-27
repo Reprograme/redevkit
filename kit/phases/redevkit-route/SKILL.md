@@ -105,7 +105,8 @@ page with a form and a dialog takes `{{SKILLDIR:frontend-architecture}}/referenc
 `{{SKILLDIR:frontend-architecture}}/references/form-validation.md`,
 `{{SKILLDIR:frontend-architecture}}/references/native-overlays.md` and
 `{{SKILLDIR:frontend-architecture}}/references/accessibility.md`. The plan's Domain Routing
-keeps them, and every brief for that part names them for the persona to read. When no plan
+keeps them, and every brief for that part names them for the persona to read, less
+those orchestrate step 5 leaves out. When no plan
 covers a task, `{{SKILL:redevkit-orchestrate}}` step 5 asks this phase for them.
 
 ## Assigning a persona to each task
@@ -115,7 +116,7 @@ When the planner writes `tasks.md`, each line gets exactly one `@persona`, never
 
 | Files or work | Owner |
 | --- | --- |
-| Tests (`**/*.test.*`, `**/__tests__/**`, `tests/`) | `test-engineer` (E2E suites: `qa-automation-engineer`) |
+| Tests (`**/*.test.*`, `**/__tests__/**`, `tests/`) | `test-engineer`, browser tests of a user story included (`qa-automation-engineer`: runner configuration, browser helpers, CI test pipelines, flows that cross stories, quickstart validation) |
 | Web UI (`**/components/**`, pages, styles) | `frontend-specialist` |
 | Mobile app code | `mobile-developer` (full stack inside a mobile project) |
 | API and server (`**/api/**`, `**/server/**`) | `backend-specialist` |

@@ -23,7 +23,7 @@ stay with the caller.
    is self-contained: paths, the decision already taken, what to change, how to verify. Never
    write "based on your findings, fix it".
 3. **Parallel only when safe.** Only `[P]` tasks whose files are disjoint, and the tests of the
-   next user story (step 4), run at the same time as other work. Everything else runs in order.
+   next one or two user stories (step 4), run at the same time as other work. Everything else runs in order.
 4. **Evidence or it did not happen.** A task is done when its VERIFY criterion is met with a
    command that ran and an observed result. A skipped check is `SKIPPED (reason)`, never `PASS`.
 5. **Honest reporting.** Report exactly what ran in parallel, in sequence or inline. Never
@@ -91,7 +91,9 @@ Convergence phases). Inside a phase, keep the listed task order and:
   brief, up to six, in order. In every phase, not only a user story, the tests and the implementation
   are separate groups, with the red run between them. Every task of a group keeps its own ID, VERIFY, evidence and mark.
   `[P]` tasks of different personas are groups that run in parallel; split the `[P]` tasks of one
-  persona between subagents only when each part is long by itself.
+  persona between subagents only when each part is long by itself. Every subagent reads the spec, the
+  contracts and the tests again before its first edit: two tasks that need the same files cost less
+  in one brief than in two.
 - **Test first.** In each user story, the test tasks run before the implementation tasks. After a
   test task, confirm the new tests fail for the expected reason before implementation starts
   (unless the constitution waives TDD).
@@ -99,7 +101,7 @@ Convergence phases). Inside a phase, keep the listed task order and:
   each other or any running task. Check the paths yourself: `[P]` is a claim, not a guarantee.
   Overlap or a hidden dependency (schema before types, API before client) means sequential, and
   you note why.
-- **Next story's tests ahead.** While the implementation of a user story runs, delegate the test
+- **Next stories' tests ahead.** While the implementation of a user story runs, delegate the test
   tasks of the next one in the same message, when all of this holds (otherwise they wait until the
   current story is green):
   - they are in the scope the caller asked for (a task range ends there), and nothing they need is
@@ -110,7 +112,11 @@ Convergence phases). Inside a phase, keep the listed task order and:
     together (Java, C#, Go, Rust), one that uses code that does not exist yet does. Where only a
     separate type check sees it (TypeScript, Python), go ahead: errors that are only in the files
     written ahead, about names that do not exist yet, are not the current story's. Say so in both
-    briefs.
+    briefs, and in every implementation brief while such files are in the tree.
+
+  The test tasks of the story after it go in the same brief when they belong to the same persona, the
+  brief stays within six tasks and all of the above holds for them too; never further than two stories
+  ahead.
 
   Where a message waits for the slowest of its calls (subagents in the foreground), and the story has several implementation groups,
   launch the tests beside the longest one, so that a short group does not wait for them.
@@ -119,7 +125,9 @@ Convergence phases). Inside a phase, keep the listed task order and:
   test, because the tree is moving and a dev server port, a browser or a database may be in use. The
   red still comes first: when the current story is green, run the new tests yourself on the
   integrated tree and see them fail for the expected reason. Only then are their tasks `[X]` and does
-  the implementation of that story start. A current story that ends with blocked tasks counts as
+  the implementation of that story start. With tests of two stories written, each story has its own
+  red run, just before its own implementation. When a story changed a contract or a text that the
+  waiting tests use, have their persona correct those tests first. A current story that ends with blocked tasks counts as
   finished here: run them then.
 - **Read-only work** (discovery, review) writes nothing and may run alongside other read-only
   work.
@@ -128,15 +136,25 @@ Convergence phases). Inside a phase, keep the listed task order and:
 ## 5. Brief and delegate
 
 Write each brief with the delegation contract in [briefs](references/briefs.md): goal and why,
-the exact task line, the knowledge to read, allowed paths, out-of-scope areas owned by others,
-trusted decisions, untrusted inputs, expected artifact, VERIFY command and criterion, stop
+the exact task line, the project rules that bind it, the knowledge to read, allowed paths,
+out-of-scope areas owned by others, trusted decisions, untrusted inputs, expected artifact, VERIFY command and criterion, stop
 conditions and the return format. The knowledge is the list of reference paths that `plan.md` ›
 Domain Routing gives the task's part, copied into the brief with the instruction to read them
-before changing code; a part with references and a brief without them is an incomplete brief.
+before changing code; a part with references and a brief that
+neither lists them nor says which were left out, and why, is an incomplete brief.
 Without a `plan.md` (a lightweight spec), or when its Domain Routing does not cover the part (an
 appended Enhancement or Convergence task), follow `{{SKILL:redevkit-route}}` for the task and use
-the references it returns; "none" is a valid answer.
+the references it returns; "none" is a valid answer. When an earlier group of this feature already
+applied some of the part's references and the code shows the result, a later brief names only the ones
+its own tasks need (a new dialog: the one about overlays) and says which were left out.
 Personas never edit `tasks.md`; you do.
+
+**You read the memory once, for everyone.** The field `Project rules` copies, word for word, each rule
+of the constitution, each invariant and code convention of `system.md` and each technical constraint of
+`tech.md` that the tasks of the brief could break, plus the commands and the OS they need. A persona
+whose brief has that field does not open `constitution.md` or `system.md`. Copy a rule when in doubt: a
+missing one is a violation nobody sees. The brief of an independent review has no such field: the
+reviewer reads the files itself.
 
 Delegate each task to the persona in its line. Example for a test task: {{DELEGATE:test-engineer}}.
 Use the same mechanism for every persona (step 1). Launch every group of a parallel batch together,
@@ -150,7 +168,8 @@ tests beside an implementation) always uses new delegations, all in one message:
 {{#claude}}with subagents in the foreground, SendMessage calls run one at a time and hold back the
 calls beside them, so a continued subagent would undo the parallelism.{{/claude}}{{#codex}}a continued subagent may have to wait for its
 turn.{{/codex}} The follow-up message still carries what changes: task lines,
-context, allowed paths, VERIFY, and the reference paths of its part (say which ones it already read). Start a new one
+context, allowed paths, VERIFY, the project rules that the new tasks could break and no earlier brief
+copied, and the reference paths of its part (say which ones it already read). Start a new one
 for an independent check, or when a failure needs a different approach
 ([patterns](references/patterns.md) › Continue or start fresh).
 

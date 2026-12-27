@@ -6,7 +6,7 @@
 | --- | --- |
 | One domain, one owner can do it | One persona, sequential tasks |
 | Independent `[P]` tasks with disjoint files | Parallel batch, then integrated test run |
-| Several user stories | Pipeline: implement story n while the tests of story n+1 are written |
+| Several user stories | Pipeline: implement story n while the tests of story n+1 (and n+2, same persona) are written |
 | Schema → types → API → client → tests | Sequential chain in dependency order |
 | Questions about an unknown codebase | Read-only discovery first (`explorer-agent`, `code-archaeologist`), then plan or brief |
 | Security-sensitive change | `security-auditor` review → approval if a gate applies → implementation by the owner → independent verification |
@@ -18,7 +18,7 @@
 | --- | --- | --- |
 | Research | Read-only personas | Together, if useful |
 | Synthesis | Coordinator only | None: never skip it; research straight into implementation causes rework |
-| Implementation | Writing personas | `[P]` with disjoint files, and the next story's tests |
+| Implementation | Writing personas | `[P]` with disjoint files, and the next stories' tests |
 | Verification | Coordinator, `test-engineer`, `qa-automation-engineer` | Independent checks may run together |
 
 ## Examples

@@ -45,10 +45,10 @@ test("PTE-03: the tasks template implements one story phase at a time, as the cr
   assert.match(read("commands/redevkit-create/SKILL.md"), /A phase starts when every task of the previous one is/);
   assert.match(template("en", "tasks.md"), /^- \*\*User stories\*\*: .*one story phase at a time, in priority order/m);
   assert.match(template("pt-BR", "tasks.md"), /^- \*\*Histórias de usuário\*\*: .*uma fase de história por vez, em ordem de prioridade/m);
-  // Since 2.0.0 the only thing that may go ahead is writing the next story's tests (S2, owner's decision).
-  assert.match(read("commands/redevkit-create/SKILL.md"), /Only the tests of the next user story may be written before that, .*?; stories are implemented one at a time\./);
-  assert.match(template("en", "tasks.md"), /^- Story phases do not run in parallel, with one exception: the tests of the next story/m);
-  assert.match(template("pt-BR", "tasks.md"), /^- Fases de história não rodam em paralelo, com uma exceção: os testes da próxima história/m);
+  // Since 2.0.0 only tests may go ahead (S2, owner's decision); since 2.2.0, those of the next two stories.
+  assert.match(read("commands/redevkit-create/SKILL.md"), /Only the tests of the next one or two user stories may be written before that, .*?; stories are implemented one at a time\./);
+  assert.match(template("en", "tasks.md"), /^- Story phases do not run in parallel, with one exception: the tests of the next story,/m);
+  assert.match(template("pt-BR", "tasks.md"), /^- Fases de história não rodam em paralelo, com uma exceção: os testes da próxima história,/m);
   assert.doesNotMatch(template("en", "tasks.md"), /stories can run in parallel|in parallel or in priority|US2 \(P2\)\*\*: starts after Foundational/);
   assert.doesNotMatch(template("pt-BR", "tasks.md"), /histórias diferentes podem|em paralelo ou em ordem|US2 \(P2\)\*\*: começa depois da Fundação/);
 });

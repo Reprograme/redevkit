@@ -7,7 +7,7 @@ understood the task; it never pushes the understanding onto the subagent.
 
 ## Delegation contract
 
-Every brief contains these fields:
+Every brief contains these fields (an independent review has no `Project rules`):
 
 ```text
 Task: T012 [P] [US1] <description> — <path> — @<persona> — VERIFY: <criterion>
@@ -15,6 +15,9 @@ Task: T012 [P] [US1] <description> — <path> — @<persona> — VERIFY: <criter
 Goal and why: <what this task achieves for which user story; link to spec/plan sections>
 Context already known: <decisions from plan.md, DESIGN.md tokens, data model, contracts; what you checked;
                        what already ran green on these files and is not to be run again>
+Project rules: <word for word: the rules of the constitution, the invariants and code conventions of
+                system.md and the technical constraints of tech.md these tasks could break; the commands
+                and the OS; the persona does not open constitution.md or system.md>
 Knowledge: <reference paths that plan.md › Domain Routing gives this part, or that the route phase
             returns when the plan gives none (step 5); read them before changing code>
 Allowed paths: <files and directories this persona may change>
@@ -51,28 +54,31 @@ Good: "In src/game/collision.ts add isColliding(a, b) for axis-aligned boxes, as
 
 A template words the fields of the contract; it never replaces them (`Allowed paths`, `Return` and
 `Rules` stay in every brief). The brief of an independent review gives neither your conclusion nor
-what already ran green: the reviewer runs the commands.
+what already ran green, and has no `Project rules` field: the reviewer reads the constitution and
+`system.md` itself and runs the commands.
 
 **Test first (red):**
 
 ```text
 Write failing tests for <acceptance scenario(s) from spec.md US<n>> in <test path>.
 The behavior does not exist yet; tests must fail because of the missing behavior, not because of
-syntax or import errors. Use <framework from tech.md> and the existing test conventions in <path>,
-with the scenario ID in each test name or group (US<n>.<scenario>).
+syntax or import errors. Use <framework from tech.md>, the helpers in <path> and the conventions of
+<one existing test file: the model; the others need no reading>, with the scenario ID in each test name
+or group (US<n>.<scenario>).
 Verify: <test command with short limits, e.g. Playwright `--timeout=5000`> → the new tests fail with
 <expected reason>. Run it red once and report the failing output: the coordinator confirms it.
 ```
 
-**Tests of the next story (written ahead):**
+**Tests of the next story (written ahead), and of the one after it when the brief takes both:**
 
 ```text
 Write failing tests for <acceptance scenario(s) from spec.md US<n+1>> in <test path>.
+Helpers and conventions: <helper path>, <one existing test file as the model>.
 US<n> is being implemented right now by <persona> in <paths>: do not read those files as final, do
 not touch them, and run no test, server or browser. Take names and texts from <spec, contract,
 DESIGN.md>, with the scenario ID in each test name or group (US<n+1>.<scenario>). Verify: <syntax check of the new files only> → they parse. An import of something that
 does not exist yet is expected: never create or stub it. Report what each test expects to see
-missing: the coordinator runs them red once US<n> is green.
+missing: the coordinator runs them red when the story before theirs is green.
 ```
 
 **Implementation (green):**

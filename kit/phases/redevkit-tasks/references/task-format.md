@@ -194,7 +194,7 @@ When TDD applies, in every user story phase:
    the command that shows it.
 3. Implementation tasks follow; the last one's VERIFY states that the story's tests
    **pass**.
-4. The test files belong to one story only, so that the next story's tests can be written while
+4. The test files belong to one story only, so that the next stories' tests can be written while
    this one is implemented. They are still run, and seen failing, before that story's
    implementation starts.
 

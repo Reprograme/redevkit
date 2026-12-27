@@ -83,14 +83,17 @@ that block of decisions, and is completed from `plan.md` before step 10.
    - Then implementation in dependency order: models → services → endpoints or UI →
      integration. The last task's VERIFY says the story's tests pass.
    - Give each story its own test files (one file per story and kind of test), never one file for
-     all stories: the next story's tests are then written while this one is implemented. Helpers
+     all stories: the next stories' tests are then written while this one is implemented. Helpers
      that several stories share are a Foundational task.
    - If the constitution waived TDD (`**TDD**: waived`), test tasks are optional; still give
      every task a VERIFY.
 6. **Assign a persona to every task.** Follow `{{SKILL:redevkit-route}}` with the task's
    domain and the plan's Domain Routing table. Respect project-type rules (a mobile app's
-   UI goes to `@mobile-developer`, a web UI to `@frontend-specialist`). Test tasks usually
-   go to `@test-engineer`. Never `@orchestrator`: split a task that spans several domains
+   UI goes to `@mobile-developer`, a web UI to `@frontend-specialist`). All the test tasks of a
+   user story go to one persona, `@test-engineer`, browser tests included: unit and browser tests
+   of a story come from the same spec, contracts and helpers, and two personas would read them
+   twice. `@qa-automation-engineer` gets the test infrastructure (runner configuration, browser
+   helpers, CI), the flows that cross stories and the quickstart task. Never `@orchestrator`: split a task that spans several domains
    into one task per owner. Do not ask the user about personas; when the route is
    ambiguous, pick the plan's primary persona and note it in the report.
    Consecutive steps on the same file by the same persona with one outcome are one task, not
@@ -98,7 +101,7 @@ that block of decisions, and is completed from `plan.md` before step 10.
 7. **Mark parallelism.** Add `[P]` only when the task's paths are disjoint from all other
    tasks in the same phase and it has no dependency on an unfinished task of that phase.
 8. **Write the dependency sections**: phase dependencies, story dependencies (implemented one at a
-   time in priority order; the next story's tests may be written ahead), order within a story, and parallel opportunities.
+   time in priority order; the tests of the next one or two may be written ahead), order within a story, and parallel opportunities.
    Include one parallel example per story with `[P]` tasks.
 9. **Write the implementation strategy**: MVP first (Setup + Foundational + US1, then stop
    and validate), then incremental delivery story by story.

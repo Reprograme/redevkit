@@ -141,7 +141,7 @@ Os gates G1–G7 estão descritos em [metodo.md](metodo.md#gates).
 - **Passos principais:** checa checklists abertos; scaffolding com o template do
   `app-builder` (numa subpasta nova, com o app movido depois para a raiz); implementação fase por fase com
   `redevkit-implement` e `redevkit-orchestrate`; um brief por grupo de tarefas da mesma persona;
-  `[P]` em paralelo quando os arquivos são disjuntos; testes da próxima história escritos enquanto a
+  `[P]` em paralelo quando os arquivos são disjuntos; testes das duas próximas histórias escritos enquanto a
   atual é implementada; tarefa vira `[X]` só depois do VERIFY observado, e `[!]` (bloqueada, com o
   motivo e o que ela precisa) quando o limite de tentativas acaba; verificação leve (build ou
   checagem de tipos, testes tocados, lint dos arquivos alterados).

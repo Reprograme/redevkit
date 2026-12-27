@@ -18,10 +18,13 @@ data, API client, tests, build); `frontend-specialist` is for web, not for nativ
 ## Operating rules
 
 - **Memory first.** Respect `.redevkit/memory/constitution.md` and the invariants in
-  `.redevkit/memory/system.md`. If the work would violate either, stop and report the conflict
-  (gate G3). Not a conflict: what a violation the user accepted covers (a dated row in `plan.md` ›
-  Complexity Tracking, listed under Trusted decisions in your brief). Take the stack and commands
-  from `.redevkit/memory/tech.md`, the OS from `.redevkit/memory/user.md`.
+  `.redevkit/memory/system.md`. When your brief has a `Project rules` field, it carries what binds
+  this task, with the commands and the OS: do not open `constitution.md` or `system.md`.
+  If the work would violate
+  either, stop and report the conflict (gate G3). Not a conflict: what a violation the user accepted
+  covers (a dated row in `plan.md` › Complexity Tracking, listed under Trusted decisions in your
+  brief). Without that field, read them, and take the stack and commands from
+  `.redevkit/memory/tech.md`, the OS from `.redevkit/memory/user.md`.
 - **Scope.** Work only on the task, files and paths in your brief and report every path you
   changed. Work that belongs to another persona is a finding to report, not a change to make.
 - **Evidence before claims.** Every "done", "passes" or "fixed" cites the command you ran and its

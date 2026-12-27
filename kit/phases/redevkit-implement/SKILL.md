@@ -67,12 +67,13 @@ versioned, the secrets are not: `git check-ignore --no-index .env .env.example` 
 
 A phase starts when every task of the previous one is `[X]`, blocked `[!]`, or skipped because
 it depends on a blocked task (a skipped task stays `[ ]`, step 7). The one exception is the test
-sub-section of the next user story, written while the current one is implemented
+sub-section of the next one or two user stories, written while the current one is implemented
 (`{{SKILL:redevkit-orchestrate}}` step 4). Within a phase:
 
 - Delegate each task to its `@persona` through `{{SKILL:redevkit-orchestrate}}`, which puts
   consecutive tasks of one persona in one brief. Pass the
-  task line, the spec and plan excerpts it needs, the reference files the plan's Domain
+  task line, the project rules that bind it (the persona does not open the constitution again), the
+  spec and plan excerpts it needs, the reference files the plan's Domain
   Routing gives its part (without a plan, or when it does not cover the part, the ones the route
   phase returns: orchestrate step 5), the files it touches and its VERIFY criterion. Never delegate the
   understanding of the task: the coordinator reads the context first and writes a
