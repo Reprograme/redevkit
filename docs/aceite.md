@@ -47,8 +47,8 @@ Comandos de verificação usados abaixo:
 | D28 | `invocation: user-only` → `disable-model-invocation: true` e `agents/openai.yaml`; `test/kit.test.js`. |
 | D29 | Handoff em todos os comandos; `--auto` e gates no bloco do `AGENTS.md` e nos comandos. |
 | D30 | `kit/commands/redevkit-preview/SKILL.md` só MD; `auto_preview.py`/`session_manager.py` ausentes (`test_skipped_contract.py` checa os 22 scripts). |
-| D31 | Estrutura da memória: `kit/memory/redevkit-memanager/SKILL.md` + `kit/templates/*/memory/`. |
-| D32 | Tabela de política de escrita no memanager; confirmação para constituição, invariantes e exclusões. |
+| D31 | Estrutura da memória: `kit/memory/redevkit-memanager/references/structure.md` + `kit/templates/*/memory/`. |
+| D32 | Política de escrita no `SKILL.md` do memanager; confirmação para constituição, invariantes e exclusões. |
 | D33 | Precedência sobre a memória nativa: `kit/memory/PROTOCOL.md` (incluído no bloco do `AGENTS.md`); nenhuma config de memória nativa é gravada (D51). |
 | D34 | `kit/memory/redevkit-memanager/references/legacy-import.md` (3 opções, G7). |
 | D35 | Nada da memória no `.redevkit/.gitignore` (só `backups/`, `tmp/`, `conflicts/` e `redevkit.lock`). |
@@ -1735,3 +1735,70 @@ Com Node 26.15.1 e Python 3.14 no Windows. A CI do PR passou no Linux, no Window
 | `npm test` | 909 testes, 908 aprovados, 1 pulado | 909 testes, 908 aprovados, 1 pulado |
 | `npm run test:audits` | 1432 testes OK, 2 pulados | 1434 testes OK, 2 pulados |
 | `npm run pack-check` | 340 arquivos | 340 arquivos |
+
+## 21. Memória mais enxuta (2.3.0, 2026-12-27)
+
+O manual de memória era aberto inteiro em toda sessão, e os comandos liam arquivos de memória que não pediam. Agora o
+`SKILL.md` do `redevkit-memanager` traz só o recall e o save do dia a dia, e o resto fica em `references/`. Os testes novos estão em
+`test/r15-memory.test.js` e `test/cli.test.js`.
+
+### O que mudou
+
+| Item | O que ficou |
+| --- | --- |
+| Manual | De 18.443 para cerca de 7.800 caracteres. Nenhuma regra foi apagada sem registro |
+| Recall | Só os arquivos que o comando lista, uma vez cada. A leitura serve também para gravar |
+| Constituição | Entrou na lista do `test`, do `verify` e do `brainstorm`, que têm o gate G3 e dependiam da leitura feita em toda sessão |
+| Save | Uma edição por bloco, um fato num só lugar, um evento por linha |
+| `active.md` | Compactado acima de 15 eventos, ou de 8.000 caracteres com mais de 12, e volta a 8. Bug aberto, suposição não confirmada e linha de resultado nunca saem |
+| `redevkit doctor` | Avisa quando o `active.md` passa de 8.000 caracteres |
+
+### E2E com agentes reais
+
+| Cenário | Rodada | Resultado | Custo |
+| --- | --- | --- | --- |
+| A, jogo novo | `r34`, Claude Code | aprovado, 15 de 15 | US$ 21,72 |
+| Z, G5 do zero | `r34`, Claude Code | aprovado, 21 de 21 | US$ 15,90 |
+
+Uma recarga do IDE cortou as duas rodadas no meio. O A continuou no `create`, a partir das tarefas já marcadas; o Z repetiu
+o `debug-4`, com o projeto devolvido ao estado anterior. Os passos cortados custaram mais US$ 4,88 e ficaram fora das contas.
+
+| Medida (soma de 18 passos iguais) | 2.2.0 (`r32`, `r33`) | Texto novo (`r34`) | Diferença |
+| --- | ---: | ---: | ---: |
+| Memória lida pelo agente principal | 167,9 mil tokens | 131,2 mil | -22% |
+| Manual de memória lido, com referências | 155,1 mil tokens | 81,5 mil | -47% |
+| Edições de memória | 178 | 141 | -21% |
+| Custo da memória | US$ 5,01 | US$ 4,45 | -11% |
+| **Custo total dos passos** | **US$ 37,54** | **US$ 37,61** | **igual** |
+| Tempo por passo (mediana) | 102 s | 104 s | igual |
+
+**A memória ficou mais barata, e a rodada não.** A economia, de US$ 0,56, some na variação normal entre execuções. É uma
+execução de cada lado, e o Claude Code também mudou, da 2.1.354 para a 2.1.358. O `create` do A começou com 9 tarefas já
+feitas, então o custo dele não se compara.
+
+**O que os agentes não seguiram.** Em 14 de 16 passos, a primeira leitura da memória foi um comando de shell com vários
+arquivos, e a permissão recusou 11 deles. Ninguém leu só a seção de invariantes do `system.md`, e essa regra foi retirada. O
+`changelog.md` ainda foi aberto no início em 5 passos.
+
+**A compactação do `active.md` não disparou no E2E**: o Z terminou com exatamente 15 eventos. Um subagente a exercitou numa
+cópia do Z com 17 eventos, sem saber o que era avaliado. Ficaram 8 eventos, a suposição não confirmada foi para Próximos
+passos, os 6 bugs seguiram abertos e o resumo datado entrou no `changelog.md`.
+
+### O que mudou depois da `r34`
+
+- O recall pede uma leitura por arquivo com a ferramenta de leitura, e explica o motivo.
+- Saiu a regra de ler só uma seção do `system.md`.
+- O `bootstrap` diz que os templates já trazem o formato, para não abrir outras referências.
+- Nenhuma dessas mudanças de texto passou por um E2E. O subagente da compactação rodou com quase todas elas e ainda leu os
+  arquivos com um laço no shell.
+
+### Checagens finais desta rodada
+
+Com Node 26.15.1 no Windows. As auditorias não mudaram, e os testes delas não rodaram de novo.
+
+| Checagem | 2.2.1 | 2.3.0 |
+| --- | --- | --- |
+| `npm test` | 909 testes, 908 aprovados, 1 pulado | 922 testes, 921 aprovados, 1 pulado |
+| `npm run validate` | "Kit valid.", bloco com 8179 bytes | "Kit valid.", bloco com 8187 bytes |
+| `npm run lint:md` | 0 problemas em 291 arquivos | 0 problemas em 294 arquivos |
+| `npm run pack-check` | 340 arquivos | 343 arquivos |

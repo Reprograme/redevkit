@@ -5,6 +5,30 @@ All notable changes to REDEVKIT are documented in this file. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A patch release may still change what an
 audit reports, its JSON keys and the kit text; those changes are listed under Changed.
 
+## [2.3.0] - 2026-12-27
+
+Commands read and write less project memory (`docs/aceite.md`, section 21). Over 18 equal steps of two
+end-to-end scenarios, one run per side, the agent read 22% less memory and 47% less of the memory manual, and made 21%
+fewer memory edits. **The total cost did not change**: US$ 37.61 against 37.54.
+
+### Changed
+
+- `redevkit-memanager`: `SKILL.md` now holds only what a normal recall and save need. Bootstrap
+  and the pending interview, sync, search, prune, rotation, import and report, and the file and
+  frontmatter contract moved to its `references/`.
+- Recall reads only the memory files the calling command lists, each once and whole, and the save
+  reuses that reading. Without a command, `MEMORY.md`, `constitution.md` and `active.md` are
+  read. The session start of the `AGENTS.md` block says the same. `redevkit-test`, `redevkit-verify`
+  and `redevkit-brainstorm` now list the constitution, which their G3 gate needs.
+- On Claude Code, only the first 5 lines of `MEMORY.md` are read before it is changed.
+- Saves are shorter: one edit per block of lines, one place per fact, one line per event, and
+  Next steps and Known issues hold the current state only.
+- `active.md` is rotated only when it passes 15 events, or 8,000 characters with more than 12 events: the 8 newest events
+  stay and the older ones are summarized in `changelog.md` › Consolidated history. Open bugs,
+  unconfirmed assumptions and every Last results line are never removed by a cleanup.
+- `redevkit doctor` warns when `active.md` has more than 8,000 characters. It is a warning, not an error.
+- In new projects, Invariants is the first section of `system.md`.
+
 ## [2.2.1] - 2026-12-27
 
 Two audits no longer slow down on unusual files (`docs/aceite.md`, section 20). The instructions of the kit are
@@ -1746,6 +1770,7 @@ Code and OpenAI Codex.
 - No hooks and no deny-list: safety relies on the runtime's permissions and sandbox, the
   rules in `AGENTS.md`, the pipeline gates and user-only deploy.
 
+[2.3.0]: https://github.com/Reprograme/redevkit/compare/v2.2.1...v2.3.0
 [2.2.1]: https://github.com/Reprograme/redevkit/compare/v2.2.0...v2.2.1
 [2.2.0]: https://github.com/Reprograme/redevkit/compare/v2.1.1...v2.2.0
 [2.1.1]: https://github.com/Reprograme/redevkit/compare/v2.1.0...v2.1.1
