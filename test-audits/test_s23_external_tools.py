@@ -124,7 +124,7 @@ def shim(folder: Path, name: str) -> Path:
         path.write_bytes(f'@"{sys.executable}" "%~dp0fake.py" {name} %*\r\n'.encode("oem"))
     else:
         path = folder / name
-        path.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$(dirname "$0")/fake.py" {name} "$@"\n', encoding="utf-8")
+        path.write_text(f'#!/bin/sh\nexec "{sys.executable}" "${{0%/*}}/fake.py" {name} "$@"\n', encoding="utf-8")
         path.chmod(0o755)
     return path
 
