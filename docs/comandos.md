@@ -14,9 +14,10 @@ Como invocar:
 
 Regras comuns a todos os comandos:
 
-- **Início:** fase 1 da memória (leitura de `MEMORY.md`, `active.md` e das invariantes do
-  `system.md`; a constituição antes de plan, create, enhance, debug e deploy). Linha
-  canônica: `📖 Memória carregada. Último registro: AAAA-MM-DD.`
+- **Início:** fase 1 da memória: o comando lê só os arquivos de memória que lista, todos de
+  uma vez, cada um uma vez e inteiro. Sem comando ou sem lista, lê `MEMORY.md`, `constitution.md` e `active.md`.
+  Linha canônica: `📖 Memória carregada. Último registro: AAAA-MM-DD.` (`n/a` quando a data
+  não é conhecida).
 - **Fim:** fase 3 da memória nos comandos que modificam algo (linha `💾 Memória atualizada
   (arquivos).`) e uma seção de **handoff** com o próximo comando e o motivo.
 - **Perguntas:** só o que muda escopo ou arquitetura, uma por vez, no máximo 3 opções com a
@@ -525,17 +526,29 @@ Os gates G1–G7 estão descritos em [metodo.md](metodo.md#gates).
 Skill de memória: chamada pelos comandos no início e no fim, e invocável por você
 (`/redevkit-memanager` ou `$redevkit-memanager`) ou por frases como "lembre disso".
 
+O `SKILL.md` traz só o que um recall e um save normais precisam. As operações raras ficam em
+`references/`: `bootstrap.md` (criação e entrevista pendente), `maintenance.md` (sync, search,
+prune, rotação, import e report), `structure.md` (arquivos, frontmatter, índice, memória nativa
+e git), `classification.md`, `legacy-import.md` e `doctor-contract.md`.
+
 | Operação | Gatilho | Efeito |
 | --- | --- | --- |
 | bootstrap | chamada pelo `redevkit-new` | Cria a estrutura a partir dos templates do idioma |
-| recall | início de cada comando | Fase 1: lê o índice, `active.md`, invariantes e o que for relevante |
+| recall | início de cada comando | Fase 1: lê só os arquivos que o comando lista (sem lista: índice, constituição e `active.md`); outro arquivo só quando uma entrada do índice importa para a tarefa |
 | save | fim de comando; "lembre disso", "anote isso", "remember this" | Classifica o fato, grava no arquivo de destino e atualiza o índice |
 | sync | "atualize a memória", "update memory", "UMB" | Revisa todos os arquivos contra o repositório e reconcilia |
 | search | "o que sabemos sobre X?" | Busca em `.redevkit/memory/` (só leitura) |
-| prune | dentro de save e sync | Índice de seções acima de 100 linhas; consolidação acima de 256; `MEMORY.md` até 256 linhas; o `changelog.md` não é consolidado: acima de 512 linhas, as entradas mais antigas vão para `archive/changelog-AAAA-MM.md` |
+| prune | dentro de save e sync | Índice de seções acima de 100 linhas; consolidação acima de 256; `MEMORY.md` até 256 linhas; `active.md` acima de 15 eventos (ou de 8.000 caracteres com mais de 12) mantém os 8 eventos mais novos e resume os antigos em `changelog.md` › Histórico consolidado (nunca a cada save); o `changelog.md` não é consolidado: acima de 512 linhas, as entradas mais antigas vão para `archive/changelog-AAAA-MM.md` |
 | import | `redevkit-new` com memória legada | Importa conforme o mapa da [migração](migracao.md) |
 | report | chamada pelo `redevkit-status`; entrada vazia | Resumo factual da memória |
 
+- **Como grava:** o recall já vale para o save (um arquivo só é reaberto se uma edição for
+  recusada, depois de uma compactação ou se outro agente o mudou); uma edição por bloco de
+  linhas vizinhas; um fato mora num só lugar; cada evento é uma linha de até cerca de 200
+  caracteres; Próximos passos e Problemas conhecidos guardam só o estado atual (um item
+  resolvido só sai se continuar registrado num evento ou no `changelog.md`). Nenhuma limpeza
+  remove invariantes, decisões negativas vigentes, `- Bug <slug>: open`, suposições não
+  confirmadas nem linhas de Últimos resultados.
 - **Grava automaticamente:** `active.md`, `changelog.md`, `MEMORY.md`; `tech.md` e
   `system.md` quando surge um padrão ou dependência; `project.md` quando muda o escopo
   visível; `user.md` (preferências e feedback).

@@ -25,8 +25,9 @@ None. Without `.redevkit/memory/`, report "memory not initialized" and hand off 
 
 ## Memory phase 1
 
-Recall per `{{SKILL:redevkit-memanager}}` and use its `report` operation for the factual
-memory summary (core files, last entry date, pending markers). Print
+Recall per `{{SKILL:redevkit-memanager}}` and use its `report` operation
+(`{{SKILLDIR:redevkit-memanager}}/references/maintenance.md`) for the factual memory summary
+(core files, last entry date, pending markers). Print
 `📖 Memory loaded. Last entry: YYYY-MM-DD.`
 
 ## Questions

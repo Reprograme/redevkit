@@ -18,8 +18,9 @@ updated: "YYYY-MM-DD"
 
 ## Eventos recentes
 
-<!-- Mais recente primeiro. Formato: - AAAA-MM-DD — o que aconteceu — por quê. Acima de 256
-     linhas, os eventos antigos são resumidos em changelog.md › Histórico consolidado. -->
+<!-- Mais recente primeiro, uma linha por evento (até uns 200 caracteres): - AAAA-MM-DD — o que
+     aconteceu — por quê. Acima de 15 eventos (ou de 8.000 caracteres com mais de 12),
+     ficam os 8 mais novos; os anteriores são resumidos, com as datas, em changelog.md › Histórico consolidado. -->
 
 - [AAAA-MM-DD] — [o que aconteceu] — [por quê]
 

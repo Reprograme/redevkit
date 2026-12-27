@@ -65,8 +65,8 @@ Tie-breakers:
   core section long, or when no core section fits.
 - Name it `topics/<topic>.md`: short, lowercase, ASCII, kebab-case (`topics/payments.md`).
 - Search for an existing topic first and append to it when it fits.
-- Create it from the template `memory/topic.md`, resolved as in **bootstrap**, set its `type`
-  and its dates.
+- Create it from the template `memory/topic.md`, resolved as in [bootstrap](bootstrap.md) step
+  1, set its `type` and its dates.
 
 ## 5. Index line
 

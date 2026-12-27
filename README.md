@@ -275,8 +275,13 @@ and feedback: `MEMORY.md` (index), `constitution.md`, `project.md`, `system.md`,
 `active.md`, `changelog.md`, `user.md` and `topics/`. Its read/write protocol lives in
 `AGENTS.md`, so any agent that reads that file (Claude Code, Codex or another) can use it.
 
+- Each command reads only the memory files it lists, each once. Without a command, the agent
+  reads `MEMORY.md`, `constitution.md` and `active.md`.
 - State is written automatically at the end of each command that changes something.
   Constitution amendments, invariants and any deletion ask for confirmation.
+- A fact is written in one place and an event takes one line. When `active.md` passes 15 events
+  (or 8,000 characters with more than 12), the 8 newest events stay and the older ones are summarized in
+  `changelog.md`.
 - Each agent's native memory stays on as a personal layer; on conflict, `.redevkit/memory/`
   wins.
 - Secrets are never written to memory.

@@ -818,14 +818,14 @@ test("1.5.0 model-neutral: a delegation sets no model unless the user asks; no k
   assert.deepEqual(offenders, []);
 });
 
-test("1.5.0 MEMORY.md import: the Claude block warns that the import drops the frontmatter; memanager says to Read before changing", () => {
+test("1.5.0 MEMORY.md import: the Claude block warns that the import drops the frontmatter; memanager says to Read its first lines before changing", () => {
   for (const lang of LANGS) {
     const claude = flat(renderAgentsBlock({ targets: ["claude"], lang }));
-    assert.match(claude, /The import below shows `MEMORY\.md` without its frontmatter: Read the file before changing it, edit it in place, never write it whole\. @\.redevkit\/memory\/MEMORY\.md/, lang);
+    assert.match(claude, /The import below shows `MEMORY\.md` without its frontmatter: Read its first 5 lines before changing it, edit it in place, never write it whole\. @\.redevkit\/memory\/MEMORY\.md/, lang);
     const codex = flat(renderAgentsBlock({ targets: ["codex"], lang }));
     assert.doesNotMatch(codex, /The import below/, `codex ${lang}: no import, no warning`);
   }
-  assert.match(read("memory/redevkit-memanager/SKILL.md"), /On Claude Code the `@` import puts `MEMORY\.md` in context without its frontmatter, so Read the file itself before changing it/);
+  assert.match(read("memory/redevkit-memanager/SKILL.md"), /On Claude Code the `@` import puts `MEMORY\.md` in context without its frontmatter: read its first 5 lines before changing it, edit it in place, never write it whole; read it all only if an edit is refused/);
 });
 
 test("audit P1 A1: a feature whose plan was never approved and has nothing built is never listed as Unverified", () => {

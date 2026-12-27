@@ -162,7 +162,7 @@ test("PIP-15: a constitution without its index is not ratified again", () => {
   const n = cmd("new");
   assert.match(n, /\| Only `constitution\.md`, with its entry in `changelog\.md` › Constitution amendments \(stopped before the index\) \| With step 9\. The user already approved it: never repeat G1/);
   assert.match(n, /\| Only `MEMORY\.md` \| With step 8 \(G1\), then step 9 \|/);
-  assert.match(read("memory/redevkit-memanager/SKILL.md"), /without `MEMORY\.md`, without `constitution\.md` or without both/);
+  assert.match(read("memory/redevkit-memanager/references/bootstrap.md"), /without `MEMORY\.md`, without `constitution\.md` or without both/);
 });
 
 test("PIP-16: the Claude allowlist has no entry for a command the kit no longer runs", () => {
@@ -368,9 +368,9 @@ test("F11: state lines, routes and stops that no test held", () => {
   assert.match(cmd("brainstorm"), /unless the input answers or continues a pending assessment \(2a step 1\) → assess/);
   assert.match(cmd("enhance"), /the `mode: light` that phase writes in the front matter of `spec\.md` tells every later phase so/);
   assert.match(cmd("new"), /Skip this question when `constitution\.md` already exists/);
-  assert.match(cmd("new"), /when it does not exist, create it from its template; otherwise Read it and refresh its Core lines in place/);
-  assert.match(read("memory/redevkit-memanager/SKILL.md"), /Active feature and Last results: the initial values of `\{\{CMD:redevkit-new\}\}` step 9/);
-  assert.match(read("memory/redevkit-memanager/SKILL.md"), /when a `constitution\.md` that exists needs no new G1/);
+  assert.match(cmd("new"), /when it does not exist, create it from its template; otherwise refresh its Core lines in place/);
+  assert.match(read("memory/redevkit-memanager/references/bootstrap.md"), /Active feature and Last results: the initial values of `\{\{CMD:redevkit-new\}\}` step 9/);
+  assert.match(read("memory/redevkit-memanager/references/bootstrap.md"), /when a `constitution\.md` that exists needs no new G1/);
   assert.match(cmd("debug"), /phase `debug` \(only when a feature is active and this run wrote a fix\)/);
   assert.match(cmd("post-quantum"), /Re-audit of an unplanned feature → `\{\{CMD:redevkit-plan\}\}` with its folder/);
   assert.match(cmd("test"), /`\{paths\}` inside another word .* run it again with `\{paths\}` alone; a command that needs a shell .* → run it as item 3 says/);

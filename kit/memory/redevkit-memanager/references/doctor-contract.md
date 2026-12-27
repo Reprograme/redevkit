@@ -1,8 +1,9 @@
 # Memory doctor contract
 
 What `redevkit doctor` checks in `.redevkit/memory/`, so the agent keeps memory valid. Part of
-[redevkit-memanager](../SKILL.md). Run these checks yourself during **sync** and fix what fails
-in phase 3, following the write policy (deletions need confirmation).
+[redevkit-memanager](../SKILL.md). Run these checks yourself during **sync**
+([maintenance](maintenance.md)) and fix what fails in phase 3, following the write policy in
+[SKILL.md](../SKILL.md) (deletions need confirmation).
 
 ## Checks
 
@@ -13,7 +14,7 @@ in phase 3, following the write policy (deletions need confirmation).
 | Dates | `created` and `updated` are valid `YYYY-MM-DD` dates and `updated` is not before `created` | Correct the dates |
 | Type values | Core files: `MEMORY.md` → `index`, `constitution.md` → `constitution`, `project.md` → `project`, `system.md` → `system`, `tech.md` → `tech`, `active.md` → `active`, `changelog.md` → `changelog`, `user.md` → `user`. `topics/*.md`: `user`, `feedback`, `project` or `reference` | Set the right value |
 | Index size (error) | `MEMORY.md` has at most 256 lines | Merge entries, move detail into topics (**prune**) |
-| File size (warning) | Every other `.md` outside `archive/` has at most 256 lines; `changelog.md` at most 512 | Consolidate the file, or rotate `changelog.md` into `archive/changelog-YYYY-MM.md` (**prune**) |
+| File size (warning) | Every other `.md` outside `archive/` has at most 256 lines; `changelog.md` at most 512; `active.md` also at most 8,000 characters, CRLF counted as one (a single warning when it is over both) | Consolidate the file; rotate `changelog.md` into `archive/changelog-YYYY-MM.md`; in `active.md`, keep the 8 newest events and summarize the older ones into `changelog.md` › Consolidated history (**prune**, in [maintenance](maintenance.md)) |
 | Index links | Every entry target (`→ file.md`) exists, relative to `.redevkit/memory/` or, for a target outside it, from the project root (`specs/NNN-name/spec.md`) | Correct the path; if the target is gone, ask before removing the line |
 | Invariants | `system.md` has the heading `## Invariants` or `## Invariantes`; either one is valid in any project language, because `redevkit init --lang` does not change the memory | Restore the heading, in the language of the file, only when neither exists; an empty section is valid |
 | Active feature | When `active.md` › Active feature names `specs/NNN-name`, that directory exists | Point to the real feature, or set none, and report it |
@@ -56,7 +57,8 @@ not reported.
 
 This skill enforces these, and `{{CMD:redevkit-status}}` reports some of them:
 
-- Pending interview markers (counted by **report**).
+- Pending interview markers (counted by **report**, in [maintenance](maintenance.md)).
+- The 15-event limit of `active.md` › Recent events.
 - The 100-line threshold for section indexes.
 - Index summaries over 150 characters.
 - Never-write items other than secrets (logs, code, absolute paths, transcripts).

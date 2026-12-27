@@ -320,8 +320,11 @@ export const FEATURE_NUMBER = "\\d{3,}";
 const FEATURE_DIR_RE = new RegExp(`^(${FEATURE_NUMBER})-`);
 const ACTIVE_FEATURE_RE = new RegExp(`^\\s*-\\s*(?:Feature|Feature ativa|Funcionalidade)\\s*:\\s*\`?(specs/${FEATURE_NUMBER}-[^\\s\`]*[^\\s\`.,;:)])`, "im");
 
-/** Memory size limits, in lines (kit/memory/redevkit-memanager/SKILL.md › Prune). */
-export const MEMORY_LIMITS = { index: 256, file: 256, changelog: 512 };
+/**
+ * Memory size limits, in lines, and in characters for active.md, which every command reads
+ * (kit/memory/redevkit-memanager/references/maintenance.md › Prune).
+ */
+export const MEMORY_LIMITS = { index: 256, file: 256, changelog: 512, activeChars: 8000 };
 
 /** Lines of a text file; a final newline does not count as an extra line. */
 export const lineCount = (text) => (text === "" ? 0 : text.replace(/\r?\n$/, "").split(/\r?\n/).length);
@@ -363,7 +366,12 @@ export const checkMemory = (projectDir, lang) => {
     if (rel.startsWith("archive/")) continue;
     // Size: archive/ grows by design; MEMORY.md has its own (error) limit below.
     const n = lineCount(text);
-    if (rel === "changelog.md") {
+    // Code points, with CRLF as one: a Windows checkout counts the same.
+    const chars = rel === "active.md" ? [...text.replace(/\r\n/g, "\n")].length : 0;
+    if (chars > MEMORY_LIMITS.activeChars) {
+      // One size warning for the file: rotating the events also shortens it in lines.
+      add("warn", rel, `${chars} characters (over ${MEMORY_LIMITS.activeChars}): keep the 8 newest events and summarize the older ones into changelog.md › Consolidated history, then keep only the current state in the other sections (prune)`);
+    } else if (rel === "changelog.md") {
       if (n > MEMORY_LIMITS.changelog) add("warn", rel, `${n} lines (over ${MEMORY_LIMITS.changelog}): rotate the oldest entries to archive/changelog-YYYY-MM.md (prune)`);
     } else if (rel !== "MEMORY.md" && n > MEMORY_LIMITS.file) {
       add("warn", rel, `${n} lines (over ${MEMORY_LIMITS.file}): consolidate it (prune)`);

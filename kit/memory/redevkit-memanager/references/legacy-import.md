@@ -2,7 +2,7 @@
 
 How **import** brings memory from another system into `.redevkit/memory/`. Part of
 [redevkit-memanager](../SKILL.md). `{{CMD:redevkit-new}}` detects the legacy memory and runs
-this after **bootstrap** has created the core files. This is the only reference that names
+this after [bootstrap](bootstrap.md) has created the core files. This is the only reference that names
 legacy memory paths.
 
 ## Sources detected

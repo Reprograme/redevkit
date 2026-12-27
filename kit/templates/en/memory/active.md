@@ -18,8 +18,9 @@ updated: "YYYY-MM-DD"
 
 ## Recent events
 
-<!-- Newest first. Format: - YYYY-MM-DD — what happened — why. Above 256 lines, old events are
-     summarized into changelog.md › Consolidated history. -->
+<!-- Newest first, one line each (about 200 characters at most): - YYYY-MM-DD — what happened — why.
+     Past 15 events (or 8,000 characters with more than 12), the 8 newest stay; older ones are
+     summarized, with their dates, into changelog.md › Consolidated history. -->
 
 - [YYYY-MM-DD] — [what happened] — [why]
 

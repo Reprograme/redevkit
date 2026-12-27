@@ -6,6 +6,14 @@ updated: "YYYY-MM-DD"
 
 # Sistema
 
+## Invariantes
+
+<!-- Regras que o código atual DEVE respeitar e que o código sozinho não mostra. Nunca são podadas.
+     Incluir, alterar ou remover uma invariante exige confirmação do usuário.
+     Teste: violar a regra quebra o comportamento hoje? Formato: - regra — o que quebra se for violada -->
+
+- [Regra] — [o que quebra se ela for violada]
+
 ## Arquitetura geral
 
 [Visão de alto nível de como o sistema é estruturado.]
@@ -16,14 +24,6 @@ updated: "YYYY-MM-DD"
      valendo. Formato: - AAAA-MM-DD — decisão — motivo -->
 
 - [AAAA-MM-DD] — [decisão] — [motivo]
-
-## Invariantes
-
-<!-- Regras que o código atual DEVE respeitar e que o código sozinho não mostra. Nunca são podadas.
-     Incluir, alterar ou remover uma invariante exige confirmação do usuário.
-     Teste: violar a regra quebra o comportamento hoje? Formato: - regra — o que quebra se for violada -->
-
-- [Regra] — [o que quebra se ela for violada]
 
 ## Padrões em uso
 

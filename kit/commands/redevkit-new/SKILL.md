@@ -75,9 +75,9 @@ If `MEMORY.md` and `constitution.md` already exist, do not bootstrap. Ask:
 2. Amend the constitution
 3. Exit without changes
 
-- **Resync:** run the `sync` operation of `{{SKILL:redevkit-memanager}}`, report what changed,
-  then update `MEMORY.md` in place as step 9 describes. Do not touch `active.md` › Active
-  feature.
+- **Resync:** run the `sync` operation of `{{SKILL:redevkit-memanager}}`
+  (`{{SKILLDIR:redevkit-memanager}}/references/maintenance.md`), report what changed, then
+  update `MEMORY.md` in place as step 9 describes. Do not touch `active.md` › Active feature.
 - **Amend:** follow `{{SKILL:redevkit-constitution}}` in `amend` mode (semver bump, Sync
   Impact Report in `changelog.md`). Gate G1. Then update `MEMORY.md` in place as step 9
   describes.
@@ -86,7 +86,8 @@ If `MEMORY.md` and `constitution.md` already exist, do not bootstrap. Ask:
 
 ### 4. Bootstrap the memory
 
-Run the `bootstrap` operation of `{{SKILL:redevkit-memanager}}`: it creates the core files of
+Run the `bootstrap` operation of `{{SKILL:redevkit-memanager}}`
+(`{{SKILLDIR:redevkit-memanager}}/references/bootstrap.md`): it creates the core files of
 `.redevkit/memory/` from the {{LANG}} templates. Fields that depend on the user start as
 `<PENDING INTERVIEW — reason>` (in pt-BR: `<PENDENTE DE ENTREVISTA — motivo>`).
 
@@ -178,7 +179,7 @@ Follow `{{SKILL:redevkit-constitution}}` to write `.redevkit/memory/constitution
   record the input description as the first MVP feature (`MVP: <description>`) for the
   plan.
 - `MEMORY.md` through `{{SKILL:redevkit-memanager}}`: when it does not exist, create it from its
-  template; otherwise Read it and refresh its Core lines in place, keeping its frontmatter and
+  template; otherwise refresh its Core lines in place, keeping its frontmatter and
   the other sections (entries `- [type] summary → file.md`, one per core file). Never write it
   whole from memory.
 

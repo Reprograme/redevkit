@@ -6,6 +6,14 @@ updated: "YYYY-MM-DD"
 
 # System
 
+## Invariants
+
+<!-- Rules the current code MUST respect that the code alone does not show. Never pruned.
+     Adding, changing or removing one needs the user's confirmation.
+     Test: would violating it break behavior today? Format: - rule — what breaks if violated -->
+
+- [Rule] — [what breaks if it is violated]
+
 ## Overall architecture
 
 [High-level view of how the system is structured.]
@@ -16,14 +24,6 @@ updated: "YYYY-MM-DD"
      holds. Format: - YYYY-MM-DD — decision — reason -->
 
 - [YYYY-MM-DD] — [decision] — [reason]
-
-## Invariants
-
-<!-- Rules the current code MUST respect that the code alone does not show. Never pruned.
-     Adding, changing or removing one needs the user's confirmation.
-     Test: would violating it break behavior today? Format: - rule — what breaks if violated -->
-
-- [Rule] — [what breaks if it is violated]
 
 ## Patterns in use
 

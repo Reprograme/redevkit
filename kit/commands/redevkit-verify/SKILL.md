@@ -56,7 +56,7 @@ verdict opens the way to the deploy. The two loops (spec and global) are defined
 
 Recall per `{{SKILL:redevkit-memanager}}`: `MEMORY.md`, `active.md` (Last results: test,
 verify, debug, Failing scope, Correction cycle, Unverified; Known issues), the invariants in
-`system.md`, `tech.md` (build, test and dev commands, port). Print
+`system.md`, `tech.md` (build, test and dev commands, port) and `constitution.md` (G3). Print
 `📖 Memory loaded. Last entry: YYYY-MM-DD.`
 
 ## Questions

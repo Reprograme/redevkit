@@ -500,6 +500,42 @@ test("doctor: memory size limits (files 256 warn, changelog 512 warn, MEMORY.md 
   }
 });
 
+test("doctor: active.md over 8,000 characters is a warning (characters, not bytes; CRLF counts as one)", () => {
+  const dir = tmpProject();
+  try {
+    assert.equal(init(dir).status, 0);
+    const fm = (type) => `---\ntype: ${type}\ncreated: 2026-11-08\nupdated: 2026-11-08\n---\n`;
+    const core = { "MEMORY.md": "index", "constitution.md": "constitution", "project.md": "project", "system.md": "system", "tech.md": "tech", "changelog.md": "changelog", "user.md": "user" };
+    for (const [f, type] of Object.entries(core)) write(dir, `.redevkit/memory/${f}`, fm(type) + (f === "system.md" ? "## Invariants\n" : ""));
+    // `chars` characters in all, frontmatter and final newline included; "é" takes two bytes.
+    const text = (type, chars, width = 79) => fm(type) + `${"é".repeat(width)}\n`.repeat(Math.ceil(chars / width)).slice(0, chars - fm(type).length - 1) + "\n";
+    const sizes = (content, file = "active.md") => {
+      write(dir, `.redevkit/memory/${file}`, content);
+      const r = cli(["doctor", "--json"], dir);
+      const issues = JSON.parse(r.stdout).issues.filter((i) => i.file === `.redevkit/memory/${file}`);
+      return { status: r.status, issues: issues.map((i) => `${i.level}: ${i.message}`) };
+    };
+    const over = (n) => `warn: ${n} characters (over 8000): keep the 8 newest events and summarize the older ones into changelog.md › Consolidated history, then keep only the current state in the other sections (prune)`;
+
+    const atLimit = text("active", 8000);
+    assert.equal(atLimit.length, 8000);
+    assert.ok(Buffer.byteLength(atLimit) > 15000, "far over the limit in bytes");
+    assert.deepEqual(sizes(atLimit), { status: 0, issues: [] });
+    assert.deepEqual(sizes(text("active", 8001)), { status: 0, issues: [over(8001)] });
+    // A Windows checkout: the same file, the same count.
+    const crlf = (s) => s.replace(/\n/g, "\r\n");
+    assert.deepEqual(sizes(crlf(atLimit)), { status: 0, issues: [] });
+    assert.deepEqual(sizes(crlf(text("active", 8001))), { status: 0, issues: [over(8001)] });
+    // Over in lines and in characters: one size warning. Over in lines only: the line one.
+    assert.deepEqual(sizes(text("active", 12000, 29)), { status: 0, issues: [over(12000)] });
+    assert.match(sizes(text("active", 1000, 1)).issues.join("\n"), /^warn: \d+ lines \(over 256\): consolidate it \(prune\)$/);
+    // Only active.md is measured in characters.
+    assert.deepEqual(sizes(text("project", 12000), "project.md").issues, []);
+  } finally {
+    rm(dir);
+  }
+});
+
 test("bin guard works from a path with spaces and accents (H1) and when imported", async () => {
   // The guard compares the real path of the file with argv[1], so the package itself must be in such a
   // path: a copy (a link would resolve to the repository, whose path is plain in the CI) (TST-05).

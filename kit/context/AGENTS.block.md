@@ -1,17 +1,17 @@
 # REDEVKIT
 
-This project uses REDEVKIT {{VERSION}}: a spec-driven process with specialist personas,
-quality gates, execution-based verification and a project memory readable by any agent.
+This project uses REDEVKIT {{VERSION}}: a spec-driven process with personas, quality gates,
+execution-based verification and project memory.
 
 ## Session start (any agent)
 
-Read, in order: `.redevkit/memory/MEMORY.md`, `.redevkit/memory/constitution.md`,
-`.redevkit/memory/active.md` (a subagent running a kit persona follows that
-persona and its brief instead). If `.redevkit/memory/` does not exist yet, suggest `redevkit-new`.
+In a REDEVKIT command, recall only the memory files it lists, each once; steps may read more.
+Otherwise read `MEMORY.md`, `constitution.md` and `active.md` in `.redevkit/memory/` (a subagent
+running a kit persona follows that persona and its brief instead). No such folder: suggest `redevkit-new`.
 {{#claude}}
 
-The import below shows `MEMORY.md` without its frontmatter: Read the file before changing
-it, edit it in place, never write it whole.
+The import below shows `MEMORY.md` without its frontmatter: Read its first 5 lines before
+changing it, edit it in place, never write it whole.
 
 @.redevkit/memory/MEMORY.md
 {{/claude}}
@@ -125,5 +125,5 @@ or changes the request.
 
 ## Where to write project instructions
 
-Write project instructions in this file, outside the REDEVKIT block (the CLI rewrites the block
+Write project instructions in this file, outside the REDEVKIT block (the CLI rewrites it
 on update). Never write them in `CLAUDE.md`, which only points here.

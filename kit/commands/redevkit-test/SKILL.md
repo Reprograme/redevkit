@@ -47,8 +47,8 @@ the global scope, without this file's memory phases, handoff and `--auto` contin
 ## Memory phase 1
 
 Recall per `{{SKILL:redevkit-memanager}}`: `MEMORY.md`, `active.md` (active feature, latest
-results, Failing scope, Test cycle), the invariants in `system.md`, and `tech.md` (test
-command, frameworks). Print `📖 Memory loaded. Last entry: YYYY-MM-DD.`
+results, Failing scope, Test cycle), the invariants in `system.md`, `tech.md` (test
+command, frameworks) and `constitution.md` (G3). Print `📖 Memory loaded. Last entry: YYYY-MM-DD.`
 
 ## Questions
 

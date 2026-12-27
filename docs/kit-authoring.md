@@ -20,7 +20,7 @@ decisions and findings listed with their evidence in [aceite.md](aceite.md).
 | --- | --- | --- |
 | `kit/commands/redevkit-<cmd>/SKILL.md` | 12 commands | `.claude/skills/…` / `.agents/skills/…` |
 | `kit/phases/redevkit-<phase>/SKILL.md` | 18 internal phases | same, hidden in Claude, `[internal]` in Codex |
-| `kit/memory/redevkit-memanager/SKILL.md` | memory skill | same |
+| `kit/memory/redevkit-memanager/SKILL.md` | memory skill: the daily recall and save, at most 8,000 characters; cold operations in `references/` | same |
 | `kit/memory/PROTOCOL.md` | memory read/write protocol | included in the `AGENTS.md` managed block |
 | `kit/skills/<name>/SKILL.md` | 39 knowledge skills | same |
 | `kit/personas/<name>.md` | 19 personas | `.claude/agents/<name>.md` + thin skill / `.codex/agents/<name>.toml` |
@@ -226,7 +226,10 @@ Knowledge (39): `api-patterns`, `app-builder`, `architecture`, `bash-linux`,
   global loop of `redevkit-verify`; defined only in `redevkit-test/references/loops.md`); G6 deploy (user-triggered only); G7 legacy memory choice. The chain
   always stops at a gate, even with `--auto`.
 - **Memory** (D31–D33): every command starts with memory phase 1 (recall) and every
-  modifying command ends with phase 3 (save) per `{{SKILL:redevkit-memanager}}`. Canonical
+  modifying command ends with phase 3 (save) per `{{SKILL:redevkit-memanager}}`. Recall reads
+  only the files the command's `## Memory phase 1` lists, so list every file the command needs
+  there. Keep the skill's `SKILL.md` self-sufficient for a normal recall and save; what a rare
+  operation needs goes to its `references/` (`test/r15-memory.test.js`). Canonical
   lines: `📖 Memory loaded. Last entry: YYYY-MM-DD.` and `💾 Memory updated (files).`
   (rendered in the user's language by the agent).
 - **Evidence** (D05, K12): never claim success without a command that ran and its observed

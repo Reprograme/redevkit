@@ -36,7 +36,8 @@ No code is written in either mode.
 ## Memory phase 1
 
 Recall per `{{SKILL:redevkit-memanager}}`: `MEMORY.md`, `active.md` (active feature) and the
-invariants in `system.md`; read `project.md` for scope and out-of-scope decisions. Print
+invariants in `system.md`; read `project.md` for scope and out-of-scope decisions, and
+`constitution.md` (G3). Print
 `📖 Memory loaded. Last entry: YYYY-MM-DD.`
 
 ## Questions

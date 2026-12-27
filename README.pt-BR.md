@@ -275,8 +275,13 @@ e feedback: `MEMORY.md` (índice), `constitution.md`, `project.md`, `system.md`,
 `AGENTS.md`, então qualquer agente que leia esse arquivo (Claude Code, Codex ou outro) sabe
 usá-la.
 
+- Cada comando lê só os arquivos de memória que lista, cada um uma vez. Sem comando, o agente
+  lê `MEMORY.md`, `constitution.md` e `active.md`.
 - O estado é gravado automaticamente no fim de cada comando que modifica algo. Emendas da
   constituição, invariantes e qualquer exclusão pedem confirmação.
+- Um fato é gravado num só lugar e um evento ocupa uma linha. Quando o `active.md` passa de 15
+  eventos (ou de 8.000 caracteres com mais de 12), ficam os 8 eventos mais novos e os antigos são resumidos no
+  `changelog.md`.
 - A memória nativa de cada agente continua ligada como camada pessoal; em conflito, vale
   `.redevkit/memory/`.
 - Segredos nunca são gravados na memória.
