@@ -1706,3 +1706,32 @@ Com Node 26.15.1 e Python 3.14 no Windows. O CI roda Node 26 no Linux e no Windo
 | `npm run validate` | "Kit valid.", bloco com 8101 bytes | "Kit valid.", bloco com 8179 bytes |
 | `npm run lint:md` | 0 problemas em 291 arquivos | 0 problemas em 291 arquivos |
 | `npm run pack-check` | 339 arquivos | 340 arquivos |
+
+## 20. Auditorias em tempo linear (2.2.1, 2026-12-27)
+
+O teste de tempo `TestLinearTime` reprovou em 2 de 4 execuções da CI no Windows no dia do lançamento da 2.2.0, com 35 e 36
+segundos para um limite de 30. Repetir o job passava, mas a causa era do kit: o `mobile_audit.py` e o
+`react_performance_checker.py` liam o arquivo até o fim a cada `import`, `const` ou `useEffect` sem fechamento.
+
+| Item | O que ficou |
+| --- | --- |
+| Instrução sem fim | Termina onde começa a seguinte, como o `geo_checker.py` já fazia |
+| Parênteses dos efeitos | Casados numa passada só |
+| Tempo com 60 mil caracteres repetidos | De cerca de 9 s para menos de 0,5 s |
+| Limite do teste | De 30 para 5 segundos. O código antigo reprova nele |
+
+**O que as auditorias encontram.** O código antigo e o novo foram comparados em 8.989 arquivos reais, sem diferença. Em 30
+mil arquivos gerados ao acaso, os vereditos foram iguais. As diferenças internas são acertos: sem ponto e vírgula, um
+`import` ou um `const` era lido junto com a instrução seguinte.
+
+**E2E.** Não rodou de novo: os textos do pipeline são os da 2.2.0.
+
+### Checagens finais desta rodada
+
+Com Node 26.15.1 e Python 3.14 no Windows. A CI do PR passou no Linux, no Windows e no Python 3.9.
+
+| Checagem | 2.2.0 | 2.2.1 |
+| --- | --- | --- |
+| `npm test` | 909 testes, 908 aprovados, 1 pulado | 909 testes, 908 aprovados, 1 pulado |
+| `npm run test:audits` | 1432 testes OK, 2 pulados | 1434 testes OK, 2 pulados |
+| `npm run pack-check` | 340 arquivos | 340 arquivos |

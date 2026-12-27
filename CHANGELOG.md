@@ -5,7 +5,10 @@ All notable changes to REDEVKIT are documented in this file. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A patch release may still change what an
 audit reports, its JSON keys and the kit text; those changes are listed under Changed.
 
-## [2.2.1] - Unreleased
+## [2.2.1] - 2026-12-27
+
+Two audits no longer slow down on unusual files (`docs/aceite.md`, section 20). The instructions of the kit are
+those of 2.2.0, so the end-to-end scenarios did not run again.
 
 ### Fixed
 
