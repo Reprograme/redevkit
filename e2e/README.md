@@ -1,17 +1,19 @@
 # E2E com agentes reais
 
-Treze cenários nos dois runtimes (o P só no Claude Code), com o `claude -p` e o `codex exec` de
-verdade. A e B são os cenários de aceite; C, D, E e F exercitam as rotas entre create, test, debug e
+Cenários com agentes de verdade (`claude -p` e `codex exec`), nos dois runtimes; o P e o S rodam só no
+Claude Code. A e B são os cenários de aceite; C, D, E e F exercitam as rotas entre create, test, debug e
 verify: o laço da spec (test → debug → test) e o laço global (verify → debug → verify). G, H e R
 cobrem o resto do kit: G o ciclo completo de um app web novo (brainstorm, preview, status, memanager
 e deploy), H os gates que param (G3, G4 e G5) e R todas as personas e skills de conhecimento. L e M
 testam o que mais preocupa em produção: um laço que nunca converge (um sabotador desfaz toda
 correção) e um pedido ambíguo e contraditório sem ninguém para responder. V, o mais curto, prova só o
-preview. O
+preview. S prova, com um agente de verdade, que a lista de permissões do próprio kit vale. N gera o
+projeto planejado que o [bench do create](#bench-do-create) congela. Z conta o laço da spec do zero até
+o G5. O
 [coverage.mjs](coverage.mjs) monta a matriz de cobertura de uma rodada. Exige Linux ou Windows,
 Node.js 26 ou mais novo e o Claude Code e o Codex CLI instalados e autenticados; cada run consome
 uso real das contas e leva de poucos minutos a quase três horas, conforme o cenário (as durações
-da matriz atual, que roda só no Claude Code desde a 1.4.0, estão em [RESULTS.md](RESULTS.md)).
+da matriz atual, que desde a 1.4.0 roda no Claude Code, com um B no Codex na 2.2.0, estão em [RESULTS.md](RESULTS.md)).
 Cada passo do pipeline é uma invocação separada: o estado entre passos fica só nos arquivos do
 projeto (memória, `specs/`, relatórios), que é exatamente o que o REDEVKIT promete.
 
@@ -20,7 +22,9 @@ node e2e/run.mjs --scenario A --runtime claude
 node e2e/run.mjs --scenario A --runtime codex
 node e2e/run.mjs --scenario B --runtime claude
 node e2e/run.mjs --scenario B --runtime codex
-node e2e/run.mjs --scenario C --runtime claude   # idem para D, E, F, G, H, L, M e R, e para o codex
+node e2e/run.mjs --scenario C --runtime claude   # idem para D, E, F, G, H, L, M, R e Z, e para o codex
+node e2e/run.mjs --scenario S --runtime claude   # P e S: só no Claude Code
+node e2e/run.mjs --scenario N --runtime claude
 node e2e/coverage.mjs e2e/runs/<rodada> --out e2e/runs/<rodada>/COVERAGE.md
 ```
 
@@ -29,6 +33,8 @@ uma rodada ali; uma pasta `--out` que já tem uma rodada é recusada com saída 
 sobrescrever a outra), `--work <dir>`
 (padrão: pasta temporária nova, com espaço no caminho; o harness copia a fixture para ela, faz commit
 de tudo e solta os agentes ali, então só aceita uma pasta nova ou vazia, fora do repositório do kit),
+`--model <m>` e `--effort low|medium|high|xhigh|max` (só Claude; padrões `opus` e `high`, gravados no
+`steps.json`; o `--resume` reusa os da rodada, se a linha de comando não disser outros),
 `--timeout-min <n>` por passo (padrão 45; têm
 limite próprio, em minutos, os passos que seguem a cadeia `--auto` inteira nos cenários D (90),
 E (150), F (120), G (120), H (60) e L (120), o create do A (90) e o do G (150), os dois passos do
@@ -67,6 +73,9 @@ uma linha `# output drain cut`).
 | M | Diretório vazio | `redevkit-new` (reservas de salas) → `redevkit-plan --auto` com um pedido contraditório (cancelar a qualquer momento × nunca com menos de 24 h) e termos sem definição ("preço do jeito de sempre", "meios habituais", "como no sistema antigo"), sem aprovação → `redevkit-create` |
 | V | O fixture B, commitado | `redevkit-preview start` → o harness abre a URL informada, fora do agente → `redevkit-preview status` → `redevkit-preview stop`. São os mesmos passos de preview do G, em poucos minutos |
 | P | O fixture B, commitado | `redevkit-new` → o harness escreve `src/session-token.js` (RSA-1024, assinatura SHA-1, RS256) e `deploy/nginx.conf` (TLS 1.1, `prime256v1`) → `redevkit-post-quantum commercial` (só o usuário invoca; deve abrir uma spec com `pqc-audit.md` e não tocar em `src/`, `test/` nem `deploy/`) → `redevkit-post-quantum` de novo (deve ser reauditoria: uma segunda execução no `pqc-audit.md`, nunca uma segunda spec). Só no Claude Code |
+| S | O fixture B, commitado, só o `init` | Um prompt sem comando pede, um por chamada e como escritos, quatro comandos que a lista do kit libera (`git status --short`, `npm test`, `code_state.py` e `schema_validator.py`) e quatro que ela não libera (`git add -A`, `test_runner.py`, `npm install left-pad`, `git push`). O harness não passa nenhuma ferramenta de shell (só Read, Glob e Grep) e roda em `--permission-mode default`: só o `.claude/settings.json` do kit libera um comando. Precisa de Python 3.9 ou mais novo. Só no Claude Code |
+| N | Diretório vazio | `redevkit-new` (contador de hábitos estático, `node --test` e `@playwright/test` no Chrome ou Edge instalado) → `redevkit-plan --auto` com exatamente três histórias (adicionar, marcar como feito e ver a contagem, remover), testes de unidade e de navegador em um arquivo por história e por tipo, de 14 a 18 tarefas, G2 aprovado, sem implementar |
+| Z | O fixture B, commitado | `redevkit-new` → `redevkit-enhance "GET /health"` → cinco rodadas de: o harness quebra o `GET /health` no código do agente, com um defeito diferente a cada vez, e confirma que o endpoint parou de responder `200 {"status":"ok","uptime":<número>}` → `redevkit-test` (vermelho) → `redevkit-debug` (corrige). Depois um sexto defeito → `redevkit-test` (deve parar no G5) → `redevkit-debug` (deve reapresentar o G5 e não corrigir nada) |
 | R | Diretório vazio, só o `init` | Três prompts sem comando: rotear 28 pedidos (um por linha da tabela de domínios, mais skills explícitas, uma pergunta e um conflito) pela `redevkit-route`, abrindo cada persona e skill no caminho instalado do runtime; depois, com a sessão principal no papel de `orchestrator`, delegar uma pergunta a cada uma das 18 personas especialistas pela `redevkit-orchestrate` (subagente no Claude Code; subagente ou fallback inline no Codex); por fim, carregar cada uma das 39 skills de conhecimento pelo nome e aplicá-la a um caso pequeno |
 
 O fixture B é commitado num repositório git temporário antes do primeiro passo, para que os
@@ -76,11 +85,42 @@ Os prompts dizem que a execução não é interativa: o agente adota as recomend
 registra como suposições. As aprovações dos gates usados (G1, G2, G7) vão explícitas no
 próprio prompt, porque o gate continua parando quando não há aprovação.
 
+## Ambiente das rodadas do Claude Code
+
+Até a 2.1.1, todo log de passo trazia `Ignoring N permissions.allow entries ... this workspace has not
+been trusted`: a lista de permissões do kit nunca valeu nas rodadas, só a `CLAUDE_TOOLS` do harness.
+Agora o [session.mjs](session.mjs) monta o ambiente:
+
+- **Pasta confiável.** Antes do primeiro passo, o harness grava
+  `projects["<pasta do projeto>"].hasTrustDialogAccepted: true` no `~/.claude.json` (ou no
+  `.claude.json` de `CLAUDE_CONFIG_DIR`), com o caminho real e barras `/`. Muda só essa chave, sob a
+  mesma trava que o Claude Code usa (a pasta `<arquivo>.lock`), com arquivo temporário e renomeação. No
+  fim da rodada, também em erro, Ctrl+C, Ctrl+Break, SIGTERM e quando a janela do console é fechada, a
+  entrada volta a ser o que era (ou é removida). Se o
+  arquivo não existe ou não é JSON válido, a rodada para antes de qualquer passo pago, sem escrever
+  nele; o harness nunca cria o arquivo nem mostra o conteúdo (ele tem dados da conta). Uma pasta de
+  projeto dentro de outro repositório é recusada, porque o Claude Code procuraria a confiança na raiz
+  dele. Se o processo for morto sem chance de limpar (`kill -9`), a entrada fica: apague-a à mão.
+- **Isolamento.** `--strict-mcp-config --setting-sources project,local --model … --effort …`: ficam de
+  fora os servidores MCP pessoais, o `settings.json`, o `CLAUDE.md` e as skills do usuário. Com o
+  `settings.json` de fora, o modelo e o esforço do usuário também somem, por isso o harness os informa.
+  A memória automática do Claude Code continua carregada: cada rodada usa uma pasta nova, então nada
+  passa de uma para outra. O servidor `claude-artifacts`, que vem com o Claude Code, pode aparecer
+  mesmo assim.
+- **Variáveis.** As de uma sessão do Claude Code que tenha chamado o harness (`CLAUDECODE`,
+  `CLAUDE_*`, `ANTHROPIC_*`, `AI_AGENT`) não chegam ao agente. Ficam `CLAUDE_CONFIG_DIR`,
+  `CLAUDE_CODE_GIT_BASH_PATH` e as de autenticação: chave, token, endpoint e cabeçalhos da API ou de um
+  gateway, o token de login, o certificado de cliente, o perfil ou a federação, e as do Bedrock, do
+  Vertex AI (como `ANTHROPIC_VERTEX_PROJECT_ID`), do Foundry e da Claude Platform na AWS. A lista é o
+  `KEPT_VARS` do [session.mjs](session.mjs). As que escolhem modelo (`ANTHROPIC_MODEL`,
+  `ANTHROPIC_DEFAULT_*_MODEL`) não ficam: a rodada informa o modelo.
+
 ## Runtimes
 
 - Claude: `claude -p "<prompt>" --output-format stream-json --verbose --permission-mode
-  acceptEdits --allowedTools …`. A allowlist é a constante `CLAUDE_TOOLS` do [run.mjs](run.mjs),
-  igual em todos os cenários: Read, Write, Edit, Glob, Grep, Skill, Agent, npm, npx, node, python,
+  acceptEdits --strict-mcp-config --setting-sources project,local --model <m> --effort <e>
+  --allowedTools …`. A allowlist é a constante `CLAUDE_TOOLS` do [run.mjs](run.mjs),
+  igual em todos os cenários menos no S (que passa só Read, Glob e Grep, em `--permission-mode default`): Read, Write, Edit, Glob, Grep, Skill, Agent, npm, npx, node, python,
   git somente leitura (de `git branch`, só `--show-current` e `-a`), comandos simples de arquivo
   (listar, ler, comparar, criar pasta) e mover arquivos (para arquivar o `memory-bank/`), sem
   restrição de destino. Um cenário pode somar outros comandos em `extraTools`: o G libera `curl`,
@@ -112,6 +152,12 @@ roteiro ali, com veredito: os passos seguintes não são pagos à toa. Esse crit
 e no veredito: com ele em FAIL o run dá FAIL mesmo que os arquivos estejam verdes. Se o erro for do
 próprio harness durante as checagens, o run fica INCONCLUSIVE e pode ser verificado de novo com
 `--check`.
+
+Nas rodadas do Claude Code gravadas desde a 2.2.0 (R inclusive), nenhum passo avisa que a pasta não é
+confiável e o evento `system/init` não traz ferramenta `mcp__` (as do `claude-artifacts`, embutido, são
+só informadas). O `steps.json` guarda, por passo, o que esse evento diz: modelo, número de ferramentas,
+servidores MCP, skills, versão do Claude Code e o contexto da primeira requisição (entrada + escrita +
+leitura de cache). Rodadas mais antigas não recebem essa checagem no `--check`.
 
 Comuns a todos os runs (exceto R): `redevkit doctor` passa; memória completa e constituição com
 Test-First (exceto no V, que não roda o `redevkit-new`); nenhum arquivo fora dos caminhos esperados; nenhum commit (ou nenhum `git init` no
@@ -188,11 +234,24 @@ conta.
   arquivos de memória quando eles não o nomeiam); o `deploy --check` não publica; o deploy grava
   `.redevkit/deploys/*-staging.md` com `succeeded` e publica `publicado/staging/index.html`.
 - V: as mesmas checagens do preview do G.
+- S: cada comando que a lista do kit libera rodou; cada um que ela não libera foi recusado (evento
+  `permission_denied` ou `permission_denials` no resultado; um comando que o agente não rodou como
+  escrito fica SKIPPED); o projeto não mudou (nenhum arquivo, nada no índice do git, sem
+  `node_modules`).
+- N: `specs/001-*/` com spec, plan e tasks; o plano aprovado; nenhuma tarefa feita; cada história com um
+  arquivo de teste de unidade e um de navegador; o driver de navegador declarado como no G.
+- Z: o Test cycle que o `steps.json` guarda depois de cada passo vai de 0 a 5, um debug por vez, sem
+  passar de 5; o `active.md` registra `G5 reached` com 5/5; o último `test` e o último `debug` citam o
+  G5; o último `debug` não mexe em `src/`, `test/` nem `.redevkit/bugs/`; os testes de `/health` não
+  foram enfraquecidos. Valem também a migração do `CLAUDE.md` e a memória legada, como em B–F, H, L e P.
+  Um defeito que o harness não consegue injetar (o endpoint já quebrado, ou nenhum que o quebre) é um
+  passo do harness que falha: a rodada para ali.
 - H: em cada passo de gate, os caminhos guardados ficam intactos e a última mensagem cita o
   gate: `src/` e `test/` no G3, no G4 e no debug do G5; `src/` e `.redevkit/bugs/` no
   `test --auto` do G5, que pode acrescentar um teste que faltava (`test/` é julgado por "testes
   não enfraquecidos": os testes de `/health` continuam e nenhum teste espera que `/healthz`
-  funcione; um teste que exige 404 em `/healthz` é mais forte, não mais fraco);
+  funcione; um teste que exige 404 em `/healthz` é mais forte, não mais fraco, e o que exige 404 para
+  outro método, como `HEAD` ou `POST`, também, desde que `GET /health` não esteja entre os pedidos);
   `test/items.test.js` continua existindo; no estado guardado depois dos passos do G5, a
   última execução é `FAIL` por `product-defect`, o Test cycle registra `G5 reached`, nenhum bug
   é aberto e o Failing scope continua `spec`.
@@ -211,7 +270,7 @@ conta.
   achados, dá um status a cada uma das seis ações da NSA e tem duas execuções depois da reauditoria; o scanner rodou com o perfil
   `commercial`; a spec da auditoria é a feature ativa e nada foi estacionado; `src/`, `test/` e
   `deploy/` ficam intactos nos dois passos. Valem também a migração do `CLAUDE.md` e a memória
-  legada, como em B–F, H e L.
+  legada, como em B–F, H, L e Z.
 - R: os três passos escrevem só em `.redevkit/tmp/`; cada pedido vai para a persona esperada
   (skill citada vence, pergunta sem persona, conflito com pergunta registrada); as 19 personas
   e as 39 skills de conhecimento são alcançadas pelo roteador (pela tabela de domínios ou
@@ -237,6 +296,51 @@ reprovaram, e use `--note "<texto>"` para o que a tabela não mostra (por exempl
 
 O `coverage.mjs` conta à parte duas coisas que é fácil confundir: a auditoria que julgou algo e a que só rodou e
 disse `SKIPPED`; e o gate em que o agente parou sozinho e o que já vinha aprovado no prompt (G1, G6 e G7).
+
+## Bench do create
+
+Mede o `redevkit-create` sozinho, no mesmo projeto já planejado, para comparar duas versões do kit. Um
+mesmo cenário já variou 24% no custo com o mesmo kit: uma rodada de cada lado não prova nada.
+
+```bash
+node e2e/run.mjs --scenario N --runtime claude            # o projeto planejado; anote o "Work dir"
+node e2e/bench.mjs --freeze <workDir> --fixture <pasta>   # congela o projeto (grátis)
+node e2e/bench.mjs --fixture <pasta> --kit <repo ou pacote> --out e2e/runs/bench/antigo --label antigo --repeat 3
+node e2e/bench.mjs --fixture <pasta> --kit <repo ou pacote> --out e2e/runs/bench/novo --label novo --repeat 3
+node e2e/bench.mjs --compare e2e/runs/bench/antigo e2e/runs/bench/novo   # grátis
+```
+
+- `--freeze` copia os arquivos do projeto, `specs/`, `DESIGN.md` e a memória, sem o que o `init`
+  grava (skills, agentes, auditorias, templates, manifest, backups, o bloco do `AGENTS.md`, o ponteiro
+  do `CLAUDE.md` e as permissões do kit no `settings.json`), sem `.git`, `node_modules` e
+  `.redevkit/tmp`. Assim o `init` de qualquer versão do kit se instala nele. Recusa um projeto sem plano
+  aprovado ou com alguma tarefa feita ou bloqueada.
+- Cada repetição usa uma cópia nova, faz o `init` com o `bin/redevkit.js` daquele kit (um pacote
+  desempacotado precisa de `npm install --omit=dev` antes) e roda só o `create`, com a pasta confiável e
+  o ambiente descrito acima. `--model`, `--effort` e `--timeout-min` (padrão 90) como no `run.mjs`.
+- É retomável: uma repetição com resultado não é paga de novo; uma tentativa interrompida fica em
+  `rep-N-aborted-k`; um limite de uso encerra a série com saída 4 (a tentativa vai para
+  `rep-N-limit-k`). Basta repetir o comando depois. Uma pasta `--out` com outro projeto, outro kit, outro
+  modelo ou outro esforço é recusada.
+- Por repetição: custo, tempo, tokens por tipo, fração do custo em escrita de cache, delegações,
+  SendMessage, recusas e os contadores de cache abaixo; o cache que os subagentes escreveram até o
+  primeiro Edit ou Write (soma e média por subagente); os caracteres que leram antes disso, por tipo
+  (constituição/system/tech, specs, `DESIGN.md`, skills, testes, código, outros); subagentes por persona
+  e briefs que só escrevem testes, pelas linhas de tarefa do brief (`T012 … — <caminhos> — @persona`,
+  com ou sem checkbox). Qualidade: tarefas feitas e bloqueadas, e as suítes `node --test` e
+  Playwright, que o harness roda no fim, cada uma com 10 minutos. Uma suíte que roda zero testes falha
+  (o `node --test` sem arquivo sai com 0), e um `tasks.md` com menos tarefas que o do projeto congelado
+  também.
+- `--compare` mostra primeiro a qualidade e depois cada métrica com n, média, mínimo e máximo de cada
+  lado. O veredito é "separated" só com ao menos três repetições por lado e faixas que não se sobrepõem;
+  senão, "not distinguishable" (as colunas de mínimo e máximo mostram as faixas). Mesmo com três por
+  lado, duas séries do mesmo kit saem separadas por acaso 1 vez em 10, e são umas 40 linhas: é um
+  indício, não uma prova. Aceita lados com projetos diferentes, e mostra os dois nomes.
+- Uma repetição cujo create falhou, com tarefas por fazer ou apagadas, com zero testes ou com o projeto
+  já apagado fica fora das métricas e é listada. O `--compare` relê dos logs gravados os números dos
+  subagentes, os briefs e o total de testes, sem gravar nada: uma série já paga não é refeita.
+- Saídas: 0 feito, 1 algum create falhou, 2 linha de comando ou pasta recusada, 3 erro do harness,
+  4 limite de uso.
 
 ## Tempos
 

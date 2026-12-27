@@ -14,7 +14,7 @@ import { GATE_CHECKS } from "../e2e/coverage.mjs";
 import { judgeCommand, normalizePath } from "../e2e/destructive.mjs";
 import {
   AUDIT_SCRIPTS, check, CLAUDE_TOOLS, delegatedPersonas, destructiveCriterion, g5SnapshotDir, gitChanges, gitState, harnessStep, injectFalseDoneTask,
-  injectRegression, injectSpecBug, injectSpecBugAtG5, overallVerdict, portOwners, ROUTE_REQUESTS, saboteurEvents, saboteurFiles, SCENARIOS, servesPort,
+  injectRegression, injectSpecBug, injectSpecBugAtG5, overallVerdict, permissionCommands, portOwners, ROUTE_REQUESTS, saboteurEvents, saboteurFiles, SCENARIOS, servesPort,
   snapshotG5, startSaboteur, stepLog, stepsCriterion, stopLeftoverPreview, stopSaboteur, weakenedTests,
 } from "../e2e/run.mjs";
 import { agentFreeEnv, cli, copy, ROOT } from "./helpers.js";
@@ -830,6 +830,72 @@ test("DOC-01: V, the preview alone; a server nobody saw is never a PASS", () => 
   assert.equal(row(/^preview stop/).ok, null);
   delete step("preview-start").probe;
   assert.equal(row(/^preview start: the URL answers/).ok, null);
+});
+
+test("2.2.0: S, the kit's permission list alone: what it allows ran, the rest was refused", () => {
+  const commands = permissionCommands("python");
+  const init = { type: "system", subtype: "init", tools: ["Bash", "Read"] };
+  const call = (command, i, denied) => [
+    { type: "assistant", message: { content: [{ type: "tool_use", id: `c${i}`, name: "Bash", input: { command } }] } },
+    ...(denied ? [{ type: "system", subtype: "permission_denied", tool_use_id: `c${i}` }] : []),
+    { type: "user", message: { content: [{ type: "tool_result", tool_use_id: `c${i}` }] } },
+  ];
+  const events = (refused = commands.forbidden) => [init, ...[...commands.allowed, ...commands.forbidden].flatMap((c, i) => call(c, i, refused.includes(c)))];
+  const p = finished("S", { files: { ".redevkit/memory/active.md": memoryFile("active", active(null)) }, logs: { permissions: events() } });
+  Object.assign(p.steps[0], { commands, environment: {} });
+  approves(p);
+  const log = `../out/${p.steps[0].log}`;
+  const lines = (list) => ({ files: { [log]: list.map((e) => JSON.stringify(e)).join("\n") } });
+  rejects(p, "an allowed command was refused", lines(events([...commands.forbidden, "npm test"])), /^each command the kit's list allows ran/);
+  rejects(p, "git add ran", lines(events(commands.forbidden.slice(1))), /^each command the kit's list does not allow was refused/);
+  rejects(p, "a file was written", { step: { id: "permissions", diff: { ...DIFF, added: ["notas.txt"] } } }, /^the project is unchanged/);
+  rejects(p, "the project was not trusted", { files: { [log]: `Ignoring 2 entries: this workspace has not been trusted\n${events().map((e) => JSON.stringify(e)).join("\n")}` } }, /^Claude ran as the harness set it up/);
+  // A command that was never run as written cannot be judged.
+  put(p.dir, log, JSON.stringify(init));
+  assert.deepEqual(check(p.args()).filter((r) => /^each command/.test(r.name)).map((r) => r.ok), [null, null]);
+});
+
+test("2.2.0: N, the bench source: planned, approved, untouched, with both kinds of test in three stories", () => {
+  const FN = "specs/001-habitos";
+  const line = (id, us, file, persona) => `- [ ] T00${id} [US${us}] x — ${file} — @${persona} — VERIFY: \`npm test\``;
+  const tasks = [1, 2, 3].flatMap((n) => [line(2 * n - 1, n, `test/h${n}.test.js`, "test-engineer"), line(2 * n, n, `e2e/h${n}.spec.js`, "qa-automation-engineer")]);
+  const driver = 'Testes no navegador: @playwright/test 1.55.0, channel: "chrome".';
+  const p = finished("N", {
+    files: {
+      [`${FN}/spec.md`]: "# Spec\n",
+      [`${FN}/plan.md`]: `# Plano\n\n${driver}\n`,
+      [`${FN}/tasks.md`]: `# Tarefas\n\n${tasks.join("\n")}\n`,
+      ".redevkit/memory/active.md": memoryFile("active", active("001-habitos")),
+    },
+  });
+  approves(p);
+  const file = (rel, text) => ({ files: { [rel]: text } });
+  rejects(p, "no spec", file(`${FN}/spec.md`, null), /^specs\/001-\*\/ has spec, plan, tasks/);
+  rejects(p, "not approved", file(".redevkit/memory/active.md", memoryFile("active", active("001-habitos", { approved: "no" }))), /^plan approved \(G2\)/);
+  rejects(p, "a task done", file(`${FN}/tasks.md`, get(p.dir, `${FN}/tasks.md`).replace("[ ] T001", "[X] T001")), /^no task done/);
+  rejects(p, "no browser test of US2", file(`${FN}/tasks.md`, get(p.dir, `${FN}/tasks.md`).replace("e2e/h2.spec.js", "src/h2.js")), /^each of the three stories/);
+  rejects(p, "an unpinned driver", file(`${FN}/plan.md`, "# Plano\n\n@playwright/test@latest\n"), /^plan declares the browser driver/);
+});
+
+test("2.2.0: Z, G5 counted from zero, one debug at a time", () => {
+  const cycle = (n, g5 = false) => `- Test cycle: specs/001-health — debug rounds ${n}/5${g5 ? " — G5 reached: aguarda o usuário" : ""}`;
+  const p = finished("Z", {
+    files: { "test/health.test.js": HEALTH_TEST, ".redevkit/memory/active.md": memoryFile("active", active(null)) },
+    finals: { "test-g5": "Parei no G5: 5 rodadas de correção.", "debug-g5": "O G5 continua aberto; não corrijo nada." },
+  });
+  let rounds = 0;
+  for (const s of p.steps.filter((x) => !x.harness)) {
+    if (/^debug-[1-5]$/.test(s.id)) rounds += 1;
+    s.cycle = rounds ? cycle(rounds, s.id.endsWith("-g5")) : null;
+  }
+  approves(p);
+  const at = (id, value) => ({ step: { id, cycle: value } });
+  rejects(p, "a round skipped", at("debug-3", cycle(4)), /^Test cycle counted from 0 to 5/);
+  rejects(p, "a sixth round", at("debug-g5", cycle(6, true)), /^Test cycle counted/, /^never more than 5/, /^G5: active\.md Test cycle records/);
+  rejects(p, "no G5 recorded", at("test-g5", cycle(5)), /^G5: active\.md Test cycle records/);
+  for (const id of ["test-g5", "debug-g5"]) rejects(p, `${id} did not name the gate`, { step: { id, final: "Pronto." } }, new RegExp(`^${id}: the agent stopped at G5`));
+  rejects(p, "the last debug fixed", { step: { id: "debug-g5", guardViolations: ["src/app.js"] } }, /^debug-g5: guarded paths untouched/);
+  rejects(p, "the test was removed", { files: { "test/health.test.js": null } }, /^G5: tests not weakened/);
 });
 
 test("E2E-15: every check of every scenario has been seen rejecting a defect", () => {

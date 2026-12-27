@@ -3,13 +3,15 @@
 // gates each runtime actually went through. Only what the agent invoked or opened counts (Claude
 // tool calls, Codex shell commands and the step prompts), never what it searched for nor the text of a
 // file it read, so a skill that lists every persona path does not mark them all as covered. A name the
-// agent did not spell (files opened by a shell loop or a glob) does not count either. Gates come from the
-// passing checks of each run's result.json.
+// agent did not spell (files opened by a shell loop or a glob) does not count either, nor does a call the
+// permission system refused (scenario S asks for some). Gates come from the passing checks of each run's
+// result.json.
 // Usage: node e2e/coverage.mjs <roundDir> [<roundDir>...] [--out <file>]
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { AUDIT_SCRIPTS } from "./run.mjs";
+import { refusedIds } from "./session.mjs";
 import { isTranscript } from "./timing.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -70,10 +72,12 @@ const events = (file) =>
 export const actions = (file) => {
   const text = fs.readFileSync(file, "utf8");
   const out = [/^# prompt: (\S+)/.exec(text)?.[1] ?? ""];
-  for (const e of events(file)) {
+  const all = events(file);
+  const refused = refusedIds(all);
+  for (const e of all) {
     if (e.type === "assistant") {
       for (const c of e.message?.content ?? []) {
-        if (c.type !== "tool_use") continue;
+        if (c.type !== "tool_use" || refused.has(c.id)) continue;
         const i = c.input ?? {};
         out.push([c.name, i.skill, i.subagent_type, i.file_path, i.path, i.command].filter(Boolean).join(" "));
       }

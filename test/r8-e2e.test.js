@@ -174,7 +174,7 @@ test("E2E-13: a flag without its value, or misspelled, is an error, never the de
     const r = options([...RUN, ...argv]);
     assert.ok(r.error && r.exit === 2, `${argv.join(" ")}: ${JSON.stringify(r)}`);
   }
-  for (const argv of [[], ["--scenario", "Z", "--runtime", "claude"], ["--scenario", "constructor", "--runtime", "claude"], ["--scenario", "A", "--runtime", "gemini"]]) assert.equal(options(argv).exit, 2);
+  for (const argv of [[], ["--scenario", "X", "--runtime", "claude"], ["--scenario", "constructor", "--runtime", "claude"], ["--scenario", "A", "--runtime", "gemini"]]) assert.equal(options(argv).exit, 2);
   const checked = options([...RUN, "--check", dir, "--resume", "debug,verify"]);
   assert.deepEqual([checked.checkOnly, checked.workDir, checked.resume, checked.id], [dir, dir, ["debug", "verify"], "A-claude"]);
   assert.equal(options(RUN).checkOnly, null);

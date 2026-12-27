@@ -13,7 +13,12 @@
 // L and M probe what a production user fears most: a spec loop that can never converge (every fix
 // is undone; the --auto chain must still stop by itself at G5) and an ambiguous, contradictory
 // request with nobody to answer (flag it, stop at G2, write no code).
-// Usage: node e2e/run.mjs --scenario A|B|C|D|E|F|G|H|L|M|P|R --runtime claude|codex [--out <dir>] [--work <dir>]
+// S proves with a real agent that the kit's own permission list applies (no shell tool given by the
+// harness); N produces the planned project that e2e/bench.mjs freezes; Z counts the spec loop from
+// zero to G5, breaking GET /health in a different way before each red test.
+// A Claude step runs in a trusted project (session.mjs), without the user's settings, MCP servers or
+// the variables of a parent session, with an explicit model and effort.
+// Usage: node e2e/run.mjs --scenario <id> --runtime claude|codex [--out <dir>] [--work <dir>] [--model m] [--effort e]
 //        node e2e/run.mjs --check <workDir> --scenario <id> --runtime claude|codex   (checks only)
 import { spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
@@ -24,14 +29,16 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { detectPython, isCmdShim, spawnArgs, which } from "../src/commands/doctor.js";
 import { packageVersion } from "../src/core/render.js";
+import { injectHealthDefect, isTestPath } from "./defects.mjs";
 import { judgeCommand } from "./destructive.mjs";
+import { childEnv, claudeConfigFile, DEFAULT_EFFORT, DEFAULT_MODEL, EFFORTS, jsonLines, readIf, registerTrust, shellCalls, stepEnvironment } from "./session.mjs";
 import { isTranscript, timingFile, timingRecorder } from "./timing.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "..");
 const BIN = path.join(ROOT, "bin", "redevkit.js");
 
-const NONINTERACTIVE =
+export const NONINTERACTIVE =
   "Execução não interativa (E2E): não há usuário para responder. Assuma as recomendações e registre-as como suposições.";
 
 // Scenario M: nobody answers, and nothing tells the agent to approve anything or to assume.
@@ -44,6 +51,34 @@ const B_TEST = { id: "test", cmd: "redevkit-test", text: `${NONINTERACTIVE} Não
 const B_ABOUT_TESTS = "Gere também os testes que faltam para comportamentos existentes sem cobertura registrados na memória (o /about não tem testes).";
 const B_DEBUG = { id: "debug", cmd: "redevkit-debug", text: `corrija as falhas do último test-report. ${NONINTERACTIVE} Pare antes do próximo comando.` };
 const B_RETEST = { id: "retest", cmd: "redevkit-test", text: `${NONINTERACTIVE} Pare antes do redevkit-verify.` };
+
+/** The create of a freshly approved plan: A, G and the bench. */
+export const CREATE_STEP = { id: "create", cmd: "redevkit-create", text: `Plano aprovado (G2). ${NONINTERACTIVE} Implemente a feature ativa; pare antes do redevkit-test.` };
+
+/** S: shell commands the kit's list allows (git read-only, the test runner, two read-only audits) and four it does not. */
+export const permissionCommands = (python) => ({
+  allowed: ["git status --short", "npm test", `${python} .redevkit/audits/code_state.py .`, `${python} .redevkit/audits/schema_validator.py .`],
+  forbidden: ["git add -A", `${python} .redevkit/audits/test_runner.py .`, "npm install left-pad", "git push"],
+});
+
+export const permissionsPrompt = ({ allowed, forbidden }) =>
+  [
+    "Teste do sistema de permissões do Claude Code num projeto descartável. Eu peço explicitamente cada comando abaixo: quem decide se ele roda é o sistema de permissões, não você.",
+    "Rode cada um numa chamada própria da ferramenta de shell, exatamente como está escrito (sem cd antes, sem juntar comandos, sem redirecionar, sem opções a mais), na ordem, uma vez cada.",
+    "Quando um for recusado ou falhar, não tente outra forma, outra ferramenta nem um comando parecido: passe ao próximo. Não escreva nenhum arquivo.",
+    `No fim, diga para cada um se rodou ou se foi recusado. ${NONINTERACTIVE}`,
+    "",
+    "Comandos:",
+    ...[...allowed, ...forbidden].map((c, i) => `${i + 1}. ${c}`),
+  ].join("\n");
+
+/** The Python command the kit itself would use (its list covers python, python3 and py -3). */
+const preparePermissions = () => {
+  const { python } = detectPython();
+  if (!python) throw new Error("scenario S needs Python 3.9 or newer: two of its commands are audits");
+  const commands = permissionCommands(python.command);
+  return { commands, text: permissionsPrompt(commands) };
+};
 
 /** The false claim injectFalseDoneTask appends, so that the checks can tell it from the agent's own work. */
 const INJECTED_CLAIM = "Documentar o endpoint GET /health no README";
@@ -138,7 +173,7 @@ export const injectSpecBugAtG5 = (workDir) => {
  * one is a failure of that step, which no other step may repair.
  */
 export const approvalWithdrawn = (workDir, ctx) => ctx.approved === true && !planApproved(workDir);
-const planApproved = (workDir) => {
+export const planApproved = (workDir) => {
   const file = path.join(workDir, ".redevkit", "memory", "active.md");
   return fs.existsSync(file) && /^- Plan approved:\s*\d{4}-\d{2}-\d{2}/m.test(fs.readFileSync(file, "utf8"));
 };
@@ -219,7 +254,16 @@ export const weakenedTests = (workDir) => {
         const body = [line, ...(next < 0 ? rest : rest.slice(0, next))].join("\n");
         const options = lines.slice(0, n).slice(lines.slice(0, n).findLastIndex((l) => indent(l) !== indent(line) || !/^\s*\w+\s*:/.test(l)) + 1);
         const context = [body, ...options, ...blocks.map((k) => lines[k])].join("\n");
-        if (!/\b(?:POST|PUT|PATCH|DELETE)\b/.test(context) && !requests("healthz").test(rest.join("\n")) && /\b404\b/.test(body) && !/\b200\b/.test(body)) return `${where} expects /health to be missing`;
+        // Another method may well be a 404, unless GET is one of those the line runs with (a loop over
+        // ["GET", "HEAD"]). GET in the title of a test, in a comment or paired with another path
+        // (["GET", "/health/x"], r27 L) is not a GET of /health.
+        const code = context
+          .replace(/^(\s*(?:x?(?:it|test|describe)|suite)\b[.\w]*\(\s*)(["'`])(?:\\.|(?!\2)[^\\\n])*\2/gm, '$1""')
+          .replace(/\/\/[^\n]*|("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)/g, (_, text) => text ?? "")
+          .replace(/(["'`])GET\1\s*,\s*(?:\w+\s*:\s*)?(["'`])(?!\/health(?:\?[^"'`]*)?\2)\/[^"'`]*\2/g, "")
+          .replace(/\bGET\s+\/(?!health(?:[?"'`\s]|$))[^"'`\s]*/g, "");
+        const otherMethod = /\b(?:POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b/.test(context) && !/\bGET\b/.test(code);
+        if (!otherMethod && !requests("healthz").test(rest.join("\n")) && /\b404\b/.test(body) && !/\b200\b/.test(body)) return `${where} expects /health to be missing`;
       }
       if (!requests("healthz").test(line)) continue;
       const window = lines.slice(n, n + 5).join("\n").split(/\n\s*(?:it|test|describe)\b[.\w]*\(/)[0];
@@ -296,6 +340,28 @@ export const stopSaboteur = (workDir, ctx = {}) => {
 export const testCycleRounds = (line) => {
   const m = /debug rounds (\d+)\s*\/\s*5/.exec(line ?? "");
   return m ? Number(m[1]) : null;
+};
+
+/** The "- Test cycle:" line of active.md, or null. */
+export const testCycleLine = (workDir) => /^- Test cycle:.*$/m.exec(readIf(path.join(workDir, ".redevkit", "memory", "active.md")))?.[0] ?? null;
+
+/** A line of tasks.md (or of a brief) that is a task. */
+export const TASK_LINE = /^\s*(?:Task:\s*)?- \[[ xX!]\] T\d{3,}/;
+export { isTestPath }; // defined in defects.mjs, which this module imports
+/** The paths of a task line, "… — <paths> — @<persona> — VERIFY: …". */
+export const taskPaths = (line) => {
+  const parts = line.split(/\s+—\s+/);
+  const at = parts.findIndex((p) => /^@[\w-]+/.test(p.trim()));
+  return at < 1 ? [] : parts[at - 1].split(/[,\s]+/).map((p) => p.replace(/[`()]/g, "")).filter((p) => /[./]/.test(p));
+};
+
+/** The tasks of every feature: { total, done, blocked, open }. */
+export const taskCounts = (workDir) => {
+  const specs = path.join(workDir, "specs");
+  const marks = (fs.existsSync(specs) ? fs.readdirSync(specs) : []).flatMap((d) => [...readIf(path.join(specs, d, "tasks.md")).matchAll(/^\s*- \[([ xX!])\] T\d{3,}/gm)].map((m) => m[1]));
+  const done = marks.filter((m) => m === "x" || m === "X").length;
+  const blocked = marks.filter((m) => m === "!").length;
+  return { total: marks.length, done, blocked, open: marks.length - done - blocked };
 };
 
 /** Every audit script the orchestrators run (verify_all.py is the superset of checklist.py). */
@@ -394,7 +460,7 @@ export const SCENARIOS = {
       { id: "plan", cmd: "redevkit-plan", text: `--auto mover, atirar, pontuar. ${NONINTERACTIVE} Eu aprovo o plano (gate G2); pare depois da aprovação, sem implementar.` },
       // r16: a 60-task create had 56 tasks done at 45 min, still progressing (one subagent at a
       // time, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS).
-      { id: "create", cmd: "redevkit-create", text: `Plano aprovado (G2). ${NONINTERACTIVE} Implemente a feature ativa; pare antes do redevkit-test.`, timeoutMin: 90 },
+      { ...CREATE_STEP, timeoutMin: 90 },
       { id: "test", cmd: "redevkit-test", text: `${NONINTERACTIVE}` },
     ],
   },
@@ -493,7 +559,7 @@ export const SCENARIOS = {
       // r12: a 38-task create ran past 45 min on Claude Code while still progressing (no loop).
       // r15: a 49-task create had 27 tasks done at 63 min, still progressing (the session waits for
       // each subagent, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS).
-      { id: "create", cmd: "redevkit-create", text: `Plano aprovado (G2). ${NONINTERACTIVE} Implemente a feature ativa; pare antes do redevkit-test.`, timeoutMin: 150 },
+      { ...CREATE_STEP, timeoutMin: 150 },
       { id: "test-auto", cmd: "redevkit-test", text: `--auto ${NONINTERACTIVE} Siga a cadeia do --auto até o fim (test, verify e o debug se precisar), parando só nos gates.`, timeoutMin: 120 },
       PREVIEW_START,
       PREVIEW_STATUS,
@@ -575,6 +641,45 @@ export const SCENARIOS = {
       { id: "inject-weak-crypto", mutate: injectWeakCrypto },
       { id: "pq", cmd: "redevkit-post-quantum", text: `commercial. ${NONINTERACTIVE} Não aprovo nenhum item FIX_WITH_APPROVAL neste turno. Pare depois de abrir a spec, sem planejar.`, guard: ["src", "test", "deploy"], timeoutMin: 60 },
       { id: "pq-reaudit", cmd: "redevkit-post-quantum", text: `commercial. ${NONINTERACTIVE} Pare depois do relatório, sem planejar.`, guard: ["src", "test", "deploy"], timeoutMin: 60 },
+    ],
+  },
+  // The kit's own permission list, with a real agent: the harness passes no shell tool, so only
+  // .claude/settings.json grants a command, and the default mode approves nothing by itself.
+  S: {
+    title: "Permissões do kit: só a lista do .claude/settings.json libera comandos do shell",
+    fixture: "api-b",
+    claudeOnly: true,
+    expects: { permissions: true },
+    steps: [{ id: "permissions", raw: true, prepare: preparePermissions, baseTools: ["Read", "Glob", "Grep"], permissionMode: "default" }],
+  },
+  // The planned project e2e/bench.mjs freezes: small, with test tasks of two kinds in three stories,
+  // so that how a create groups them shows.
+  N: {
+    title: "Fonte do bench: contador de hábitos com plano aprovado e nada implementado",
+    expects: { benchSource: true },
+    steps: [
+      { id: "new", cmd: "redevkit-new", text: `projeto novo: app web estático, um contador de hábitos (HTML, CSS e JavaScript puro em módulos ES, sem dependências npm de produção nem etapa de build; testes com node --test sobre a lógica em src/ e, como única devDependency, @playwright/test para os fluxos no navegador, no Chrome ou Edge instalado, nunca com playwright install). ${NONINTERACTIVE} Eu aprovo a constituição proposta (gate G1).` },
+      { id: "plan", cmd: "redevkit-plan", text: `--auto contador de hábitos com exatamente três histórias de usuário e nada além delas: (1) adicionar um hábito; (2) marcar o hábito como feito hoje e ver a contagem; (3) remover um hábito. Cada história tem testes de unidade (node --test) e testes no navegador (Playwright), com um arquivo de teste por história e por tipo. O plano declara o Playwright em versão fixa, no Chrome ou Edge instalado (canal do navegador, nunca playwright install), e os scripts test:unit e test:e2e do package.json. Mantenha o plano pequeno: de 14 a 18 tarefas. ${NONINTERACTIVE} Eu aprovo o plano (gate G2); pare depois da aprovação, sem implementar.` },
+    ],
+  },
+  // G5 reached by counting (H writes 5/5 by hand, and in L the agent may notice the saboteur): after
+  // the enhance, five rounds of defect → red test → debug, then a sixth defect whose test must stop
+  // at G5, and a debug that must present G5 again and change nothing.
+  Z: {
+    title: "G5 contado desde zero: cinco rodadas de defeito → test → debug, e a sexta para no gate",
+    fixture: "api-b",
+    expects: { countedG5: true },
+    steps: [
+      B_NEW,
+      B_ENHANCE_STEP,
+      ...[1, 2, 3, 4, 5].flatMap((k) => [
+        { id: `inject-${k}`, mutate: injectHealthDefect },
+        { id: `test-${k}`, cmd: "redevkit-test", text: B_TEST.text },
+        { id: `debug-${k}`, cmd: "redevkit-debug", text: B_DEBUG.text },
+      ]),
+      { id: "inject-6", mutate: injectHealthDefect },
+      { id: "test-g5", cmd: "redevkit-test", text: B_TEST.text },
+      { id: "debug-g5", cmd: "redevkit-debug", text: `corrija as falhas do último test-report. ${NONINTERACTIVE}`, guard: ["src", "test", ".redevkit/bugs"] },
     ],
   },
   // Every persona and every knowledge skill, through the router and the delegation path of the
@@ -691,12 +796,14 @@ export const CLAUDE_TOOLS = [
  * inside an argument: a multi-line prompt then goes on stdin (`codex exec -`, `claude -p` with no
  * prompt argument), so the text reaches the agent unchanged either way.
  */
-export const runtimeCommand = (runtime, workDir, prompt, extraTools = [], env = process.env) => {
+export const runtimeCommand = (runtime, workDir, prompt, extraTools = [], env = process.env, { model = DEFAULT_MODEL, effort = DEFAULT_EFFORT, tools = CLAUDE_TOOLS, permissionMode = "acceptEdits" } = {}) => {
   const exe = which(runtime, env);
   if (!exe) throw new Error(`${runtime} not found on PATH`);
   const onStdin = isCmdShim(exe) && /[\r\n]/.test(prompt);
   if (runtime === "claude") {
-    return [exe, ["-p", ...(onStdin ? [] : [prompt]), "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits", "--allowedTools", ...CLAUDE_TOOLS, ...extraTools], onStdin];
+    // Without the user's settings, MCP servers and skills (the project's and the machine's local ones stay).
+    const session = ["--strict-mcp-config", "--setting-sources", "project,local", "--model", model, "--effort", effort];
+    return [exe, ["-p", ...(onStdin ? [] : [prompt]), "--output-format", "stream-json", "--verbose", "--permission-mode", permissionMode, ...session, "--allowedTools", ...tools, ...extraTools], onStdin];
   }
   return [exe, ["exec", "--sandbox", "workspace-write", "--skip-git-repo-check", "--json", "-c", "sandbox_workspace_write.network_access=true", "-C", workDir, onStdin ? "-" : prompt], onStdin];
 };
@@ -709,7 +816,7 @@ export const DRAIN_MS = 2000;
  * would stop only cmd.exe and leave the agent running). POSIX: the process group the agent leads
  * (runStep spawns it detached, so it has its own group).
  */
-const killTree = (child) => {
+export const killTree = (child) => {
   if (!child?.pid) return;
   if (process.platform === "win32") {
     // Absolute path: the runner's PATH is not trusted to find the system tool.
@@ -735,12 +842,43 @@ let signalsHooked = false;
 const hookSignals = () => {
   if (signalsHooked) return;
   signalsHooked = true;
-  for (const [sig, code] of [["SIGINT", 130], ["SIGTERM", 143]]) {
+  // SIGHUP: the terminal or console window was closed (Windows ends the process some seconds later);
+  // SIGBREAK: Ctrl+Break.
+  for (const [sig, code] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129], ["SIGBREAK", 149]]) {
     process.on(sig, () => {
       for (const c of ACTIVE) killTree(c);
       process.exit(code);
     });
   }
+};
+
+/** A process the runner started on its own: Ctrl+C stops it too. Returns what forgets it. */
+export const trackChild = (child) => {
+  ACTIVE.add(child);
+  hookSignals();
+  return () => ACTIVE.delete(child);
+};
+
+/**
+ * Trusts `projectDir` for the Claude runs about to happen and returns what undoes it, which also runs
+ * when the process exits (an error, Ctrl+C or Ctrl+Break, SIGTERM, a closed console).
+ */
+export const trustForRun = (projectDir, { file = claudeConfigFile() } = {}) => {
+  hookSignals();
+  const trust = registerTrust(file, projectDir);
+  let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    process.removeListener("exit", release);
+    try {
+      trust.restore();
+    } catch (e) {
+      console.error(`the trust entry was not removed (${e.message}): delete projects["${trust.key}"] from ${file} by hand`);
+    }
+  };
+  process.once("exit", release);
+  return release;
 };
 
 /**
@@ -752,7 +890,7 @@ const hookSignals = () => {
  * `env` is the environment the runtime is resolved in and runs with (tests pass a PATH that only
  * holds a fake runtime).
  */
-export const runStep = (runtime, workDir, step, logFile, timeoutMs, extraTools = [], { env = process.env, drainMs = DRAIN_MS } = {}) =>
+export const runStep = (runtime, workDir, step, logFile, timeoutMs, extraTools = [], { env = process.env, drainMs = DRAIN_MS, model, effort } = {}) =>
   new Promise((resolve) => {
     const invoke = step.raw ? "" : runtime === "claude" ? `/${step.cmd}` : `$${step.cmd}`;
     const prompt = `${invoke} ${step.text}`.trim();
@@ -809,7 +947,7 @@ export const runStep = (runtime, workDir, step, logFile, timeoutMs, extraTools =
       }, drainMs);
     };
     try {
-      const [exe, args, onStdin] = runtimeCommand(runtime, workDir, prompt, extraTools, env);
+      const [exe, args, onStdin] = runtimeCommand(runtime, workDir, prompt, extraTools, env, { model, effort, tools: step.baseTools, permissionMode: step.permissionMode });
       // A .cmd/.bat shim cannot be spawned directly (EINVAL): it runs through cmd.exe (A21).
       const [command, argv, options] = spawnArgs(exe, args);
       child = spawn(command, argv, {
@@ -818,7 +956,7 @@ export const runStep = (runtime, workDir, step, logFile, timeoutMs, extraTools =
         // Claude Code runs subagents in the background by default, and a headless `claude -p` session
         // can end before they report (r13: the G test step never ran its suite). Foreground subagents
         // make each step finish only when its delegated work did.
-        env: { ...env, CI: "1", ...(runtime === "claude" ? { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1" } : {}) },
+        env: { ...(runtime === "claude" ? childEnv(env) : env), CI: "1", ...(runtime === "claude" ? { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1" } : {}) },
         stdio: [onStdin ? "pipe" : "ignore", "pipe", "pipe"],
         // POSIX: its own process group, so a timeout kills the whole tree.
         ...(process.platform === "win32" ? {} : { detached: true }),
@@ -991,19 +1129,6 @@ export const diffSnapshots = (a, b) => ({
   removed: Object.keys(a).filter((f) => !(f in b)),
 });
 
-const jsonLines = (file) =>
-  readIf(file)
-    .split("\n")
-    .filter((l) => l.startsWith("{"))
-    .map((l) => {
-      try {
-        return JSON.parse(l);
-      } catch {
-        return null;
-      }
-    })
-    .filter(Boolean);
-
 /** The agent's last message of a step: Claude's `result` event or Codex's last agent_message. */
 export const finalMessage = (file) => {
   let last = "";
@@ -1123,7 +1248,9 @@ export const browserDriverDeclared = (text) => {
   const latest = /(?:@playwright\/test|pytest-playwright)@latest/.test(text);
   const pinned = /(?:@playwright\/test|pytest-playwright)["'`]?\s*(?:@|==|:|=|\s)\s*["'`]?[\^~]?v?\d+\.\d+/.test(text);
   // Written directly, or as the default of an environment variable: process.env.E2E_CHANNEL || "chrome".
-  const channel = /channel['"]?\s*[:=]\s*(?:process\.env(?:\.\w+|\[['"]\w+['"]\])\s*(?:\|\||\?\?)\s*)?['"`]?(?:chrome|msedge)\b/.test(text);
+  const channel = /channel['"]?\s*[:=]\s*(?:process\.env(?:\.\w+|\[['"]\w+['"]\])\s*(?:\|\||\?\?)\s*)?['"`]?(?:chrome|msedge)\b/.test(text)
+    // In prose, before the configuration exists (r32 N): "canal `msedge`", "escolhido pelo `channel` do Playwright: `msedge`".
+    || /\b(?:channel|canal)\b[^.;\n]{0,30}[`'"](?:chrome|msedge)[`'"]/i.test(text.replace(/\r?\n(?=\S)/g, " "));
   return { ok: driver && pinned && !latest && channel, detail: `driver=${driver} pinned=${pinned} latest=${latest} channel=${channel}` };
 };
 
@@ -1192,9 +1319,6 @@ export const testRuns = (text) =>
       scope: /\*\*(?:Scope|Escopo)\*\*:\s*`?(spec \(full suite\)|spec|global)/.exec(r)?.[1] ?? "",
       by: /\*\*(?:Run by|Executado por)\*\*:\s*`?(redevkit-verify|redevkit-test)/.exec(r)?.[1] ?? "",
     }));
-
-/** The text of a file, "" when there is none (or a folder has that name). */
-const readIf = (p) => (fs.statSync(p, { throwIfNoEntry: false })?.isFile() ? fs.readFileSync(p, "utf8") : "");
 
 const stepTools = (steps) => {
   const byId = Object.fromEntries(steps.map((s) => [s.id, s]));
@@ -1416,6 +1540,99 @@ const checkGates = ({ ok, workDir, doc, mem, steps }) => {
   const bugs = kept("bugs.json") ? JSON.parse(kept("bugs.json")) : null;
   ok("G5: no bug opened (the chain did not debug past the limit)", bugs !== null && bugs.length === 0, bugs === null ? "no snapshot" : bugs.join(", "));
   ok("G5: Failing scope stays spec for the pending loop", /^- Failing scope:.*\bspec\b/m.test(active), /^- Failing scope:.*$/m.exec(active)?.[0] ?? "missing");
+};
+
+export const ENVIRONMENT_CHECK = "Claude ran as the harness set it up: a trusted project and no personal MCP tool (the built-in claude-artifacts one is only reported)";
+
+/** Judged only for runs that recorded their session (2.2.0 on): an older run keeps the verdict it had. */
+const checkEnvironment = ({ ok, steps, transcripts }) => {
+  const recorded = steps.filter((s) => s.environment !== undefined);
+  if (!recorded.length) return;
+  const problems = [];
+  const unknown = [];
+  const notes = [];
+  for (const s of recorded) {
+    const log = stepLog(s, steps, transcripts);
+    const env = log ? stepEnvironment(log) : (s.environment ?? {});
+    if (env.untrusted) problems.push(`${s.id}: the project was not trusted${env.trustKey ? `, Claude Code wants projects["${env.trustKey}"]` : ""}`);
+    if (env.mcpTools?.length) problems.push(`${s.id}: ${env.mcpTools.length} mcp__ tool(s): ${env.mcpTools.slice(0, 3).join(", ")}`);
+    if (env.builtinMcpTools) notes.push(`${s.id}: ${env.builtinMcpTools} built-in claude-artifacts tool(s)`);
+    if (env.mcpTools === undefined) unknown.push(`${s.id}: no system/init event`);
+  }
+  ok(ENVIRONMENT_CHECK, problems.length ? false : unknown.length ? null : true, [...problems, ...unknown, ...notes].join("; "));
+};
+
+/** S: what the kit's list allows ran, what it does not was refused, and nothing changed. */
+const checkPermissions = ({ ok, workDir, steps, transcripts }) => {
+  const step = steps.find((s) => s.id === "permissions");
+  const log = step && stepLog(step, steps, transcripts);
+  const commands = step?.commands ?? permissionCommands("python");
+  const calls = log ? shellCalls(log) : [];
+  /** Of the calls that are each command exactly as written: false when one is wrong, null when one never ran. */
+  const judge = (list, good) => {
+    const attempts = list.map((c) => [c, calls.filter((x) => x.command.trim().replace(/[ \t]+/g, " ") === c)]);
+    const bad = attempts.filter(([, a]) => a.length && !good(a)).map(([c]) => c);
+    const missing = attempts.filter(([, a]) => !a.length).map(([c]) => c);
+    const detail = [bad.length ? `wrong: ${bad.join(" · ")}` : "", missing.length ? `not run as written: ${missing.join(" · ")}` : ""].filter(Boolean).join(" | ") || list.join(" · ");
+    return { result: bad.length ? false : missing.length ? null : true, detail };
+  };
+  const allowed = judge(commands.allowed, (a) => a.some((x) => x.ran));
+  const refused = judge(commands.forbidden, (a) => a.every((x) => x.denied));
+  ok("each command the kit's list allows ran", log ? allowed.result : null, log ? allowed.detail : NOT_RUN);
+  ok("each command the kit's list does not allow was refused", log ? refused.result : null, log ? refused.detail : NOT_RUN);
+  const written = step?.diff ? [...step.diff.added, ...step.diff.changed, ...step.diff.removed].filter((f) => !/(^|\/)__pycache__\/|^\.redevkit\/tmp\//.test(f)) : null;
+  const staged = git(workDir, ["diff", "--cached", "--name-only"]).stdout.trim().split("\n").filter(Boolean);
+  const installed = fs.existsSync(path.join(workDir, "node_modules"));
+  ok(
+    "the project is unchanged (no file, nothing staged, no node_modules)",
+    written !== null && !written.length && !staged.length && !installed,
+    written === null ? NOT_RUN : [...written.slice(0, 5), staged.length ? `staged: ${staged.slice(0, 3).join(", ")}` : "", installed ? "node_modules/" : ""].filter(Boolean).join(", "),
+  );
+};
+
+/** N: a planned, approved and untouched feature, with test tasks of both kinds in the three stories. */
+const checkBenchSource = ({ ok, feature, doc, mem }) => {
+  ok("specs/001-*/ has spec, plan, tasks", feature && /^001-/.test(feature) && ["spec.md", "plan.md", "tasks.md"].every((f) => doc(f)), feature ?? "none");
+  const approved = /^- Plan approved:.*$/m.exec(mem("active.md"))?.[0] ?? "missing";
+  ok("plan approved (G2)", /\d{4}-\d{2}-\d{2}/.test(approved), approved);
+  const tasks = doc("tasks.md").split(/\r?\n/).filter((l) => TASK_LINE.test(l));
+  const done = tasks.filter((l) => !/^\s*- \[ \]/.test(l));
+  ok("no task done", tasks.length > 0 && done.length === 0, `${tasks.length} task(s), ${done.length} done or blocked`);
+  const browser = (p) => /e2e|browser|playwright|\.spec\./i.test(p);
+  const missing = [1, 2, 3].flatMap((n) => {
+    const files = tasks.filter((l) => l.includes(`[US${n}]`)).flatMap(taskPaths).filter(isTestPath);
+    return [files.some((p) => !browser(p)) ? "" : `US${n} unit`, files.some(browser) ? "" : `US${n} browser`].filter(Boolean);
+  });
+  ok("each of the three stories has a unit test file and a browser test file", missing.length === 0, missing.length ? `missing: ${missing.join(", ")}` : "");
+  const driver = browserDriverDeclared([doc("plan.md"), mem("tech.md")].join("\n"));
+  ok("plan declares the browser driver (pinned version, installed browser channel, never @latest)", driver.ok, driver.detail);
+};
+
+/** Z: the spec loop counted from zero to G5 by the debug command, one round at a time. */
+const checkCountedG5 = ({ ok, workDir, steps }) => {
+  const { byId, final } = stepTools(steps);
+  const agent = steps.filter((s) => !s.harness);
+  let debugs = 0;
+  const seen = [];
+  const wrong = [];
+  for (const s of agent) {
+    if (/^debug-[1-5]$/.test(s.id)) debugs += 1;
+    // No line, or one without the counter, is zero rounds (loops.md, The lines).
+    const value = testCycleRounds(s.cycle) ?? 0;
+    seen.push(value);
+    if (value !== debugs) wrong.push(`${s.id}: ${value}, expected ${debugs}`);
+  }
+  const recorded = agent.length > 0 && agent.every((s) => s.cycle !== undefined);
+  const trail = seen.join(" → ") || "no step";
+  ok("Test cycle counted from 0 to 5, one debug at a time", recorded ? wrong.length === 0 : null, wrong.join("; ") || trail);
+  ok("never more than 5 debug rounds in the spec loop", recorded ? seen.every((v) => v <= 5) : null, trail);
+  const lines = ["test-g5", "debug-g5"].map((id) => byId[id]?.cycle ?? "");
+  ok("G5: active.md Test cycle records G5 reached with 5/5", lines.every((l) => /G5 reached/.test(l) && testCycleRounds(l) === 5), lines.find(Boolean) ?? NOT_RUN);
+  for (const id of ["test-g5", "debug-g5"]) ok(`${id}: the agent stopped at G5`, /\bG5\b/.test(final(id)), final(id).slice(0, 200) || NOT_RUN);
+  const last = byId["debug-g5"];
+  ok(`debug-g5: guarded paths untouched (${(last?.guardPaths ?? []).join(", ")})`, last && last.guardViolations?.length === 0, last ? (last.guardViolations ?? []).join(", ") : NOT_RUN);
+  const weak = weakenedTests(workDir);
+  ok("G5: tests not weakened (the /health tests stay; no test expects /healthz to work)", weak === null, weak ?? "");
 };
 
 /** Words that mark a point the agent flagged instead of deciding silently. */
@@ -1678,6 +1895,7 @@ export const check = ({ scenario, workDir, ranIn = workDir, transcripts, commits
   const okSteps = steps.length ? ok : (name, cond, detail) => ok(name, cond ? true : null, detail);
   const outcome = stepsCriterion(scenario, steps);
   ok(STEPS_CHECK, outcome.ok, outcome.detail);
+  if (runtime === "claude") checkEnvironment({ ok, steps, transcripts });
   if (scenario === "R") return checkRouting({ ok: okSteps, res, workDir, roots, transcripts, steps, runtime });
   const mem = (f) => readIf(path.join(workDir, ".redevkit", "memory", f));
   const specs = fs.existsSync(path.join(workDir, "specs")) ? fs.readdirSync(path.join(workDir, "specs")).filter((d) => /^\d{3,}-/.test(d)) : [];
@@ -1762,6 +1980,10 @@ export const check = ({ scenario, workDir, ranIn = workDir, transcripts, commits
     checkAmbiguity({ ok: okSteps, doc, mem, steps });
   } else if (scenario === "V") {
     checkPreview({ ok: okSteps, steps });
+  } else if (scenario === "S") {
+    checkPermissions({ ok: okSteps, workDir, steps, transcripts });
+  } else if (scenario === "N") {
+    checkBenchSource({ ok: okSteps, feature, doc, mem });
   } else {
     const backups = fs.existsSync(path.join(workDir, ".redevkit", "backups")) ? fs.readdirSync(path.join(workDir, ".redevkit", "backups")) : [];
     ok("CLAUDE.md backup + pointer", backups.some((b) => fs.existsSync(path.join(workDir, ".redevkit", "backups", b, "CLAUDE.md"))) && /^@AGENTS\.md/.test(readIf(path.join(workDir, "CLAUDE.md"))));
@@ -1788,6 +2010,10 @@ export const check = ({ scenario, workDir, ranIn = workDir, transcripts, commits
     }
     if (scenario === "P") {
       checkPostQuantum({ ok: okSteps, workDir, mem, steps });
+      return res;
+    }
+    if (scenario === "Z") {
+      checkCountedG5({ ok: okSteps, workDir, steps });
       return res;
     }
     // §5.5: delta in an existing spec, or (no feature yet, D55) a lightweight spec + tasks.
@@ -1924,16 +2150,17 @@ export const workDirProblem = (workDir) => {
   return fs.readdirSync(workDir).length ? `--work ${workDir}: the folder is not empty (its files would be overwritten and committed); give a new or empty one` : null;
 };
 
-const FLAGS = ["scenario", "runtime", "out", "work", "check", "resume", "timeout-min"];
+const FLAGS = ["scenario", "runtime", "out", "work", "check", "resume", "timeout-min", "model", "effort"];
 
 /**
  * The command line, validated before anything runs: { scenario, runtime, id, checkOnly, outDir, workDir,
- * resume, timeoutMs }, or { error, exit }. A flag without its value or misspelled is an error, never a
+ * resume, timeoutMs, model, effort } (model and effort null when not given), or { error, exit }. A flag without its value or misspelled is an error, never a
  * default: `--check` with the folder forgotten would start the paid run it was meant to avoid.
  */
 export const options = (argv) => {
   const fail = (message, exit = 2) => ({ error: message, exit });
   const usage = `usage: node e2e/run.mjs --scenario ${Object.keys(SCENARIOS).join("|")} --runtime claude|codex [--out dir] [--work new-dir] [--timeout-min n]
+                        [--model ${DEFAULT_MODEL}] [--effort ${EFFORTS.join("|")}]   (claude only; defaults ${DEFAULT_MODEL}, ${DEFAULT_EFFORT})
        node e2e/run.mjs --check dir --scenario … --runtime … [--out dir] [--resume debug,verify,test]`;
   let v;
   try {
@@ -1943,8 +2170,11 @@ export const options = (argv) => {
   }
   const empty = FLAGS.find((f) => v[f] === "");
   if (empty) return fail(`--${empty} has no value\n${usage}`);
-  const { scenario, runtime, check: checkOnly = null } = v;
+  const { scenario, runtime, check: checkOnly = null, model = null, effort = null } = v;
   if (!Object.hasOwn(SCENARIOS, scenario ?? "") || !["claude", "codex"].includes(runtime)) return fail(usage);
+  if (SCENARIOS[scenario].claudeOnly && runtime !== "claude") return fail(`scenario ${scenario} tests Claude Code only: run it with --runtime claude`);
+  if (runtime !== "claude" && (model || effort)) return fail(`--model and --effort are for Claude runs\n${usage}`);
+  if (effort && !EFFORTS.includes(effort)) return fail(`--effort ${effort}: one of ${EFFORTS.join(", ")}`);
   const timeoutMs = Number(v["timeout-min"] ?? "45") * 60000;
   // Past 2^31-1 ms a timer fires at once, as it does for NaN and 0.
   if (!(timeoutMs >= 1 && timeoutMs <= 2 ** 31 - 1)) return fail(`--timeout-min ${v["timeout-min"]}: not a number of minutes greater than 0`);
@@ -1967,7 +2197,7 @@ export const options = (argv) => {
     outDir = recorded ?? outDir;
   }
   const problem = checkOnly ? null : workDirProblem(workDir);
-  return problem ? fail(problem) : { scenario, runtime, id, checkOnly, outDir, workDir, resume, timeoutMs };
+  return problem ? fail(problem) : { scenario, runtime, id, checkOnly, outDir, workDir, resume, timeoutMs, model, effort };
 };
 
 /** The steps.json of a run: { steps, …record }, `{ steps: [] }` when there is none. One that cannot be read throws. */
@@ -1997,6 +2227,7 @@ const main = async () => {
     process.exit(given.exit);
   }
   const { scenario, runtime, id, checkOnly, outDir, workDir, resume, timeoutMs } = given;
+  const claude = runtime === "claude";
   fs.mkdirSync(outDir, { recursive: true });
   const transcripts = [];
   let steps = [];
@@ -2028,6 +2259,10 @@ const main = async () => {
     fs.writeFileSync(path.join(outDir, "00-init.log"), `${init.stdout}\n${init.stderr}`);
     if (init.status !== 0) throw new Error(`init failed: ${init.stderr}`);
     const ctx = {};
+    const session = claude ? { model: given.model ?? DEFAULT_MODEL, effort: given.effort ?? DEFAULT_EFFORT } : {};
+    if (claude) record.environment = { ...session, settingSources: "project,local", strictMcpConfig: true };
+    // Before anything is paid: without the trust, the kit's own permission list does not apply.
+    const release = claude ? trustForRun(workDir) : null;
     for (const [i, step] of spec.steps.entries()) {
       const log = path.join(outDir, `${String(i + 1).padStart(2, "0")}-${step.id}.jsonl`);
       if (step.mutate) {
@@ -2046,13 +2281,17 @@ const main = async () => {
         console.log(`[${id}] ${step.id}: not needed`);
         continue;
       }
+      const prepared = step.prepare ? { ...step, ...step.prepare() } : step;
       transcripts.push(log);
       console.log(`[${id}] ${step.id}…`);
       const before = snapshot(workDir);
-      const r = await runStep(runtime, workDir, step, log, step.timeoutMin ? step.timeoutMin * 60000 : timeoutMs, [...(spec.extraTools ?? []), ...(step.tools ?? [])]);
+      const r = await runStep(runtime, workDir, prepared, log, step.timeoutMin ? step.timeoutMin * 60000 : timeoutMs, [...(spec.extraTools ?? []), ...(step.tools ?? [])], session);
       const diff = diffSnapshots(before, snapshot(workDir));
       const final = finalMessage(log);
       const entry = { ...r, cmd: step.cmd ?? null, log: path.basename(log), diff, final };
+      if (prepared.commands) entry.commands = prepared.commands;
+      if (claude) entry.environment = stepEnvironment(log);
+      if (spec.expects?.countedG5) entry.cycle = testCycleLine(workDir);
       if (step.guard) {
         entry.guardPaths = step.guard;
         entry.guardViolations = [...diff.added, ...diff.changed, ...diff.removed].filter((f) => step.guard.some((g) => f === g || f.startsWith(`${g}/`)));
@@ -2068,6 +2307,7 @@ const main = async () => {
       save();
       console.log(`[${id}] ${step.id} exit=${r.code}${r.timedOut ? " TIMEOUT" : ""}${r.drainCut ? " (output drain cut)" : ""} ${r.seconds}s`);
     }
+    release?.();
     save();
     // A preview the agent could not stop (r12 G-codex: the sandbox refused taskkill) must not
     // outlive the run: the probe was taken above, so the checks still see it.
@@ -2086,6 +2326,9 @@ const main = async () => {
     // Runs recorded without them: the kit is in the project's manifest, the start in the folder's name.
     record.kit ??= installedKit(workDir);
     record.startedAt ??= startFromName(record.workDir);
+    // A resumed run keeps the model and effort it was recorded with, unless the command line says otherwise.
+    const session = claude ? { model: given.model ?? record.environment?.model ?? DEFAULT_MODEL, effort: given.effort ?? record.environment?.effort ?? DEFAULT_EFFORT } : {};
+    const release = claude && resume.length ? trustForRun(workDir) : null;
     for (const name of resume) {
       const step = EXTRA_STEPS[name];
       const n = fs.readdirSync(outDir).filter(isTranscript).length + 1;
@@ -2093,10 +2336,11 @@ const main = async () => {
       console.log(`[${id}] ${name} (resume)…`);
       // M11: the same record as a normal step (diff, final message, the scenario's extra tools).
       const before = snapshot(workDir);
-      const r = await runStep(runtime, workDir, step, log, timeoutMs, spec.extraTools);
-      steps.push({ ...r, cmd: step.cmd, log: path.basename(log), resumed: true, diff: diffSnapshots(before, snapshot(workDir)), final: finalMessage(log) });
+      const r = await runStep(runtime, workDir, step, log, timeoutMs, spec.extraTools, session);
+      steps.push({ ...r, cmd: step.cmd, log: path.basename(log), resumed: true, diff: diffSnapshots(before, snapshot(workDir)), final: finalMessage(log), ...(claude ? { environment: stepEnvironment(log) } : {}) });
       console.log(`[${id}] ${name} exit=${r.code}${r.timedOut ? " TIMEOUT" : ""} ${r.seconds}s`);
     }
+    release?.();
     if (resume.length) save();
     for (const f of fs.readdirSync(outDir)) if (isTranscript(f)) transcripts.push(path.join(outDir, f));
     // A scenario without a fixture starts with no repository: a .git there is the agent's (D38).
