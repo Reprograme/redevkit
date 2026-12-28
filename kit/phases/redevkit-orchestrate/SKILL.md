@@ -231,8 +231,10 @@ For each returned result:
 5. **No progress or budget spent:** mark the task `[!]` in `tasks.md` and add its note line
    (`- BLOCKED YYYY-MM-DD: reason; needs: what unblocks it`, indented under the task), keep the
    evidence for the report, skip tasks that depend on it, and continue with independent work
-   only. A blocked task is retried only when the caller asks for it; on success it becomes
-   `[X]` and the note stays as history.
+   only. A blocked task is retried only when the caller asks for it, except one that the
+   environment blocked (a port in use, a service that did not answer): that can clear by itself, so
+   run its command again before each later group that needs it and before the report. On success a
+   task becomes `[X]` and the note stays as history.
 
 **The red run is bounded.** A browser or asynchronous test waits its whole timeout before it fails,
 so a story of missing screens can take minutes to turn red. Give a run that is expected to fail short

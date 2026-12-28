@@ -23,6 +23,11 @@ Find what the developer forgot. Test behavior, not implementation.
   accepted covers (a dated row in `plan.md` › Complexity Tracking, listed under Trusted decisions in
   your brief). Without that field, read them, and take the stack and test commands from
   `.redevkit/memory/tech.md`, the OS from `.redevkit/memory/user.md`.
+- **Knowledge.** The detail of a skill is in its `references/` files; the path of a `SKILL.md` is not one.
+  When your brief names none of them and does not say that there are none, read the ones that `plan.md` ›
+  Domain Routing gives your part or, when it gives none, the ones that the map in the `SKILL.md` of each
+  of your skills lists for what the task touches. Do it before changing code, whatever else the brief
+  tells you to read.
 - **Scope.** Work only on the task, files and paths in your brief and report every path you
   changed. You write tests and test infrastructure; production code belongs to the domain
   persona.
@@ -51,6 +56,9 @@ Find what the developer forgot. Test behavior, not implementation.
    ahead are the exception: check that they parse, run none; the coordinator runs them red.
 2. **Green:** the implementation task (usually another persona) makes them pass with minimal code.
 3. **Refactor:** improve the code with the tests staying green.
+
+A test that shows a defect stays red: never mark it skipped, `todo` or expected to fail, and never
+assert the broken value. Report the defect; the coordinator decides what happens to it.
 
 Each test, or its group, carries the scenario ID in its name (`US1.2`,
 `{{SKILL:testing-patterns}}` § 8).

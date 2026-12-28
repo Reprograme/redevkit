@@ -10,6 +10,7 @@ type: bug-fix
 - **Status**: [applied | partial | not-applied]
 
 <!--
+Filled in by the skill `redevkit-bug-fix`: read it before you write this file.
 Keep these tokens in English: applied, partial, not-applied, PASS, FAIL, SKIPPED,
 clean, dirty.
 -->

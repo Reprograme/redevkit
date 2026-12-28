@@ -370,7 +370,7 @@ export const checkMemory = (projectDir, lang) => {
     const chars = rel === "active.md" ? [...text.replace(/\r\n/g, "\n")].length : 0;
     if (chars > MEMORY_LIMITS.activeChars) {
       // One size warning for the file: rotating the events also shortens it in lines.
-      add("warn", rel, `${chars} characters (over ${MEMORY_LIMITS.activeChars}): keep the 8 newest events and summarize the older ones into changelog.md › Consolidated history, then keep only the current state in the other sections (prune)`);
+      add("warn", rel, `${chars} characters (over ${MEMORY_LIMITS.activeChars}): with more than 12 events, keep the 8 newest and summarize the older ones into changelog.md › Consolidated history; with 12 or fewer, leave the events and keep only the current state in the other sections (prune)`);
     } else if (rel === "changelog.md") {
       if (n > MEMORY_LIMITS.changelog) add("warn", rel, `${n} lines (over ${MEMORY_LIMITS.changelog}): rotate the oldest entries to archive/changelog-YYYY-MM.md (prune)`);
     } else if (rel !== "MEMORY.md" && n > MEMORY_LIMITS.file) {

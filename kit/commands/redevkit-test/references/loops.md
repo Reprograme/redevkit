@@ -28,7 +28,8 @@ not start, a broken flow or a blocking audit (defined in the `execution.md` refe
 ```
 
 Labels and values stay in English in every language. Date and time come from the system
-clock, never guessed.
+clock, never guessed. Each command writes its report and its lines before the next one starts, also
+in an `--auto` chain: they are the only state that a chain keeps.
 
 Failing scope, Test cycle and Correction cycle belong to the feature they name. A line that
 names another feature (or none) reads as `none` and zero counters with no G5 marker; the
@@ -93,7 +94,7 @@ convergence and the audits.
   the previous active feature when the active feature changes, unless it is **verified**: the
   latest run of its `verification.md` is `converged+verified`, its Tree fingerprint is the
   current one ([code-state](code-state.md) § Compare) and, while `active.md` holds a
-  `- Plan approved:` date for it, its `tasks.md` has no open `[ ]` or blocked `[!]` task. The
+  `- Plan approved:` date for it, its `tasks.md` has no open `[ ]` or blocked `[!]` task (one with a `REPLACED` note is closed). The
   fingerprint does not cover `specs/`, so an approved enhancement nobody implemented shows only
   in the tasks.
 - A verified feature left with a change that was never approved (`- Plan approved: no` and open
@@ -104,8 +105,12 @@ convergence and the audits.
   the feature active again first.
 - A feature that is appended with such a change carries the `pending` field too: the verify covers
   what was approved and never turns the change into tasks (`redevkit-converge` step 3).
+- A feature that was approved and not started (no `[X]` and no `[!]` task) is not appended either:
+  nothing of it was built, so there is nothing to converge. Its `spec.md` keeps `status: approved`, and
+  `redevkit-create specs/NNN-name` makes it active again and builds it. Tell the user that command in one
+  line, and record it in `changelog.md`.
 - A feature whose plan was never approved is not appended: `active.md` says
-  `- Plan approved: no` at the change and no task of its `tasks.md` is `[X]` (G2 never passed
+  `- Plan approved: no` at the change and no task of its `tasks.md` is `[X]` or `[!]` (G2 never passed
   and nothing was built for it). The verify must not turn its scope into tasks without G2.
   Tell the user in one line and record it in `changelog.md` as left unapproved; to build it
   later, make it active again with `redevkit-plan` (G2 applies), or with `redevkit-enhance` for a
@@ -137,6 +142,10 @@ the evidence of the runs that counted (test runs, bug folders, verify runs) and 
    again.
 
 The chain stops here even in `--auto`; no handoff runs until the user answers. Only these
-answers clear the marker. When the question is asked again at a precondition (test: Test
+answers clear the marker, given by the user to this question, or in a request that names G5 and the
+choice ("G5: continue"). A request that only starts the command ("fix the failures"), an instruction
+to adopt the recommendations and a run with nobody to answer are not answers; a counter that the
+history does not explain is evidence to show in the question, never a reason to clear it. Without an
+answer, keep the G5 marker and the counters, change no code, report the question and stop. When the question is asked again at a precondition (test: Test
 cycle; verify: Correction cycle; debug: either), there is no verdict yet: continue means
 proceed with that run, revise hands off to the plan, stop ends the run.

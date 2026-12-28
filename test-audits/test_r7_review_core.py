@@ -412,7 +412,7 @@ class F2ComponentFrameworks(unittest.TestCase):
                 codes, out = self.audit(project)
                 self.assertEqual(codes, (0, 0), out)
                 self.assertIn("compiler passed for 2 project(s)", out)  # the references are really checked
-                checked = [call for call in calls if call[0] == "vue-tsc" and "--showConfig" not in call and "app" in call[-1]]
+                checked = [call for call in calls if call[0] == "vue-tsc" and "--showConfig" not in call and "app" in Path(call[-1]).name]
                 self.assertEqual(len(checked), 2)
                 for call in checked:
                     self.assertIn("--noEmit", call)
@@ -432,7 +432,7 @@ class F2ComponentFrameworks(unittest.TestCase):
     def test_a_checker_that_is_not_installed_is_skipped(self):
         with self.solution({"scripts": {"build": "vue-tsc -b"}}) as (project, _):
             codes, out = self.audit(project)
-            self.assertEqual(codes, (3, 0), out)
+            self.assertEqual(codes, (3, 3), out)
             self.assertIn("vue-tsc is not installed", out)
         with self.solution({}) as (project, _):  # nothing says how to check the components: the rest is checked
             codes, out = self.audit(project)
@@ -464,7 +464,7 @@ class F2ComponentFrameworks(unittest.TestCase):
         with self.solution({}) as (project, _):
             project.write("tsconfig.json", '{"extends": "./.svelte-kit/tsconfig.json"}')
             codes, out = self.audit(project)
-            self.assertEqual(codes, (3, 0), out)
+            self.assertEqual(codes, (3, 3), out)
             self.assertIn("it extends .svelte-kit/tsconfig.json, which the framework generates", out)
             project.write("tsconfig.json", '{"extends": "./base.json"}')  # not generated: a broken configuration
             self.assertEqual(self.audit(project)[0], (1, 1))

@@ -2,7 +2,7 @@
 name: redevkit-create
 description: Implement the approved tasks of the active feature, one persona per task, tests first.
 short-description: Implement the approved feature tasks
-argument-hint: "[--auto] [--retry-blocked] [task range, e.g. T001-T020]"
+argument-hint: "[specs/NNN-name] [--auto] [--retry-blocked] [task range, e.g. T001-T020]"
 ---
 
 # redevkit-create
@@ -12,7 +12,8 @@ argument-hint: "[--auto] [--retry-blocked] [task range, e.g. T001-T020]"
 Flags: `--auto` continues to the test command at the end, unless a task is blocked or the
 requested range leaves open tasks outside it.
 `--retry-blocked` tries the blocked `[!]` tasks again. Optional task range or phase name
-limits the run; default is every open task. Write artifacts in {{LANG}}; answer the user in
+limits the run; default is every open task. `specs/NNN-name` builds that feature: one that was
+approved and is not the active one (Preconditions). Write artifacts in {{LANG}}; answer the user in
 the user's language.
 
 ## Purpose
@@ -23,6 +24,9 @@ first. Ends with a light verification (D25) and hands off to the test command.
 
 ## Preconditions
 
+- The input names a feature that is not the active one: when its `spec.md` has `status: approved` and no
+  `pending` field, make it active (step 10 and › Approval of `{{SKILL:redevkit-specify}}`: it keeps its
+  approval) and go on; otherwise the next item applies to it.
 - An active feature in `active.md` with `- Plan approved: <date>` (set at G2 by the plan
   command, or by the enhance command at its step 4). If it says `no`, or the feature's `spec.md`
   has a `pending` field in its front matter (a change nobody approved, whatever the line says),
@@ -63,7 +67,7 @@ non-interactive runs, adopts the recommendation and records it, except at gates.
 - Detect the next open task (`- [ ]`) honoring the requested range. Blocked tasks (`- [!]`)
   and the tasks that depend on them are skipped: a blocked task runs again only with
   `--retry-blocked`, when the input names it, or when the user says what it needed is
-  resolved.
+  resolved. One with a `REPLACED` note is closed: never run it, and do not count it as blocked.
 - No open task in the range and none blocked: nothing to implement. Say so, skip steps 2–4
   and hand off as "all tasks done" when no open task is left in the file (with `--auto`, the chain
   still continues to the test command). With a range or phase name, open tasks outside it stop the
@@ -73,8 +77,9 @@ non-interactive runs, adopts the recommendation and records it, except at gates.
 
 ### 2. Scaffolding (new application)
 
-When `plan.md` records an `app-builder` template, run the Setup tasks with
-`{{SKILL:app-builder}}` and that template. Scaffold into a new subfolder and move
+When `plan.md` records an `app-builder` template, the Setup tasks of step 3 follow
+`{{SKILL:app-builder}}` and that template: their briefs name both files. The scaffold runs once, in
+the task that names it. Scaffold into a new subfolder and move
 the app to the project root, as its Application Root section says. If the
 scaffold would overwrite existing files, stop for confirmation (G4).
 

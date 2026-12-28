@@ -333,7 +333,8 @@ test("r8 SKO-29: the scanner findings dom-xss.md announces are the ones security
   };
   const expect = (group, severity) => Object.fromEntries(Object.values(group).map((row) => [row[0], severity]));
   assert.deepEqual(severities(1), { ...expect(HIGH, "high"), ...expect(MEDIUM, "medium") });
-  assert.deepEqual(severities(2), expect(MEDIUM, "medium"), "a sanitizer call clears the high ones only");
+  const kept = Object.fromEntries(Object.entries(MEDIUM).slice(3));
+  assert.deepEqual(severities(2), expect(kept, "medium"), "a sanitizer call clears the high ones and the first three medium ones (SEG-3)");
 
   const md = flat("vulnerability-scanner/references/dom-xss.md");
   const text = md.slice(md.indexOf("## Known Scanner Findings"), md.indexOf("## States to Test"));

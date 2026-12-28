@@ -48,7 +48,7 @@ project-name/
 
 ## Turbo Tasks (turbo.json)
 
-> `tasks` is the v2 key. The `pipeline` key was renamed — migrate with `npx @turbo/codemod@<version> rename-pipeline`.
+> `tasks` is the v2 key. The `pipeline` key was renamed — migrate with `npx @turbo/codemod@<version> rename-pipeline .` (without the path it asks, and fails in a run without a terminal).
 
 | Task | Depends On | Outputs |
 |------|------------|---------|

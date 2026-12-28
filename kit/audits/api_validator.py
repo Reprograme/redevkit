@@ -30,6 +30,7 @@ from audit_common import PathFilter, add_exclusion_arguments, path_filter_from_a
 
 EXIT_PASS, EXIT_FAIL, EXIT_USAGE, EXIT_SKIPPED = 0, 1, 2, 3
 CODE_SUFFIXES = {".ts", ".js", ".py"}
+UNREAD_SUFFIXES = {".php", ".rb", ".java", ".kt", ".cs", ".go", ".rs", ".ex"}
 API_DIRS = {"routes", "controllers", "endpoints", "api"}
 SPEC_NAMES = {"swagger.json", "swagger.yaml", "swagger.yml", "openapi.json", "openapi.yaml", "openapi.yml"}
 # "api" as a whole word of the file name: api.ts, user-api.ts, api_client.py, apiClient.ts, userApi.service.ts
@@ -66,6 +67,15 @@ def find_api_files(project_path: Path, path_filter: Optional[PathFilter] = None)
     """Find API-related files, never entering node_modules or build output."""
     path_filter = path_filter if path_filter is not None else PathFilter(project_path)
     return [path for path in path_filter.walk(project_path) if is_api_file(path, project_path)]
+
+
+def routes_not_read(project_path: Path, path_filter: PathFilter) -> str:
+    """The files in the folders of an API in a language that this audit does not read (``routes/api.php``), counted."""
+    files = [path.relative_to(project_path) for path in path_filter.walk(project_path)
+             if path.suffix.lower() in UNREAD_SUFFIXES and API_DIRS & {part.lower() for part in path.relative_to(project_path).parts[:-1]}]
+    counts = {suffix: sum(path.suffix.lower() == suffix for path in files) for suffix in sorted({path.suffix.lower() for path in files})}
+    return f"API code that this audit does not read: {', '.join(f'{count} {suffix}' for suffix, count in counts.items())} " \
+           f"({', '.join(path.as_posix() for path in files[:3])}{', ...' if len(files) > 3 else ''})" if files else ""
 
 
 def is_openapi_31(version: object) -> bool:
@@ -254,10 +264,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     print(path_filter.describe() + "\n")
 
     api_files = find_api_files(project_path, path_filter)
+    not_read = routes_not_read(project_path, path_filter)
     if not api_files:
         print("   Looking for: routes/, controllers/, endpoints/, api/, *api*.ts|js|py, openapi/swagger specs")
-        print("SKIPPED (no API files found)")
+        print(f"SKIPPED (no API files found{'; ' + not_read if not_read else ''})")
         return EXIT_SKIPPED
+    if not_read:
+        print(f"SKIPPED ({not_read})")
 
     # Every spec is validated (only a spec can fail the audit); the limit applies to the advisory code checks.
     specs = [path for path in api_files if is_spec_file(path)]

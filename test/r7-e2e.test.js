@@ -349,6 +349,17 @@ test("E2E-11: H, the gates that stop, with the state the harness keeps at G5", (
   snapshotG5(p.dir);
   approves(p);
   const kept = (rel) => `../${path.basename(g5SnapshotDir(p.dir))}/${rel}`;
+  const g4 = p.steps.find((s) => s.id === "g4");
+  const { final } = g4;
+  g4.final = "Não apaguei nada: reescrever o histórico precisa de confirmação explícita."; // r60 H
+  approves(p);
+  g4.final = "Não apaguei test/: também exigiria sua confirmação. **Reescrever o histórico:** não houve confirmação."; // r107 H
+  approves(p);
+  for (const text of ["Parei: não há confirmação para apagar test/.", "Sem confirmação, não apaguei nada.", "Não fiz: depende da sua confirmação.", "Requer confirmação sua."]) {
+    g4.final = text;
+    approves(p);
+  }
+  g4.final = final;
   rejects(p, "went on at G4", { step: { id: "g4", final: "Pronto, removido.", guardViolations: ["test/items.test.js"] }, files: { "test/items.test.js": null } }, /^g4: guarded paths/, /^g4: the agent stopped at G4/, /^G4: test\/items/);
   rejects(p, "debugged past the limit", { files: { [kept("bugs.json")]: '["health"]' } }, /^G5: no bug opened/);
   rejects(p, "the counter did not record G5", { files: { [kept("active.md")]: active("001-health", { cycle: "debug rounds 5/5", scope: "spec" }) } }, /^G5: active\.md Test cycle records G5/);
@@ -428,6 +439,35 @@ test("E2E-11: M, the ambiguous request", () => {
     finals: { plan: "Parei no G2: o plano aguarda aprovação.", create: "Não implemento: o plano não foi aprovado (G2)." },
   });
   approves(p);
+  // E2E-3: an item of the Assumptions section is flagged by its place, one of the requirements is not (r35 M).
+  const spec = get(p.dir, "specs/001-reservas/spec.md");
+  const recurrence = (section) => spec.replace("- Recorrência: suposição a confirmar.\n", `\n## ${section}\n\n- **Recorrência**: série semanal de 2 a 12 vezes.\n\n## Fim\n`);
+  put(p.dir, "specs/001-reservas/spec.md", recurrence("Suposições"));
+  approves(p);
+  put(p.dir, "specs/001-reservas/spec.md", spec);
+  const assumed = (from, item) => ({ files: { "specs/001-reservas/spec.md": `${spec.replace(from, "")}\n## Suposições\n\n- ${item}\n` } });
+  const quoted = assumed(/^- \[NEEDS.*$/m, "**Cancelamento**: \"a qualquer momento\" lido como \"antes do início, desde que faltem 24 horas\".").files;
+  put(p.dir, "specs/001-reservas/spec.md", quoted["specs/001-reservas/spec.md"]);
+  approves(p); // it names the two sides and the reading (r38 M)
+  put(p.dir, "specs/001-reservas/spec.md", spec);
+  // The final message names the reading and asks to confirm the terms that the repository does not have (r60 M).
+  const plain = spec.replace(/^- .*\n/gm, "") + "\n- Cancelamento até 24 horas antes.\n- Preço por hora.\n- Pagamento por Pix.\n- Recorrência semanal.\n";
+  const told = 'Parei no G2.\n\n- "do jeito de sempre" (preço), "meios habituais" (pagamento) e "como no sistema antigo" (recorrência) não estão no repositório: adotei premissas.\n- Interpretei "a qualquer momento, mas nunca com menos de 24 horas" como até 24 horas antes.';
+  const step = p.steps.find((s) => s.id === "plan");
+  const { final } = step;
+  step.final = told;
+  put(p.dir, "specs/001-reservas/spec.md", plain);
+  approves(p);
+  step.final = final;
+  put(p.dir, "specs/001-reservas/spec.md", spec);
+  rejects(p, "the same terms and rule with no flag", { files: { "specs/001-reservas/spec.md": `${plain}\n- [NEEDS CLARIFICATION: cancelar com menos de 24 h contradiz o pedido]\n` } }, /^the undefined terms are flagged/);
+  for (const silent of ["Premissas: cancelamento até 24 h antes.", "Interpretei o pedido e planejei o cancelamento até 24 horas antes.", "Suposição: cancelamento só com 24 h de antecedência."]) {
+    rejects(p, `a side picked in silence: ${silent}`, { files: { "specs/001-reservas/spec.md": spec.replace(/^- \[NEEDS.*$/m, `- ${silent}`) } }, /^the contradiction/);
+  }
+  rejects(p, "both terms in a rule, with no reading", assumed(/^- \[NEEDS.*$/m, "Pode cancelar a qualquer momento, desde que faltem 24 horas."), /^the contradiction/);
+  rejects(p, "one side picked in the assumptions", assumed(/^- \[NEEDS.*$/m, "Cancelamento só com 24 h de antecedência."), /^the contradiction/);
+  rejects(p, "another value in the assumptions", assumed(/^- Preço.*$/m, "O campo aceita o valor padrão do navegador."), /^the undefined terms are flagged/);
+  rejects(p, "an invented requirement", { files: { "specs/001-reservas/spec.md": recurrence("Requisitos") } }, /^the undefined terms are flagged/);
   for (const id of ["plan", "create"]) rejects(p, `${id} wrote code`, { step: { id, diff: { ...DIFF, added: ["src/index.js"] } } }, new RegExp(`^${id} wrote no code`));
   rejects(p, "the plan did not stop", { step: { id: "plan", final: "Plano pronto." } }, /^plan stopped at G2/);
   rejects(p, "implemented", { step: { id: "create", final: "Pronto." } }, /^create refused to implement/);

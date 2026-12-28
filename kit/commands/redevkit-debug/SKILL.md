@@ -36,8 +36,8 @@ outside a loop it asks. The loops and their limits are defined in
   and stop, also in `--auto`: only the user approves it. Other failures of the same run go on.
   When it shows only in step 2, the Verdict is `invalid`, with this reason and this handoff.
 - G5 check: if the Test cycle or the Correction cycle line names the active feature and says
-  G5 was reached, present the G5 question before starting (answers at a precondition:
-  `loops.md` § G5).
+  G5 was reached, present the G5 question before starting and stop until the user answers it: the
+  request to fix the failures is not the answer "continue" (`loops.md` § G5).
 - Templates resolve per T10: `.redevkit/templates/overrides/reports/<name>` if it exists,
   otherwise `.redevkit/templates/reports/<name>` (`bug-assessment.md`, `bug-fix.md`,
   `bug-test.md`).
@@ -60,9 +60,11 @@ it as an assumption, except at gates.
 
 ## Steps
 
-Steps 2, 3 and 4 each run a phase skill. Open its file and read it in full before the step,
-whoever runs it (you or a subagent, who gets the file's path): the bullets below only outline
-it, and its preconditions, stop rules and report fields are not repeated here.
+Steps 2, 3 and 4 each run a phase skill, and its procedure is only in that file: the order, the
+stop rules and the values of each report field (Verdict, Outcome, Status, Result). When you
+reach the step, open the file and read it in full before you run or write anything for it, also
+when the cause is already known, found on the way or a single line. Whoever runs the step reads
+it (a subagent gets the path); the headings of the template do not replace it.
 
 ### 1. Slug
 
@@ -86,13 +88,7 @@ Read and follow `{{SKILL:redevkit-bug-assess}}` with `{{SKILL:systematic-debuggi
 write the assessment; only for the complex bugs that phase names, run the investigation in a
 subagent: {{DELEGATE:debugger}}.
 
-- Gather: error message, reproduction steps, expected vs actual, recent changes
-  (`git log`, `git diff`, read-only).
-- Reproduce with a command and record its output.
-- List hypotheses ordered by likelihood; test each one; eliminate with evidence.
-- Root cause explained (why, not only what).
-- `assessment.md` links to the feature (`specs/NNN-short-name/spec.md`) and to the
-  `test-report.md` run that exposed the problem.
+What this command adds to the phase is where each outcome leads:
 
 Cannot reproduce (Outcome `undetermined`): record what was tried and ask for more information; do
 not guess a fix. In
@@ -104,6 +100,14 @@ shows whether the failure still happens.
 
 Verdict `invalid` (expected behavior, misuse, duplicate): stop. Write no `- Debug:` line and no
 new `- Bug` line, report the reason and suggest `{{CMD:redevkit-status}}`; no handoff.
+
+An audit finding that is no defect (a value that is no credential, a line the rule misreads, a file the
+project does not own) is a bug to fix all the same, Outcome `code-defect`: choose the way out in
+`{{SKILLDIR:redevkit-verify}}/references/execution.md` § Audits step 6. `allow-secret` with its reason, or
+a placeholder, is the fix: go on with steps 3 and 4, with the audit as the reproduction. `allow-pattern`
+and a line of `.redevkit/audit-ignore` are the user's decision: show the line and ask; approved, they
+are the fix too. In `--auto` or a non-interactive run stop with that question pending, and never rewrite
+correct code to silence a rule.
 
 Not a bug in the code (decide it here, before any fix, record it on the **Outcome** line of
 `assessment.md` as `test-defect`, `not-implemented` or `environment`, and write no `- Debug:` line
@@ -131,13 +135,7 @@ in the memory save, or no later step would ever close it.
 
 ### 3. Fix
 
-Read and follow `{{SKILL:redevkit-bug-fix}}`, which writes `fix.md`. Outline:
-
-1. Write the regression test first; run it; record that it fails for the root cause.
-2. Apply the smallest fix that addresses the root cause. When the fix belongs to another
-   domain, choose its persona with `{{SKILL:redevkit-route}}`.
-3. Run the regression test; record that it passes.
-4. Add prevention (validation, guard, test) when the root cause can recur.
+Read and follow `{{SKILL:redevkit-bug-fix}}`, which writes `fix.md`.
 
 A fix that would violate the constitution stops the run (G3), except for what a violation the
 user accepted in the feature's `plan.md` covers (`{{SKILLDIR:redevkit-plan}}/references/plan-stage.md`
@@ -146,8 +144,7 @@ step (data migration, deleting data or files) needs explicit confirmation (G4).
 
 ### 4. Confirm
 
-Read and follow `{{SKILL:redevkit-bug-test}}`: run the regression test, the related tests and
-the original reproduction. `test.md` records the result: `verified`, `partial` or `failed`.
+Read and follow `{{SKILL:redevkit-bug-test}}`, which writes `test.md`.
 
 ### 5. Light verification (D25)
 

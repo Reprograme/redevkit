@@ -110,10 +110,18 @@ class Interface(unittest.TestCase):
 
     def test_the_same_page_under_another_spelling(self):
         host = "http://localhost:3000"
-        for asked, final in (("/sobre-nós", "/sobre-n%C3%B3s"), ("/index.html", "/"), ("/", "/zh-Hans"), ("/a/", "/a")):
+        for asked, final in (("/sobre-nós", "/sobre-n%C3%B3s"), ("/index.html", "/"), ("/", "/zh-Hans"), ("/a/", "/a"),
+                             ("/en/about", "/about"), ("/", "/#/"), ("/#/a", "/#/a/?tab=1"), ("/a", "/a#section"), ("/a#x", "/a#y"), ("/#!/a", "/#/a"), ("/pt-BR/about", "/en/about"),
+                             ("/#/en/login", "/#/login"), ("/es-419/a", "/a"), ("/pt-br/a", "/pt-BR/a"), ("/a/../b", "/b"),
+                             ("/a", "/a;jsessionid=9"), ("/en/", "/pt-BR"), ("", "/")):
             self.assertFalse(lighthouse_audit.leads_elsewhere(host + asked, host + final), asked)
-        for asked, final in (("/dashboard", "/login"), ("/", "/login"), ("/a", "/a/b")):
+        for asked, final in (("/dashboard", "/login"), ("/", "/login"), ("/a", "/a/b"),
+                             ("/#/dashboard", "/#/login"), ("/", "/#/login"), ("/#!/a", "/#!/b"), ("/me", "/"), ("/en/about", "/login"), ("/pt-BR/a", "/en/b")):
             self.assertTrue(lighthouse_audit.leads_elsewhere(host + asked, host + final), asked)
+        for asked, final, other in (("https://café.test/", "https://xn--caf-dma.test/", False), ("http://h.test/", "https://www.h.test/", False),
+                                    ("http://h:3000/", "http://h:4000/", True), ("http://h:80/", "http://h/", False),
+                                    ("http://h/", "chrome-error://chromewebdata/", True)):
+            self.assertEqual(lighthouse_audit.leads_elsewhere(asked, final), other, asked)
 
 
 if __name__ == "__main__":

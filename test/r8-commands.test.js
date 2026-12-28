@@ -293,11 +293,12 @@ test("AUT handoff 1 (CMD-05): a copied <…> label is dropped, not run by hand",
 test("AUT handoff 2 (AUT-05): a suite of another stack that did not run never counts as passed", () => {
   // The line and the key are the ones the runner prints.
   const runner = raw("audits/test_runner.py");
-  assert.match(runner, /suite found, but the detected test command does not name it/);
+  assert.match(runner, /suite found, but the \{'declared' if declared else 'detected'\} test command does not name it/);
   assert.match(runner, /"suites_not_run"/);
   const step3 = section(cmdRaw("test"), "### 3. Run the tests", "### 4.");
   assert.match(step3, /`SKIPPED \(<suite> suite found, but the detected test command does not name it: …\)` \(JSON `suites_not_run`\)/);
-  assert.match(step3, /Run each one with its own command \(`--cmd`\)/);
+  assert.match(step3, /\(JSON `paths_not_run`\) says that\s+the command left files out: that `PASS` says nothing about them/);
+  assert.match(step3, /Run each suite\s+with its own command \(`--cmd`\)/);
   assert.match(step3, /one that cannot run is an `environment` failure/);
   assert.match(step3, /the run did not print that a suite was left out/);
   assert.match(section(cmdRaw("test"), "Verdict: **PASS**", "A scenario that cannot be automated"), /every suite of the scope ran/);

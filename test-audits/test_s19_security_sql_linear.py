@@ -62,7 +62,7 @@ class TestS19SqlConcatenationIsLinear(unittest.TestCase):
             "x = 'delete from t where id=' + id\n": [1],
             'q = "UPDATE users SET name=" + name\n': [1],
             'a = "SELECT 1 FROM t" + x\nb = y + "SELECT 2 FROM t"\n': [1, 2],
-            'i = i + 1; q = "SELECT * FROM t"\n': [1],
+            'i = i + 1; q = "SELECT * FROM t"\n': [],                      # the "+" is of another statement
             # not a variable joined to SQL:
             'q = "SELECT * FROM t WHERE id = ?"\n': [],
             'const q = "a" + "SELECT * FROM t";\n': [],

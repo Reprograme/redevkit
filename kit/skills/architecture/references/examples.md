@@ -70,7 +70,7 @@ Migration Path:
 ```yaml
 Requirements:
   - 100K+ users
-  - 10+ developers
+  - More than 10 developers
   - Multiple business domains
   - Different scaling needs
   - 24/7 availability

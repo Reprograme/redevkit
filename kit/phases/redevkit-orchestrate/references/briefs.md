@@ -19,7 +19,8 @@ Project rules: <word for word: the rules of the constitution, the invariants and
                 system.md and the technical constraints of tech.md these tasks could break; the commands
                 and the OS; the persona does not open constitution.md or system.md>
 Knowledge: <reference paths that plan.md › Domain Routing gives this part, or that the route phase
-            returns when the plan gives none (step 5); read them before changing code>
+            returns when the plan gives none (step 5 of the orchestrate skill), never only a SKILL.md; read them before changing code; "none" when there
+            is none: a brief without this field makes the persona look for them itself>
 Allowed paths: <files and directories this persona may change>
 Out of scope: <areas owned by other tasks or personas running now>
 Trusted decisions: <constitution principles, violations the user accepted in plan.md › Complexity
@@ -36,7 +37,7 @@ Rules: do not ask the user; do not edit tasks.md; do not delegate; project langu
        is <lang from .redevkit/manifest.json>. One plain command per shell call: no `echo $?`
        (the tool reports a command that fails), loops, `{a,b}` lists, `${...}` or `VAR=x` prefixes;
        read files with the file tool, several in one message. A command that `tech.md` or a skill
-       gives runs as written
+       gives runs as written, with the test files in place of `{paths}`
 ```
 
 ## Good and bad

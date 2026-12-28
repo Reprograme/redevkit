@@ -119,8 +119,8 @@ Crawler names change; confirm them against each vendor's current documentation b
 
 Google's generative AI features have their own switch, apart from `robots.txt`: Search Console, Settings >
 Search generative AI. A site is included by default; an excluded one appears in none of them (AI Overviews, AI
-Mode), whatever its content. Ask the owner to confirm it
-([Google](https://developers.google.com/search/docs/appearance/ai-features)).
+Mode, those of Discover), whatever its content. Ask the owner to confirm it
+([Google](https://support.google.com/webmasters/answer/16908024)).
 
 ### Access Decision
 

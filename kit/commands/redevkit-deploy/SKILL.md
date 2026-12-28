@@ -69,6 +69,11 @@ is pending. Personas never ask: they return the question to you.
   earlier deploy), else from files: `vercel.json`, `netlify.toml`,
   `fly.toml`, `railway.json`/`railway.toml`, `render.yaml`, `Procfile`, `Dockerfile`,
   `docker-compose.yml`, Kubernetes manifests, a deploy workflow in CI.
+- **A target folder inside the project** that git does not ignore: the published copies count as code
+  of the project, so the Tree fingerprint changes and the next deploy is `BLOCKED` until a new verify.
+  Say it in the deploy plan and in the confirmation question, with the way out: a folder outside the
+  project, or its line in `.gitignore`, which the user adds before that verify. Never create
+  `.redevkit/audit-ignore` for it: the fingerprint does not read that file.
 
 ### 2. Plan the deploy and the rollback
 
@@ -160,7 +165,8 @@ Save per `{{SKILL:redevkit-memanager}}`: `changelog.md` (deployed version, envir
 date, verdict), `active.md` (phase `deploy`, unless the outcome is `aborted`; Recent events: the
 deploy and its outcome; Next steps),
 `tech.md` (platform and
-environments when learned), `MEMORY.md`. Never write secrets, tokens or credentials. Print
+environments when learned), `MEMORY.md` (an index line for the deploy ends in
+`→ .redevkit/deploys/<file>.md`). Never write secrets, tokens or credentials. Print
 `💾 Memory updated (files).`
 
 ## Evidence rule

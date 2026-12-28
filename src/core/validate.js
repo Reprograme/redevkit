@@ -129,6 +129,10 @@ export const validateSource = (kit) => {
     for (const m of text.matchAll(/\{\{\s*(cmd|skill|skilldir|persona|delegate|ask|args|lang|version)(?::[a-z0-9-]+)?\s*\}\}/gi)) {
       if (!/^[A-Z]/.test(m[1])) issues.push(issue("error", rel, `unknown placeholder ${m[0]}`));
     }
+    // Any other `{{name:value}}` without spaces is a misspelled one: `{{personna:debugger}}`.
+    for (const m of text.matchAll(/\{\{([a-z][A-Za-z]*):[a-z0-9-]+\}\}/g)) {
+      if (!/^(?:cmd|skill|skilldir|persona|delegate|ask|args|lang|version)$/i.test(m[1])) issues.push(issue("error", rel, `unknown placeholder ${m[0]}`));
+    }
     for (const m of text.matchAll(/\{\{\s*([A-Z#/][^}\n]*?)\s*\}\}/g)) {
       const inner = m[1];
       if (/^[#/](claude|codex)$/.test(inner)) continue;
@@ -187,6 +191,8 @@ export const validateSource = (kit) => {
     for (const sk of skills) {
       const target = kit.skills.find((s) => s.dir === sk);
       if (target?.data.invocation === "user-only") issues.push(issue("error", rel, `skill "${sk}" cannot be preloaded (user-only)`));
+      // Claude Code hides a skill with `paths` until a matching file is read: the persona would start without it.
+      if (target?.data.paths) issues.push(issue("error", rel, `skill "${sk}" cannot be preloaded (it has paths:)`));
     }
     if (/\{\{\s*ARGS\s*\}\}/.test(p.body)) issues.push(issue("error", rel, "{{ARGS}} is not allowed in personas"));
     checkPlaceholders(rel, p.body);

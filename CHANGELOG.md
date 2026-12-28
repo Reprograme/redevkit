@@ -5,6 +5,155 @@ All notable changes to REDEVKIT are documented in this file. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A patch release may still change what an
 audit reports, its JSON keys and the kit text; those changes are listed under Changed.
 
+## [Unreleased]
+
+Fixes of an audit of 2.3.0 that ran every command, phase, persona, knowledge skill, audit and gate
+with Claude Haiku 5.5.
+
+### Changed
+
+- `type_coverage.py` is SKIPPED (exit 3) when the project has a `tsconfig.json` and no compiler read
+  any: it said `[OK] TYPE SAFETY: ACCEPTABLE`.
+- `security_scan.py` asks the package manager of the lock file for known vulnerabilities (npm, pnpm,
+  Yarn 1, Yarn 2 or later, Bun): the finding names it (`pnpm audit`), and so does the `SKIPPED` line,
+  with the command to run.
+- `security_scan.py` also asks for each folder with a lock file of its own, such as `frontend/` beside
+  `backend/`: it looked at the root only, and said `SECURE`. A folder without a lock file is named in `SKIPPED`.
+- The audits of accessibility, UX, SEO and GEO name the views that they do not read (ERB, EJS, Twig, Razor, the inline
+  templates of Angular and others). A Rails app passed with only the error pages of `public/` read.
+- `seo_checker.py` no longer judges the error pages of a server (`422.html`) nor a page marked `noindex` (a tag in a
+  comment, or in a page where code may make it conditional, does not count).
+- `bundle_analyzer.py` names the build of a front end below the root (`client/dist`), `api_validator.py` the routes in
+  a language that it does not read, and `lint_runner.py` the packages that the `tsconfig.json` of the root leaves out.
+- `security_scan.py` reports a `+` only when it joins a value to the SQL text itself: `query("... LIKE ?", ["%" + q + "%"])`,
+  the safe form, was `critical`. A PHP variable that holds only `?` marks, and a selector, a pattern, an icon or the key of
+  a translated text under a `password` key, are no findings either. A text that only goes to the log
+  (`logger.info(f"delete from queue {id}")`) is `medium`, which does not fail the scan.
+- `redevkit-verify` lists a constitution violation that existed before the feature as a known risk: it stopped the
+  verification at G3, even when the approved spec left it out of scope.
+- `redevkit-verify` also verifies code changed outside a feature (an urgent fix while the next feature is planned, a project
+  with no feature: `specs/verification.md`). Before, only an override took that code to the deploy. Then
+  `redevkit-create specs/NNN-name` goes back to the approved feature that was waiting.
+- `redevkit-verify` runs an audit stopped by its time limit once more on its own, and then lists it as not verified: no rule
+  said what a timeout meant for the verdict. The first verification of a project also covers the files of its bug fixes.
+- `redevkit-verify` also judges the audit findings of code committed since the last approved run, whoever wrote it.
+- The example line in the template of `tasks.md` no longer has the number of the first task: an agent marked the example
+  as done and T001 stayed open.
+- A blocked task that a new plan replaced gets a `REPLACED` note and closes; it left every verification in `gaps`.
+- `redevkit-debug` says what to do with an audit finding that is no defect.
+- `redevkit-plan` says who writes each file and that the coordinator makes the later edits, the analysis
+  and the checklist itself: extra subagents read every file again.
+- `security_scan.py` no longer reports `innerHTML`, `outerHTML` and `insertAdjacentHTML` when the value
+  is a constant text or exactly one sanitizer call, as it already did for `dangerouslySetInnerHTML`.
+- The post-quantum audit tells `FIX` (an addition that keeps today's clients, or code nothing uses yet)
+  from `FIX_WITH_APPROVAL` (a removal or a replacement).
+- On Claude Code, a persona with `Bash` also gets `PowerShell`.
+
+### Security
+
+- `security_scan.py`, which runs without a permission prompt, starts the package manager in a temporary
+  copy that holds only data (declared dependencies, lock file, registry). Before, on Windows, a
+  `prefix` in the `.npmrc` of the scanned project made `npm audit` run a program of that project.
+- It no longer sends what is yours to an address that the scanned project chooses: a line of the project's
+  `.npmrc` or `.yarnrc.yml` with an environment variable (`registry=https://x/${TOKEN}`) or a proxy stays
+  out of the copy, and the check is `SKIPPED` when the registry itself was such a line. A registry
+  that the project names is asked without your credentials (empty home folder, no token variables), unless
+  it is the public one or your own configuration names it: that one works as before.
+
+### Fixed
+
+- `security_scan.py` said `SECURE` for an npm or pnpm workspace whose root declares no dependency. When a
+  part of it did not run, such as `npm audit` without network, the status now says
+  `SECURE in what was checked: see SKIPPED`; the exit code is the same.
+- `test_runner.py --cmd "python -m pytest"`, the form that `tech.md` records, ran the Python of the system and not
+  the one of the project's `.venv`, which the detection uses; a global `phpunit` or `jest` also won over the
+  one of the project. The project's own tool now comes first.
+- A folder of a repository (`backend/`) uses the `.venv` of the repository root for its tests and linters.
+- `test_runner.py --cmd "php vendor/bin/phpunit {paths}"` with several files and PHPUnit before 10.4 ran only the
+  first one and said `PASS`; it now runs the whole suite, as the detection did. The `Running:` line quotes an
+  argument with a space, so the command recorded from it works.
+- `lint_runner.py` ran a lint script such as `eslint . --fix` (the default of NestJS and create-vue) as it was: the audit
+  rewrote the code after the tests, and `redevkit-verify` approved code that no test had run. It now runs those
+  commands without `--fix`, and the verify compares the code of its report with the one that the tests ran on.
+  No other step of the script is left out: it runs as it is, or the check is `SKIPPED` with the reason. For
+  `turbo run lint` and `nx run-many -t lint` the audit asks the tool which tasks it would start. When those commands
+  pass and leave nothing to fix, the script itself runs too and has the last word.
+  A lint script that changes files in another way (`sort-package-json`, a tool with its own configuration) fails
+  and names them (JSON `changed_files`).
+- `test_runner.py` ran the Vitest or Jest of the root in an Nx workspace without a `test` script, as `create-nx-workspace`
+  writes it, and failed tests that pass; it runs `nx run-many -t test` when a project has that task.
+- On Windows, a linter or test command with an argument such as `"!dist/**"` was refused, because `cmd.exe` expands
+  it; the tool of `node_modules/.bin` now starts without `cmd.exe`.
+- `test_runner.py --cmd "npx playwright test {paths}"` left out, in silence, a file in a folder such as `[id]` or
+  `(group)` (a Next.js route), and `npm test -- {paths}` with `node --test` or Jest did too.
+- `lint_runner.py` names the linters that a subfolder configures and that the root does not reach (`ruff (backend/)`,
+  JSON `linters_not_run`); it said `PASS` and nothing else.
+- `redevkit-preview` starts a Python application with the project's `.venv`, and a Laravel, Django, Rails or
+  Phoenix one with its own server: it took `npm run dev`, which serves only the assets. New rows for Laravel,
+  plain PHP, Spring Boot and ASP.NET Core. On Windows, a variable of the command (`PORT=4000 npm start`) is set
+  before it: `cmd.exe` refused that form.
+- A debug interrupted after the fix and before `fix.md` no longer bends a regression test that passes.
+- `playwright_runner.py` never ended when the page froze after its load; now it stops the browser and exits 1. When
+  the URL led to another page (`/dashboard` to `/login`) it approved that page in silence; now it says so, as
+  `lighthouse_audit.py` does. Both also see it in a hash router (`#/dashboard` to `#/login`) and on another port, and
+  no longer take the same page in another language (`/en/about` on `/about` or `/fr/about`) for another page.
+- `redevkit-new` no longer writes in the constitution what it assumed without an answer ("desktop and
+  mobile"): the plan of a keyboard-only game then stopped at G3 over a rule nobody had asked for.
+- G5 is answered only by the user, to its question: `redevkit-debug` took the request "fix the failures" for the
+  answer "continue" and cleared the marker.
+- A persona whose brief names no skill reference reads the ones that `plan.md` › Domain Routing gives its part;
+  when the plan gives none either, the ones that the map of its skills lists for the task. The plan no longer
+  takes the path of a `SKILL.md` for a reference. Before, the interface was built without them.
+- `redevkit-debug` sends each step to its phase skill and no longer outlines it: the agent wrote the bug files
+  from the outline, without the Verdict, the Outcome and the Result that the other commands read.
+- A task blocked by a port in use or a service that did not answer is tried again before the next group that
+  needs it; before, it stayed blocked until the end of the run.
+- `test_runner.py` said `[PASS] All tests passed` and nothing else when `npm test` runs Vitest or Jest and the
+  Playwright or Cypress tests have a script of their own, also when `--paths` named their files. It now names
+  the suite, or the number of files, that did not run (`suites_not_run`, `paths_not_run`).
+- A test that shows a defect stays red: an agent marked it `todo` because the defect was already known, the
+  whole suite was green and the verify said `converged+verified`.
+- In an `--auto` chain, a `failed` verify is written to `verification.md` and to the memory before the debug
+  starts: an agent went from the red suite straight to the debug.
+- `redevkit-deploy` says that a target folder inside the project changes the Tree fingerprint, so the next
+  deploy is `BLOCKED`, and how to avoid it; `.redevkit/audit-ignore` is written only with the user's approval.
+- The memory protocol in `AGENTS.md` gives the types of a topic file and the path of an index target outside
+  `.redevkit/memory/`: `redevkit doctor` failed on `type: topic` and on `deploys/<file>.md`.
+- Each bug template names the phase skill that fills it in, and a request that contradicts itself is quoted in the Assumptions of the spec.
+- An audit of one package of a JavaScript workspace uses the lock file that its package manager reads: that of
+  the workspace, not one left in the package from before it joined. `packages` with braces, comments or on one
+  line, and `!folder/**`, are read as npm, pnpm, Yarn and Bun read them, in `test_runner.py` too.
+- `frontend-design`, `nextjs-react-expert` and `tailwind-patterns` did not exist for Claude Code until a
+  UI file was read, so `frontend-specialist` started without its design skill.
+- `mobile_audit.py` reported a square touch target twice (React Native and Flutter).
+- `geo_checker.py` judged the listing and form views of Laravel and Django (`index.blade.php`,
+  `post_list.html`) as articles.
+- `redevkit update` says when `CLAUDE.md` does not import `AGENTS.md`, when it creates a deleted
+  `AGENTS.md` or `CLAUDE.md` again, and when `.claude/settings.json` or `.codex/config.toml` is missing. It no longer
+  says that everything matches when a configuration file could not be read.
+- The migration of `CLAUDE.md` keeps an `@AGENTS.md` line inside a code fence.
+- `redevkit uninstall` never leaves a `CLAUDE.md` that imports a deleted `AGENTS.md`.
+- `redevkit-analyze` gives a severity to every finding of its Task contract and Design passes.
+- One rule each for an empty idea (`redevkit-assess-intake`), the owner of browser tests (`test-engineer`
+  for one story, `qa-automation-engineer` across stories), the rotation of `active.md`
+  (`redevkit doctor`) and the exit 3 of `pqc_audit.py`.
+- `redevkit update` and `redevkit doctor` see the `@AGENTS.md` after a line that starts with a code span
+  of three backticks.
+- `ux_audit.py` no longer warns about what the skills ask for: an icon inside a large control, a checkbox in
+  its label, a hit area grown by a pseudo-element, black text under `prefers-contrast` or in print, and layout
+  properties that nothing animates. `transition: all` is a finding by itself: it animates layout too. `accessibility_checker.py` accepts a video with sound that has `controls`.
+- `redevkit-plan` reads the `MVP:` line that `redevkit-new --auto` leaves in `active.md`; the Setup tasks of a
+  new application have one owner; the planner writes a Project Type the verify command knows.
+- `lint-and-validate`: an audit finding that the change did not introduce no longer blocks "done" by one
+  rule and passes by another.
+- Reference examples: `global.css` path of React Native, NativeWind 5 version pair, Turborepo codemod,
+  custom elements in Next.js, carousel with a restored position or aligned at the start, early return, theme, serif and shadow directives, retry count.
+- The rules every session loads say no `echo $?` and no full path of `python` around a command: Claude Code
+  then asked for approval of an audit that the kit allows (16% of the audit calls of the test runs).
+- `test_runner.py` names the scripts it found (`test:unit`, `test:e2e`) and the command to run them when
+  `package.json` has no `test` script; it only said that no test framework was detected.
+- The npm package never holds Python bytecode.
+
 ## [2.3.0] - 2026-12-27
 
 Commands read and write less project memory (`docs/aceite.md`, section 21). Over 18 equal steps of two
@@ -1770,6 +1919,7 @@ Code and OpenAI Codex.
 - No hooks and no deny-list: safety relies on the runtime's permissions and sandbox, the
   rules in `AGENTS.md`, the pipeline gates and user-only deploy.
 
+[Unreleased]: https://github.com/Reprograme/redevkit/compare/v2.3.0...HEAD
 [2.3.0]: https://github.com/Reprograme/redevkit/compare/v2.2.1...v2.3.0
 [2.2.1]: https://github.com/Reprograme/redevkit/compare/v2.2.0...v2.2.1
 [2.2.0]: https://github.com/Reprograme/redevkit/compare/v2.1.1...v2.2.0

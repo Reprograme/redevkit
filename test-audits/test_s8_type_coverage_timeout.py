@@ -27,7 +27,8 @@ class TestS8TypeCoverageTimeout(unittest.TestCase):
         self.assertEqual(len(runs), 1)
         self.assertEqual(runs[0]["status"], "skipped")
         self.assertIn("timed out", runs[0]["reason"])
-        self.assertEqual(code, 0, out)
+        self.assertEqual(code, type_coverage.EXIT_SKIPPED, out)  # AUD-1: never "ACCEPTABLE" when nothing was compiled
+        self.assertNotIn("ACCEPTABLE", out)
         self.assertIn("SKIPPED (tsc for tsconfig.json: tsc timed out", out)
 
     def test_missing_local_tsc_is_skipped_not_ok(self):
@@ -35,6 +36,7 @@ class TestS8TypeCoverageTimeout(unittest.TestCase):
             code, out = run_main(type_coverage, [str(project.root)])
         self.assertIn("SKIPPED (tsc for tsconfig.json: local tsc not installed)", out)
         self.assertNotIn("[OK] Compiler check skipped", out)
+        self.assertEqual(code, type_coverage.EXIT_SKIPPED, out)
 
     def test_no_sources_is_skipped(self):
         with TempProject() as project:

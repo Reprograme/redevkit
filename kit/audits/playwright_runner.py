@@ -11,6 +11,9 @@ rules also run, inside the page only (see ``external_tools.find_axe``). Its
 results are warnings: only the checks of this script pass or fail the page. It
 runs after them, and a watchdog outside the page stops the browser when it does
 not end. The checks here are frozen.
+
+``page.final_url`` is the page that was checked: when the URL led to another page (a login), ``redirect_note``
+says so. A page that stops answering is ``"status": "error"``: the same watchdog stops the browser.
 """
 from __future__ import annotations
 
@@ -29,7 +32,7 @@ sys.dont_write_bytecode = True  # importing the shared helper must not leave __p
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 import external_tools  # noqa: E402
-from audit_common import kill_pid_tree  # noqa: E402
+from audit_common import kill_pid_tree, leads_elsewhere  # noqa: E402
 
 try:  # optional dependency
     from playwright.sync_api import TimeoutError as PlaywrightTimeout, sync_playwright
@@ -39,6 +42,7 @@ except ImportError:
 
 EXIT_PASS, EXIT_FAIL, EXIT_USAGE, EXIT_SKIPPED = 0, 1, 2, 3
 SETTLE_MS = 5000  # longest wait for the network to go quiet after the load event
+PAGE_GRACE_SECONDS = 40  # after the time limit of the navigation: what the checks of the page may take
 
 
 def utf8_stdio() -> None:
@@ -140,6 +144,8 @@ def run_test(url: str, screenshot: bool, accessibility_only: bool, timeout_ms: i
                        "the installed Chrome or Edge is used; no browser download)"}
 
     result = {"url": url, "timestamp": datetime.now(timezone.utc).isoformat(), "status": "pending"}
+    page_seconds = -(-timeout_ms // 1000) + PAGE_GRACE_SECONDS
+    page_watchdog: Optional[Watchdog] = None
     try:
         with sync_playwright() as runtime:
             browser = launch_installed(runtime)
@@ -147,6 +153,9 @@ def run_test(url: str, screenshot: bool, accessibility_only: bool, timeout_ms: i
                 result.update({"status": "skipped", "passed": False, "reason": NO_BROWSER_REASON,
                                "fix": "install Chrome or Edge; never `playwright install`"})
                 return result
+            pid = browser_process(browser)
+            if pid is not None:
+                page_watchdog = Watchdog(pid, page_seconds)
             context = browser.new_context(viewport={"width": 1280, "height": 720})
             page = context.new_page()
             console_errors: list[str] = []
@@ -206,6 +215,8 @@ def run_test(url: str, screenshot: bool, accessibility_only: bool, timeout_ms: i
                 "console_errors": console_errors[:20],
                 "page_errors": page_errors[:20],
             })
+            if leads_elsewhere(url, page.url):  # not a failure, and the orchestrators copy this line
+                result["redirect_note"] = f"SKIPPED ({url} was not checked: it led to {page.url}, the page of these results)"
             is_page = not content_type or content_type.startswith(HTML_TYPES)
 
             if not accessibility_only:
@@ -250,12 +261,13 @@ def run_test(url: str, screenshot: bool, accessibility_only: bool, timeout_ms: i
                             result["axe_note"] = external_tools.AXE_NOT_INSTALLED
                     else:
                         result["axe_note"] = external_tools.AXE_NOTE
-                    pid = browser_process(browser) if source is not None else None
                     if source is not None and pid is None:
                         problem = "the browser does not give its process, so a page that hangs could not be stopped"
                     if problem:
                         axe = {"status": "skipped", "reason": problem}
                     elif source is not None:
+                        if page_watchdog is not None:  # the checks of the page are done
+                            page_watchdog.timer.cancel()
                         watchdog = Watchdog(pid, external_tools.AXE_WATCHDOG_SECONDS)
                         axe = run_axe(context, page, source)
                 except Exception as exc:  # noqa: BLE001 - a tool that fails changes no verdict
@@ -291,10 +303,15 @@ def run_test(url: str, screenshot: bool, accessibility_only: bool, timeout_ms: i
             result["status"] = "success" if result["passed"] else "failed"
     except Exception as exc:  # noqa: BLE001 - report any runtime failure
         message = str(exc)
+        if page_watchdog is not None and page_watchdog.fired:
+            message = f"the page stopped answering: its checks did not end in {page_seconds} s and the browser was stopped"
         if browser_missing(message):
             result.update({"status": "skipped", "passed": False, "reason": NO_BROWSER_REASON})
         else:
             result.update({"status": "error", "passed": False, "error": message})
+    finally:
+        if page_watchdog is not None:
+            page_watchdog.timer.cancel()
     return result
 
 

@@ -11,6 +11,7 @@ type: bug-test
 - **Resultado**: [verified | partial | failed]
 
 <!--
+Preenchido pela skill `redevkit-bug-test`: leia-a antes de escrever este arquivo.
 Mantenha estes tokens em inglês: verified, partial, failed, PASS, FAIL, SKIPPED, clean, dirty.
 verified: o `fix.md` tem o status applied, a reprodução original foi exercitada e não falha
 mais, o teste de regressão passa e a suíte relevante está verde.

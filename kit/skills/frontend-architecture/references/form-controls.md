@@ -134,8 +134,9 @@ input[type="range"]::-moz-range-thumb { inline-size: 1.25rem; block-size: 1.25re
   `<optgroup>`; script Left and Right from `getBoundingClientRect()`. True grid semantics
   need a popover widget ([native-overlays](native-overlays.md)).
 - Animate `:open::picker(select)` (`opacity`, `translate`, `@starting-style`, a separate
-  `transition-behavior: allow-discrete`) and rotate `:open::picker-icon` as
-  `{{SKILLDIR:frontend-design}}/references/platform-motion.md` › Entry and Exit says.
+  `transition-behavior: allow-discrete`) as
+  `{{SKILLDIR:frontend-design}}/references/platform-motion.md` › Entry and Exit says, and rotate
+  `:open::picker-icon` with a plain `rotate` transition.
 
 ## Auto-sizing fields
 

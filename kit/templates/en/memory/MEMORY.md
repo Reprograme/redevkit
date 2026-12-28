@@ -7,6 +7,7 @@ updated: "YYYY-MM-DD"
 # Project memory
 
 <!-- At most 256 lines. Entry: - [type] summary (at most 150 characters) → file.md
+     A file outside this folder: its path from the project root (.redevkit/deploys/…, specs/…).
      Core lines are fixed, one per core file: rewrite them in place. -->
 
 ## Core

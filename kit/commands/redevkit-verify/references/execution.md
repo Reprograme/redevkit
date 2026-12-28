@@ -56,6 +56,8 @@ this verify proved the fix:
 - its `fix.md` has the status `applied`, and its original reproduction ran in this verify (here,
   in the step 1 suite when the reproduction is one of its tests, or in the step 4 audits when it
   is one of them: that finding is gone from its output) and no longer fails; or
+- it is an audit finding the user approved with `allow-pattern`: it stays in the output as `low`, and that
+  is the fix; or
 - a later bug that names it under **Related bug**, directly or through another one, was closed
   that way.
 
@@ -102,13 +104,23 @@ reproduction that still fails is a broken flow (`failed`).
    own lint, type check and dependency audit commands from `tech.md`, and report them as
    such.
 5. Report each audit as `PASS`, `FAIL` or `SKIPPED (reason)`. A tool that is missing is
-   `SKIPPED`, never `PASS` and never `FAIL`.
+   `SKIPPED`, never `PASS` and never `FAIL`. A `SKIPPED (…)` line inside an audit that passes
+   (`ruff (backend/) is not reached from this folder`) goes to **Not verified**.
+   A Lint Check that fails only because the lint script changed files (it names them) is no finding:
+   run `lint_runner.py` once more, on the code as it is now (an exception to step 3), and that result is the
+   one that counts. The code state of the report then shows the change, and the tests run again. Changed again:
+   its row is `SKIPPED (the lint script changes files in every run)`, also under **Not verified**, with the
+   suggestion of a script that only checks.
+   An audit that failed only because its time ran out (an `error` with `timed out after Ns`, or a linter with
+   `[TIMEOUT]` and no other failure) judged nothing: run it once more on its own, before the application stops (also
+   an exception to step 3). Out of time again: its row is `SKIPPED (timed out)`, also under **Not verified**.
+   An audit that also reported findings keeps its `FAIL`.
 6. Triage every finding by its file before the fix policy below. The verification judges
    the code the features in scope wrote, not the debt the project already had:
 
    | Bucket | Files | Effect |
    | --- | --- | --- |
-   | In scope | Files the features in scope created or changed: the paths of their `tasks.md` tasks, the files changed by their bug fixes (`fix.md` of their bugs), the tests listed as generated or corrected in their `test-report.md` and, in a git repository, the files `git status` and `git diff` show as changed | The fix policy below applies |
+   | In scope | Files the features in scope created or changed: the paths of their `tasks.md` tasks, the files changed by their bug fixes (`fix.md` of their bugs), the tests listed as generated or corrected in their `test-report.md` and, in a git repository, the files `git status` shows as changed and those that `git diff --name-only <Commit>` names, from the Commit (HEAD) of the most recent `converged+verified` run of the project (no such run, or a commit git does not know: only `git status` and the files of every `fix.md` in `.redevkit/bugs/`): code changed outside a feature is judged too | The fix policy below applies |
    | Baseline | Any other file the project owns | Never a task, never `failed`. Notes: `baseline (pre-existing): N findings in M files` |
    | Out of scope | Code the project does not own: installed dependencies, vendored or third-party libraries, framework core files kept in the repository, generated, minified or build output, and files that the project's `.gitignore` ignores and git does not track | Never a task, never `failed`. Notes: `out of scope (third-party/generated): <paths>` |
 
@@ -139,7 +151,7 @@ reproduction that still fails is a broken flow (`failed`).
    which every audit reads, or pass `--exclude PATTERN` for a single run. Never create or
    edit that file without the user's approval.
 7. When the orchestrator run ends (pass, fail, timeout or error), stop the application step 3
-   started, as the preview command's stop procedure describes, and confirm its port is free.
+   started, after any second run of step 5, as the preview command's stop procedure describes, and confirm its port is free.
    The same applies whenever the verification leaves steps 3–4 early (a failure, a gate, an
    interruption): an application the verify started never outlives the run. Record the stop
    in the execution evidence.

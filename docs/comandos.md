@@ -132,7 +132,8 @@ Os gates G1–G7 estão descritos em [metodo.md](metodo.md#gates).
 - **Propósito:** construir uma feature nova, inclusive o scaffolding, a partir do
   `tasks.md` aprovado. O orquestrador entrega cada tarefa à persona indicada nela, história
   por história, testes primeiro.
-- **Entrada:** `[--auto] [--retry-blocked] [faixa de tarefas, por exemplo T001-T020]`. Sem
+- **Entrada:** `[specs/NNN-nome] [--auto] [--retry-blocked] [faixa de tarefas, por exemplo T001-T020]`.
+  Com o nome de uma feature aprovada que não é a ativa, ela volta a ser a ativa. Sem
   faixa, todas as tarefas abertas; as bloqueadas (`[!]`) só rodam de novo com
   `--retry-blocked` ou quando você as nomeia.
 - **Pré-condições:** feature ativa com o plano aprovado no G2 (pelo plan, ou pelo enhance no
@@ -304,14 +305,19 @@ Os gates G1–G7 estão descritos em [metodo.md](metodo.md#gates).
 - **Propósito:** a verificação completa, no **escopo global**: a suíte inteira sobre o código
   atual, convergência do código com spec, plano e tarefas, execução real e auditorias, com um
   veredito ligado ao estado do código. É o único caminho para o deploy.
-- **Entrada:** `[--auto]`. Cobre a feature ativa e todas as da lista
-  [Unverified](metodo.md#features-não-verificadas).
+- **Entrada:** `[project] [--auto]`. Cobre a feature ativa e todas as da lista
+  [Unverified](metodo.md#features-não-verificadas). `project` verifica o código como ele está, sem
+  feature, só enquanto nenhuma foi implementada ou verificada.
 - **Pré-condições:** memória inicializada; feature com `spec.md`, `plan.md` e `tasks.md` (uma
-  spec leve do enhance não tem `plan.md`: o Tipo de projeto vem do `tech.md`). Sem feature, a
-  convergência fica `SKIPPED (no feature spec)`, nada é gravado em relatório e o `--auto` não
-  continua. Quando a feature ativa espera aprovação e a lista Unverified tem uma feature sem
+  spec leve do enhance não tem `plan.md`: o Tipo de projeto vem do `tech.md`). Sem feature ativa, o
+  verify torna ativa a que tem a execução mais recente. Num projeto sem nenhuma, a convergência fica
+  `SKIPPED (no feature spec)`, a execução é gravada em `specs/test-report.md` e
+  `specs/verification.md`, que o deploy lê, e o
+  `--auto` não continua. Quando a feature ativa espera aprovação e a lista Unverified tem uma feature sem
   `pending`, o verify torna essa a ativa, avisa qual saiu e diz o comando que a retoma. Quando nada
-  da ativa foi aprovado e a lista está vazia, ele para e indica o comando que a aprova. Uma parte da
+  da ativa foi implementado e a lista está vazia, ele para e indica o comando seguinte dela; se o código mudou
+  fora de uma feature depois da última verificação (uma correção urgente), verifica a última feature
+  verificada e diz como retomar a que estava ativa (`redevkit-create specs/NNN-nome`, se já aprovada). Uma parte da
   feature que espera aprovação aparece em Não verificado como `SKIPPED (waiting for approval)`. G5 do laço global atingido e sem resposta → apresenta a pergunta de novo.
 - **Passos principais:**
   1. Suíte inteira: compara o Tree fingerprint do código atual com o da última execução da

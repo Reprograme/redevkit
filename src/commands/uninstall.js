@@ -1,8 +1,9 @@
 // redevkit uninstall [--dry-run] [--yes]  (§10)
 // Removes managed files and managed config entries. Keeps .redevkit/memory/, specs/, DESIGN.md,
 // the AGENTS.md notes and the CLAUDE.md pointer. Locally modified managed files are kept too.
+import fs from "node:fs";
 import path from "node:path";
-import { isEmptyNotes, removeAgentsBlock } from "../core/context-files.js";
+import { importsAgents, isEmptyNotes, NOTES_HEADING, removeAgentsBlock } from "../core/context-files.js";
 import { assertRemovable, assertWritable, exists, hashFileIfExists, removeStaleTemps, resolveInside, USER_FILES } from "../core/fsutil.js";
 import { isYes, t } from "../core/i18n.js";
 import { CONFIG_FILES, CONTEXT_FILES, readRel } from "../core/install.js";
@@ -31,6 +32,10 @@ export const planUninstallContext = (projectDir, manifest) => {
       throw new CliError(t("agentsMalformed"), 1);
     }
     // The empty heading init created goes too, unless a CLAUDE.md (kept, D40) may point to the file.
+    // A file left empty stays with that heading while CLAUDE.md imports it: no pointer to a missing file.
+    // CLAUDE.md is only read, so one that is not UTF-8 stops nothing.
+    const pointer = after.trim() || !fs.statSync(resolveInside(projectDir, "CLAUDE.md"), { throwIfNoEntry: false })?.isFile() ? null : readRel(projectDir, "CLAUDE.md", new Set());
+    if (pointer !== null && importsAgents(pointer)) after = `${NOTES_HEADING[manifest.lang] ?? NOTES_HEADING.en}\n`;
     if (!after.trim() || (isEmptyNotes(after) && !exists(resolveInside(projectDir, "CLAUDE.md")))) ops.push({ type: "remove", rel: "AGENTS.md", pruneParents: false });
     else if (after !== before) ops.push({ type: "write", rel: "AGENTS.md", data: after });
   }

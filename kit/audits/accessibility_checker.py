@@ -34,7 +34,7 @@ if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 from audit_common import (  # noqa: E402
     PathFilter, add_exclusion_arguments, holds_jsx, is_server_template_suffix, is_test_file, path_filter_from_args,
-    read_markup_source,
+    read_markup_source, views_not_read,
 )
 
 EXIT_PASS, EXIT_FAIL, EXIT_USAGE, EXIT_SKIPPED = 0, 1, 2, 3
@@ -663,7 +663,8 @@ def check_content(content: str, markup: bool = False, static_page: bool = False)
 
     for text in _opening_tag_attributes(content, "audio|video"):
         attributes = tag_attributes(text)
-        if _is_on(attributes, "autoplay") and not _is_on(attributes, "muted") and not _has_any(attributes, SPREAD):
+        # WCAG 1.4.2: the native controls pause it and turn the sound off
+        if _is_on(attributes, "autoplay") and not any(_is_on(attributes, name) for name in ("muted", "controls")) and not _has_any(attributes, SPREAD):
             issues.append("Autoplay media should be muted")
             break
 
@@ -718,9 +719,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     print(path_filter.describe())
     files = find_html_files(project_path, path_filter)
     print(f"Found {len(files)} HTML/JSX/TSX/PHP view files")
+    not_read = views_not_read(project_path, path_filter)
     if not files:
-        print("SKIPPED (no HTML, JSX, TSX or PHP view files found)")
+        print(f"SKIPPED (no HTML, JSX, TSX or PHP view files found{'; ' + not_read if not_read else ''})")
         return EXIT_SKIPPED
+    if not_read:
+        print(f"SKIPPED ({not_read})")
     all_issues, skip_link_somewhere = [], any(_renders_skip_link(path) for path in files)
     for file_path in files:
         issues = check_accessibility(file_path)
@@ -749,6 +753,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "files_with_issues": len(all_issues),
         "issues_found": total_issues,
         "findings": all_issues,
+        "not_checked": [not_read] if not_read else [],
         "passed": total_issues == 0,
     }
     print("\n" + json.dumps(output, indent=2))

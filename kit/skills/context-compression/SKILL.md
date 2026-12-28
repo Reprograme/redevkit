@@ -39,7 +39,7 @@ session). As a subagent, say it in your return.
 |---|---|
 | Switching to a new phase of work, or 20+ turns | Write the checkpoint of the completed phase |
 | You repeat an earlier suggestion, or the user says "we already discussed this" | Re-read the spec, `tasks.md` and the last checkpoint; save a new one; suggest `/compact` or a new session |
-| A command may print 500+ lines | Filter it before it runs (`grep -l`, `--quiet`, `tail`, a report file) or delegate it |
+| A command may print 500+ lines | Filter it before it runs (`grep -l`, `--quiet`, a report file; never a pipe that hides whether a check failed) or delegate it |
 | Returning to the caller, or briefing another agent | Send a summary, never the transcript |
 
 ---

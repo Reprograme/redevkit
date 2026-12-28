@@ -1,7 +1,6 @@
 ---
 name: nextjs-react-expert
 description: React and Next.js performance rules by impact (waterfalls, bundles, re-renders, caching); use when writing React code.
-paths: "**/*.jsx, **/*.tsx, **/next.config.*, **/app/**/*.ts, **/pages/**/*.ts"
 ---
 
 # Next.js & React Performance Expert

@@ -20,7 +20,7 @@ possa ser construída, testada e entregue sozinha.
 
 ## Formato
 
-`- [ ] T001 [P] [US1] descrição — caminho — @persona — VERIFY: critério`
+`- [ ] TXXX [P] [US1] descrição — caminho — @persona — VERIFY: critério`
 
 - **[P]**: pode rodar em paralelo (arquivos disjuntos das outras tarefas da fase, sem
   depender de tarefa inacabada da fase)
@@ -180,5 +180,6 @@ Cada história agrega valor sem quebrar as anteriores.
 - `[P]` = arquivos disjuntos e nenhuma dependência dentro da fase.
 - Marque uma tarefa `[X]` só depois de observar o VERIFY dela.
 - Uma tarefa bloqueada `[!]` é pulada até que o que ela precisa seja resolvido; nunca é apagada.
+  Com uma nota `REPLACED` ela está encerrada: outras tarefas fazem o trabalho dela.
 - Nunca renumere tarefas; trabalho novo entra como uma nova fase no fim.
 - Commits só quando o usuário pedir.

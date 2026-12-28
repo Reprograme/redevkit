@@ -72,10 +72,10 @@ The plan is approved by the user (gate G2) before implementation starts.
 
 | Trigger | Project type | Primary persona | Do not use |
 | --- | --- | --- | --- |
-| Mobile app, iOS, Android, React Native, Flutter, Expo | Mobile | `mobile-developer` | `frontend-specialist` for app screens |
-| Website, web app, Next.js, React (web) | Web | `frontend-specialist` | `mobile-developer` |
-| API, backend, server (standalone) | Backend | `backend-specialist` | frontend personas |
-| Game | Game | `game-developer` | generic web personas for game logic |
+| Mobile app, iOS, Android, React Native, Flutter, Expo | `mobile` | `mobile-developer` | `frontend-specialist` for app screens |
+| Website, web app, Next.js, React (web) | `web` or `fullstack` | `frontend-specialist` | `mobile-developer` |
+| API, backend, server (standalone) | `api` | `backend-specialist` | frontend personas |
+| Game | `game` | `game-developer` | generic web personas for game logic |
 
 `mobile-developer` is full-stack inside a mobile project. For a new app, `{{SKILL:app-builder}}`
 chooses the stack and template; record the choice and rationale in `plan.md`.

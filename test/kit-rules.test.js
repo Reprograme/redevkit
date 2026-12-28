@@ -606,13 +606,13 @@ test("1.5.0 briefs: create, implement and both orchestrate paths pass the Domain
   assert.match(orchestrate, /\{\{#codex\}\}[^]*?read `\.codex\/agents\/<persona>\.toml`, apply its `developer_instructions` and read the reference paths the plan's Domain Routing gives the task's part, inline, one task at a time\.\{\{\/codex\}\}/);
   assert.match(orchestrate, /execute each task inline yourself after reading the persona file and the reference paths the plan's Domain Routing gives the task's part/);
   // The assessment is the debug command's own; a subagent only for the complex bugs the phase names.
-  const assess = section(DEBUG, "### 2. Assess", "- Gather:");
+  const assess = section(DEBUG, "### 2. Assess", "What this command adds");
   assert.match(assess, /Read and follow `\{\{SKILL:redevkit-bug-assess\}\}` with `\{\{SKILL:systematic-debugging\}\}`/);
   assert.match(assess, /You write the assessment; only for the complex bugs that phase names, run the investigation in a subagent: \{\{DELEGATE:debugger\}\}/);
   assert.doesNotMatch(assess, /`\{\{SKILL:systematic-debugging\}\}`: \{\{DELEGATE:debugger\}\}/);
   assert.match(read("phases/redevkit-bug-assess/SKILL.md"), /For multi-component, intermittent, performance or environment-only bugs, run the investigation in a subagent: \{\{DELEGATE:debugger\}\}\. .* You write the assessment/);
   // The E2E rule (BUG_PHASE) rests on this: each phase skill is opened before its bug file is written.
-  assert.match(section(DEBUG, "## Steps", "### 1. Slug"), /Steps 2, 3 and 4 each run a phase skill\. Open its file and read it in full before the step/);
+  assert.match(section(DEBUG, "## Steps", "### 1. Slug"), /Steps 2, 3 and 4 each run a phase skill, and its procedure is only in that file: .*? open the file and read it in full before you run or write anything for it/);
 });
 
 test("1.5.0 templates: the plan shows reference paths and the tasks template says which line keeps the manual check open", () => {

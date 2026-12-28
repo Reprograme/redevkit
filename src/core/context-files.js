@@ -26,7 +26,7 @@ export const wrapBlock = (block) => `${BEGIN}\n\n${block.trim()}\n\n${END}`;
 export const importsAgents = (content) =>
   /(?:^|\s)@(?:\.\/)?AGENTS\.md(?:#\S*)?(?=\s|$)/.test(
     nl(content)
-      .replace(/^[ \t]*(`{3,}|~{3,})(?![`~])[\s\S]*?(?:^[ \t]*\1|$(?![\s\S]))/gm, "")
+      .replace(/^[ \t]*(`{3,}(?=[^`\n]*$)|~{3,}(?!~))[\s\S]*?(?:^[ \t]*\1|$(?![\s\S]))/gm, "")
       .replace(/<!--[\s\S]*?-->/g, "")
       .replace(/`[^`\n]*`/g, ""),
   );
@@ -89,16 +89,29 @@ export const hasContentBesidesPointer = (content, pointers) => {
   return nl(content).replace(/<!--[\s\S]*?-->/g, "").split("\n").map((l) => l.trim()).some((l) => l && !/^#{1,6}\s/.test(l) && !known.has(l));
 };
 
+/** Without the lines `drop` accepts, except inside a fenced code block (there they are an example). */
+const dropLines = (text, drop) => {
+  let fence = null;
+  return text
+    .split("\n")
+    .filter((line) => {
+      const mark = /^[ \t]*(`{3,}|~{3,})(.*)$/.exec(line);
+      if (fence) {
+        if (mark && mark[1].startsWith(fence) && !mark[2].trim()) fence = null;
+        return true;
+      }
+      if (mark && !(mark[1][0] === "`" && mark[2].includes("`"))) fence = mark[1];
+      return !drop(line);
+    })
+    .join("\n");
+};
+
 /**
  * Content to migrate from an existing CLAUDE.md: drop a bare "@AGENTS.md" line (self-import) and a
  * copy of the managed block (AGENTS.md may hold only one). Throws on malformed block markers.
  */
 export const migratableContent = (content) =>
-  removeAgentsBlock(nl(content))
-    .split("\n")
-    .filter((line) => !["@AGENTS.md", "@./AGENTS.md"].includes(line.trim()))
-    .join("\n")
-    .trim();
+  dropLines(removeAgentsBlock(nl(content)), (line) => ["@AGENTS.md", "@./AGENTS.md"].includes(line.trim())).trim();
 
 /**
  * True when the user's part of AGENTS.md already has `notes` (from migratableContent), as whole lines:

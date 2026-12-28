@@ -78,8 +78,11 @@ gets one indented note line right below it:
   the user asks (`redevkit-create --retry-blocked`, or naming the task). On success it
   becomes `- [X]` and the note stays as history.
 - Tasks that depend on a blocked task stay `- [ ]` and are skipped until it is done.
-- A blocked task is never deleted or renumbered; when the plan changes, the tasks phase
-  decides what replaces it.
+- A blocked task is never deleted or renumbered. When the plan changes and other tasks do its work, or
+  nothing needs it any more, the tasks phase adds a second note under it and the box stays `[!]`:
+  `- REPLACED 2026-11-20: by T031, T032` (or `- REPLACED 2026-11-20: not needed, <reason>`).
+  A replaced task is closed: wherever a command counts, retries or waits for blocked tasks it is not one
+  of them, and what depended on it waits for the tasks that replace it. `REPLACED` stays in English.
 
 ## Manual checks
 

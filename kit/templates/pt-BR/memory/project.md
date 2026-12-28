@@ -6,8 +6,8 @@ updated: "YYYY-MM-DD"
 
 # Projeto
 
-<!-- Preencha só o que estiver explícito no repositório ou nas respostas do usuário. O resto
-     recebe <PENDENTE DE ENTREVISTA — motivo>. Nunca deixe um campo [CAMPO] sem preencher. -->
+<!-- Preencha só o que estiver explícito no repositório ou nas respostas do usuário. Uma suposição
+     é marcada como tal; o resto recebe <PENDENTE DE ENTREVISTA — motivo>. Nunca deixe um campo [CAMPO] sem preencher. -->
 
 ## Escopo
 

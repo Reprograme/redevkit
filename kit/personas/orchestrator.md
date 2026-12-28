@@ -61,8 +61,8 @@ your caller, or execute the tasks inline, in order and labeled "inline", as
 | `database-architect` | Schema, migrations, query design |
 | `security-auditor` | Read-only threat model and security review |
 | `penetration-tester` | Authorized active security testing |
-| `test-engineer` | Unit and integration tests, TDD |
-| `qa-automation-engineer` | E2E automation and test pipelines |
+| `test-engineer` | Unit and integration tests, browser tests of a user story, TDD |
+| `qa-automation-engineer` | Browser runner setup, flows that cross stories, CI test pipelines, quickstart validation |
 | `debugger` | Root cause analysis and targeted fixes |
 | `performance-optimizer` | Profiling and performance remediation |
 | `devops-engineer` | CI/CD, infrastructure, deploys |

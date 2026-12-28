@@ -515,7 +515,7 @@ test("doctor: active.md over 8,000 characters is a warning (characters, not byte
       const issues = JSON.parse(r.stdout).issues.filter((i) => i.file === `.redevkit/memory/${file}`);
       return { status: r.status, issues: issues.map((i) => `${i.level}: ${i.message}`) };
     };
-    const over = (n) => `warn: ${n} characters (over 8000): keep the 8 newest events and summarize the older ones into changelog.md › Consolidated history, then keep only the current state in the other sections (prune)`;
+    const over = (n) => `warn: ${n} characters (over 8000): with more than 12 events, keep the 8 newest and summarize the older ones into changelog.md › Consolidated history; with 12 or fewer, leave the events and keep only the current state in the other sections (prune)`;
 
     const atLimit = text("active", 8000);
     assert.equal(atLimit.length, 8000);

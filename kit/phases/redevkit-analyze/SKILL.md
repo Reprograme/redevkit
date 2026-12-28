@@ -75,8 +75,11 @@ gate G3.
      with zero coverage that blocks baseline functionality.
    - HIGH: any other functional requirement with no task; duplicate or conflicting requirements;
      ambiguous security or performance attribute; untestable acceptance criterion; task line
-     without `@persona` or `VERIFY:`, or with an audit orchestrator in its VERIFY.
-   - MEDIUM: terminology drift; missing non-functional coverage; underspecified edge case.
+     without `@persona` or `VERIFY:`, or with an audit orchestrator in its VERIFY; `[P]` tasks of
+     a phase that share a file.
+   - MEDIUM: terminology drift; missing non-functional coverage; underspecified edge case; any
+     other break of the task grammar; a persona that does not fit the route; UI without
+     `DESIGN.md` or without its Design Source-of-Truth section.
    - LOW: wording, minor redundancy.
 5. **Write the report** (see below). Rerunning on unchanged artifacts must give the same IDs
    and counts.

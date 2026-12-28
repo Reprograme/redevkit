@@ -70,7 +70,10 @@ subagent, return the question to the orchestrator instead of asking.
    `{{SKILL:tdd-workflow}}` and `{{SKILL:testing-patterns}}`.
 3. **Run it and see it fail** for the reason in the assessment (the assertion or error
    matches the symptom). Keep the command and the failing output.
-   - It passes: the test misses the bug. Adjust it. If it still cannot fail, stop editing,
+   - It passes in a resumed bug whose planned change is already in the code (an interrupted run): keep the
+     test, take out only that change for one run to see it fail (edit the lines, never `git checkout` or
+     `git stash`: other work of the user may be in the file), put it back and go on at step 5.
+   - It passes otherwise: the test misses the bug. Adjust it. If it still cannot fail, stop editing,
      record the finding under Deviations, set status `not-applied` and continue to the
      bug test (see step 7).
    - The bug cannot be captured by an automated test (environment-only): record why and use
@@ -80,11 +83,11 @@ subagent, return the question to the orchestrator instead of asking.
    accepted violation the fix stays inside (Gates above), listed under Trusted decisions: the
    persona stops at one its brief does not list;
    otherwise apply it yourself or delegate the investigation-heavy part:
-   {{DELEGATE:debugger}}.
+   {{DELEGATE:debugger}}. Add prevention (a validation, a guard, a test) when the cause can recur.
 5. **Run the regression test again** and see it pass. Keep the output.
 6. **Light verification** (D25): run the tests of the changed modules and the lint or
    type-check for changed files when the project has them (commands from
-   `.redevkit/memory/tech.md` or the project scripts). Skip destructive or network suites
+   `.redevkit/memory/tech.md`, with the test files in place of `{paths}`, or the project scripts). Skip destructive or network suites
    without consent and record `SKIPPED (reason)`.
 7. **If the fix does not hold** or the root cause is elsewhere, stop changing code, record
    it under Deviations, set status `partial` or `not-applied`, write `fix.md` (steps 8–9)

@@ -285,7 +285,7 @@ class Aus05ConstantNames(Base):
         medium = [("Token", "medium")]
         self.each(secrets, [
             ("a.js", 'export const ACCESS_TOKEN = "myapp_access_token";\n', medium),
-            ("a.js", 'const SESSION_TOKEN = "next-auth.session-token";\n', medium),
+            ("a.js", 'const SESSION_TOKEN = "next-auth.session-token";\n', []),  # the name of a cookie
             ("a.js", "const AUTH_TOKEN = '@MyApp:token';\n", medium),
             ("a.js", 'const INVALID_TOKEN = "invalid_token_error";\n', medium),
             ("a.py", 'CSRF_TOKEN = "__RequestVerificationToken"\n', medium),

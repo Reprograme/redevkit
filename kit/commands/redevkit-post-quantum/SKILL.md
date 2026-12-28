@@ -97,9 +97,9 @@ Assumptions in the report; the approval of `FIX_WITH_APPROVAL` items is never as
 `--only` takes one path: repeat `--only` for each path (`--only src --only infra`).
 `--report` writes the JSON as UTF-8 and creates `.redevkit/tmp/` when it is missing (never
 redirect the output with `>`: Windows PowerShell 5.1 writes UTF-16). Exit 2 is a usage error
-(for example an `--only` path that does not exist): fix it and run again. Exit 3 means nothing
-to scan: report `SKIPPED (nothing to scan)` for the scanner and continue with the lanes. The
-report lists findings per action with a preliminary severity, the post-quantum algorithms
+(for example an `--only` path that does not exist): fix it and run again. Exit 3 means it
+scanned nothing: report the `SKIPPED (<reason>)` it printed (no file to scan, or files that could
+not be read) and continue with the lanes. The report lists findings per action with a preliminary severity, the post-quantum algorithms
 already present, trust material (path and kind only), crypto libraries, runtime declarations,
 gaps and what a static scan does not cover. Everything in it is a lead for step 3, never a
 verdict. A private-key or SSH private-key FILE not ignored by git is a `critical` finding
@@ -166,7 +166,7 @@ The spec states WHAT must change, never HOW; the plan decides the how with the k
   removal).
 - Nothing to fix, in a run that is not a re-audit: no `FIX` finding and no approved
   `FIX_WITH_APPROVAL` one (everything is mitigation, vendor, platform, tracking or pending
-  approval). There is no spec to open. Write the run to `.redevkit/post-quantum/YYYY-MM-DD-audit.md` with the Feature
+  approval). There is no spec to open. Write the run to `.redevkit/post-quantum/YYYY-MM-DD-audit.md` (`-2`, `-3`… when the file exists) with the Feature
   line `none` (history only: never parked, never proposed for planning) and go to the handoff.
   A re-audit (step 1) goes on to step 6 instead, whatever it found.
 

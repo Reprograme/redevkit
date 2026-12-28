@@ -136,7 +136,7 @@ CLIENT SIDE:
 ├── Network available → Process queue FIFO
 ├── Success → Remove from queue
 ├── Failure → Retry with backoff (max 5 retries), always with the same id
-├── After the 5th failure → Keep the item, mark it failed and show it to the user
+├── After the 5th retry fails → Keep the item, mark it failed and show it to the user
 └── Conflict → Apply resolution strategy
 
 SERVER SIDE:

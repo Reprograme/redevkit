@@ -38,7 +38,7 @@ every assumption recorded (shared question protocol).
                     MVP              SaaS           Enterprise
 ┌─────────────────────────────────────────────────────────────┐
 │ Scale        │ <1K           │ 1K-100K      │ 100K+        │
-│ Team         │ Solo          │ 2-10         │ 10+          │
+│ Team         │ Solo          │ 2-10         │ > 10         │
 │ Timeline     │ Fast (weeks)  │ Medium (months)│ Long (years)│
 │ Architecture │ Simple        │ Modular      │ Distributed  │
 │ Patterns     │ Minimal       │ Selective    │ Comprehensive│

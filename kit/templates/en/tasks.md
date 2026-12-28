@@ -20,7 +20,7 @@ delivered on its own.
 
 ## Format
 
-`- [ ] T001 [P] [US1] description — path — @persona — VERIFY: criterion`
+`- [ ] TXXX [P] [US1] description — path — @persona — VERIFY: criterion`
 
 - **[P]**: can run in parallel (files disjoint from the other tasks of the phase, no
   dependency on an unfinished task of the phase)
@@ -180,5 +180,6 @@ adds value without breaking the previous ones.
 - `[P]` = disjoint files and no dependency inside the phase.
 - Mark a task `[X]` only after its VERIFY was observed.
 - A blocked task `[!]` is skipped until what it needs is resolved; it is never deleted.
+  With a `REPLACED` note it is closed: other tasks do its work.
 - Never renumber tasks; new work is appended as a new phase.
 - Commits only when the user asks.

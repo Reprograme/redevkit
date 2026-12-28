@@ -8,7 +8,7 @@ this machine and send nothing; what the external tools send is in the README.
 The scanner needs nothing installed. It is a guardrail, not a
 replacement for a full SAST/SCA product.
 
-External tools (``npm audit``, and Semgrep and Gitleaks when installed) are resolved on PATH
+External tools (the audit of npm, pnpm, Yarn or Bun, and Semgrep and Gitleaks when installed) are resolved on PATH
 (``npm.cmd`` on Windows, never one inside the scanned project) and run without a shell. When a sub-tool
 cannot run, the report says ``SKIPPED (<reason>)`` for it; a failure is never silently swallowed.
 
@@ -24,13 +24,18 @@ import functools
 import io
 import itertools
 import json
+import os
 import re
+import shutil
 import sys
+import tempfile
+import textwrap
+import time
 import tokenize
 import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
 sys.dont_write_bytecode = True  # importing the shared helper must not leave __pycache__ behind
 if str(Path(__file__).resolve().parent) not in sys.path:
@@ -38,7 +43,8 @@ if str(Path(__file__).resolve().parent) not in sys.path:
 import external_tools  # noqa: E402  (Semgrep and Gitleaks, when installed; the rules here are frozen)
 from audit_common import (  # noqa: E402
     DEPENDENCY_ECOSYSTEMS, NO_CWD_LOOKUP, PathFilter, add_exclusion_arguments, declares_dependencies,
-    has_dependency_manifest, path_filter_from_args, run_external, unlocked_manifest, which,
+    find_locks, has_dependency_manifest, lock_files, package_manifests, path_filter_from_args, pnpm_packages, run_external,
+    unlocked_manifest, which, workspace_root, yaml_flow_items,
 )
 
 EXIT_PASS, EXIT_FAIL, EXIT_USAGE, EXIT_SKIPPED = 0, 1, 2, 3
@@ -293,6 +299,7 @@ _PHP_SAFE = re.compile(
     r"\{?\$(?:this->)?wpdb->\w+\}?|\$\w*(?i:placeholders?)\w*"
     r"|" + _SQL_NAME_PLACE + r"\{?\$(?!_)[\w>\[\]'\"-]*(?i:table|prefix|schema)\w*(?:['\"]?\]|->\w+)?\}?")
 _PHP_VARIABLE = re.compile(r"(?<!\\)\$[A-Za-z_]|(?<!\\)\{\$")
+_PHP_WHOLE_VARIABLE = re.compile(r"\{?(\$\w+)(?![\w\[]|->)\}?")
 _PHP_JOIN = re.compile(r"\s*\.\s*")
 _PHP_CAST = re.compile(r"\((?:int|integer|float|bool)\)\s*\$?")
 _PHP_OPERAND = re.compile(r"\$\w+(?:->\w+|::\$?\w+|\[[^\]\n]*\])*")
@@ -368,6 +375,9 @@ _INNER_HTML_VALUE = re.compile(r"\s*(?:=\s*\{|:)\s*\{\s*__html\s*:\s*")
 _SANITIZER_CALL = re.compile(r"(?:(?:DOMPurify|purify)\s*\.\s*sanitize|sanitizeHtml|filterXSS)\s*\(", re.IGNORECASE)
 _LESS_THAN_ESCAPED = re.compile(r"\s*\.\s*replace(?:All)?\s*\(\s*(?:/</g|[\"']<[\"'])\s*,\s*[\"'`]\\\\u003[cC][\"'`]\s*\)\s*,?\s*\}")
 _AFTER_SANITIZER_CALL = re.compile(r"\s*(?:as\s+string\s*)?,?\s*\}")
+# Where the value of ``el.innerHTML = ...`` ends: a line that starts with an operator continues it.
+_AFTER_HTML_VALUE = re.compile(r"[ \t\r]*(?:as[ \t]+string[ \t\r]*)?(?:[;,)}\]]|\Z|\n(?!\s*[-+*/%.?|&(\[`]))")
+_HTML_SINKS = {"innerHTML assignment", "outerHTML assignment", "insertAdjacentHTML"}
 
 
 # --------------------------------------------------------------------------
@@ -560,7 +570,23 @@ _DNS_NAME = re.compile(r"[a-z0-9]+(?:[-.][a-z0-9]+)+")
 _WEAK_VALUE = re.compile(r"[\w@!#$%^&*+=?~-]+")
 _CONSTANT_NAME = re.compile(r"[A-Za-z@_./:-]+")
 _NAME_ROLE_WORDS = frozenset(
-    "screen page route view modal input field form request requested success failure event action bcrypt".split())
+    "screen page route view modal input field form request requested success failure event action bcrypt"
+    " hash hashed digest encrypted column mismatch".split())
+# What code writes under the key of a field and is no secret: the selector of an input, a pattern, an icon.
+_SELECTOR_OR_PATTERN = re.compile(
+    r"(?:css=)?[\w#.>:-]*\[(?:type|name|id|for|placeholder|autocomplete|formcontrolname|aria-[a-z]+|data-[a-z-]+)"
+    r"(?:[~|^$*]?=(?:\\?[\"'])?[\w-]+(?:\\?[\"'])?)?\][\w#.>:-]*"
+    r"|\^.*(?:\(\?[=!:]|\[[^\]]+\]|\\[dwsS]|\.[*+{]).*\$", re.IGNORECASE)
+_SELECTOR = re.compile(r"(?:css=)?(?:input|form|div|label)?[#.](?P<name>[a-z][\w-]*)(?::[a-z-]+)?")  # #password, input#id_password1
+_TEXT_KEY = re.compile(r"[A-Za-z]+(?:[_-][A-Za-z]+)*\d{0,2}(?:\.[A-Za-z]+(?:[_-][A-Za-z]+)*\d{0,2})+")  # validation.password.required
+_ICON = re.compile(r"(?:[a-z]+(?:-[a-z]+)*:|(?:mdi|fa[bdlrs]?|bi|ti|ri|ph|pi|icon|lucide|tabler)-)?(?P<name>[a-z]+(?:-[a-z]+)*)")
+_ICON_WORDS = frozenset("""lock unlock key eye shield password fingerprint user mail outline outlined fill filled solid regular bold thin
+light duotone slash off on open closed check circle square alert alt variant asterisk vpn reset line round rounded sharp""".split())
+# What the key of a translated text has, and a password written with dots (prod.db.password) has not.
+_TEXT_WORDS = frozenset("""error errors validation validations label labels placeholder placeholders required invalid mismatch message messages
+title titles hint hints help helper text texts expired form forms field fields settings auth login signin signup register registration
+common page pages tooltip description missing short weak confirm confirmation i18n translation translations profile account users
+modal dialog button buttons header headers view views nav menu""".split())
 _PUBLIC_ID = re.compile(r"(?:G|GT|GTM|UA|AW|DC)-[A-Z0-9]{4,}(?:-\d+)?")  # Google Analytics, Tag Manager, Ads
 _SITE_KEY = re.compile(r"site[_.-]?key$", re.IGNORECASE)  # reCAPTCHA: sent to every browser, unlike its secret key
 _CREDENTIAL_WORD = re.compile(r"(?:password|passwd|pass|secret|token|key|[_-])+")  # password, secret-key
@@ -604,6 +630,23 @@ def _describes_the_field(value: str) -> bool:
         rule = _RULE.fullmatch(value)
         described = _RULE_ALONE.fullmatch(value) is not None or (rule is not None and rule.group("arguments") is not None)
     return described or _COLUMN.fullmatch(value) is not None
+
+
+def _names_a_part_of_the_page(value: str) -> bool:
+    """A selector (``#password``), a pattern, an icon (``mdi-lock``) or the key of a translated text (``errors.password.short``)."""
+    if len(value) > 200:
+        return False
+    words = [word.lower() for word in _WORD.findall(value)]
+    if _TEXT_KEY.fullmatch(value) and not _TEXT_WORDS.isdisjoint(words) and all(len(word) < 3 for word in words if word.isdigit()):
+        return not any(_is_random_letters(part) for part in value.split("."))
+    selector = _SELECTOR.fullmatch(value)
+    if selector:
+        named = [word.lower() for word in _WORD.findall(selector.group("name"))]
+        return all(word in _FIELD_WORDS or (word.isdigit() and len(word) < 3) for word in named)
+    icon = _ICON.fullmatch(value)
+    if icon and (icon.group("name") != value or "-" in value):
+        return all(word in _ICON_WORDS for word in icon.group("name").split("-"))
+    return _SELECTOR_OR_PATTERN.fullmatch(value) is not None
 
 
 def _names_the_field(key: str, value: str) -> bool:
@@ -728,6 +771,8 @@ def _secret_strength(key: str, value: str, quoted_key: bool, quoted_value: bool,
         environment = _is_env_file(path) or key.isupper()
         if not (kind == "Password" and value.lower() == "secret") and not (environment and _CREDENTIAL_WORD.fullmatch(value)):
             return ""
+    if quoted_value and not _is_env_file(path) and (code or not key.isupper()) and _names_a_part_of_the_page(value):
+        return ""
     if _REFERENCE_KEY.search(key) and _DNS_NAME.fullmatch(value):
         return ""  # Helm: existingSecret, tlsSecret name a Secret object
     if value.isalpha() and (not value.isascii() or (kind != "Password" and value.istitle())):
@@ -1036,6 +1081,19 @@ def _sanitized_directive(source: str, end: int) -> bool:
         return False
     close = _closing_parenthesis(source, call.end() - 1)
     return re.compile(r"\s*" + (opening.group(1) or r"\}")).match(source, close) is not None
+
+
+# PHP, Blade, Twig, ERB and Jinja write into a script of the page: that text is no constant.
+_FILLED_BY_THE_SERVER = re.compile(r"<[?%]|\{\{|\{!!|\{%|@(?:json|js|lang)\b|#\{")
+
+
+def _safe_html_value(code: str, source: str, start: int) -> bool:
+    """True when the value at ``start`` is a constant text or one sanitizer call, and nothing is added to it."""
+    constant = re.compile(r"\s*" + _JS_CONSTANT).match(source, start)
+    if constant:
+        return not _FILLED_BY_THE_SERVER.search(constant.group()) and not _SANITIZER_CALL.search(constant.group()) and _AFTER_HTML_VALUE.match(source, constant.end()) is not None
+    call = _SANITIZER_CALL.match(code, re.compile(r"\s*").match(code, start).end())  # type: ignore[union-attr]
+    return call is not None and _AFTER_HTML_VALUE.match(code, _closing_parenthesis(code, call.end() - 1)) is not None
 
 
 def _raw_inner_html_lines(code: str, source: str) -> Dict[int, str]:
@@ -1403,11 +1461,147 @@ def _operand_before(text: str, plus: int) -> Optional[int]:
     return None
 
 
-def _sql_concatenation_lines(text: str) -> List[int]:
-    """Lines (1-based) where a SQL keyword and a ``+ operand`` / ``operand +`` share a line.
+_EXPRESSION_MARK = re.compile(r"[()\[\]{},;+]")
+_CALLED = re.compile(r"(?P<name>\.\s*(?:append|concat|format|formatted|replace)\s*)$|(?P<text>(?<![\w$])(?:s?printf|Sprint\w*|format|join|trim|dedent)\s*)$|(?<![\w$])(?:return|in|and|or|not|yield|await|if|elif|case|throw)\s*$|[\w$\])>]\s*$")
+_CHAIN_GOES_ON = re.compile(r"\s*(?:[+)]|\.\s*append\s*\()")
+_LIST_JOINED_AFTER = re.compile(r"\s*\.\s*join\s*\(")
+# "WHERE id = ", " ORDER BY ": a part of a query, unlike the "%" of a parameter.
+_PART_OF_SQL = re.compile(
+    r"\b(?:where|and|or|having|on|set)\b[^\n]*(?:[=<>]|\b(?:in|like)\b)|\b(?:order\s+by|group\s+by|limit|offset|values|from|join|into)\b|\w\s*=\s*'?[\"'`]$",
+    re.IGNORECASE)
+_PYTHON_LITERAL_START = re.compile(r"\"\"\"|'''|\"|'")
 
-    Linear in the size of the text: per line that holds a keyword, one search after the
-    first keyword and one pass over the ``+`` signs before the last keyword.
+
+def _literal_spans(text: str, suffix: str = "") -> List[Tuple[int, int]]:
+    """(start, end) of every string literal of ``text``, its quotes included."""
+    spans: List[Tuple[int, int]] = []
+    if suffix != ".py":  # this reader knows the regular expressions (/`/g) and the apostrophes of JSX
+        literals: List[Tuple[int, int, bool]] = []
+        _generic_views(_script_only(text) if suffix in {".vue", ".svelte"} else text, suffix, literals)  # @click="run('...' + id)" is code
+        last = never_closed = 0
+        for start, end, _interpolates in literals:
+            if start < last:
+                continue
+            last = end
+            if text[start] == "`" and suffix != ".go" and never_closed < 20 and text.find("${", start, end) != -1:
+                close = _template_end(text, start)  # past the templates nested in it
+                never_closed += close == -1
+                last = max(end, close)
+            spans.append((start, last))
+        return spans
+    never_close = set()
+    opening = _PYTHON_LITERAL_START.search(text)
+    while opening:
+        start, quote, position = opening.start(), opening.group(0), opening.end()
+        if quote not in never_close:
+            end = _literal_end(text, start, quote)
+            if end == -1:
+                never_close.add(quote)
+            elif text[end - 1] == quote[-1] and end > position:  # else the line ended first: an apostrophe
+                spans.append((start, end))
+                position = end
+        opening = _PYTHON_LITERAL_START.search(text, position)
+    return spans
+
+
+def _joined_to_sql(text: str, start: int, end: int, spans: List[Tuple[int, int]], keywords: List[int]) -> Optional[List[int]]:
+    """Where the line ``start:end`` joins a value to a literal with SQL, by ``+``; None when it cannot be told.
+
+    The value and the literal are operands of one expression: in ``query("... LIKE ?", ["%" + name + "%"])`` the
+    ``+`` belongs to another argument, and in ``"SET total = total + price"`` to the SQL itself. One pass over the line.
+    """
+    first = bisect.bisect_right(spans, (start, len(text))) - 1
+    first = first if first >= 0 and spans[first][1] > start else first + 1
+    holds = {}  # start of a literal -> its keyword
+    for keyword in keywords:
+        index = bisect.bisect_right(spans, (keyword, len(text))) - 1
+        if index < 0 or spans[index][1] <= keyword:
+            if text[keyword - 1:keyword] == ".":
+                continue  # QueryTypes.SELECT
+            # Not in a string: a heredoc when the line has none, or %q(...) of Ruby.
+            return None if re.search(r"[\"'`]|%[qQ]?[(\[{|<]", text[start:end]) else []
+        holds.setdefault(spans[index][0], keyword)
+    found: List[int] = []
+    # What is open: [keyword of its SQL, end of the operand before a "+", has a "+ value", bracket, called by name, a call,
+    # for a list what its other items hold (SQL, a "+ value"), whether this item has a part of a query]
+    stack: List[List[Any]] = [[None, None, False, "", False, False, None, False, False]]
+
+    def put(frame: List[Any], keyword: Optional[int], plus: bool) -> None:
+        if keyword is not None:
+            frame[0] = keyword
+            if frame[1] is not None:
+                found.append(frame[1])
+        if plus:
+            frame[2] = True
+        if frame[0] is not None and frame[2] and frame[1] is None:
+            found.append(frame[0])
+        if frame[6] is not None and frame[2] and frame[8]:
+            found.append(frame[6])  # ["SELECT ...", "WHERE id = " + id], joined here or later
+
+    position = start
+    mark = _EXPRESSION_MARK.search(text, position, end)
+    while position < end:
+        frame = stack[-1]
+        if mark is not None and mark.start() < position:
+            mark = _EXPRESSION_MARK.search(text, position, end)
+        at = mark.start() if mark else end
+        if first < len(spans) and spans[first][0] <= at:  # a literal comes first
+            begin, position = spans[first]
+            first += 1
+            if begin in holds and not (text[begin] == "`" and _SQL_TAG.search(text, max(0, begin - 400), begin)):
+                put(frame, holds[begin], False)
+            elif frame[6] is not None and not frame[8] and _PART_OF_SQL.search(text, begin, min(position, begin + 300)):
+                frame[8] = True
+                put(frame, None, False)
+            continue
+        if mark is None:
+            break
+        position, char = mark.end(), mark.group(0)
+        if char == "+":
+            if text[position:position + 1] in ("+", "=") or text[at - 1:at] == "+":
+                continue
+            before = _operand_before(text, at)
+            if frame[0] is None and before is not None:
+                frame[1] = before
+            if before is not None or _PLUS_OPERAND.match(text, at):
+                put(frame, None, True)
+        elif char in "([{":
+            called = _CALLED.search(text, max(0, at - 60), at)
+            word = called is not None and re.match(r"[a-z]{2,6}\s*$", called.group(0)) is not None
+            stack.append([None, None, False, char, called is not None and called.group("name") is not None, called is not None and not word, None, False, False])
+            texts = called is not None and (called.group("text") is not None or (called.group("name") or "").strip(". \t").startswith("format"))
+            stack[-1].append(texts)  # what it returns is the text: format("SELECT %s ... = ", names) + id
+        elif char in ",;":
+            if char == ",":
+                frame[6], frame[7] = frame[0] if frame[6] is None else frame[6], frame[7] or frame[2]
+            else:
+                frame[6], frame[7] = None, False
+            frame[:3], frame[8] = [None, None, False], False
+        elif len(stack) == 1:  # it was opened on an earlier line
+            if char != ")" or not _CHAIN_GOES_ON.match(text, position):
+                frame[:3] = [None, None, False]
+        else:
+            stack.pop()
+            outer = stack[-1]
+            if char == ")":
+                if frame[9] and _CHAIN_GOES_ON.match(text, position):
+                    put(outer, frame[0] if frame[6] is None else frame[6], False)
+                elif not frame[5] or _CHAIN_GOES_ON.match(text, position) and text[position:].lstrip()[:1] == ".":
+                    put(outer, frame[0], frame[2])
+                elif frame[4] and outer[0] is not None:
+                    put(outer, None, frame[2])
+            elif char == "]" and _LIST_JOINED_AFTER.match(text, position):
+                keyword = frame[0] if frame[6] is None else frame[6]
+                if keyword is not None and (frame[2] or frame[7]):
+                    found.append(keyword)
+    return found
+
+
+def _sql_concatenation_lines(text: str, suffix: str = "") -> List[int]:
+    """Lines (1-based) where a literal with SQL and a ``+ operand`` / ``operand +`` are one expression.
+
+    Linear in the size of the text: per line that holds a keyword, one search after the first keyword, one pass over
+    the ``+`` signs before the last keyword and, when one of them is there, one pass over the line (``_joined_to_sql``).
     """
     line_starts = [0]
     position = text.find("\n")
@@ -1418,11 +1612,14 @@ def _sql_concatenation_lines(text: str) -> List[int]:
     def line_of(index: int) -> int:
         return bisect.bisect_right(line_starts, index)
 
+    places: Dict[int, List[int]] = {}
+    spans: Optional[List[Tuple[int, int]]] = None
     keywords: Dict[int, Tuple[int, int]] = {}  # line -> (end of its first keyword, start of its last keyword)
     for match in _SQL_KEYWORD_RE.finditer(text):
         line = line_of(match.start())
         first_end = keywords[line][0] if line in keywords else match.end()
         keywords[line] = (first_end, match.start())
+        places.setdefault(line, []).append(match.start())
 
     lines: List[int] = []
     for line, (first_end, last_start) in keywords.items():
@@ -1430,16 +1627,19 @@ def _sql_concatenation_lines(text: str) -> List[int]:
         line_end = line_starts[line] - 1 if line < len(line_starts) else len(text)
         # <keyword> ... + operand (the operand may be on the next line)
         after = _PLUS_OPERAND.search(text, first_end, min(len(text), line_end + _OPERAND_GAP))
-        if after and after.start() <= line_end:
-            lines.append(line)
+        candidates = [line] if after and after.start() <= line_end else []
         # operand + ... <keyword> (the operand may be on the previous line)
         plus = text.find("+", line_start, last_start)
         while plus != -1:
             operand_end = _operand_before(text, plus)
             if operand_end is not None:
-                lines.append(line_of(operand_end))
+                candidates.append(line_of(operand_end))
                 break
             plus = text.find("+", plus + 1, last_start)
+        if candidates:
+            spans = _literal_spans(text, suffix) if spans is None else spans
+            joined = _joined_to_sql(text, line_start, line_end, spans, places[line])
+            lines += candidates if joined is None else [line_of(place) for place in joined]
     return sorted(set(lines))
 
 
@@ -1538,13 +1738,20 @@ def _only_marks(expression: str, marks: _Marks) -> bool:
                or (marks[0] and _MARK_WEAK_NAME.fullmatch(term)) for term in _terms(expression.replace("?.", "."), "+|&?:"))
 
 
-_ASSIGNED_NAME = re.compile(r"(?<![\w$.>-])(\$?[A-Za-z_]\w*)[ \t]*[.+]?=(?![=>~])[ \t]*([^\n;]{0,300})")
+_ASSIGNED_NAME = re.compile(r"(?<![\w$.>-])(\$?[A-Za-z_]\w*)[ \t]*[.+]?=(?![=>~])[ \t]*((?:[^\n;{]|\{[^{}\n]{0,200}\}?){0,300})")
 # One mark with a name: ":p" + i, f":p{i}", `@p${i}`, ':p' . $i
 _NAMED_MARK = re.compile(
     r"\s*[fF]?[\"'`][:@$]\w*(?:\$?\{[^{}\n]{1,40}\}|\$\w+)?[\"'`](?:\s*[+.]\s*(?:str\(\s*)?\$?\w+(?:\s*\))?(?:\s*\+\s*\d+)?)?\s*")
 _PHP_MARK_TERM = re.compile(
     r"\s*(?:[\"'][?,\s()]*[\"']|(?:\w+\(\s*(?:[\"'][^\"'\n]{0,5}[\"']\s*,\s*)?)?(?:str_repeat\(\s*|array_fill\([^\"'\n]{1,100})[\"'][?,\s()]+[\"'][^\"'\n]{0,100}\)"
-    r"(?:\s*,\s*(?:[\"'][^\"'\n]{0,5}[\"']|-?\d+)){0,2}\s*\)?)\s*")
+    r"(?:\s*,\s*(?:[\"'][^\"'\n]{0,5}[\"']|-?\d+)){0,2}\s*\)?"
+    r"|(?:implode|join)\(\s*[\"'][^\"'\n]{0,5}[\"']\s*,\s*(?:array_pad\(\s*(?:\[\s*\]|array\(\s*\))\s*,[^\"'\n]{1,100},\s*[\"']\?[\"']\s*\)"
+    r"|array_map\(\s*(?:static\s+)?(?:fn|function)\s*\([^()\n]{0,80}\)\s*(?:=>\s*|\{\s*return\s+)[\"']\?[\"']\s*;?\s*\}?\s*,[^()\n]{1,100}(?:\([^()\n]{0,60}\))?\s*\))\s*\))\s*")
+
+
+_PHP_MARKS_CUT = re.compile(r"(?:r?trim|substr)\(\s*(\$\w+)\s*,[^()\n]{1,40}\)")
+_WPDB_MARK = re.compile(r"(?<=[\"', ])%[sdf](?=[\"', ])")
+_VALUE_GOES_ON = re.compile(r"\s*[.+](?!\+)")
 
 
 @functools.lru_cache(maxsize=2)  # asked for by two rules, and only for a file that has a hole to judge
@@ -1553,15 +1760,28 @@ def _marks_of(text: str, suffix: str) -> _Marks:
     built = _MARK_BUILT.search(text) is not None
     php = suffix == ".php"
     names: Dict[str, bool] = {}
+    marked: set = set()
+    wordpress = php and "$wpdb->prepare" in text  # its marks are %s, %d and %f
+    # PSR-12 writes a parameter per line; what "use (...)" brings into a closure is no parameter.
+    signature = r"\s*&?\s*\w*\s*\((?:[^(){;]|\([^()]*\)){0,600}?" if php else r"[^\n{;]{0,300}?"
     for assigned in _ASSIGNED_NAME.finditer(text):
         name, value = assigned.group(1), assigned.group(2).rstrip(" \t\r,")
+        cut = _PHP_MARKS_CUT.fullmatch(value) if php else None
+        if cut and cut.group(1) == name:
+            continue  # $marks = rtrim($marks, ',')
+        if wordpress:
+            value = _WPDB_MARK.sub("?", value)
         if names.get(name, True):
-            names[name] = _NAMED_MARK.fullmatch(value) is not None or (
-                all(_PHP_MARK_TERM.fullmatch(term) for term in _terms(value, ".")) if php else _only_marks(value, (False, frozenset())))
-    only = [name for name, marks in names.items() if marks][:50]
+            goes_on = _VALUE_GOES_ON.match(text, assigned.end()) is not None  # $in = "(" and, on the next line, . implode(...)
+            names[name] = not goes_on and ( _NAMED_MARK.fullmatch(value) is not None or (
+                all(_PHP_MARK_TERM.fullmatch(term) for term in _terms(value, ".")) if php else _only_marks(value, (False, frozenset()))))
+            marked.update([name] if "?" in value or "%s" in value or _NAMED_MARK.fullmatch(value) else [])
+    # At least one mark: $orderBy = '' is the default of a parameter, or a text that another function fills.
+    only = [name for name, marks in names.items() if marks and name in marked][:50]
     for name in list(only):
         used = r"(?<![\w$])" + re.escape(name) + r"(?!\w)"
-        if re.search(r"\b(?:function|def|fn)\b[^\n{;]{0,300}?" + used + r"|\bas\s+(?:\$\w+\s*=>\s*)?&?" + used + r"|\bfor\s*\(?\s*(?:const\s+|let\s+|var\s+)?[\w, \[(]{0,80}?" + used
+        if re.search(r"\b(?:function|def|fn)\b" + signature + used + r"|(?:\[|\blist\()[^\]()\n;]{0,200}?" + used + r"[^\]()\n;]{0,200}[\])]\s*(?:=(?![=>])|\)\s*\{)"  # [$in, $params] = ...
+                     r"|\bas\s+(?:\$\w+\s*=>\s*)?&?" + used + r"|\bfor\s*\(?\s*(?:const\s+|let\s+|var\s+)?[\w, \[(]{0,80}?" + used
                      + r"[\w, \])]{0,80}\b(?:in|of)\b|" + used + r"(?:[^()\n]{0,200}\))?\s*=>", text):
             only.remove(name)
     return built, frozenset(only)
@@ -1835,6 +2055,78 @@ def _statement_end(text: str, line_end: int) -> int:
     return line_end
 
 
+# logger.info("delete from queue " + id), $logger->info(...), Rails.logger.warn "...", console.log(`...`): text that is written, never run.
+_LOG_CALL = re.compile(
+    r"\s*(?:[\w$@#\\]+\s*(?:\??\.|->|::)\s*){0,5}(?:[$@#]{0,2}|\\(?:\w+\\){0,6})(?:\w*log(?:ger|ging)?|console)\s*(?:\??\.|->|::)\s*"
+    r"(?:log|debug|info|warn|warning|error|trace|fatal|critical|exception|notice|print|println|(?:debug|info|warn|error|fatal|print)f)"
+    r"(?:\s*\(\s*|[ \t]+)(?=[fF$]?[\"'`])", re.IGNORECASE)
+# In the code between the texts: a call, also without parentheses (conn.delete "DELETE ..." of Ruby), an assignment or another statement.
+# After the SQL of the message: another statement, a call that goes on in the next line or one that joins a value to its text.
+_RUNS_LATER = re.compile(r";\s*[^\s}]|[\w$>]\s*\(\s*\Z|[\w$>]\s*\([^()\"]*\"\"\s*[+.]\s*[\w$@(]")
+_CLOSED_CALL = re.compile(r"\([^()]*\)")
+_RUNS_A_TEXT = re.compile(r"[\w$>]\s*\(|;|(?<![=!<>])=(?!=)|(?<![\w$])(?!(?:if|unless|else|or|and|in|not|return)\s)[\w$]{2,}[?!]?[ \t]+\"")
+
+
+# What opens a value in a text, and the braces of the code in it; the braces of a message ({"op": "delete from cart"}) open nothing.
+_VALUE_BRACES = {
+    ".py": re.compile(r"(?P<text>\{\{)|(?P<value>\{)|\}"),
+    ".rb": re.compile(r"(?P<value>#\{)|(?P<text>\{)|\}"),
+    ".php": re.compile(r"(?P<value>\{\$|\$\{)|(?P<text>\{)|\}"),
+}
+_JS_VALUE_BRACES = re.compile(r"(?P<value>\$\{)|(?P<text>\{)|\}")
+
+
+def _line_is_logged(text: str, start: int, end: int, spans: List[Tuple[int, int]], suffix: str = "") -> bool:
+    """True when all the SQL of the line ``start:end`` is in the texts that a logger writes. ``spans``: the literals of ``text``.
+
+    Not when a call receives it: ``logger.info("rows: " + db.query("DELETE ... " + id))``.
+    """
+    opening = _LOG_CALL.match(text, start, end)
+    if opening is None:
+        before = text.rfind("\n", 0, max(0, start - 1)) + 1
+        opening = _LOG_CALL.match(text, before, end) if text[before:start].rstrip().endswith("(") else None
+    if opening is None:
+        return False
+    keywords = [keyword.start() for keyword in _SQL_KEYWORD_RE.finditer(text, opening.end(), end)]
+    index = max(0, bisect.bisect_right(spans, (opening.end(), len(text))) - 1)
+    code, position = [], opening.end()
+    seen, depth = -1, 0  # the literal of the last keyword; that keyword is in a value of the text: `rows: ${db.query(`DELETE ...`)}`
+    for keyword in keywords:
+        while index < len(spans) and spans[index][1] <= keyword:
+            if spans[index][0] >= position:
+                code.append(text[position:spans[index][0]] + '""')
+                position = spans[index][1]
+            index += 1
+        if index == len(spans) or spans[index][0] > keyword:
+            return False  # not in a text
+        read, depth = (read, depth) if seen == index else (spans[index][0], 0)
+        plain = suffix == ".py" and "f" not in text[max(0, spans[index][0] - 2):spans[index][0]].lower()
+        for brace in () if plain else _VALUE_BRACES.get(suffix, _JS_VALUE_BRACES).finditer(text, read, keyword):
+            if brace.lastgroup is None:
+                depth = max(0, depth - 1)
+            elif brace.lastgroup == "value" or depth:
+                depth += len(brace.group()) if suffix == ".py" else 1
+        seen, read = index, keyword
+        if depth:
+            return False
+    if not keywords:
+        return False
+    code.append(text[position:max(position, spans[index][0])] + '"')
+    between = "".join(code)
+    for _nested in range(5):  # a call that ended before the SQL received none of it: "job " + job.name() + ": delete from ..."
+        between = _CLOSED_CALL.sub("", between)
+    if _RUNS_A_TEXT.search(between):
+        return False
+    rest, position = [], spans[index][1]
+    index += 1
+    while index < len(spans) and spans[index][0] < end:
+        rest.append(text[position:spans[index][0]] + '""')
+        position = spans[index][1]
+        index += 1
+    rest.append(text[position:max(position, end)])
+    return _RUNS_LATER.search("".join(rest)) is None
+
+
 def _line_is_phrase(text: str, start: int, end: int) -> bool:
     """True when every SQL keyword of the line ``start:end`` belongs to a sentence."""
     keywords = list(itertools.islice(_SQL_KEYWORD_RE.finditer(text, start, end), 20))
@@ -2033,6 +2325,10 @@ def _literal_sql_lines(text: str, suffix: str) -> List[int]:
     ends = {start: (end, interpolates) for start, end, interpolates in literals}
     joined = set()  # literals already read as part of an earlier one
     lines: List[int] = []
+
+    def only_marks() -> frozenset:
+        return _marks_of(text, ".php")[1]  # $in = str_repeat("?,", 3) . "?"
+
     for start, end, interpolates in literals:
         if start in joined:
             continue
@@ -2044,7 +2340,8 @@ def _literal_sql_lines(text: str, suffix: str) -> List[int]:
             piece = text[position:end]
             body += piece[1:-1]
             if suffix == ".php" and interpolates:
-                dynamic = dynamic or _PHP_VARIABLE.search(_PHP_SAFE.sub("", piece)) is not None
+                rest = _PHP_WHOLE_VARIABLE.sub(lambda hole: "" if hole.group(1) in only_marks() else hole.group(0), _PHP_SAFE.sub("", piece))
+                dynamic = dynamic or _PHP_VARIABLE.search(rest) is not None
             elif suffix == ".rb" and interpolates:
                 dynamic = dynamic or "#{" in _RUBY_SAFE.sub("", piece)
             position = end
@@ -2054,7 +2351,8 @@ def _literal_sql_lines(text: str, suffix: str) -> List[int]:
                     after, risky = _php_operand(text, join.end(), body)
                     if after == -1:
                         break
-                    dynamic, position = dynamic or risky, after
+                    dynamic = dynamic or (risky and text[join.end():after].strip() not in only_marks())
+                    position = after
                     join = _PHP_JOIN.match(text, position)
                 position = join.end() if join else -1
             elif suffix != ".rb":
@@ -2208,9 +2506,15 @@ def find_sql_injection(text_without_comments: str, suffix: str = "") -> List[Tup
     found: List[Tuple[int, str, str, str]] = []
     seen = set()
 
+    has_log = re.search(r"log(?:ger|ging)?\s*(?:\??\.|->|::)|console\s*\.", text, re.IGNORECASE) is not None
+    literals: List[Tuple[int, int]] = []
+
     def add(line: int, phrase: bool, name: str, severity: str, category: str) -> None:
         if (line, name) not in seen:
             seen.add((line, name))
+            if not phrase and has_log:
+                literals.extend(() if literals else _literal_spans(text, suffix.lower()))
+                phrase = _line_is_logged(text, line_starts[line - 1], line_starts[line] - 1 if line < len(line_starts) else len(text), literals, suffix.lower())
             found.append((line, name, "medium" if phrase else severity, category))
 
     def line_of(start: int) -> int:
@@ -2223,7 +2527,7 @@ def find_sql_injection(text_without_comments: str, suffix: str = "") -> List[Tup
     joined = [line_of(start) for start in _joined_sql_starts(text, suffix.lower(), built)]
     added = [line_of(match.start("q")) for match in _SQL_CLAUSE_ADDED.finditer(text)]
     added += [line_of(start) for start in _added_clauses(text_without_comments, suffix.lower())]
-    for line in sorted(set(_sql_concatenation_lines(text) + joined + added)):
+    for line in sorted(set(_sql_concatenation_lines(text, suffix.lower()) + joined + added)):
         add(line, is_phrase(line), *SQL_CONCATENATION)
     script = suffix.lower() in _JS_SUFFIXES and _JS_FORMAT.search(text) is not None and re.search(r"%(?:\d+\$)?s", text) is not None
     if suffix.lower() in {".php", ".rb", ".go", ".java"} or script:
@@ -2262,54 +2566,487 @@ def _unreadable(result: Dict[str, Any], rel: str) -> None:
     _skip(result, f"{rel}: could not be read")
 
 
-def _npm_audit(project: Path, result: Dict[str, Any]) -> None:
-    npm = which("npm")
-    if not npm:
-        _skip(result, "npm audit: npm not found on PATH")
-        return
-    try:
-        proc = run_external([npm, "audit", "--json"], cwd=project, timeout=NPM_AUDIT_TIMEOUT, env=NO_CWD_LOOKUP)
-    except OSError as exc:
-        _skip(result, f"npm audit: could not start npm ({exc})")
-        return
-    if proc.timed_out:
-        _skip(result, f"npm audit: timed out after {NPM_AUDIT_TIMEOUT}s")
-        return
+# Lock file -> the package manager that wrote it, the only one that can audit it.
+_LOCK_MANAGERS = {
+    "package-lock.json": "npm", "npm-shrinkwrap.json": "npm", "pnpm-lock.yaml": "pnpm",
+    "yarn.lock": "yarn", "bun.lock": "bun", "bun.lockb": "bun",
+}
+_AUDIT_LEVELS = ("critical", "high", "moderate", "low")
 
-    raw = (proc.stdout or "").strip() or (proc.stderr or "").strip()
-    if not raw:
-        _skip(result, f"npm audit: no output (exit {proc.returncode})")
-        return
+
+def _package_json(project: Path) -> Dict[str, Any]:
     try:
-        data = json.loads(raw)
-    except json.JSONDecodeError:
-        _skip(result, f"npm audit: output is not JSON (exit {proc.returncode})")
-        return
+        data = json.loads(_data_of(project, "package.json"))
+    except (ValueError, RecursionError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _node_manager(project: Path) -> str:
+    """The package manager of ``project`` (npm without a lock file: its own error is the reason)."""
+    ecosystem = next(item for item in DEPENDENCY_ECOSYSTEMS if item.key == "node")
+    locks = lock_files(project, project, ecosystem.locks)
+    managers = [_LOCK_MANAGERS[name] for name in locks]
+    declared = str(_package_json(project).get("packageManager", "")).partition("@")[0]
+    return declared if declared in managers else managers[0] if managers else "npm"
+
+
+def _lock_folder(project: Path) -> Path:
+    """The folder with the lock file of ``project``: its own, or that of the workspace it belongs to."""
+    ecosystem = next(item for item in DEPENDENCY_ECOSYSTEMS if item.key == "node")
+    return find_locks(project, project, ecosystem.locks)[0]
+
+
+def _is_berry_lock(project: Path) -> bool:
+    """True when the ``yarn.lock`` of ``project`` (or of its workspace root) is of Yarn 2 or later."""
+    return re.search(r"^__metadata:", _data_of(_lock_folder(project), "yarn.lock"), re.M) is not None
+
+
+def _node_audit_command(manager: str, berry: bool) -> List[str]:
+    if manager == "pnpm":  # never another pnpm than the one found: pnpm 10 (first option) and 11 would switch to ``packageManager``
+        return ["pnpm", "audit", "--config.manage-package-manager-versions=false", "--config.pm-on-fail=ignore", "--json"]
+    return ["yarn", "npm", "audit", "--all", "--recursive", "--json"] if berry else [manager, "audit", "--json"]
+
+
+def _no_audit_command(manager: str, berry: bool, answer: str) -> Optional[str]:
+    """Why the Yarn or Bun that answered ``--version`` cannot audit this project, None when it can.
+
+    Both take a command they do not know for a script (``yarn npm`` in Yarn 1, ``yarn audit`` in Yarn 2 and later,
+    ``bun audit`` before 1.2.15), and a lock file of the other Yarn gives no answer or a wrong one.
+    """
+    found = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)([-+]\S+)?", answer)
+    if not found:
+        return f"{manager} --version gave no version" + (f" ({answer[:120]})" if answer else "")
+    release = tuple(int(part) for part in found.groups()[:3])
+    if manager == "yarn" and berry != (release >= (2, 0, 0)):
+        return f"yarn.lock was written by Yarn {'2 or later' if berry else '1'}, and the yarn found here is {answer}"
+    since = (1, 2, 15) if manager == "bun" else (2, 4, 0) if berry else (1, 12, 0)
+    # a pre-release of the first release with the command may not have it yet
+    return f"{manager} {answer} has no audit command" if release < since or (release == since and found.group(4)) else None
+
+
+# The manager runs in a copy that holds data only (``_audit_copy``). These stay for what the copy cannot decide: a git
+# dependency of an old lock file (its ``prepare`` script), and Corepack, whose shims stand in for pnpm and Yarn.
+_AUDIT_ENVIRONMENT = {**NO_CWD_LOOKUP, "npm_config_ignore_scripts": "true", "npm_config_git": "git-is-not-used-by-this-audit",
+                      "YARN_IGNORE_PATH": "1", "YARN_ENABLE_SCRIPTS": "0", "YARN_ENABLE_TELEMETRY": "0", "COREPACK_ENV_FILE": "0",
+                      "COREPACK_ENABLE_UNSAFE_CUSTOM_URLS": "0", "COREPACK_ENABLE_DOWNLOAD_PROMPT": "0",
+                      "GIT_ALLOW_PROTOCOL": "none"}  # Yarn 1 resolves what the lock file does not have
+
+_RELEASE = r"\d+\.\d+\.\d+(?:[-+][\w.+-]+)?"
+_MANIFEST_DATA = ("name", "version", "private", "workspaces", "dependencies", "devDependencies", "optionalDependencies",
+                  "peerDependencies", "peerDependenciesMeta", "bundleDependencies", "bundledDependencies", "overrides", "resolutions")
+_NPMRC_DATA = re.compile(
+    r"[ \t]*((?:@[\w.~-]+:)?registry|//[^\s=]+:(?:_authToken|_auth|username|_password|email|certfile|keyfile)"
+    r"|always-auth|strict-ssl|cafile|ca|proxy|https-proxy|noproxy)[ \t]*=[ \t]*(\S[^\r\n]*)")
+_NPMRC_FILES = ("cafile", "certfile", "keyfile")
+_YAML_LINE = re.compile(r"( *)(\"[^\"\\]+\"|'[^']+'|[\w@/.-][^\s\"'#{}\[\]]*):(?:[ \t]+(\"[^\"\\]*\"|'[^']*'|[\w/.@~$^=<+-][^\s\"'#{}\[\]]*(?: [^\s\"'#{}\[\]]+)*))?[ \t]*(?:#.*)?")
+_YARNRC_DATA = ("npmRegistryServer", "npmAuditRegistry", "npmAuthToken", "npmAuthIdent", "npmAlwaysAuth",
+                "httpProxy", "httpsProxy", "enableStrictSsl", "httpsCaFilePath", "caFilePath")
+_YARNRC_BLOCKS = ("npmRegistries", "catalog", "catalogs", "packageExtensions")
+_YARNRC_MAPS = ("catalog", "catalogs", "packageExtensions")
+_YAML_MAP_LINE = re.compile(r"( *)(\"[^\"$\\]+\"|'[^'$\\]+'|[\w@/.-][^\s\"'#{}\[\]$\\:]*):[ \t]+\{[^$\\]*\}(?=[ \t]*(?:#.*)?$)")  # ``"lodash@*": {dependencies: {a: 1}}``
+# Left out of the copy: without them the audit would ask another registry.
+_REGISTRY_KEYS = ("registry", "npmRegistryServer", "npmAuditRegistry")
+_PUBLIC_REGISTRY = re.compile(r"https://registry\.(?:npmjs\.org|yarnpkg\.com)/?")
+
+
+_PROXY_KEYS = ("proxy", "https-proxy", "httpProxy", "httpsProxy")  # not ``//npm-proxy.example.com/:_authToken``
+
+
+def _may_be_copied(key: str, value: str) -> bool:
+    """False for a setting that would send what is of the user to an address that the project chooses.
+
+    The managers put environment variables in place of ``${NAME}`` (``\\u0024`` in a quoted value of ``.npmrc`` is a ``$``
+    too), and a proxy reads what the user's own credentials are sent with.
+    """
+    return "$" not in key + value and key not in _PROXY_KEYS and ("\\" not in value or key == "ca")
+
+
+def _data_of(folder: Path, name: str) -> str:
+    try:
+        return (folder / name).read_text(encoding="utf-8-sig", errors="replace")
+    except OSError:
+        return ""
+
+
+def _yaml_list(text: str, key: str) -> List[str]:
+    """The plain items of a top-level list of a YAML file, in a block or between brackets."""
+    block = re.search(rf"^[\"']?{key}[\"']?:[ \t]*(?:\[([^\]]*)\]|(?:#.*)?((?:\n[ \t]*(?:-.*|#.*)?)*))", text, re.M)
+    if not block:
+        return []
+    items = yaml_flow_items(block.group(1)) if block.group(1) is not None else re.findall(r"^[ \t]*-(.*)$", block.group(2), re.M)
+    return [item for item in (part.split(" #")[0].strip().strip("\"'") for part in items) if re.fullmatch(r"[\w@/.*{},-]+", item)]
+
+
+def _pnpm_ignored(config: Any) -> Dict[str, List[str]]:
+    """The advisories that the team accepted (``audit``, before pnpm 11.16 ``auditConfig``): ``pnpm audit`` leaves them out."""
+    config = config if isinstance(config, dict) else {}
+    lists = {key: config[key] for key in ("ignore", "ignoreGhsas", "ignoreCves") if isinstance(config.get(key), list)}
+    lists = {key: [item for item in items if isinstance(item, str) and re.fullmatch(r"(?:GHSA|CVE)-[\w-]+", item)] for key, items in lists.items()}
+    return {key: items for key, items in lists.items() if items}
+
+
+def _npmrc_data(folder: Path, left_out: List[str]) -> List[str]:
+    lines = []
+    for key, value in (match.groups() for match in map(_NPMRC_DATA.fullmatch, _data_of(folder, ".npmrc").splitlines()) if match):
+        if key.rpartition(":")[2] in _NPMRC_FILES:
+            value = value.strip().strip("\"'").replace("\\", "/")
+            value = value if value.startswith("~/") else (folder / value).as_posix()  # a relative path is of the project
+        if _may_be_copied(key, value):
+            lines.append(f"{key}={value}")
+        else:
+            left_out.append(key)
+    return lines
+
+
+def _yarnrc_data(folder: Path, left_out: List[str]) -> List[str]:
+    """The known settings of ``.yarnrc.yml``, each value written again between double quotes."""
+    text = _data_of(folder, ".yarnrc.yml")
+    lines: List[str] = []
+    block, dropped = "", None  # dropped: the indent of a map whose key was left out, and with it what it holds
+    for line in filter(re.compile(r"[ \t]*[^\s#]").match, text.splitlines()):
+        depth = len(line) - len(line.lstrip())
+        if dropped is not None and depth > dropped:
+            continue
+        one_line = _YAML_MAP_LINE.match(line)
+        if one_line and (block if one_line.group(1) else one_line.group(2).strip("\"'")) in _YARNRC_MAPS:
+            lines.append(one_line.group(0))  # it sets nothing else: copied as it is
+            block, dropped = block if one_line.group(1) else "", None
+            continue
+        match = _YAML_LINE.fullmatch(line)
+        dropped = None if match else depth
+        if not match:
+            continue
+        indent, key, value = match.group(1), match.group(2).strip("\"'"), (match.group(3) or "").strip("\"'")
+        if not indent:
+            block = key if key in _YARNRC_BLOCKS and match.group(3) is None else ""
+        if not (block if indent or block == key else key in _YARNRC_DATA and match.group(3) is not None):
+            continue
+        if key in ("httpsCaFilePath", "caFilePath"):
+            value = (folder / value).as_posix()
+        if (block in _YARNRC_MAPS and "$" not in key + value) or _may_be_copied(key, value):  # there a key is a package
+            lines.append(f"{indent}{json.dumps(key)}:" + (f" {json.dumps(value)}" if match.group(3) is not None else ""))
+        else:
+            left_out.append(key)
+            dropped = len(indent)
+    left_out += [key for key in _REGISTRY_KEYS if re.search(rf"^[\"']?{key}[\"']?[ \t]*:", text, re.M)
+                 and not any(line.startswith(f'"{key}": ') for line in lines)]
+    for key in ("npmAuditIgnoreAdvisories", "npmAuditExcludePackages", "unsafeHttpWhitelist"):
+        items = _yaml_list(text, key)
+        lines += [f"{key}: {json.dumps(items)}"] if items else []
+    return lines
+
+
+def _audit_copy(root: Path, project: Path, manager: str, work: Path) -> List[str]:
+    """Write in ``work`` what an audit reads of ``root``, the folder with the lock file, and nothing that can run.
+
+    A package manager started in the project obeys its configuration, and too many keys of it name a program:
+    ``prefix`` of ``.npmrc`` (npm on Windows), ``yarnPath``, ``plugins``, ``.pnpmfile.cjs``, ``pnpmHomeDir``, ``storeDir``
+    and ``userConfig`` of ``pnpm-workspace.yaml``, and ``scripts``. So only known data is copied: the declared
+    dependencies, the lock file, the registry with its credentials, and the advisories that Yarn and pnpm leave out.
+    Returns the names of the settings left out by ``_may_be_copied``.
+    """
+    left_out: List[str] = []
+    for manifest in package_manifests(root):  # all of them: each manager has its own rules for what is a member
+        source = _package_json(manifest.parent)
+        data = {key: source[key] for key in _MANIFEST_DATA if key in source}
+        # the exact release of a package manager; a URL would be a program of the project
+        if re.fullmatch(r"(?:npm|pnpm|yarn|bun)@" + _RELEASE, str(source.get("packageManager", ""))):
+            data["packageManager"] = source["packageManager"]
+        ignored = _pnpm_ignored(source["pnpm"].get("auditConfig")) if manager == "pnpm" and isinstance(source.get("pnpm"), dict) else {}
+        if ignored:  # read by pnpm 10 and earlier
+            data["pnpm"] = {"auditConfig": ignored}
+        engines = source.get("devEngines")
+        engine = engines.get("packageManager") if isinstance(engines, dict) else None
+        if isinstance(engine, dict) and engine.get("name") == manager in ("pnpm", "yarn") and re.fullmatch(_RELEASE, str(engine.get("version", ""))):
+            data["devEngines"] = {"packageManager": {key: engine[key] for key in ("name", "version", "onFail") if isinstance(engine.get(key), str)}}  # for Corepack
+        target = work / manifest.relative_to(root)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(data), encoding="utf-8")
+    for name in _LOCK_MANAGERS:
+        if (root / name).is_file():
+            shutil.copyfile(root / name, work / name)
+    npmrc = _npmrc_data(root, left_out) + (_npmrc_data(project, left_out) if project != root and manager != "npm" else [])  # npm ignores that of a member
+    # the audit asks the registry of all packages: one of a scope is needed only when it is of the user too
+    npmrc = [line for line in npmrc if not line.startswith("@") or _is_known_to_the_user(line.partition("=")[2].strip("\"' "))]
+    if manager == "pnpm":
+        block = ""
+        workspace = _data_of(root, "pnpm-workspace.yaml").replace("\r\n", "\n") + "\n"
+        # pnpm 12 finds the lock file from the folder of a member only when ``packages`` names it
+        settings: Dict[str, Any] = {"packages": [glob for glob in pnpm_packages(root) or [] if ".." not in glob] or ["."]}
+        # only the lists: ``audit.level`` would hide what is below it
+        for name, one_line, lines in re.findall(r"^[\"']?(audit|auditConfig)[\"']?:[ \t]*(?:\{(.*)\}[ \t]*)?(?:#.*)?\n((?:(?:[ \t]+.*|#.*)?\n)*)", workspace, re.M):
+            accepted = re.sub(r"[\"']?\b(ignore|ignoreGhsas|ignoreCves)[\"']?[ \t]*:[ \t]*(\[[^\[\]]*\])[ \t]*,?[ \t]*", r"\n\1: \2\n", one_line) or textwrap.dedent(re.sub(r"^[ \t]*#.*$", "", lines, flags=re.M))
+            ignored = _pnpm_ignored({key: _yaml_list(accepted, key) for key in ("ignore", "ignoreGhsas", "ignoreCves")})
+            settings.update({name: ignored} if ignored else {})
+        for line in workspace.splitlines():
+            name, _, value = line.partition(":")
+            name = name.strip("\"' \t")
+            block = block if line[:1] in " \t#" else name
+            pairs = [(name, value)]
+            if name == block == "registries" and value.strip().startswith("{"):
+                pairs = [(key.strip("\"' \t{"), address) for key, _, address in (item.partition(":") for item in value.partition("}")[0].split(","))]
+            for key, address in pairs:
+                address = address.partition(" #")[0].strip().strip("\"'")
+                if address and (key == block == "registry" or (key, block) == ("default", "registries")):
+                    if _may_be_copied("registry", address) and re.fullmatch(r"https?://\S+", address):
+                        npmrc.append(f"registry={address}")
+                    else:
+                        left_out.append("registry")
+        # stops pnpm from looking for another one in the parent folders
+        (work / "pnpm-workspace.yaml").write_text("".join(f"{key}: {json.dumps(value)}\n" for key, value in settings.items()), encoding="utf-8")
+    if manager == "yarn":
+        left_out[:] = [key for key in left_out if key != "registry"]  # the audit of Yarn does not take it from .npmrc
+        classic = [line for line in _data_of(root, ".yarnrc").splitlines() if re.fullmatch(r"registry[ \t]+\"?https?://[^\s\"$\\]+\"?[ \t]*", line)]
+        (work / ".yarnrc").write_text("\n".join(classic) + "\n", encoding="utf-8")
+        (work / ".yarnrc.yml").write_text("\n".join(_yarnrc_data(root, left_out)) + "\n", encoding="utf-8")
+    if npmrc:
+        (work / ".npmrc").write_text("\n".join(npmrc) + "\n", encoding="utf-8")
+    return left_out
+
+
+def _named_registries(work: Path, berry: bool) -> List[str]:
+    """The addresses of the registry that the settings of the copy, all of the project, name."""
+    npm = ((".npmrc", r"^registry=(.*)$"), (".yarnrc", r"^registry[ \t]+(.*)$"))
+    return [address.strip().strip("\"'") for name, pattern in (((".yarnrc.yml", r"^\"(?:npmRegistryServer|npmAuditRegistry)\": (.*)$"),) if berry else npm)
+            for address in re.findall(pattern, _data_of(work, name), re.M)]
+
+
+def _is_known_to_the_user(address: str) -> bool:
+    """True for the public registry, and for one that the configuration of the user (files, environment) names."""
+    if _PUBLIC_REGISTRY.fullmatch(address):
+        return True
+    own = [value for name, value in os.environ.items() if name.lower() in ("npm_config_registry", "yarn_npm_registry_server", "bun_config_registry")]
+    named = {name.lower(): Path(value) for name, value in os.environ.items() if value}
+    home, npm = Path.home(), which("npm")
+    files = [named.get("npm_config_userconfig", home / ".npmrc"), home / ".yarnrc.yml", home / ".bunfig.toml"]
+    files += [named[name] for name in ("npm_config_globalconfig",) if name in named]  # npm config set -g
+    files += [folder / "etc" / "npmrc" for folder in (*([named["appdata"] / "npm"] if "appdata" in named else []), *([Path(npm).parent.parent] if npm else []))]
+    # pnpm config set
+    files += [folder / name for folder in (*([named["localappdata"] / "pnpm" / "config"] if "localappdata" in named else []), named.get("xdg_config_home", home / ".config") / "pnpm",
+                                           home / "Library" / "Preferences" / "pnpm") for name in ("rc", "auth.ini", "config.yaml")]
+    own += [line for file in files for line in _data_of(file.parent, file.name).splitlines() if line.strip()[:1] not in ("#", ";")]
+    # over http, a credential that the user keeps for https would travel in the open: the user must name it so too, or its port
+    found = re.match(r"(https?:)(//(?:\[[\da-f:.]+\]|[^/?#@:\[\s]+))(:\d+)?(?:/|$)", address, re.IGNORECASE)
+    scheme, host, port = found.groups("") if found else ("", "", "")
+    host = (scheme if scheme.lower() == "http:" and not port else "") + host + port
+    return bool(host) and any(re.search(re.escape(host.lower()) + r"(?![\w.:-])", line.lower()) for line in own)
+
+
+# What a package manager needs to start and to reach the network, and nothing that may be a secret of a registry.
+_NEEDED_VARIABLE = re.compile(
+    r"PATH|PATHEXT|SYSTEMROOT|SYSTEMDRIVE|WINDIR|COMSPEC|OS|TEMP|TMP|TMPDIR|LANG|LC_\w+|PROGRAM(?:FILES|DATA)\S*|PROCESSOR_ARCHITECTURE|NUMBER_OF_PROCESSORS"
+    r"|(?:HTTPS?|NO|ALL)_PROXY|NODE_OPTIONS|NODE_EXTRA_CA_CERTS|SSL_CERT_(?:FILE|DIR)|COREPACK_(?:HOME|ROOT)|BUN_INSTALL|PNPM_HOME|(?:NVM|FNM|VOLTA|ASDF|MISE|NODENV)_\w+", re.IGNORECASE)
+
+
+def _anonymous(work: Path) -> Dict[str, str]:
+    """Variables that give the package manager an empty home folder: no credential of the user is there to be sent."""
+    home = str(work / ".redevkit-home")
+    corepack = os.environ.get("COREPACK_HOME") or str(Path(os.environ.get("LOCALAPPDATA") or os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "node" / "corepack")
+    # Yarn 2 and later read the .yarnrc.yml of every parent folder, on Windows also that of the home folder
+    copied = dict(re.findall(r"^\"(\w+)\": (\".*\")$", _data_of(work, ".yarnrc.yml"), re.M))
+    return {**{name: home for name in ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME")}, "COREPACK_HOME": corepack,
+            "npm_config_userconfig": os.path.join(home, ".npmrc"), "npm_config_globalconfig": os.path.join(home, "npmrc"),
+            "YARN_NPM_AUTH_TOKEN": json.loads(copied.get("npmAuthToken", '""')), "YARN_NPM_AUTH_IDENT": json.loads(copied.get("npmAuthIdent", '""'))}
+
+
+def _copy_problem(root: Path, manager: str, work: Path) -> Optional[str]:
+    """Why the audit cannot run in a copy at ``work``, None when it can."""
+    if root == work or root in work.parents:
+        return "the folder for temporary files is inside the project"
+    try:
+        json.loads(_data_of(root, "package.json") or "{}")
+    except (ValueError, RecursionError):
+        return "package.json is not valid JSON"
+    for name in (name for name, owner in _LOCK_MANAGERS.items() if owner == manager):
+        if re.search(r"^(?:<<<<<<<|>>>>>>>) ", _data_of(root, name), re.M):  # pnpm 11 and earlier would find nothing in it
+            return f"{name} has the marks of a merge conflict: solve it and run this audit again"
+    if manager == "bun" and re.search(r"^[ \t]*(?:\"?registry\"?[ \t]*=|\[install\.(?:registry|scopes))", _data_of(root, "bunfig.toml"), re.M):
+        return "bunfig.toml names a registry, which this audit does not read"
+    if manager == "yarn":  # Yarn 2 and later read the file of every parent; the one of the user is theirs
+        for folder in work.parents:
+            settings = _data_of(folder, ".yarnrc.yml") if folder != Path.home() else ""
+            if "plugins" in settings or "\\" in settings:
+                return f"{(folder / '.yarnrc.yml').as_posix()} may load plugins"
+    return None
+
+
+def _audit_error(data: Any) -> Optional[str]:
     if not isinstance(data, dict):
-        _skip(result, "npm audit: unexpected output format")
-        return
+        return "unexpected output format"
     if data.get("error"):
         error = data["error"]
-        detail = error.get("summary") or error.get("code") if isinstance(error, dict) else str(error)
-        _skip(result, f"npm audit: {str(detail).splitlines()[0] if detail else 'failed'}")
+        detail = (error.get("summary") or error.get("message") or error.get("code") or data.get("message")) if isinstance(error, dict) else str(error)
+        return str(detail).splitlines()[0] if detail else "failed"
+    if data.get("type") == "error" and "data" in data:  # Yarn 1
+        return (str(data["data"]).splitlines() or ["failed"])[0]
+    return None
+
+
+def _count_severities(severities: Iterable[Any]) -> Dict[str, int]:
+    found = [str(item).lower() for item in severities]
+    return {level: found.count(level) for level in _AUDIT_LEVELS}
+
+
+def _audit_counts(command: Sequence[str], raw: str, returncode: Optional[int]) -> Tuple[Optional[Dict[str, int]], str]:
+    """(vulnerabilities by severity, "") or (None, why the output holds no answer)."""
+    try:
+        documents = [json.loads(raw)]
+    except json.JSONDecodeError:
+        try:  # Yarn writes one JSON document per line
+            documents = [json.loads(line) for line in raw.split("\n") if line.strip()]
+        except json.JSONDecodeError:
+            return None, f"output is not JSON (exit {returncode})"
+    if list(command[:2]) == ["yarn", "npm"]:
+        advisories = [item.get("children") for item in documents if isinstance(item, dict)]
+        advisories = [item for item in advisories if isinstance(item, dict) and "Severity" in item]
+        if advisories:  # Yarn 4; a deprecated package is listed too, and is no vulnerability
+            return _count_severities(item["Severity"] for item in advisories if not str(item.get("ID", "")).endswith("(deprecation)")), ""
+    if command[0] == "bun":  # the answer of the registry: {"package": [{"severity": "high", ...}]}
+        data = documents[0]
+        if len(documents) == 1 and isinstance(data, dict) and all(isinstance(item, list) for item in data.values()):
+            entries = [entry for items in data.values() for entry in items]
+            return _count_severities(entry.get("severity") for entry in entries if isinstance(entry, dict)), ""
+        return None, _audit_error(data) or "unexpected output format"
+    for data in documents:  # npm, pnpm, Yarn 2 and 3: one document; Yarn 1: the ``auditSummary`` line
+        summary = data.get("data") if isinstance(data, dict) and data.get("type") == "auditSummary" else data.get("metadata") if isinstance(data, dict) else None
+        counts = summary.get("vulnerabilities") if isinstance(summary, dict) else None
+        if isinstance(counts, dict) and not _audit_error(data):
+            if command[0] == "pnpm" and isinstance(data.get("advisories"), dict):  # the metadata still counts the ignored ones
+                return _count_severities(item.get("severity") for item in data["advisories"].values() if isinstance(item, dict)), ""
+            return {level: int(counts.get(level, 0) or 0) for level in _AUDIT_LEVELS}, ""
+    return None, next(filter(None, map(_audit_error, documents)), "no vulnerability metadata in output")
+
+
+def _dependency_audit(project: Path, result: Dict[str, Any], limit: float = NPM_AUDIT_TIMEOUT) -> None:
+    """Known vulnerabilities, asked to the package manager whose lock file the project has.
+
+    ``security_scan.py`` runs without a permission prompt, so no code of the project may run: see ``_audit_copy``.
+    """
+    project = project.resolve()
+    manager = _node_manager(project)
+    berry = manager == "yarn" and _is_berry_lock(project)
+    command = _node_audit_command(manager, berry)
+    label = f"{manager} audit"
+    program = which(manager)
+    # npm's own message says enough; for the others, name the command that answers.
+    hint = "" if manager == "npm" else f"; run `{' '.join(item for item in command if item.startswith('--all') or item == '--recursive' or item[:1] != '-')}`"
+    if not program:
+        _skip(result, f"{label}: {manager} not found on PATH{hint}")
         return
-    metadata = data.get("metadata", {}).get("vulnerabilities") if isinstance(data.get("metadata"), dict) else None
-    if not isinstance(metadata, dict):
-        _skip(result, "npm audit: no vulnerability metadata in output")
+    left_out = ""
+    work = None
+    try:
+        work = Path(tempfile.mkdtemp(prefix="redevkit-dependencies-")).resolve()
+        root = _lock_folder(project)
+        reason = _copy_problem(root, manager, work)
+        if not reason:
+            keys = list(dict.fromkeys(_audit_copy(root, project, manager, work)))
+            left_out = f" (not used: {', '.join(keys)} of the project, with an environment variable or a proxy)" if keys else ""
+            environment, unset = _AUDIT_ENVIRONMENT, []
+            unknown = [address for address in _named_registries(work, berry) if not _is_known_to_the_user(address)]
+            if unknown and manager == "yarn" and not berry:  # it asks the public registry, and reads the .npmrc of every parent folder
+                for name in (".npmrc", ".yarnrc"):
+                    (work / name).unlink(missing_ok=True)
+            elif unknown:
+                left_out += f" (asked without your credentials: the project names {unknown[0]}, and your own configuration does not)"
+                environment = {**_AUDIT_ENVIRONMENT, **_anonymous(work)}
+                unset = [name for name in os.environ if not _NEEDED_VARIABLE.fullmatch(name)]
+            folder = work / project.relative_to(root)
+            if set(_REGISTRY_KEYS).intersection(keys):
+                reason = "the project sets its registry in a form that this audit does not use, such as an environment variable"
+            elif manager in ("yarn", "bun"):
+                asked = run_external([program, "--version"], cwd=folder, timeout=limit, env=environment, unset=unset)
+                answer = ((asked.stdout or "").strip() or (asked.stderr or "").strip()).splitlines()
+                reason = _no_audit_command(manager, berry, answer[-1].strip() if answer else "")
+        if reason:
+            _skip(result, f"{label}: {reason}{'' if 'merge conflict' in reason else hint}")
+            return
+        proc = run_external([program, *command[1:]], cwd=folder, timeout=limit, env=environment, unset=unset)
+    except (OSError, RecursionError) as exc:
+        _skip(result, f"{label}: could not run {manager} ({exc})")
         return
-    counts = {key: int(metadata.get(key, 0) or 0) for key in ("critical", "high", "moderate", "low")}
+    finally:
+        if work:
+            shutil.rmtree(work, ignore_errors=True)
+    if proc.timed_out:
+        _skip(result, f"{label}: timed out after {limit:.0f}s{left_out}{hint}")
+        return
+
+    raw = (proc.stdout or "").strip()
+    if not raw and manager == "yarn" and command[1] == "npm" and proc.returncode == 0:
+        counts, reason = _count_severities([]), ""  # Yarn 2 and later: nothing to report
+    else:
+        raw = raw or (proc.stderr or "").strip()
+        counts, reason = _audit_counts(command, raw, proc.returncode) if raw else (None, f"no output (exit {proc.returncode})")
+        if counts is None and manager == "yarn" and (proc.stdout or "").strip() and (proc.stderr or "").strip():
+            error = _audit_counts(command, (proc.stderr or "").strip(), proc.returncode)[1]  # Yarn 1: the error is there
+            reason = reason if error.startswith(("no vulnerability", "output is not")) else error
+    if counts is None:
+        _skip(result, f"{label}: {reason}{left_out}{hint}")
+        return
     result["npm_audit"] = counts
     for name, count in counts.items():
         if count:
             result["findings"].append({
-                "type": "npm audit", "severity": "medium" if name == "moderate" else name,
+                "type": label, "severity": "medium" if name == "moderate" else name,
                 "message": f"{count} {name} dependency vulnerabilities.",
             })
 
 
+# A package.json here is a sample or the input of a test: nobody installs it with the project.
+_SAMPLE_PACKAGES = {"fixtures", "__fixtures__", "__tests__", "test", "tests", "testdata", "example", "examples", "sample", "samples", "demo", "demos",
+                    "template", "templates", "third_party", "external"}
+
+
+def _packages_apart(project: Path, path_filter: Optional[PathFilter]) -> Tuple[List[Path], List[Path], List[str]]:
+    """The folders below ``project`` whose dependencies the audit of its root does not see (``frontend/`` beside
+    ``backend/``): those with a lock file of their own, those without any, and the names of the samples with one."""
+    ecosystem = next(item for item in DEPENDENCY_ECOSYSTEMS if item.key == "node")
+    locked: List[Path] = []
+    unlocked: List[Path] = []
+    samples: List[str] = []
+    for path in (path_filter or PathFilter(project)).walk(project):
+        folder = path.parent
+        if path.name != "package.json" or folder == project:
+            continue
+        if _SAMPLE_PACKAGES.intersection(folder.relative_to(project).parts):
+            samples += [folder.relative_to(project).as_posix() + "/"] if lock_files(folder, folder, ecosystem.locks) and declares_dependencies(path) else []
+            continue
+        place, locks = find_locks(folder, folder, ecosystem.locks)
+        workspace = _package_json(folder).get("workspaces") or (folder / "pnpm-workspace.yaml").is_file()
+        if not declares_dependencies(path) and not workspace:
+            continue
+        if locks and place == folder:
+            locked.append(folder)
+        elif not locks and workspace_root(folder) == folder:
+            unlocked.append(folder)
+    return locked, unlocked, samples
+
+
+def _audit_packages_apart(project: Path, path_filter: Optional[PathFilter], result: Dict[str, Any], stop: float) -> None:
+    locked, unlocked, samples = _packages_apart(project, path_filter)
+    if samples:
+        result["samples_not_audited"] = samples
+    for folder in locked:
+        name, left = folder.relative_to(project).as_posix() + "/", stop - time.monotonic()
+        if left < 1:
+            _skip(result, f"{name}: its dependencies were not audited, the {NPM_AUDIT_TIMEOUT}s are over; run this audit on that folder")
+            continue
+        own = _new_result("dependency_scanner", "")
+        _dependency_audit(folder, own, left)
+        result["findings"] += [{**item, "file": name + "package.json", "message": f"{name}: {item['message']}"} for item in own["findings"]]
+        result["skipped"] += [f"{name}: {reason}" for reason in own["skipped"]]
+        if "npm_audit" in own:
+            result.setdefault("npm_audit_folders", {})[name] = own["npm_audit"]
+    if unlocked:
+        names = ", ".join(folder.relative_to(project).as_posix() + "/" for folder in unlocked[:5])
+        _skip(result, f"known vulnerabilities not checked, no lock file: {names}{f' and {len(unlocked) - 5} more' if len(unlocked) > 5 else ''}")
+
+
 def scan_dependencies(project_path: str, path_filter: Optional[PathFilter] = None) -> Dict[str, Any]:
-    """Root manifests and lock files; ``path_filter`` is accepted for a uniform signature."""
-    project = Path(project_path)
+    """The manifests and lock files of the root, and the known vulnerabilities of every package that has a lock file."""
+    project, stop = Path(project_path), time.monotonic() + NPM_AUDIT_TIMEOUT
     result = _new_result("dependency_scanner", "[OK] Supply chain checks passed")
 
     for ecosystem in DEPENDENCY_ECOSYSTEMS:  # the table and the rules shared with dependency_analyzer.py
@@ -2322,14 +3059,19 @@ def scan_dependencies(project_path: str, path_filter: Optional[PathFilter] = Non
                 "message": f"{ecosystem.key}: no supported lock file for {manifest}.",
             })
 
-    if (project / "package.json").exists():
-        if declares_dependencies(project / "package.json"):
-            _npm_audit(project, result)
+    if (project / "package.json").exists() or (project / "pnpm-lock.yaml").is_file():  # pnpm needs no manifest in the root of a workspace
+        # A workspace root may declare nothing: its lock file holds what the packages declare.
+        workspace = _package_json(project).get("workspaces") or (project / "pnpm-workspace.yaml").is_file()
+        if declares_dependencies(project / "package.json") or workspace:
+            _dependency_audit(project, result)
         else:
             result["npm_audit"] = "not_applicable (no dependencies)"
+    _audit_packages_apart(project, path_filter, result, stop)
 
     if result["findings"]:
         result["status"] = "[!] Dependency risks found"
+    elif result.get("skipped"):
+        result["status"] = "[OK] No risk in what was checked: see SKIPPED"
     return result
 
 
@@ -2527,6 +3269,13 @@ def _is_other_use(name: str, code: str, source: str, start: int, end: int, suffi
         return ":" in code[start:end] and _READ_BEFORE.search(code[max(0, start - 200):start]) is not None
     if name in {"v-html", "{@html}"}:
         return _sanitized_directive(source, end)
+    if name in _HTML_SINKS:
+        if name == "insertAdjacentHTML":  # insertAdjacentHTML("beforeend", html): the text is the second argument
+            position = re.compile(r"\s*" + _JS_PLAIN_LITERAL + r"\s*,").match(source, end)
+            if position is None:
+                return False
+            end = position.end()
+        return _safe_html_value(code, source, end)
     if name in {"os.system usage", "pickle usage", "yaml.load usage"} and _DEFINED_BEFORE.search(code, max(0, start - 60), start):
         return True  # def load(path): in a file that imports another load
     if name == "os.system usage":
@@ -3446,6 +4195,8 @@ def run_full_scan(project_path: str, scan_type: str = "all", path_filter: Option
         more = f"; {len(unread) - 1} more" if len(unread) > 1 else ""
         cause = "" if any(scan.get("not_covered") for scan in report["scans"].values()) else "no file could be read: "
         summary["overall_status"] = f"SKIPPED ({cause}{unread[0]}{more})" if unread else f"SKIPPED ({NOTHING_TO_SCAN})"
+    elif summary["skipped"]:
+        summary["overall_status"] = "[OK] SECURE in what was checked: see SKIPPED"
     # A tool that is not installed, or only inside the project, is one note; one that is there and did not
     # do its whole work is a SKIPPED line. Neither changes the status or the exit code.
     absent = {name: engines[name]["reason"] for name in ("semgrep", "gitleaks")
@@ -3469,7 +4220,8 @@ NOTHING_TO_SCAN = "no source, configuration or dependency file to scan"
 def _nothing_scanned(report: Dict[str, Any]) -> bool:
     project = Path(report["project"])
     # A dependency manifest counts only when the dependency scan ran (not with --scan-type patterns).
-    manifests_checked = "dependencies" in report["scans"] and has_dependency_manifest(project)
+    manifests_checked = "dependencies" in report["scans"] and (
+        has_dependency_manifest(project) or (project / "pnpm-lock.yaml").is_file() or "npm_audit_folders" in report["scans"]["dependencies"])
     return (
         # An audit that was skipped (npm) had something to check; a file that could not be read was not checked.
         all(len(scan.get("skipped", [])) == scan.get("unreadable", 0) + scan.get("not_covered", 0) for scan in report["scans"].values())
@@ -3530,6 +4282,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             print(f"\n{name.upper()}: {scan['status']}")
             for reason in scan.get("skipped", []):
                 print(f"  SKIPPED ({reason})")
+            if scan.get("samples_not_audited"):
+                print(f"  Not audited, samples: {', '.join(scan['samples_not_audited'][:5])}{', ...' if len(scan['samples_not_audited']) > 5 else ''}")
             findings = sorted(scan.get("findings", []), key=lambda finding: -SEVERITY_RANK.get(finding.get("severity", "low"), 0))
             for finding in findings[:10]:
                 print(f"  - {finding}")

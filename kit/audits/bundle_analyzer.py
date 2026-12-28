@@ -180,6 +180,18 @@ def analyze(root: Path, file_warn_kib: int, file_fail_kib: int, total_fail_kib: 
     }
 
 
+def builds_elsewhere(root: Path, path_filter: PathFilter) -> list[str]:
+    """The build output of the front ends below the root (``client/dist``), which this audit measures one at a time. A
+    ``dist`` without a page or an ``assets`` folder is the one of a library or of a server."""
+    found = []
+    for folder in (path.parent for path in path_filter.walk(root) if path.name == "package.json"):
+        rel = folder.relative_to(root).as_posix()
+        if folder != root:
+            found += [f"{rel}/{relative}" for relative in BUILD_ROOTS if (folder / relative).is_dir() and (
+                relative != "dist" or (folder / "dist/index.html").is_file() or (folder / "dist/assets").is_dir())]
+    return found
+
+
 def should_fail(report: dict[str, Any], threshold: str) -> bool:
     if threshold == "none":
         return False
@@ -204,11 +216,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     root = Path(args.project).resolve()
     if not root.is_dir():
         parser.error(f"Project directory does not exist: {root}")
-    report = analyze(root, args.file_warn_kib, args.file_fail_kib, args.total_js_fail_kib,
-                     bundle_filter(root, args.exclude))
+    path_filter = bundle_filter(root, args.exclude)
+    report = analyze(root, args.file_warn_kib, args.file_fail_kib, args.total_js_fail_kib, path_filter)
+    elsewhere = builds_elsewhere(root, path_filter)
+    hint = f"not measured: {', '.join(elsewhere[:5])}{', ...' if len(elsewhere) > 5 else ''}; run this audit on that folder" if elsewhere else ""
+    report["not_measured"] = elsewhere
     reason = ""
     if not report["build_roots_checked"]:
-        reason = "no build output found (" + ", ".join(BUILD_ROOTS) + "); build the project first"
+        reason = f"no build output in this folder; {hint}" if hint else "no build output found (" + ", ".join(BUILD_ROOTS) + "); build the project first"
     elif not report["asset_count"]:
         reason = "no JavaScript or CSS asset in " + ", ".join(report["build_roots_checked"]) + "; nothing to measure"
         if report["server_files_not_counted"]:
@@ -230,6 +245,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(f"Assets: {report['asset_count']} | Raw: {human_bytes(totals['bytes'])} | Gzip: {human_bytes(totals['gzip_bytes'])}")
         if report["server_files_not_counted"]:
             print(f"Not counted: {report['server_files_not_counted']} server file(s) that browsers do not load")
+        if hint:
+            print(f"SKIPPED ({hint})")
         for asset in report["largest_assets"][:10]:
             print(f"{human_bytes(asset['bytes']):>10} ({human_bytes(asset['gzip_bytes'])} gzip)  {asset['file']}")
         for finding in report["findings"]:

@@ -49,7 +49,11 @@ including its `created` date and ratification date.
   user asked for, with the reason recorded.
 - Add the domain principles and technical constraints the caller proposed, phrased as
   declarative MUST or SHOULD rules with a rationale. Never invent constraints the facts do
-  not support.
+  not support. An assumption (a recommendation adopted without an answer, such as the devices or
+  the audience of a new project) is not a fact: it stays in `project.md` as an assumption and
+  never becomes a principle or a constraint, or G3 would later stop the work over something
+  nobody asked for. A domain rule stays in terms of what the project targets ("60 FPS on the
+  target devices"), without naming the assumed targets.
 - Respect the number of principles the user asks for; the template's slots are a guide.
 - For a project with UI, keep the template's design rule: `DESIGN.md` is the visual source
   of truth and the Purple Ban is on by default unless the brand says otherwise.

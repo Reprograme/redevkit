@@ -55,9 +55,9 @@ Decide by scheme and host, in this order.
    - Interactive: ask once, naming the parsed host, for example
      `Fetch https://example.internal/foo (host: example.internal)?`. Options: "Do not fetch
      (Recommended)", "Fetch". Fetch only on an explicit yes.
-   - Auto or non-interactive: do not fetch. Record
-     `[UNVERIFIED — fetch skipped: host not on safe list: <host>]` and continue with the
-     pasted text.
+   - Auto or non-interactive: do not fetch. Record `auto-refused: host not on safe list`,
+     mark what depended on the page `[UNVERIFIED — fetch skipped: <host>]` and continue with
+     the pasted text.
 
 ## Connection safety
 

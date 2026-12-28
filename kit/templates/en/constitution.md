@@ -57,7 +57,8 @@ artifacts; input from users and URLs is validated. Add or remove principles as n
 
 [TECHNICAL_CONSTRAINTS]
 <!-- Stack, platforms, engine, performance targets, compliance. Derived from tech.md and
-from the domain skills, e.g. "Engine: Phaser 3; target: desktop and mobile browsers". -->
+from the domain skills, e.g. "Engine: Phaser 3; no backend". An assumption stays in
+project.md. -->
 
 ## Design and User Interface
 

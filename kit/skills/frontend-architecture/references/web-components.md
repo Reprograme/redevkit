@@ -64,7 +64,7 @@ Presentational-only parts stay a class (`@layer`, `@scope`). Never rebuild nativ
   attribute. Assistive technology does not see custom states: also set ARIA (`ariaBusy`), text
   and a status message (4.1.2, 1.4.1, 4.1.3). `:state()` is Widely available only since late
   2026: under an older recorded policy, reflect a host attribute.
-- Hide undefined elements failing open, scoped to the element, with `visibility` (`opacity: 0`
+- Hide undefined elements (never pre-rendered ones) failing open, scoped to the element, with `visibility` (`opacity: 0`
   alone leaves invisible focusable content):
 
 ```css
@@ -152,7 +152,7 @@ customElements.define("fav-toggle", FavToggle);
   host, styles inside it, `shadowrootdelegatesfocus` when the class uses `delegatesFocus` (the
   reused root keeps the server's options). Hydrate in place: reuse the root as `FavToggle`
   does, never re-render, attach internal listeners once (in the constructor, or guarded in
-  `connectedCallback`, which re-runs on every move).
+  `connectedCallback`, which runs again on every insertion).
 - Never hide a pre-rendered element with the `:not(:defined)` rule above; page-level
   `:not(:defined)` rules only for JS-dependent styling.
 - `getHTML({ serializableShadowRoots: true })` serializes roots attached with
@@ -170,5 +170,7 @@ customElements.define("fav-toggle", FavToggle);
 - TypeScript: declare the tag, with its properties and `on…` event props, in
   `JSX.IntrinsicElements` by module augmentation, never `as any`.
 - Vue: `compilerOptions.isCustomElement`; `.prop` forces a property binding.
-- Next: `customElements.define()` only on the client, guarded by `typeof customElements`.
+- Next: client components also render on the server, where `document`, `HTMLElement` and
+  `customElements` do not exist, so a static import of the module above throws there. Load it with
+  `import()` inside a `useEffect`; a guard on `define()` alone comes too late.
 - Test in a real browser: DOM emulations lack form association, ARIA reflection and `:state()`.

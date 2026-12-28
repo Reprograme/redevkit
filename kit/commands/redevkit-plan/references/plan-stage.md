@@ -46,7 +46,8 @@ Fill every field; mark unknowns as `NEEDS CLARIFICATION`:
 - Language/version, primary dependencies, storage, testing framework, target platform,
   performance goals, constraints, scale/scope.
 - **Domain Routing** (its own section, after Technical Context): table part → persona →
-  skills (+ reference paths) from step 2.
+  skills with the paths of their `references/` files, from step 2. The path of a `SKILL.md` is
+  not a reference, and `none` is written only for a part whose skills have none for it.
 - **Project Type**, one of: `web` (frontend only), `fullstack`, `api`, `mobile`, `game`,
   `cli`, `library`, `desktop`, `other`. The verify command chooses audits from it.
 - **Search visibility**, when the feature has web pages: `public` or `not listed`. Take it from the
@@ -149,6 +150,7 @@ Re-evaluate after the design. New violations follow the same rule as the first p
 - `plan.md` has no unresolved `NEEDS CLARIFICATION` and no template placeholder left.
 - `research.md`, `data-model.md` (or its skip note), `contracts/` (or its skip note) and
   `quickstart.md` exist.
+- Each row of Domain Routing names its reference files, or says that there are none.
 - Both Constitution Check passes are recorded; every violation is fixed or accepted (§ Accepted
   violation), or the run stopped.
 - Report the feature directory, the branch (if any) and the artifacts generated.

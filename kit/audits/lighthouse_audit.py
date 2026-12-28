@@ -18,17 +18,16 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 import sys
 import tempfile
 from pathlib import Path
 from typing import Optional, Sequence
-from urllib.parse import unquote, urlparse, urlsplit
+from urllib.parse import urlparse
 
 sys.dont_write_bytecode = True  # importing the shared helper must not leave __pycache__ behind
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-from audit_common import NO_CWD_LOOKUP, UnsafeCommandLine, run_external, which  # noqa: E402
+from audit_common import NO_CWD_LOOKUP, UnsafeCommandLine, leads_elsewhere, run_external, which  # noqa: E402
 
 EXIT_PASS, EXIT_FAIL, EXIT_USAGE, EXIT_SKIPPED = 0, 1, 2, 3
 CATEGORIES = (("performance", "performance"), ("accessibility", "accessibility"),
@@ -74,15 +73,6 @@ def positive_seconds(value: str) -> int:
     if number <= 0:
         raise argparse.ArgumentTypeError("the time limit must be greater than 0")
     return number
-
-
-def leads_elsewhere(url: str, final_url: str) -> bool:
-    """True when the browser ended on another page than the one asked for (``/dashboard`` on ``/login``). The same
-    page with a language (``/`` on ``/pt-BR``), a final slash, https or www is not another one."""
-    asked, final = urlsplit(url), urlsplit(final_url)
-    hosts = [re.sub(r"^www\.", "", part.hostname or "") for part in (asked, final)]
-    paths = [re.sub(r"/(?:index\.html?)?$", "", unquote(part.path)) for part in (asked, final)]
-    return hosts[0] != hosts[1] or not re.fullmatch(r"(?:/[a-z]{2}(?:[-_][A-Za-z]{2,4})?)?" + re.escape(paths[0]), paths[1])
 
 
 def run_lighthouse(url: str, timeout: int = 180) -> dict:

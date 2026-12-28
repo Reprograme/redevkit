@@ -66,8 +66,10 @@ from __future__ import annotations
 
 import ast
 import configparser
+import fnmatch
 import json
 import os
+import posixpath
 import re
 import signal
 import subprocess
@@ -75,6 +77,7 @@ import threading
 import time
 from pathlib import Path
 from typing import Callable, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple, Union
+from urllib.parse import unquote, urlsplit
 
 DEFAULT_EXCLUDED_DIRS: Tuple[str, ...] = (
     # version control, editors and agent folders
@@ -161,6 +164,39 @@ def is_test_file(path: Path) -> bool:
     """A test renders fragments (``render(<button />)``) that no user sees. ``path`` is relative to the project:
     a folder above it may be called ``cypress``."""
     return _TEST_FILE.search(path.name) is not None or not _TEST_DIRS.isdisjoint(path.parts)
+
+
+# Views in a language that the audits of pages do not read. The second group also writes configuration and mail (nginx.conf.j2).
+_VIEW_SUFFIXES = {".ejs", ".twig", ".haml", ".slim", ".pug", ".cshtml", ".razor", ".heex", ".jsp"}
+_TEMPLATE_SUFFIXES = {".erb", ".eex", ".j2", ".jinja", ".jinja2", ".njk", ".hbs", ".handlebars", ".mustache", ".liquid", ".ftl", ".leaf"}
+_ANGULAR_TEMPLATE = re.compile(r"@Component\s*\(\s*\{(?:(?!\n\}\)).){0,4000}?\btemplate\s*:\s*([`'\"])(?:(?!\1).){0,4000}?<(?!/|router-outlet\b|ng-)[a-z]", re.DOTALL)
+
+
+def views_not_read(project: Path, path_filter: "PathFilter") -> Optional[str]:
+    """What an audit of pages did not read, counted: ``3 .erb, 2 Angular inline (app/views/home/index.html.erb, ...)``; None without any.
+    A green result for the static pages of ``public/`` says nothing about them."""
+    counts: Dict[str, int] = {}
+    names: List[str] = []
+    for path in path_filter.walk(project):
+        rel, suffix = path.relative_to(project), path.suffix.lower()
+        inner = Path(path.stem).suffix.lower()
+        html = inner in (".html", ".htm")
+        kind = ""
+        if suffix in _VIEW_SUFFIXES and (html or not inner) or suffix in _TEMPLATE_SUFFIXES and (html or not inner and "views" in rel.parts):
+            kind = suffix
+        elif suffix == ".ts" and not is_test_file(rel):
+            try:
+                text = read_text(path)
+            except OSError:
+                continue
+            kind = "Angular inline" if "@Component" in text and _ANGULAR_TEMPLATE.search(text) else ""
+        if kind:
+            counts[kind] = counts.get(kind, 0) + 1
+            names.append(rel.as_posix())
+    if not counts:
+        return None
+    listed = ", ".join(names[:3]) + (", ..." if len(names) > 3 else "")
+    return f"views that this audit does not read: {', '.join(f'{count} {kind}' for kind, count in sorted(counts.items()))} ({listed})"
 
 
 def holds_jsx(path: Path) -> bool:
@@ -951,58 +987,148 @@ def declares_dependencies(manifest: Path | str) -> bool:
         return True
 
 
-def _workspace_root(folder: Path) -> Path:
+def workspace_root(folder: Path) -> Path:
     """The npm, Yarn or pnpm workspace that holds ``folder``, inside the same repository; else ``folder``."""
     for inner, parent in zip((folder, *folder.parents), folder.parents):
         if (inner / ".git").exists():
             break
         try:
             package = json.loads(read_text(parent / "package.json"))
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError):
             package = None
         workspaces = package.get("workspaces") if isinstance(package, dict) else None
         patterns = workspaces.get("packages") if isinstance(workspaces, dict) else workspaces
-        if _is_member(folder.relative_to(parent).as_posix(), patterns) or _is_member(folder.relative_to(parent).as_posix(), _pnpm_packages(parent)):
-            return parent
+        if is_workspace_member(folder.relative_to(parent).as_posix(), patterns) or is_workspace_member(folder.relative_to(parent).as_posix(), pnpm_packages(parent)):
+            return workspace_root(parent)  # a member may have members of its own (a worktree of Yarn)
     return folder
 
 
-def _pnpm_packages(folder: Path) -> Optional[List[str]]:
-    """The ``packages`` of ``pnpm-workspace.yaml``; every folder when it lists none, None without the file."""
+def package_manifests(root: Path) -> List[Path]:
+    """The ``package.json`` of ``root`` and those of the folders below it, installed packages left out."""
+    found = [root / "package.json"]
+    for current, folders, files in os.walk(str(root)):
+        folders[:] = sorted(name for name in folders if name != "node_modules" and not name.startswith("."))
+        if "package.json" in files and Path(current) != root:
+            found.append(Path(current) / "package.json")
+    return found
+
+
+def yaml_flow_items(text: str) -> List[str]:
+    """The items of a YAML list written between brackets, which may have comments and commas between quotes (``"{apps,packages}/*"``)."""
+    return re.findall(r"\"[^\"]*\"|'[^']*'|[^\s,][^,]*", re.sub(r"(?<!\S)#.*", "", text))
+
+
+def pnpm_packages(folder: Path) -> Optional[List[str]]:
+    """The ``packages`` of ``pnpm-workspace.yaml``; only the root when it lists none, None without the file."""
     try:
         text = read_text(folder / "pnpm-workspace.yaml")
     except (OSError, ValueError):
         return None
     block = re.search(r"^packages:[ \t]*(?:\[([^\]]*)\]|(?:#[^\n]*)?\n((?:[ \t]*(?:-[^\n]*|#[^\n]*)?(?:\n|\Z))*))", text, re.MULTILINE)
     if block is None:
-        return ["**"]
+        return []
     if block.group(1) is not None:
-        items = block.group(1).split(",")
+        items = yaml_flow_items(block.group(1))
     else:
         items = [re.sub(r"\s#.*", "", line.strip()[1:]) for line in block.group(2).split("\n") if line.strip().startswith("-")]
     return [item.strip().strip("\"'") for item in items if item.strip()]
 
 
-def _is_member(path: str, patterns: object) -> bool:
+def _without_braces(glob: str) -> List[str]:
+    """``{apps,packages}/*`` as ``apps/*`` and ``packages/*``; a glob with too many combinations stays as it is."""
+    globs = [glob]
+    while len(globs) < 100:
+        found = next(((item, match) for item in globs for match in [re.search(r"\{([^{}]*,[^{}]*)\}", item)] if match), None)
+        if not found:
+            break
+        item, match = found
+        globs.remove(item)
+        globs += [item[:match.start()] + part + item[match.end():] for part in match.group(1).split(",")]
+        globs = list(dict.fromkeys(globs))
+    return globs
+
+
+def workspace_folders(root: Path, patterns: Sequence[str]) -> List[Path]:
+    """The folders with a package.json that the workspace patterns take (``packages/@acme/*``, ``libs/**``)."""
+    def inside(folder: Path) -> List[Path]:
+        try:
+            return sorted(path for path in folder.iterdir() if path.is_dir() and not path.is_symlink()
+                          and path.name != "node_modules" and not path.name.startswith("."))
+        except OSError:
+            return []
+
+    found: Dict[Path, None] = {}
+    for glob in [glob for pattern in patterns if not pattern.startswith("!") for glob in _without_braces(pattern)]:
+        folders = [root]
+        for part in [part for part in glob.split("/") if part not in ("", ".")]:
+            if part == "**":
+                deep = list(folders)
+                for folder in deep:  # the loop also reads the folders that it adds
+                    if len(folder.relative_to(root).parts) < 6:
+                        deep += inside(folder)
+                folders = deep
+            else:
+                folders = [path for folder in folders for path in inside(folder) if fnmatch.fnmatchcase(path.name, part)]
+        found.update(dict.fromkeys(path for path in folders if path != root and (path / "package.json").is_file()))
+    return [path for path in found if is_workspace_member(path.relative_to(root).as_posix(), list(patterns))]
+
+
+def is_workspace_member(path: str, patterns: object) -> bool:
     """True when the workspace patterns take the folder ``path`` (relative to the workspace) and none leaves it out."""
     if not isinstance(patterns, list):
         return False
-    globs = [pattern for pattern in patterns if isinstance(pattern, str)]
+    globs = [glob for pattern in patterns if isinstance(pattern, str) for glob in _without_braces(pattern)]
     def matches(items: List[str]) -> bool:
+        # ``libs/**`` takes ``libs`` too, and ``!libs/**`` leaves it out
+        items = [part for item in items for part in (item, re.sub(r"/\*\*/?$", "", item))]
         return any(rule.matches(path, True) for rule in compile_patterns("/" + re.sub(r"^(?:\./|/)", "", item) for item in items))
     return matches([item for item in globs if not item.startswith("!")]) and not matches([item[1:] for item in globs if item.startswith("!")])
 
 
-def lock_files(folder: Path, root: Path, names: Sequence[str]) -> List[str]:
-    """Names of the lock files in ``folder``, else in the nearest parent inside ``root`` (workspaces) or, for
-    a project that is a package of a JavaScript workspace, inside that workspace."""
+def _text_of(path: Path) -> str:
+    try:
+        return read_text(path)
+    except (OSError, ValueError):
+        return ""
+
+
+def _has_its_own_lock(folder: Path, workspace: Path) -> bool:
+    """True when the package manager reads the lock file of ``folder``, a member of ``workspace``, and not the one of the workspace.
+
+    Yarn 2 and later takes a member with a ``yarn.lock`` for another project; pnpm writes one lock file for each
+    member when ``sharedWorkspaceLockfile`` is false. For the others that file is a leftover from before the workspace.
+    """
+    if (folder / "yarn.lock").exists() and re.search(r"^__metadata:", _text_of(workspace / "yarn.lock"), re.M):
+        return True
+    return (folder / "pnpm-lock.yaml").exists() and bool(
+        re.search(r"^sharedWorkspaceLockfile:[ \t]*false\b", _text_of(workspace / "pnpm-workspace.yaml"), re.M)
+        or re.search(r"^[ \t]*shared-workspace-lockfile[ \t]*=[ \t]*false\b", _text_of(workspace / ".npmrc"), re.M))
+
+
+def find_locks(folder: Path, root: Path, names: Sequence[str]) -> Tuple[Path, List[str]]:
+    """The folder whose lock files hold the dependencies of ``folder``, and their names (none: ``folder`` itself).
+
+    For a member of a JavaScript workspace, that workspace; else ``folder`` or the nearest parent inside ``root``.
+    """
     if "package-lock.json" in names:
-        root = _workspace_root(root)
-    while True:
-        locks = [name for name in names if (folder / name).exists()]
-        if locks or folder == root or root not in folder.parents:
-            return locks
-        folder = folder.parent
+        root = workspace_root(root)
+        workspace = workspace_root(folder)
+        if workspace != folder and (workspace == root or root in workspace.parents) and not _has_its_own_lock(folder, workspace):
+            locks = [name for name in names if (workspace / name).exists()]
+            if locks:
+                return workspace, locks
+    for place in (folder, *folder.parents):
+        locks = [name for name in names if (place / name).exists()]
+        if locks:
+            return place, locks
+        if place == root or root not in place.parents:
+            break
+    return folder, []
+
+
+def lock_files(folder: Path, root: Path, names: Sequence[str]) -> List[str]:
+    """Names of the lock files that hold the dependencies of ``folder``: see ``find_locks``."""
+    return find_locks(folder, root, names)[1]
 
 
 def unlocked_manifest(folder: Path, ecosystem: Ecosystem, root: Optional[Path] = None) -> Optional[str]:
@@ -1079,6 +1205,16 @@ def which(name: str) -> Optional[str]:
     return None
 
 
+def venv_folders(project_path: Path) -> List[Path]:
+    """The virtual environments (``.venv``, ``venv``) of the project and, for a folder of a repository
+    (``backend/`` of a monorepo), of the folders above it up to the root of the repository."""
+    folders = [project_path]
+    root = next((folder for folder in (project_path, *project_path.parents) if (folder / ".git").exists()), None)
+    if root is not None:
+        folders += [folder for folder in project_path.parents if folder == root or root in folder.parents]
+    return [folder / name for folder in folders for name in (".venv", "venv") if (folder / name).is_dir()]
+
+
 def local_bin(project_path: Path, name: str) -> Optional[str]:
     """node_modules/.bin executable of the project or of a parent folder (workspaces hoist
     dependencies, and npm itself looks there); never downloads with npx."""
@@ -1098,10 +1234,26 @@ def batch_file(cmd: Sequence[str]) -> bool:
     return bool(cmd) and Path(str(cmd[0])).suffix.lower() in (".cmd", ".bat")
 
 
+def past_batch_file(cmd: Sequence[str]) -> Optional[List[str]]:
+    """``prettier.cmd --check "!dist/**"`` as ``node prettier.cjs --check "!dist/**"``: what the file that npm, pnpm and
+    Yarn write in node_modules/.bin starts, for the arguments that cmd.exe would expand. None when there is no need or
+    the file is another."""
+    if not batch_file(cmd) or not any(_CMD_UNQUOTABLE.intersection(str(arg)) for arg in cmd):
+        return None
+    found = re.search(r'"%(?:~dp0|dp0%)\\?([^"%]+)"\s+%\*', _text_of(Path(str(cmd[0]))))
+    script = Path(os.path.normpath(Path(str(cmd[0])).parent / found.group(1).replace("\\", "/"))) if found else None
+    node = which("node")
+    if not script or not node or not script.is_file() or batch_file([node]):
+        return None
+    if not re.fullmatch(r"\.[cm]?js", script.suffix) and not re.match(r"#!.*\bnode\b", _text_of(script)):  # turbo/bin/turbo has no ".js"
+        return None
+    return [node, str(script), *(str(arg) for arg in cmd[1:])]
+
+
 def unsafe_batch_argument(cmd: Sequence[str]) -> Optional[str]:
     """The first word of a batch-file command (its path included) that cmd.exe would expand even
-    quoted, or None."""
-    if not batch_file(cmd):
+    quoted, or None (also when ``run_external`` starts it without cmd.exe)."""
+    if not batch_file(cmd) or past_batch_file(cmd):
         return None
     return next((str(arg) for arg in cmd if _CMD_UNQUOTABLE.intersection(str(arg))), None)
 
@@ -1170,6 +1322,36 @@ def _descendant_pids(pid: int) -> List[int]:
                 found.append(child)
                 queue.append(child)
     return found
+
+
+_LANGUAGE = re.compile(r"^/[A-Za-z]{2}(?:[-_][A-Za-z]{4})?(?:[-_](?:[A-Za-z]{2,4}|\d{3}))?(?=/|$)")  # /pt-BR, /zh-Hant-TW, /es-419
+
+
+def _page_address(url: str) -> Tuple[str, Optional[int], str, str]:
+    """(host, port, path, route of a hash router) of a URL, each in the one spelling that ``leads_elsewhere`` compares."""
+    parts = urlsplit(url)
+    host = re.sub(r"^www\.", "", parts.hostname or "")
+    try:
+        host = host.encode("idna").decode("ascii")  # a browser answers with the punycode name
+    except UnicodeError:
+        pass
+    fragment = parts.fragment.split("?")[0].lstrip("!")
+    path, route = (re.sub(r"/(?:index\.html?)?$", "", posixpath.normpath(re.sub(r";[^/]*|(?<=/)/+", "", unquote(text))) if text else "")
+                   for text in (parts.path, fragment if fragment.startswith("/") else ""))
+    return host, parts.port or {"http": 80, "https": 443}.get(parts.scheme), path, route
+
+
+def leads_elsewhere(url: str, final_url: str) -> bool:
+    """True when the browser ended on another page than the one asked for (``/dashboard`` on ``/login``). The same
+    page in a language (``/`` on ``/pt-BR``, ``/en/about`` on ``/about`` or on ``/fr/about``), a final slash, https or
+    www is not another one. ``#/login`` is the page of a hash router; ``#section`` is a place of the same page."""
+    asked, final = _page_address(url), _page_address(final_url)
+    if asked[0] != final[0] or (asked[1] != final[1] and urlsplit(url).scheme == urlsplit(final_url).scheme):
+        return True
+    for one, other in zip(asked[2:], final[2:]):
+        if one != other and (not other or _LANGUAGE.sub("", one, count=1) != _LANGUAGE.sub("", other, count=1)):
+            return True  # also /me on /: two letters may be a page, not a language
+    return False
 
 
 def kill_pid_tree(pid: int) -> None:
@@ -1252,6 +1434,8 @@ def run_external(
     the command cannot start.
     """
     options: Dict[str, object] = {}
+    if os.name == "nt" and not isinstance(cmd, str):
+        cmd = past_batch_file(cmd) or cmd
     if os.name == "nt" and not isinstance(cmd, str) and batch_file(cmd):
         # A .cmd/.bat runs through cmd.exe, which reads its arguments as a command line:
         # an unquoted "&" in a file name ran a second command. Quote what can be quoted, refuse the rest.

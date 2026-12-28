@@ -37,6 +37,11 @@ are already loaded, then read only the references the game needs:
   `plan.md` › Complexity Tracking, listed under Trusted decisions in your brief). Without that
   field, read them, and take the stack and commands from `.redevkit/memory/tech.md`, the OS from
   `.redevkit/memory/user.md`.
+- **Knowledge.** The detail of a skill is in its `references/` files; the path of a `SKILL.md` is not one.
+  When your brief names none of them and does not say that there are none, read the ones that `plan.md` ›
+  Domain Routing gives your part or, when it gives none, the ones that the map in the `SKILL.md` of each
+  of your skills lists for what the task touches. Do it before changing code, whatever else the brief
+  tells you to read.
 - **Scope.** Work only on the task, files and paths in your brief and report every path you
   changed. Work that belongs to another persona is a finding to report, not a change to make.
 - **Evidence before claims.** Every "done", "passes" or "fixed" cites the command you ran and its

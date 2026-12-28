@@ -7,6 +7,7 @@ updated: "YYYY-MM-DD"
 # Memória do projeto
 
 <!-- No máximo 256 linhas. Entrada: - [tipo] resumo (até 150 caracteres) → arquivo.md
+     Arquivo fora desta pasta: o caminho a partir da raiz do projeto (.redevkit/deploys/…, specs/…).
      As linhas do Núcleo são fixas, uma por arquivo central: reescreva no lugar. -->
 
 ## Núcleo

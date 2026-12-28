@@ -40,8 +40,8 @@ code, never runs `git init` and never commits.
 This is the only command with a Socratic interview (D36). Ask only what changes scope or
 architecture, one question at a time, at most 3 options with the recommended one first and
 marked "(Recommended)". At most 5 questions in this run: the new-or-existing question counts;
-the gate confirmations (G1, G7) do not. Record every answer and assumption in the memory file
-it affects. Subagents never ask: they return their question to you. In `--auto` or
+the gate confirmations (G1, G7) do not. Record every answer in the memory file it affects, and every
+assumption in `project.md`, marked as one. Subagents never ask: they return their question to you. In `--auto` or
 non-interactive runs, adopt the recommendation and record it as an assumption, except at G1
 and G7, where the run stops and waits for the user.
 
@@ -137,7 +137,8 @@ and not ratified yet still goes to step 8, as item 5 says):
   {{DELEGATE:code-archaeologist}}.
 
 Write to `tech.md`, `system.md` and `project.md` **only facts stated explicitly** in code,
-manifests or docs, citing the source file. Everything else gets
+manifests or docs, citing the source file, and the input description, as `Requested: <description>`
+under Core objective. Everything else gets
 `<PENDING INTERVIEW — reason>` in {{LANG}}. Spend the remaining question budget on the most
 important markers (objective, success criteria, out of scope). In `--auto` the markers stay.
 
@@ -156,7 +157,7 @@ domain, persona and skills in one line. Load the domain knowledge skills (for ex
 `{{SKILLDIR:game-development}}/references/2d-games.md`) **only** to propose principles and
 technical constraints (engine, FPS target, platform, compliance). Do not design or plan here.
 Record the domain in `project.md` › Domain and the constraints in `tech.md` › Technical
-constraints.
+constraints, except one that rests on an assumption: it stays in `project.md` (step 8).
 
 ### 8. Constitution (G1)
 
@@ -166,6 +167,8 @@ Follow `{{SKILL:redevkit-constitution}}` to write `.redevkit/memory/constitution
 - Test-First is a MUST principle by default (D37). Waiving it requires an explicit user
   choice, recorded as an amendment.
 - Domain principles from step 7 are proposed, not imposed.
+- What this run assumed without an answer (devices, audience, scope) stays in `project.md` as an
+  assumption, never in the constitution.
 - Show the draft and ask for approval (gate G1). Without approval, write nothing to
   `constitution.md` and stop.
 
@@ -217,7 +220,7 @@ source file for every discovered fact, and never present a pending marker as a f
   first) → `{{CMD:redevkit-brainstorm}}` to assess the idea.
 - Otherwise → `{{CMD:redevkit-plan}}` with the first feature.
 - `--auto`: after G1 approval, continue with `{{CMD:redevkit-plan}}` `--auto` only when the input
-  gave a description (of this run, or of the one that stopped at G1), used as the MVP feature, also
+  gave a description (of this run, or of the one that stopped at G1: `project.md` › Core objective, its `Requested:` line in an existing project), used as the MVP feature, also
   with other markers pending (chain: new → plan → create → test → verify). Without one, stop after
   G1 and suggest `{{CMD:redevkit-brainstorm}}`: the plan would have nothing to specify.
 - Memory resync or exit only: `{{CMD:redevkit-status}}` to review the state.

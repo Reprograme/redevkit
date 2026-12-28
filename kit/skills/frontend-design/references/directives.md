@@ -12,7 +12,7 @@ LLMs default to clichés. Override these defaults proactively. Each rule has a c
 - **Display / Headlines:** Default `text-4xl md:text-6xl tracking-tighter leading-none`.
 - **Body / Paragraphs:** Default `text-base text-gray-600 leading-relaxed max-w-[65ch]`.
 - **Sans font choice:**
-  - **Discouraged as default:** `Inter`. Pick `Geist`, `Outfit`, `Cabinet Grotesk`, `Satoshi`, or a brand-appropriate serif first.
+  - **Discouraged as default:** `Inter`. Pick `Geist`, `Outfit`, `Cabinet Grotesk`, or `Satoshi` first (a serif only under the Serif discipline below).
   - **Override:** Inter is acceptable when the user explicitly asks for a neutral / standard / Linear-style feel, or when the brief is a public-sector / accessibility-first site.
 - **Pairings to know:** `Geist` + `Geist Mono`, `Satoshi` + `JetBrains Mono`, `Cabinet Grotesk` + `Inter Tight`, `GT America` + `IBM Plex Mono`.
 
@@ -62,7 +62,7 @@ LLMs default to clichés. Override these defaults proactively. Each rule has a c
 
 ### 4.4 Materiality, Shadows, Cards
 
-- Use cards ONLY when elevation communicates real hierarchy. Otherwise group with `border-t`, `divide-y`, or negative space.
+- Use cards ONLY when elevation communicates real hierarchy. Otherwise group with `border-t`, `divide-y`, or negative space (a list of more than 5 items: Section 4.9).
 - When a shadow is used, tint it to the background hue. No pure-black drop shadows on light backgrounds.
 - For `VISUAL_DENSITY > 7`: generic card containers are banned. Data metrics breathe in plain layout.
 - **SHAPE CONSISTENCY LOCK (mandatory):** Pick ONE corner-radius scale for the page and stick to it. Options: all-sharp (radius 0), all-soft (radius 12-16px), all-pill (full radius for interactive). Mixed systems are allowed only when there is a documented rule (e.g. "buttons are full-pill, cards are 16px, inputs are 8px") and that rule is followed everywhere. Round buttons in a square layout, or square cards on a pill-button page, is broken design.
@@ -207,4 +207,4 @@ The page has ONE theme. Sections do not invert.
 - The exception: if the brief explicitly calls for a "Color Block Story" or "Theme Switch on Scroll" device AND that is a deliberate composition (one full theme switch with a strong transition, not random alternation), it is allowed once per page.
 - **Exception, per-component scheme:** code blocks, media players and embeds may set their own `color-scheme` (a dark code block on a light page). Only on elements that paint their own background, never to invert page sections. How: [color-theming](color-theming.md) › Per-Component Color Scheme.
 - Default behaviour: pick light, dark, or auto (`prefers-color-scheme`) at the page level and lock it. Section-level background tints within the same theme family are fine (`bg-zinc-950` next to `bg-zinc-900`); flipping to `bg-amber-50` in the middle of a `bg-zinc-950` page is broken.
-- When using a design system with built-in theming (Radix Themes, shadcn/ui with `<Theme>`), set the theme ONCE in `layout.tsx` or the page root. Do not let individual sections override.
+- When using a design system with built-in theming (Radix Themes with `<Theme>`, shadcn/ui with its CSS variables), set the theme ONCE in `layout.tsx` or the page root. Do not let individual sections override.

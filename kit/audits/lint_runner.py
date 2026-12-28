@@ -32,15 +32,17 @@ import json
 import os
 import re
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 sys.dont_write_bytecode = True  # importing the shared helper must not leave __pycache__ behind
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-from audit_common import is_requirements_file, local_bin, read_text, run_external, which, which_in  # noqa: E402
-from test_runner import _script_commands, _script_steps, script_manager, script_tools, tool_names  # noqa: E402  (package.json scripts are read in one way)
+from audit_common import is_requirements_file, local_bin, read_text, run_external, strip_ansi, venv_folders, which, which_in, workspace_root  # noqa: E402
+from code_state import code_before, rewritten_files  # noqa: E402
+from test_runner import _PACKAGE_FOLDERS, ENV_ASSIGNMENT, PACKAGE_MANAGERS, _RUN_TEXT, _SCRIPT_STARTERS, _StartedCommands, _names_folder, resolve_executable, _script_commands, _script_steps, _subfolders, packages_of, script_manager, script_tools, tool_names  # noqa: E402  (package.json scripts are read in one way)
 from type_coverage import compile_tsconfigs  # noqa: E402  (the same tsc runs as the type audit)
 
 EXIT_PASS, EXIT_FAIL, EXIT_USAGE, EXIT_SKIPPED = 0, 1, 2, 3
@@ -59,11 +61,12 @@ def utf8_stdio() -> None:
             pass
 
 
-def venv_tool(project_path: Path, name: str) -> Optional[List[str]]:
-    """A Python tool installed in the project's ``.venv``/``venv`` (as test_runner.py prefers it)."""
-    for venv in (".venv", "venv"):
+def venv_tool(project_path: Path, name: str, own: bool = False) -> Optional[List[str]]:
+    """A Python tool installed in the project's ``.venv``/``venv`` or in that of its repository (as test_runner.py
+    prefers it). ``own``: only the project's, which also says that the project chose the tool."""
+    for venv in [folder for folder in venv_folders(project_path) if not own or folder.parent == project_path]:
         for scripts in ("Scripts", "bin"):
-            found = which_in(project_path / venv / scripts, name)
+            found = which_in(venv / scripts, name)
             if found:
                 return [found]
     return None
@@ -91,6 +94,212 @@ def _linter(name: str, cmd: Optional[List[str]], args: List[str], missing: str) 
     if cmd is None:
         return {"name": name, "cmd": None, "skip_reason": missing}
     return {"name": name, "cmd": cmd + args, "skip_reason": None}
+
+
+# The option that makes a linter rewrite the files, and the linters that only check without it.
+_WRITES = re.compile(r"--(?:fix|fix-type|fix-suggestions|fix-dangerously|write|apply|apply-unsafe|unsafe|unsafe-fixes)(?:=(?!false).*)?$")
+_CHECKERS = {"eslint", "eslint_d", "oxlint", "stylelint", "biome", "rome", "ruff", "xo", "standard", "semistandard", "ts-standard", "tslint",
+             "next", "ng", "markdownlint", "markdownlint-cli2", "prettier", "vue-cli-service", "expo", "wp-scripts"}
+_PYTHON_RUNNERS = {"poetry", "pipenv", "uv", "pdm", "hatch", "rye"}  # "poetry run ruff": its environment may be out of the project
+CRLF_CHECKOUT = os.name == "nt"  # git gives CRLF to the files of a checkout there, and "--fix" did not fail for it
+# A problem that ESLint prints, and one that is only that line ending.
+_PROBLEM = re.compile(r"^\s*\d+:\d+\s+(error|warning)\b(.*)$", re.MULTILINE | re.IGNORECASE)  # "Error:" is of next lint
+_LINE_ENDING = re.compile(r"Delete `\u240d`|Expected linebreaks to be 'LF' but found 'CRLF'")
+
+
+def _program(word: str) -> str:
+    """The tool that a word names: ``eslint``, ``eslint@9``, ``@biomejs/biome``, ``node_modules/eslint/bin/eslint.js``;
+    nothing for a folder with the name of a tool (``tsc -p apps/next``)."""
+    word = re.sub(r"(?<=[^/\\])@[^/\\]*$", "", word)
+    parts = re.split(r"[\\/]", word)
+    return Path(word).stem if len(parts) == 1 or word.startswith("@") or {"node_modules", ".bin", "bin"} & set(parts) else ""
+
+
+def _only_line_endings(command: Sequence[str], folder: Path, env: Dict[str, str]) -> bool:
+    """True when Biome accepts each file with CRLF or with LF: a checkout has the first, a file just written may have
+    the second, and ``--write`` accepts both."""
+    options = r"--(?:max-diagnostics|diagnostic-level)"  # given twice, Biome refuses them
+    words = [word for before, word in zip(["", *command], command) if not re.match(options, word) and not re.fullmatch(options, before)]
+    level = [] if "--error-on-warnings" in command else ["--diagnostic-level=error"]
+    rejected = []
+    for ending in ("crlf", "lf"):
+        titles: set = set()
+        for limit in ("none", "200"):  # Biome before 1.9 knows no "none"
+            try:
+                ran = run_external([*words, f"--line-ending={ending}", f"--max-diagnostics={limit}", *level], cwd=folder,
+                                   timeout=TIMEOUT_SECONDS, merge_stderr=True, env=env)
+            except OSError:
+                return False
+            if ran.returncode == 0:
+                return True
+            # "a.js format": the file and what it breaks
+            titles = {line.split("\u2501")[0].strip() for line in strip_ansi(ran.stdout).splitlines() if "\u2501\u2501" in line} - {"check", "format", "ci"}
+            if titles or ran.timed_out:
+                break
+        if limit == "200" and len(titles) > 150:  # the list may be cut
+            return False
+        rejected.append(titles)
+    return all(rejected) and not rejected[0] & rejected[1]
+
+
+# The words that may stand before the tool: "pnpm --filter web exec eslint", "poetry run ruff", "python -m ruff".
+_BEFORE_TOOL = {*PACKAGE_MANAGERS, "npx", "pnpx", "bunx", "exec", "x", "dlx", "run", "node", "bun", "py", "workspaces", "foreach", "lerna", "nx", "cross-env", "cross-env-shell", "env",
+                "dotenv", "env-cmd", "time", *_PYTHON_RUNNERS}
+
+
+def _checker(step: Sequence[str]) -> Optional[int]:
+    """The index of the linter that a command starts; None when it starts another (``knip --exclude eslint``)."""
+    for index, word in enumerate(step):
+        before = step[index - 1] if index else ""
+        if before in ("-p", "--package", "-i", "-c", "-e"):  # npx -p eslint, dotenv -e .env
+            continue
+        if _program(word) in _CHECKERS:
+            return index
+        stem = Path(word).stem
+        wraps = word.startswith("-") or before.startswith("-") or "workspace" in (word, before) or ENV_ASSIGNMENT.match(word) \
+            or stem in _BEFORE_TOOL or re.fullmatch(r"python[\d.]*", stem)
+        if not wraps and "--" not in step[index + 1:]:  # doppler run -- eslint .
+            return None
+    return None
+
+
+def _checking(step: Sequence[str]) -> Tuple[Optional[List[str]], bool]:
+    """``step`` without the option that rewrites files (None: the tool is not known), and whether it had one."""
+    index = _checker(step)
+    if index is None:
+        writes = any(_WRITES.match(word) for word in step)
+        return (None if writes else list(step)), writes
+    tool, words = _program(step[index]), list(step[index + 1:])
+    if "--fix-type" in words:  # its value is a word of its own
+        del words[words.index("--fix-type") + 1:words.index("--fix-type") + 2]
+    if "--" in words and Path(step[0]).stem == "npm":  # "npm exec eslint -- .": npm keeps it for itself
+        words.remove("--")
+    kept = [word for word in words if not _WRITES.match(word) and (tool, word) != ("prettier", "-w")]
+    writes = kept != words
+    if tool == "prettier" and writes and not {"-l", "--list-different"} & set(kept):  # it refuses both together
+        kept.insert(0, "--check")
+        if CRLF_CHECKOUT and not any(word.startswith("--end-of-line") for word in kept):
+            kept[1:1] = ["--end-of-line", "auto"]
+    if tool == "ruff" and kept[:1] == ["format"] and not {"--check", "--diff"} & set(kept):  # it writes by default
+        kept, writes = [*kept, "--check"], True
+    if tool == "vue-cli-service" and kept[:1] == ["lint"] and "--no-fix" not in kept:  # it fixes by default
+        kept, writes = [*kept, "--no-fix"], True
+    return [tool, *kept], writes
+
+
+def _expanded(folder: Path, word: str) -> List[str]:
+    if not re.search(r"[*?]", word) or word.startswith(("-", "/")):
+        return []
+    try:
+        return sorted(path.relative_to(folder).as_posix() for path in folder.glob(word))
+    except (ValueError, NotImplementedError, OSError):
+        return []
+
+
+def lint_without_fixes(project_path: Path) -> Tuple[List[Tuple[List[str], Path, Dict[str, str]]], Optional[str]]:
+    """The commands of a ``lint`` script that rewrites files (``eslint . --fix``, the one that NestJS and create-vue
+    write), each without that option and with its folder and variables, or why they cannot run. Nothing for a script that
+    only checks: an audit that changed the code would leave it different from the one that the tests ran on. No step is
+    left out in silence: it runs without the option, it runs as it is, or there is a reason."""
+    top = workspace_root(project_path)  # a package may start the script of another: npm run lint -w web
+    started = _StartedCommands(top, packages_of(top))
+    started.follow([["npm", "run", "lint"]], project_path)
+    commands: List[Tuple[List[str], Path, Dict[str, str]]] = []
+    quoted = {text for scripts in started.scripts() for script in scripts.values() if isinstance(script, str)
+              for pair in re.findall(r"\"([^\"]*)\"|'([^']*)'", script) for text in pair}  # the shell expands none of these
+    rewrites = False
+    reason: Optional[str] = None
+    for item in started.steps:
+        words, folder, env, sure = item.step, item.folder, item.env, item.sure
+        # "cross-env CI=1 eslint .": the variables of the script stay.
+        end = next((index for index, word in enumerate(words) if not ENV_ASSIGNMENT.match(word) and Path(word).stem not in ("cross-env", "cross-env-shell", "env")), len(words))
+        env = {**env, **dict(word.split("=", 1) for word in words[:end] if "=" in word)}
+        step = words[end:]
+        if not sure and any(_WRITES.match(word) for word in step):  # emulators:exec "eslint . --fix"
+            rewrites, reason = True, f"the lint script rewrites files ({' '.join(step)[:80]}): declare one that only checks"
+        if not sure or not step or step[0].lower() in ("true", ":", "exit"):
+            continue
+        if not item.scripts and _RUN_TEXT & {Path(word).stem for word in words} and any(" " in word for word in step):
+            continue  # sh -c "eslint . --fix": the command in quotes is a step of its own
+        if item.scripts:  # each script is a step of its own, with the arguments that it gets
+            writes = any(_WRITES.match(word) for word in step if item.scripts == "some" or word not in item.passed)  # turbo run lint --fix
+            rewrites = rewrites or writes
+            if writes or item.scripts == "some":
+                reason = f"a part of the lint script cannot be checked apart ({' '.join(step)[:80]}): declare one that only checks"
+            continue
+        check, writes = _checking(step)
+        rewrites = rewrites or writes
+        if _checker(step) is None:  # as it is, from where it was written: pnpm -r exec tsc
+            folder = item.origin
+            if check and os.name != "nt":  # the shell of the script expands shellcheck scripts/*.sh
+                check = [part for word in check for part in (word not in quoted and _expanded(folder, word) or [word])]
+        tool = resolve_executable(folder, check[0]) if check else None  # "uv run ruff": the one of the .venv
+        command = [tool, *check[1:]] if check and tool else []
+        runner = which(step[0]) if check and not tool and step[0] in _PYTHON_RUNNERS and "run" in step else None
+        if check and runner:
+            command = [runner, *step[1:_checker(step)], *check]
+        if check is None:
+            reason = f"the lint script rewrites files ({' '.join(step)[:80]}): declare one that only checks"
+        elif not command:
+            reason = reason or f"{check[0]} is not installed (run the package install first)"
+        elif (command, folder, env) not in commands:
+            commands.append((command, folder, env))
+    return (commands, reason) if rewrites else ([], None)
+
+
+# What a linter prints when "--fix" would still change something although it accepted the code: a warning.
+_MAY_FIX = re.compile(r"fixable|(?<!\b0 )\bwarn(?:ing)?s?\b", re.IGNORECASE)
+# The options that keep such a warning out of what is read: oxlint --quiet fixes what it does not tell.
+_SAYS_LESS = re.compile(r"-[qof]$|--(?:quiet|silent|diagnostic-level|max-diagnostics|reporter|reporter-file|format|formatter|custom-formatter|"
+                        r"output-file|log-?level|log-kind|log-file)(?:=|$)")
+
+
+def _nothing_to_fix(linter: Dict[str, Any], runs: Sequence[Dict[str, Any]], left: float) -> bool:
+    """True when the script itself would rewrite nothing: each command accepted the code as it is, and
+    said all that it had to say, without a warning."""
+    for (command, folder, env), run in zip(linter["commands"], runs):
+        text = "\n".join(line for line in strip_ansi(run["output"]).splitlines() if not re.match(r"\(node:\d+\)|\(Use `node", line))
+        quiet = _checker(command) is not None and any(_SAYS_LESS.match(word) for word in command[1:])
+        if run["status"] != "passed" or run.get("line_endings") or quiet or _MAY_FIX.search(text):
+            return False
+        if "--end-of-line" in command:  # prettier accepted CRLF, which the script would rewrite
+            at = command.index("--end-of-line")
+            strict = {"name": linter["name"], "cmd": [*command[:at], *command[at + 2:]], "env": env, "timeout": max(left, 1)}
+            if run_linter(strict, folder)["status"] != "passed":
+                return False
+    return True
+
+
+def run_script(linter: Dict[str, Any], project_path: Path) -> Dict[str, Any]:
+    """Run the ``lint`` script of the project. What it starts cannot always be read (a tool that formats without an
+    option, a script of its own), so the files are compared: a script that changed them has not passed. When its
+    commands pass without ``--fix`` and leave nothing to fix, the script itself runs too and has the last word: it knows
+    its variables, its shell and its task runner better than this file."""
+    top = workspace_root(project_path)  # the script of a package may start one of the workspace: cd ../.. && npm run lint
+    before, stop = code_before(top), time.monotonic() + TIMEOUT_SECONDS
+    result = run_linter(linter, project_path)
+    runs = result.pop("runs", None)
+    if runs and result["status"] == "passed":
+        if _nothing_to_fix(linter, runs, stop - time.monotonic()) and stop - time.monotonic() > 1:
+            real = run_linter({"name": linter["name"], "cmd": linter["cmd"], "timeout": stop - time.monotonic()}, project_path)
+            if real["timed_out"]:
+                result["note"] += "; there was no time to run the script itself"
+            elif real["status"] == "passed":
+                result["note"] += ", then the script itself ran and passed"
+            else:
+                result = {**real, "error": f"{real['error']}: the lint script fails, although its commands pass without --fix"}
+        else:
+            result["note"] += "; the script itself did not run, since it could change files"
+    changed = rewritten_files(top, before) if before else []
+    if before is None:
+        result["note"] = "; ".join(filter(None, (result.get("note"), "whether the script changed files is not known: they cannot be listed")))
+    if changed:
+        names = ", ".join(changed[:5]) + (f" and {len(changed) - 5} more" if len(changed) > 5 else "")
+        note = f"the lint script changed {len(changed)} file(s) of the project ({names}): review them, run the tests again " \
+               "and declare a script that only checks"
+        result.update(status="failed", error=f"{result['error']}; {note}" if result["error"] else note, changed_files=changed)
+        result.pop("note", None)
+    return result
 
 
 def missing_lint_command(project_path: Path, scripts: Dict[str, Any], deps: Dict[str, Any]) -> Optional[str]:
@@ -166,10 +375,9 @@ def mypy_names_its_files(project_path: Path) -> bool:
 
 
 def _python_linter(project_path: Path, name: str, args: List[str]) -> Dict[str, Any]:
-    venv = venv_tool(project_path, name)
-    if venv is None and not uses_python_tool(project_path, name):
+    if not venv_tool(project_path, name, own=True) and not uses_python_tool(project_path, name):
         return _linter(name, None, args, f"{name} is not configured or declared by the project")
-    return _linter(name, venv or python_tool(name), args, f"{name} is not installed")
+    return _linter(name, venv_tool(project_path, name) or python_tool(name), args, f"{name} is not installed")
 
 
 def _nearest_tsconfig(project_path: Path) -> Optional[Path]:
@@ -204,9 +412,12 @@ def detect_project_type(project_path: Path) -> Dict[str, Any]:
             missing = missing_lint_command(project_path, scripts, packages) if npm else f"{manager} not found on PATH"
             if not missing and checks_nothing(scripts):
                 missing = "the lint script only prints a message or exits: it runs no linter"
-            result["linters"].append(
-                _linter("npm lint", None if missing else [str(npm)], ["run", "lint"], missing or "")
-            )
+            commands, reason = ([], None) if missing else lint_without_fixes(project_path)
+            missing = missing or reason
+            linter = _linter("npm lint", None if missing else [str(npm)], ["run", "lint"], missing or "")
+            if commands and not missing:
+                linter["commands"] = commands
+            result["linters"].append(linter)
         elif "eslint" in deps:
             eslint = local_bin(project_path, "eslint")
             result["linters"].append(
@@ -227,15 +438,60 @@ def detect_project_type(project_path: Path) -> Dict[str, Any]:
 
     python_markers = ("pyproject.toml", "requirements.txt", "setup.py", "setup.cfg")
     if any((project_path / name).exists() for name in python_markers) or any(
-            venv_tool(project_path, name) or uses_python_tool(project_path, name) for name in ("ruff", "mypy")):
+            venv_tool(project_path, name, own=True) or uses_python_tool(project_path, name) for name in ("ruff", "mypy")):
         result["type"] = "python" if result["type"] == "unknown" else f"{result['type']}+python"
-        result["linters"].append(_python_linter(project_path, "ruff", ["check", "--no-cache", "--extend-exclude", ",".join(KIT_DIRS), "."]))
+        result["linters"].append(_python_linter(project_path, "ruff", ["check", "--no-cache", "--no-fix", "--extend-exclude", ",".join(KIT_DIRS), "."]))
         # An existing cache is used, none is created: the audit writes nothing in the project.
         no_cache = [] if (project_path / ".mypy_cache").is_dir() else [f"--cache-dir={os.devnull}"]
         target = [] if mypy_names_its_files(project_path) else ["."]
         result["linters"].append(_python_linter(project_path, "mypy", [*no_cache, *target]))
 
     return result
+
+
+def linters_not_run(project_path: Path, linters: Sequence[Dict[str, Any]]) -> List[str]:
+    """The linters that a folder of the project chose (``ruff (backend/)``) and that no linter of the root reaches."""
+    scripts = _read_json_scripts(project_path)
+    commands = [command for name in ("prelint", "lint", "postlint") if name in scripts for command in _script_commands(scripts, name)]
+    started = _StartedCommands(project_path, packages_of(project_path))  # "turbo run lint" runs the script of each package
+    started.follow([["npm", "run", "lint"]], project_path)
+    ran = {(folder, Path(word).stem) for step, folder in ((item.step, item.folder) for item in started.steps) for word in step}
+    text = " ".join(word for command in commands for word in command)
+    here = {linter["name"] for linter in linters if linter.get("cmd")}
+    # "ruff check ." and "ruff check" in the lint script of the root read every folder.
+    here |= {tool for tool in ("ruff", "mypy") for command in commands if tool in {Path(word).stem for word in command}
+             and ("." in command or not any((project_path / word).exists() for word in command))}
+    found: List[str] = []
+    folders = _subfolders(project_path)
+    for folder in [*folders, *(inner for folder in folders if folder.name in _PACKAGE_FOLDERS for inner in _subfolders(folder))]:
+        rel = folder.relative_to(project_path).as_posix()
+        if _names_folder(text, [rel, folder.name]):
+            continue
+        names = [name for name in ("ruff", "mypy") if uses_python_tool(folder, name)]
+        if "tsc" in here and (folder / "tsconfig.json").is_file() and not _tsconfig_reads(project_path, rel):
+            found += [f"tsc ({rel}/)"] if (folder, "tsc") not in ran else []
+        if not here & {"npm lint", "eslint"} and "lint" in _read_json_scripts(folder):
+            names.append("npm lint")
+        found += [f"{name} ({rel}/)" for name in names if name not in here and (folder, name) not in ran]
+    return found
+
+
+def _tsconfig_reads(project_path: Path, rel: str) -> bool:
+    """False when the ``tsconfig.json`` of the root names its files or projects, and none of them is in ``rel``."""
+    text = re.sub(r'("(?:[^"\\\n]|\\.)*")|//[^\n]*|/\*.*?\*/', lambda match: match.group(1) or "", _read(project_path / "tsconfig.json"), flags=re.DOTALL)
+    named = re.findall(r'"(?:include|files)"\s*:\s*\[([^\]]*)\]', text)
+    values = re.findall(r'"([^"]*)"', " ".join(named)) + re.findall(r'"path"\s*:\s*"([^"]*)"', text)
+    first = [re.sub(r"^(?:\./)+", "", value).split("/")[0] for value in values]
+    return not named or any("*" in name or name in (rel.split("/")[0], "", ".") for name in first)
+
+
+def _read_json_scripts(folder: Path) -> Dict[str, Any]:
+    try:
+        manifest = json.loads(_read(folder / "package.json") or "{}")
+    except ValueError:
+        return {}
+    scripts = manifest.get("scripts") if isinstance(manifest, dict) else None
+    return scripts if isinstance(scripts, dict) else {}
 
 
 def run_tsc(tsconfig: Path, result: Dict[str, Any]) -> Dict[str, Any]:
@@ -269,8 +525,32 @@ def run_linter(linter: Dict[str, Any], cwd: Path) -> Dict[str, Any]:
         return result
     if linter.get("tsconfig"):
         return run_tsc(linter["tsconfig"], result)
+    if linter.get("commands"):
+        runs = []
+        stop = time.monotonic() + TIMEOUT_SECONDS  # for all of them, as the script had
+        for command, folder, env in linter["commands"]:
+            left = TIMEOUT_SECONDS if not runs else stop - time.monotonic()
+            tools = [str(parent / "node_modules" / ".bin") for parent in (folder, *folder.parents) if (parent / "node_modules" / ".bin").is_dir()]
+            env = {"PATH": os.pathsep.join([*tools, os.environ.get("PATH", "")]), **env}  # as "npm run" does
+            if left > 1:
+                runs.append(run_linter({"name": linter["name"], "cmd": command, "env": env, "only_checks": True, "timeout": left}, folder))
+            if left <= 1 or len(runs) > 1 and runs[-1]["timed_out"]:  # a script that runs them side by side may be in time
+                late = {"status": "skipped", "timed_out": False, "output": "", "error": f"the {len(linter['commands'])} commands of the lint script, one "
+                        f"after the other, did not end in {TIMEOUT_SECONDS}s: declare a script that only checks"}
+                runs = runs if runs[0]["timed_out"] else [*(run for run in runs if not run["timed_out"]), {**result, **late}]
+                break
+            if runs[-1]["status"] == "failed" and CRLF_CHECKOUT and Path(command[0]).stem == "biome" \
+                    and {"check", "format"} & set(command) and "line-ending" not in " ".join(command) \
+                    and not runs[-1]["timed_out"] and _only_line_endings(command, folder, env):
+                runs[-1].update(status="passed", error="", line_endings=True)
+        note = "the lint script rewrites files: its commands only checked (without --fix)"
+        if any(run.get("line_endings") for run in runs):
+            note += "; the CRLF line endings of this checkout are not counted"
+        worst = min(runs, key=lambda run: 0 if run["timed_out"] else ("failed", "skipped", "passed").index(run["status"]) + 1)
+        return {**{name: value for name, value in worst.items() if name != "line_endings"}, "runs": runs, "output": "\n".join(run["output"] for run in runs if run["status"] != "passed")[-OUTPUT_CHARS:],
+                "note": note}
     try:
-        proc = run_external(linter["cmd"], cwd=cwd, timeout=TIMEOUT_SECONDS, merge_stderr=True)
+        proc = run_external(linter["cmd"], cwd=cwd, timeout=linter.get("timeout", TIMEOUT_SECONDS), merge_stderr=True, env=linter.get("env"))
     except FileNotFoundError:
         result["error"] = f"command not found: {linter['cmd'][0]}"
         return result
@@ -285,6 +565,12 @@ def run_linter(linter: Dict[str, Any], cwd: Path) -> Dict[str, Any]:
         result["error"] = f"timeout after {TIMEOUT_SECONDS}s (the process tree was killed)"
         return result
     result["status"] = "passed" if proc.returncode == 0 else "failed"
+    text = strip_ansi(proc.stdout or "") if CRLF_CHECKOUT and result["status"] == "failed" and linter.get("only_checks") else ""
+    problems = _PROBLEM.findall(text)
+    others = [kind.lower() for kind, problem in problems if not _LINE_ENDING.search(problem)]
+    limit = re.search(r"--max-warnings[= ](\d+)", " ".join(linter["cmd"]))  # with an error ESLint does not say that they are too many
+    if len(problems) > len(others) and "error" not in others and not (limit and len(others) > int(limit.group(1))):
+        result.update(status="passed", line_endings=True)  # the script of the project passes: it rewrites them
     if result["status"] == "failed":
         result["error"] = f"exit code {proc.returncode}"
     return result
@@ -310,21 +596,27 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     print(f"Type: {info['type']}")
     print(f"Linters: {len(info['linters'])}")
     print("-" * 60)
+    missed = linters_not_run(project_path, info["linters"])
+    for name in missed:
+        print(f"SKIPPED ({name} is not reached from this folder: run lint_runner.py on that folder too)")
+    more = {"linters_not_run": missed} if missed else {}
 
     if not info["linters"]:
         reason = "no linters apply to this project type"
         print(f"SKIPPED ({reason})")
         print(json.dumps({"script": "lint_runner", "project": str(project_path), "type": info["type"],
-                          "checks": [], "status": "skipped", "reason": reason}, indent=2))
+                          "checks": [], "status": "skipped", "reason": reason, **more}, indent=2))
         return EXIT_SKIPPED
 
     results = []
     for linter in info["linters"]:
         print(f"\nRunning: {linter['name']}...")
-        result = run_linter(linter, project_path)
+        result = (run_script if linter["name"] == "npm lint" and linter["cmd"] else run_linter)(linter, project_path)
         results.append(result)
         if result["status"] == "passed":
             print(f"  [PASS] {linter['name']}")
+            if result.get("note"):
+                print(f"  Note: {result['note']}")
             for note in result.get("skipped_checks", []):
                 print(f"  SKIPPED ({note})")
         elif result["status"] == "skipped":
@@ -333,6 +625,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             print(f"  [TIMEOUT] {linter['name']}: {result['error']}")
         else:
             print(f"  [FAIL] {linter['name']}: {result['error']}")
+            if result.get("note"):  # the script of the project may pass: it fixes what this run only reports
+                print(f"  Note: {result['note']}")
             for line in result["output"].rstrip().splitlines()[-OUTPUT_LINES:]:
                 print(f"  | {line}")  # marked: a "[TIMEOUT]" or "SKIPPED (...)" line of the linter is not the audit's
 
@@ -353,7 +647,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if status == "skipped":
         print("SKIPPED (no linter could run)")
     print("\n" + json.dumps({"script": "lint_runner", "project": str(project_path), "type": info["type"],
-                             "checks": results, "status": status}, indent=2))
+                             "checks": results, "status": status, **more}, indent=2))
     return {"passed": EXIT_PASS, "skipped": EXIT_SKIPPED}.get(status, EXIT_FAIL)
 
 

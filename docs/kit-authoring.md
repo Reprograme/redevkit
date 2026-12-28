@@ -8,7 +8,9 @@ decisions and findings listed with their evidence in [aceite.md](aceite.md).
 ## 1. Language
 
 - Everything in `kit/` is written in **English** (skills, personas, phases, commands, the
-  `AGENTS.md` block), except `kit/templates/pt-BR/`, which is Brazilian Portuguese.
+  `AGENTS.md` block), except `kit/templates/pt-BR/` and `kit/context/CLAUDE.pt-BR.md`, which are
+  Brazilian Portuguese. The other Portuguese text in an English file is data the agent has to
+  recognize: the words of a request (the routing triggers) and the headings of pt-BR artifacts.
 - Artifacts the agent writes (spec, plan, tasks, memory, reports) use the project language
   recorded in `.redevkit/manifest.json` (`lang`). Skills say so with the `{{LANG}}`
   placeholder.
@@ -62,7 +64,8 @@ description: Plan a feature end to end - spec, routing, plan, DESIGN.md gate, TD
 short-description: Plan a feature (spec to tasks)
 # optional; commands only (Claude)
 argument-hint: "[--auto] <feature description>"
-# optional; knowledge only (Claude)
+# optional; knowledge only (Claude). Claude Code hides the skill until a matching file is read, so
+# never in a skill that a persona preloads or that a command names
 paths: "**/*.tsx, **/*.css"
 # only redevkit-deploy and redevkit-post-quantum
 invocation: user-only
@@ -90,13 +93,15 @@ skills: clean-code, game-development
 ---
 ```
 
-`tools` uses Claude tool names (Read, Grep, Glob, Bash, Write, Edit, Agent, WebFetch,
-WebSearch). The renderer adds `model: inherit`. The Codex TOML gets `name`, `description`
+`tools` uses Claude tool names (Read, Grep, Glob, Bash, Write, Edit, WebFetch, WebSearch), never
+`Agent`: a persona does not delegate. The one exception is `orchestrator`, the role of the main session: without
+`Agent`, `claude --agent orchestrator` could not delegate. The renderer adds `PowerShell` after `Bash` and `model: inherit`. The Codex TOML gets `name`, `description`
 and `developer_instructions` (the body); Codex agents inherit the session sandbox.
 
 ## 4. Placeholders
 
-Only these placeholders exist. Anything else in `{{...}}` fails validation.
+Only these placeholders exist. Any other `{{...}}` that starts with a capital letter, `#` or `/`, or has the
+form `{{name:value}}`, fails validation; the braces of a code sample (`{{ user.name }}`) do not.
 
 | Placeholder | Claude | Codex |
 | --- | --- | --- |

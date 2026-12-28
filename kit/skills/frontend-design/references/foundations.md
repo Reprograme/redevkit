@@ -111,6 +111,6 @@ Before importing ANY 3rd-party library, check `package.json`. If the package is 
 
 ### VISUAL_DENSITY (Level 1-10)
 
-- **1-3 (Art Gallery):** Lots of white space. Huge section gaps (`py-32` to `py-48`). Expensive, clean.
+- **1-3 (Art Gallery):** Lots of white space. Huge section gaps (`py-32` to `py-48`; the top of the hero keeps its `pt-24` cap, Section 4.7). Expensive, clean.
 - **4-7 (Daily App):** Standard web app spacing (`py-16` to `py-24`).
 - **8-10 (Cockpit):** Tight paddings. No card boxes; 1px lines separate data. Mandatory: `font-mono` for all numbers.

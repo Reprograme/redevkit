@@ -1,7 +1,6 @@
 ---
 name: tailwind-patterns
 description: Tailwind CSS v4 patterns - theme tokens, container queries, dark mode, layout. Use when styling with Tailwind.
-paths: "**/*.css, **/*.html, **/*.jsx, **/*.tsx, **/*.vue, **/*.svelte"
 ---
 
 # Tailwind CSS Patterns (v4)
