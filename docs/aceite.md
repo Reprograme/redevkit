@@ -1840,6 +1840,47 @@ conhece é consultado sem as credenciais de quem audita.
 - Um Vitest sem arquivos antes do Playwright sai `SKIPPED` sem citar o Playwright. Arquivos ignorados pelo git não entram na
   comparação do lint.
 
+### E2E com agentes reais
+
+Na 2.3.0, com Haiku 5.5, passaram 12 dos 16 cenários (`r35`): dois reprovaram por erro do próprio teste, um por erro do kit e um por deslize do
+modelo. Com as correções, os 16 passaram com Haiku (`r66`, e o A na `r67`). Depois o kit mudou de novo, e os cenários foram repetidos com
+Sonnet 5.6 em versões cada vez mais próximas da final:
+
+| Cenário | Revisão do kit | Resultado | Min | US$ |
+| --- | --- | --- | ---: | ---: |
+| A | 102 | 15/15 | 60 | 21,68 |
+| D | 104 | 24/24 | 11 | 7,19 |
+| V | 104 | 14/14 | 2 | 1,03 |
+| E | 107 | 27/27 | 9 | 5,77 |
+| H | 107 | 27/27, reavaliado | 12 | 7,13 |
+| L | 107 | 21/21 | 9 | 5,40 |
+| S | 107 | 11/11 | 0,2 | 0,21 |
+| F | 110 | 27/27 | 11 | 7,10 |
+| B | 113 | 26/26 | 12 | 7,68 |
+| C | 113 | 26/26 | 12 | 7,60 |
+| M | 113 | 17/17 | 8 | 5,32 |
+| N | 113 | 15/15 | 6 | 4,00 |
+| P | 113 | 25/25 | 6 | 3,28 |
+| R | 113 | 16/16 | 5 | 4,25 |
+| Z | 113 | 21/21 | 21 | 15,19 |
+| G | 113 | 47/47 | 66 | 32,66 |
+
+Os 16 passaram, ao custo de US$ 135,49. O G faz o ciclo completo, com preview, auditorias e um deploy de verdade para uma pasta de staging.
+
+**Repetir valeu a pena.** Rodadas que falharam mostraram erros que a leitura não via: personas sem as referências do plano (`r60`), fases do debug
+puladas (`r62`), um teste que mostrava um defeito marcado como `todo` (`r64`), uma suposição que virou regra da constituição (`r66`) e um
+defeito antigo que parava uma feature nova (F com Sonnet, revisão 101).
+
+**O kit não ficou mais barato nem mais rápido.** Entre a `r35` e a `r66` com a `r67`, custo e tempo subiram cerca de 4%, com uma execução de cada lado.
+
+### O que ficou em aberto nesta rodada
+
+- Nenhum cenário rodou no código final exato: depois da revisão 113 mudou a regra de uma linha de log no `security_scan.py`, coberta por testes.
+- Os cenários não rodaram no Codex nem no Linux.
+- `redevkit-test` e `redevkit-verify` passam dos cerca de 5.000 tokens que o Claude Code mantém de uma skill depois de compactar o contexto.
+- O bloco do `AGENTS.md` está no limite de 8192 bytes: qualquer frase nova exige tirar outra.
+- Os comentários dos templates pt-BR e os guias seguem em português, à espera de uma decisão.
+
 ### Checagens finais desta rodada
 
 Com Node 26.15.1 e Python 3.14 no Windows. A CI roda as mesmas suítes no Linux e no Windows, e as auditorias também no Python 3.9.
