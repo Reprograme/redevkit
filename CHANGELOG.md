@@ -5,10 +5,22 @@ All notable changes to REDEVKIT are documented in this file. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A patch release may still change what an
 audit reports, its JSON keys and the kit text; those changes are listed under Changed.
 
-## [Unreleased]
+## [2.3.1] - 2026-12-28
 
-Fixes of an audit of 2.3.0 that ran every command, phase, persona, knowledge skill, audit and gate
-with Claude Haiku 5.5.
+**Security release: update to it.** 2.3.0 is affected, and older versions call `npm audit` in the same way.
+It also has the fixes of an audit of 2.3.0 that ran every command, phase, persona, knowledge skill, audit
+and gate with real agents, on Claude Haiku 5.5 and Claude Sonnet 5.6 (`docs/aceite.md`, section 22).
+
+### Security
+
+- `security_scan.py`, which runs without a permission prompt, starts the package manager in a temporary
+  copy that holds only data (declared dependencies, lock file, registry). Before, on Windows, a
+  `prefix` in the `.npmrc` of the scanned project made `npm audit` run a program of that project.
+- It no longer sends what is yours to an address that the scanned project chooses: a line of the project's
+  `.npmrc` or `.yarnrc.yml` with an environment variable (`registry=https://x/${TOKEN}`) or a proxy stays
+  out of the copy, and the check is `SKIPPED` when the registry itself was such a line. A registry
+  that the project names is asked without your credentials (empty home folder, no token variables), unless
+  it is the public one or your own configuration names it: that one works as before.
 
 ### Changed
 
@@ -48,17 +60,6 @@ with Claude Haiku 5.5.
 - The post-quantum audit tells `FIX` (an addition that keeps today's clients, or code nothing uses yet)
   from `FIX_WITH_APPROVAL` (a removal or a replacement).
 - On Claude Code, a persona with `Bash` also gets `PowerShell`.
-
-### Security
-
-- `security_scan.py`, which runs without a permission prompt, starts the package manager in a temporary
-  copy that holds only data (declared dependencies, lock file, registry). Before, on Windows, a
-  `prefix` in the `.npmrc` of the scanned project made `npm audit` run a program of that project.
-- It no longer sends what is yours to an address that the scanned project chooses: a line of the project's
-  `.npmrc` or `.yarnrc.yml` with an environment variable (`registry=https://x/${TOKEN}`) or a proxy stays
-  out of the copy, and the check is `SKIPPED` when the registry itself was such a line. A registry
-  that the project names is asked without your credentials (empty home folder, no token variables), unless
-  it is the public one or your own configuration names it: that one works as before.
 
 ### Fixed
 
@@ -1919,7 +1920,7 @@ Code and OpenAI Codex.
 - No hooks and no deny-list: safety relies on the runtime's permissions and sandbox, the
   rules in `AGENTS.md`, the pipeline gates and user-only deploy.
 
-[Unreleased]: https://github.com/Reprograme/redevkit/compare/v2.3.0...HEAD
+[2.3.1]: https://github.com/Reprograme/redevkit/compare/v2.3.0...v2.3.1
 [2.3.0]: https://github.com/Reprograme/redevkit/compare/v2.2.1...v2.3.0
 [2.2.1]: https://github.com/Reprograme/redevkit/compare/v2.2.0...v2.2.1
 [2.2.0]: https://github.com/Reprograme/redevkit/compare/v2.1.1...v2.2.0
