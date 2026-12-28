@@ -6,6 +6,7 @@ import itertools
 import json
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -1306,6 +1307,8 @@ class OtherStacks(unittest.TestCase):
         with TempProject() as project, mock.patch.object(lint, "resolve_executable", side_effect=lambda _folder, name: name):
             project.write("package.json", json.dumps({"scripts": {"lint": "set CI=1&& set A=b c&& npm run js", "js": "eslint . --fix"}}))
             for system, env in (("nt", {"CI": "1", "A": "b c"}), ("posix", {})):
+                if system != lint.os.name and sys.version_info < (3, 12):
+                    continue  # an older pathlib cannot create the paths of the other system
                 with mock.patch.object(lint._StartedCommands.follow.__globals__["os"], "name", system):
                     commands, reason = lint.lint_without_fixes(project.root)
                 self.assertEqual(([(command, given) for command, _, given in commands], reason), ([(["eslint", "."], env)], None))
