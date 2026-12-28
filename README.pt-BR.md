@@ -319,7 +319,8 @@ Confiança no projeto:
   `verify_all.py`, `validation_runner.py`, `lint_runner.py`, `type_coverage.py`, `pqc_audit.py`,
   `lighthouse_audit.py` e `playwright_runner.py`. As entradas não são livres de rede: as de
   `npx` nunca instalam pacote, mas podem consultar o registro do npm, e a auditoria de segurança
-  pode rodar `npm audit`, que também o consulta. Ela roda ainda o Semgrep, que baixa as
+  pode rodar o comando de auditoria do npm, pnpm, Yarn ou Bun, que também o consulta (sem executar
+  código do projeto, como um `.pnpmfile.cjs` ou um plugin do Yarn). Ela roda ainda o Semgrep, que baixa as
   regras de `semgrep.dev`, e o Gitleaks, quando instalados fora do projeto
   (`REDEVKIT_EXTERNAL_TOOLS=off` deixa os dois de fora). Cada entrada existe como `Bash(...)` e como
   `PowerShell(...)`, a ferramenta que o Claude Code prefere no Windows. No Windows com Git Bash, uma
@@ -408,8 +409,8 @@ redevkit rollback              # desfaz a última operação
 ```
 
 Um primeiro `init` que não alterou nenhum arquivo seu não cria backup, então o `rollback` não
-tem o que desfazer: use `redevkit uninstall` (o `CLAUDE.md`, o `AGENTS.md` para o qual ele aponta
-e o backup da remoção ficam).
+tem o que desfazer: use `redevkit uninstall` (o backup da remoção fica e, no Claude Code, também o
+`CLAUDE.md` e o `AGENTS.md` para o qual ele aponta).
 
 Sem `--backup`, o `rollback` desfaz a última operação (o backup que ela criou). Os arquivos que essa
 operação alterou voltam inteiros, então o que você mudou no `AGENTS.md`, na config ou num arquivo do

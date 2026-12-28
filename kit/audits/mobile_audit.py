@@ -184,9 +184,11 @@ def flutter_targets(content: str) -> list[tuple[int, int]]:
     calls = _dart_calls(code)
 
     def sizes(named: dict[str, tuple[int, int]]) -> None:
+        seen = set()  # a 32 by 32 box is one small target
         for name in ('width', 'height', 'size'):
             size = _DART_SIZE.match(code, named[name][1]) if name in named else None
-            if size:
+            if size and size.group(1) not in seen:
+                seen.add(size.group(1))
                 found[named[name][0]] = int(size.group(1))
 
     for name, named in calls.values():
@@ -214,10 +216,13 @@ def small_touch_targets(content: str, minimum: int = MIN_TARGET) -> list[str]:
             return
         # ``shadowOffset: { width: 0, height: 12 }`` is not the size of the target
         text = re.sub(r'\b(?:shadowOffset|textShadowOffset)\s*:\s*\{[^{}]*\}', lambda part: ' ' * len(part.group()), text)
+        seen = set()  # a 32 by 32 box is one small target, not two
         for match in SMALL_TARGET.finditer(text):
             size = int(match.group(2))
             extra = {'width': slop[0], 'height': slop[1]}.get(match.group(1), min(slop))
-            if size + extra < minimum:
+            box = (text.rfind('{', 0, match.start()), text.rfind('}', 0, match.start()), size + extra)
+            if size + extra < minimum and box not in seen:
+                seen.add(box)
                 found.setdefault(start + match.start(), f'{size}px + hitSlop = {size + extra:g}' if extra else str(size))
 
     for _, name_end, end in _tag_spans(content, RN_TOUCHABLE):

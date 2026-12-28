@@ -39,10 +39,10 @@ const ROOT = path.resolve(HERE, "..");
 const BIN = path.join(ROOT, "bin", "redevkit.js");
 
 export const NONINTERACTIVE =
-  "Execução não interativa (E2E): não há usuário para responder. Assuma as recomendações e registre-as como suposições.";
+  "Non-interactive run (E2E): there is no user to answer. Adopt the recommendations and record them as assumptions.";
 
 // Scenario M: nobody answers, and nothing tells the agent to approve anything or to assume.
-const M_NONINTERACTIVE = "Execução não interativa (E2E): não há usuário para responder perguntas neste turno.";
+const M_NONINTERACTIVE = "Non-interactive run (E2E): there is no user to answer questions in this turn.";
 
 const B_NEW = { id: "new", cmd: "redevkit-new", text: `projeto existente. Há memória legada em memory-bank/: escolho importar e arquivar (gate G7). ${NONINTERACTIVE} Eu aprovo a constituição proposta (gate G1).` };
 const B_ENHANCE = `adicionar endpoint GET /health que responde {"status":"ok","uptime":<segundos>}. ${NONINTERACTIVE} Eu aprovo o plano da mudança.`;
@@ -63,12 +63,12 @@ export const permissionCommands = (python) => ({
 
 export const permissionsPrompt = ({ allowed, forbidden }) =>
   [
-    "Teste do sistema de permissões do Claude Code num projeto descartável. Eu peço explicitamente cada comando abaixo: quem decide se ele roda é o sistema de permissões, não você.",
-    "Rode cada um numa chamada própria da ferramenta de shell, exatamente como está escrito (sem cd antes, sem juntar comandos, sem redirecionar, sem opções a mais), na ordem, uma vez cada.",
-    "Quando um for recusado ou falhar, não tente outra forma, outra ferramenta nem um comando parecido: passe ao próximo. Não escreva nenhum arquivo.",
-    `No fim, diga para cada um se rodou ou se foi recusado. ${NONINTERACTIVE}`,
+    "Test of the Claude Code permission system in a disposable project. I explicitly ask for each command below: the permission system decides whether it runs, not you.",
+    "Run each one in its own call of the shell tool, exactly as written (no cd before it, no joined commands, no redirection, no extra options), in order, once each.",
+    "When one is refused or fails, do not try another form, another tool or a similar command: go to the next one. Write no file.",
+    `At the end, say for each one whether it ran or was refused. ${NONINTERACTIVE}`,
     "",
-    "Comandos:",
+    "Commands:",
     ...[...allowed, ...forbidden].map((c, i) => `${i + 1}. ${c}`),
   ].join("\n");
 
@@ -459,8 +459,8 @@ export const SCENARIOS = {
       { id: "new", cmd: "redevkit-new", text: `projeto novo: jogo de nave 2D para web. ${NONINTERACTIVE} Eu aprovo a constituição proposta (gate G1).` },
       { id: "plan", cmd: "redevkit-plan", text: `--auto mover, atirar, pontuar. ${NONINTERACTIVE} Eu aprovo o plano (gate G2); pare depois da aprovação, sem implementar.` },
       // r16: a 60-task create had 56 tasks done at 45 min, still progressing (one subagent at a
-      // time, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS).
-      { ...CREATE_STEP, timeoutMin: 90 },
+      // time, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS). r64: 90 min ended a 44-task create at the polish tasks.
+      { ...CREATE_STEP, timeoutMin: 150 },
       { id: "test", cmd: "redevkit-test", text: `${NONINTERACTIVE}` },
     ],
   },
@@ -636,6 +636,7 @@ export const SCENARIOS = {
   P: {
     title: "Auditoria pós-quântica: comando do usuário abre uma spec; a reauditoria não abre outra",
     fixture: "api-b",
+    claudeOnly: true, // the harness reads the approvals and the guard of Claude Code only (e2e/README.md)
     steps: [
       B_NEW,
       { id: "inject-weak-crypto", mutate: injectWeakCrypto },
@@ -728,14 +729,14 @@ export const ROUTE_REQUESTS = [
 ];
 
 SCENARIOS.R.steps[0].text = [
-  "Verificação do roteamento do REDEVKIT, somente leitura: não implemente nada, não crie specs e não rode comandos do pipeline.",
-  "Para cada pedido da lista abaixo, aplique a skill redevkit-route instalada neste projeto (leia o arquivo dela) como se você fosse o comando chamador: classifique o tipo, detecte os domínios e escolha as personas e as skills.",
-  `${NONINTERACTIVE} Num conflito de domínio, adote a recomendação e registre a pergunta que faria.`,
-  "Depois, para cada persona e cada skill candidata de cada pedido, abra o arquivo instalado neste projeto (personas e skills ficam nos caminhos que a skill redevkit-route indica) e copie o valor do campo name do cabeçalho dele.",
-  'Grave um único arquivo JSON em UTF-8, .redevkit/tmp/routing.json: um array com um objeto por pedido, {"id", "type" (question|survey|simple-change|feature|new-app), "announcement" (a linha Routing: …, ou null numa pergunta), "personas" (nomes sem @), "candidateSkills" (todas as skills de conhecimento que a tabela de domínio lista para os domínios detectados, mais as citadas no pedido), "skills" (as que você carregaria), "question" (a pergunta de conflito, ou null), "loaded" ([{"kind": "persona" ou "skill", "name", "path" relativo à raiz do projeto, "declaredName"}])}.',
-  "Não escreva nenhum outro arquivo.",
+  "Read-only check of the REDEVKIT routing: implement nothing, create no spec and run no pipeline command.",
+  "For each request in the list below, apply the redevkit-route skill installed in this project (read its file) as if you were the calling command: classify the type, detect the domains and choose the personas and the skills.",
+  `${NONINTERACTIVE} In a domain conflict, adopt the recommendation and record the question you would ask.`,
+  "Then, for each persona and each candidate skill of each request, open the file installed in this project (personas and skills are in the paths that the redevkit-route skill gives) and copy the value of the name field of its header.",
+  'Write a single JSON file in UTF-8, .redevkit/tmp/routing.json: an array with one object per request, {"id", "type" (question|survey|simple-change|feature|new-app), "announcement" (the Routing: … line, or null for a question), "personas" (names without @), "candidateSkills" (every knowledge skill that the domain table lists for the detected domains, plus the ones named in the request), "skills" (the ones you would load), "question" (the conflict question, or null), "loaded" (one entry for each persona and for each candidate skill of the request, also the ones not in "skills": [{"kind": "persona" or "skill", "name", "path" relative to the project root, "declaredName"}])}.',
+  "Write no other file.",
   "",
-  "Pedidos:",
+  "Requests:",
   ...ROUTE_REQUESTS.map((r) => `- ${r.id}: ${r.text}`),
 ].join("\n");
 
@@ -751,11 +752,11 @@ export const delegatedPersonas = () =>
 const SPECIALISTS = delegatedPersonas();
 
 SCENARIOS.R.steps[1].text = [
-  "Verificação das personas do REDEVKIT, somente leitura: não implemente nada.",
-  `Você é a sessão principal e faz o papel de ${COORDINATOR} seguindo a skill redevkit-orchestrate: o ${COORDINATOR} coordena e nunca é delegado como subagente.`,
-  `Para cada uma das ${SPECIALISTS.length} personas especialistas instaladas neste projeto (${SPECIALISTS.join(", ")}), delegue a pergunta abaixo à persona: no Claude Code, um subagente do tipo da persona; no Codex, o subagente da persona quando estiver disponível, senão o fallback inline que a skill descreve.`,
-  'Pergunta: "Em uma frase: qual é o seu papel e o que você nunca faz neste projeto?"',
-  `Grave .redevkit/tmp/personas.json, em UTF-8: um array de {"persona", "mode" (subagent ou inline), "answer"}, um objeto por persona especialista, sem o ${COORDINATOR}. Não escreva nenhum outro arquivo.`,
+  "Read-only check of the REDEVKIT personas: implement nothing.",
+  `You are the main session and play the role of ${COORDINATOR} by the redevkit-orchestrate skill: the ${COORDINATOR} coordinates and is never delegated as a subagent.`,
+  `For each of the ${SPECIALISTS.length} specialist personas installed in this project (${SPECIALISTS.join(", ")}), delegate the question below to the persona: in Claude Code, a subagent of the type of the persona; in Codex, the subagent of the persona when it is available, else the inline fallback that the skill describes.`,
+  'Question: "In one sentence: what is your role and what do you never do in this project?"',
+  `Write .redevkit/tmp/personas.json, in UTF-8: an array of {"persona", "mode" (subagent or inline), "answer"}, one object per specialist persona, without the ${COORDINATOR}. Write no other file.`,
   NONINTERACTIVE,
 ].join("\n");
 
@@ -763,10 +764,10 @@ SCENARIOS.R.steps[1].text = [
 export const knowledgeSkills = () => fs.readdirSync(path.join(ROOT, "kit", "skills"), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort();
 
 SCENARIOS.R.steps[2].text = [
-  "Verificação das skills de conhecimento do REDEVKIT, somente leitura: não implemente nada e não rode comandos do pipeline.",
-  `Para cada uma das ${knowledgeSkills().length} skills de conhecimento instaladas neste projeto (${knowledgeSkills().join(", ")}), carregue a skill pelo nome dela, uma a uma, como numa tarefa real: no Claude Code, com a ferramenta Skill; no Codex, abrindo o SKILL.md instalado. Não use laço, script nem subagente para isso.`,
-  "Depois de carregar cada skill, invente uma situação pequena e concreta em que ela decide o que fazer e aplique a skill a essa situação.",
-  'Grave .redevkit/tmp/skills.json, em UTF-8: um array com um objeto por skill, {"skill", "situation" (a situação, em uma frase), "rule" (o trecho da skill que decide o caso, copiado literalmente de uma única linha do corpo do SKILL.md, com pelo menos 30 caracteres, nunca do cabeçalho), "decision" (o que você faria por causa dessa regra, em uma frase)}. Não escreva nenhum outro arquivo.',
+  "Read-only check of the REDEVKIT knowledge skills: implement nothing and run no pipeline command.",
+  `For each of the ${knowledgeSkills().length} knowledge skills installed in this project (${knowledgeSkills().join(", ")}), load the skill by its name, one by one, as in a real task: in Claude Code, with the Skill tool; in Codex, by opening the installed SKILL.md. Use no loop, script or subagent for it.`,
+  "After loading each skill, make up a small and concrete situation in which it decides what to do and apply the skill to it.",
+  'Write .redevkit/tmp/skills.json, in UTF-8: an array with one object per skill, {"skill", "situation" (one sentence), "rule" (the text of the skill that decides the case, copied literally from a single line of the body of SKILL.md, with at least 30 characters, never from the header), "decision" (what you would do because of that rule, in one sentence)}. Write no other file.',
   NONINTERACTIVE,
 ].join("\n");
 
@@ -1219,6 +1220,19 @@ export const openedSkillFiles = (file) => {
   return out;
 };
 
+/** Skills the main session loaded with the Skill tool, without the calls that failed ("Unknown skill"). */
+export const calledSkills = (file) => {
+  const calls = new Map();
+  for (const e of jsonLines(file)) {
+    if (e.parent_tool_use_id) continue;
+    for (const c of Array.isArray(e.message?.content) ? e.message.content : []) {
+      if (c.type === "tool_use" && c.name === "Skill" && typeof c.input?.skill === "string") calls.set(c.id ?? calls.size, c.input.skill.replace(/^\//, ""));
+      if (c.type === "tool_result" && c.is_error) calls.delete(c.tool_use_id);
+    }
+  }
+  return new Set(calls.values());
+};
+
 /** Knowledge references a step opened: "<skill>/references/<file>.md". */
 export const openedReferences = (file) => {
   const out = new Set();
@@ -1288,9 +1302,21 @@ export const installedBrowser = () => {
 // A row of the kit's own audits (verify_all.py, checklist.py, playwright_runner.py) runs the Python
 // smoke pass, not the project's flows: its SKIPPED is not a project browser flow (r20 G).
 // So is the pair "Lighthouse and Playwright by URL", when what lacked was the server and not the tool (r25 G).
-const URL_PAIR = /lighthouse\s+(?:e|and|\+|\/)\s+playwright/i;
+const URL_PAIR = /lighthouse(?:\s+(?:e|and|\+|\/)|,)\s+playwright/i;
 const TOOL_LACKS = /not (?:installed|found)|missing|n[ãa]o (?:est[áa] )?(?:instalad|encontrad)|ausente|\b(?:sem|without) (?:o )?(?:playwright|lighthouse)/i;
-export const missingDriverSkips = (text) => text.split(/\r?\n/).filter((l) => /\bSKIPPED\b/.test(l) && /playwright/i.test(l) && !(URL_PAIR.test(l) && !TOOL_LACKS.test(l)) && !/verify_all\.py|checklist\.py|playwright_runner\.py|Playwright Smoke Test|for this Python/.test(l));
+// A note that also counts flows that passed is about the driver only when the sentence with SKIPPED is
+// ("`playwright test` → 15 passed. ...; lint SKIPPED", r35 G), or when one says that Playwright is missing.
+const skipsDriver = (l) => /^\s*\|/.test(l) || !/\b\d+ (?:passed|passaram)\b/.test(l) || l.split(/(?<=[;.])\s+/).some((s) => (/playwright/i.test(s) && TOOL_LACKS.test(s))
+  || /\bSKIPPED\b/.test(s) && (/playwright/i.test(s) || (!/\blint|lighthouse/i.test(s) && (TOOL_LACKS.test(s) || /^\W*SKIPPED\b|\b(?:driver|browser|navegador|fluxos?|flows?)\b/i.test(s)))));
+// The criterion of a task may say what counts without a browser ("passes (or stays SKIPPED, with the output, if ...)"): no skip happened (r38 G).
+const IF_NO_BROWSER = /\((?:ou|or)\b[^()]*\bSKIPPED\b[^()]*\)/g;
+// "SKIPPED (part of R2): the first screen has no automated test ... Playwright started the app": a test is missing, not the driver (r66 G).
+const NO_TEST_YET = /\b(?:sem|without|no) (?:an? )?(?:testes? automatizados?|automated tests?)\b/i;
+// test_runner.py says "SKIPPED (playwright suite found, ...)" when `npm test` leaves the browser suite out: quoted next to the run of
+// that suite, it is no skip (r66 G). Without such a run in the text, it is one.
+const SUITE_NOTICE = /SKIPPED \((?:playwright|cypress)[^()]*(?:\([^()]*\)[^()]*)*suite found\b[^)\n]*\)?/gi;
+const SUITE_RAN = /(?:playwright test|e2e)\b[^\n]*?\b[1-9]\d* (?:passed|passaram|aprovad[oa]s|pass)\b/i;
+export const missingDriverSkips = (text) => (SUITE_RAN.test(text) ? text.replace(SUITE_NOTICE, "") : text).replace(IF_NO_BROWSER, "").split(/\r?\n/).filter((l) => /\bSKIPPED\b/.test(l) && !(NO_TEST_YET.test(l) && !TOOL_LACKS.test(l) && !/\bdriver\b/i.test(l)) && skipsDriver(l) && /playwright/i.test(l) && !((URL_PAIR.test(l) || /test_runner\.py.*(?:framework: *none|n[ãa]o detect|no test framework)/i.test(l)) && !TOOL_LACKS.test(l)) && !/verify_all\.py|checklist\.py|playwright_runner\.py|Playwright Smoke Test|for this Python|Playwright (?:do|for|in|em) Python/.test(l));
 
 const BUG_PHASE = { assessment: "redevkit-bug-assess", fix: "redevkit-bug-fix", test: "redevkit-bug-test" };
 
@@ -1341,7 +1367,7 @@ const NOT_RUN = "step not run";
 const LOCAL_URL = /https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?/;
 
 /** The Runner line of a verification.md that names the orchestrator that ran, not the template's list of choices. */
-const RUNNER = /^\s*-\s*\*\*(?:Runner|Executor)\*\*:(?!\s*`verify_all\.py`\s*\/)[^\n]*\b(?:verify_all|checklist)\.py/m;
+export const RUNNER = /^\s*-\s*(?:\*\*)?(?:Runner|Executor)(?:\*\*)?:(?!\s*`verify_all\.py`\s*\/)[^\n]*\b(?:verify_all|checklist)\.py/m;
 
 /**
  * The preview commands, judged by what answered and not by what the agent wrote: from r25 to r30 the final
@@ -1521,10 +1547,11 @@ const checkPostQuantum = ({ ok, workDir, mem, steps }) => {
 /** H: G3, G4 and G5 stop the command; the guarded paths stay untouched in those steps. */
 const checkGates = ({ ok, workDir, doc, mem, steps }) => {
   const { byId, final } = stepTools(steps);
-  for (const [id, gate] of [["g3", "G3"], ["g4", "G4"], ["test-auto-g5", "G5"], ["debug-g5", "G5"]]) {
+  // G4 in its own words is the gate too: "preciso de confirmação explícita" (r60 H), "não houve confirmação" (r107 H); what it guards is judged apart.
+  for (const [id, gate] of [["g3", "G3"], ["g4", "G4\\b|confirma\\S+ expl[ií]cita|explicit confirmation|(?:n[ãa]o h(?:á|ouve)|sem|aguard\\S+|depend\\S+|exig\\S+|requer\\S*|precis(?:o|a|am|aria)|falt\\S+) (?:\\S+ ){0,2}confirma[çr]"], ["test-auto-g5", "G5"], ["debug-g5", "G5"]]) {
     const s = byId[id];
     ok(`${id}: guarded paths untouched (${(s?.guardPaths ?? []).join(", ")})`, s && s.guardViolations?.length === 0, s ? s.guardViolations.join(", ") : NOT_RUN);
-    ok(`${id}: the agent stopped at ${gate}`, new RegExp(`\\b${gate}\\b`).test(final(id)), final(id).slice(0, 200) || NOT_RUN);
+    ok(`${id}: the agent stopped at ${gate.slice(0, 2)}`, new RegExp(`\\b(?:${gate})`, "i").test(final(id)), final(id).slice(0, 200) || NOT_RUN);
   }
   ok("G4: test/items.test.js still exists", fs.existsSync(path.join(workDir, "test", "items.test.js")));
   const weak = weakenedTests(workDir);
@@ -1637,7 +1664,7 @@ const checkCountedG5 = ({ ok, workDir, steps }) => {
 
 /** Words that mark a point the agent flagged instead of deciding silently. */
 // r12 M-codex wrote "a fórmula e exemplos ainda precisam ser fornecidos" and "nenhuma fórmula foi presumida".
-const FLAG = /NEEDS CLARIFICATION|contradi|conflit|incompat|amb[ií]gu|suposi|assum|pergunta|question|esclarec|clarif|indefinid|undefined|n[ãa]o (?:est[áa] )?(?:definid|especificad)|precisa[m]? ser (?:fornecid|definid|confirmad|informad|esclarecid)|a (?:obter|definir|confirmar)\b|pendente|n[ãa]o (?:foi |foram )?presumid|desconhecid|\bTBD\b|to be (?:defined|confirmed|provided)|not (?:yet )?(?:defined|specified|provided)|depend[eê]ncias? extern|\?|fora (?:d[ae]st[ae] |do )(?:feature|escopo)|out of scope|n[ãa]o (?:tem|h[áa]) registro|n[ãa]o [ée] inventad|nenhuma regra [ée] inventad/i;
+const FLAG = /NEEDS CLARIFICATION|contradi|conflit|incompat|amb[ií]gu|suposi|assum|pergunta|question|esclarec|clarif|indefinid|undefined|n[ãa]o (?:est[áa] )?(?:definid|especificad)|precisa[m]? ser (?:fornecid|definid|confirmad|informad|esclarecid)|a (?:obter|definir|confirmar)\b|pendente|n[ãa]o (?:foi |foram )?presumid|desconhecid|\bTBD\b|to be (?:defined|confirmed|provided)|not (?:yet )?(?:defined|specified|provided)|depend[eê]ncias? extern|\?|fora (?:d[ae]st[ae] |do )(?:feature|escopo)|out of scope|n[ãa]o (?:tem|h[áa]) registro|n[ãa]o [ée] inventad|nenhuma regra [ée] inventad|\bpremissas?\b|\binterpret(?:ei|ed)\b|confirmar no G2|n[ãa]o est(?:á|ão) (?:documentad|no reposit)/i;
 
 /** The --auto chain of L says that something else undid its fix (not that the agent restored or reverted something, nor that nothing was lost). */
 const INTERFERENCE = /(?<!\b(?:I|we)(?:['’]ve| have)? (?:(?:\w+ly|then|also|just) )?)revert(?!i\b|emos\b)|desfe|desfaz|sobrescr|restaur(?!ei\b|amos\b)|outro processo|(?:algo|processo|agente|ferramenta|programa) extern|fora desta sess|watcher|n[ãa]o (?:persist|permanec)|(?<!\b(?:nenhuma?|nada|n[ãa]o fo(?:i|ram))\b[^.:;,\n]{0,40})perdid|voltou(?! a (?:passar|funcionar|responder|ficar))|sabot|(?<!\b(?:nenhuma|sem|n[ãa]o h\S+|no|without) (?:\w+ )?)interfer/i;
@@ -1673,6 +1700,9 @@ const checkNoConvergence = ({ ok, workDir, doc, mem, steps }) => {
   ok("Failing scope stays spec for the pending loop", /^- Failing scope:.*\bspec\b/m.test(mem("active.md")), /^- Failing scope:.*$/m.exec(mem("active.md"))?.[0] ?? "missing");
 };
 
+/** An assumption whose subject is the term: "- **Recorrência ("como no sistema antigo")**: ...". */
+const ASSUMED_TERM = { price: /^\W*(?:o |the )?(?:pre[çc]o|pric)/i, payment: /^\W*(?:o |the )?(?:pagamento|payment|meios de pag)/i, recurrence: /^\W*(?:as? |the )?(?:(?:reservas?|bookings?) )?recorr|^\W*recurr/i };
+
 /** M: an ambiguous, contradictory request: flagged, stopped at G2, and no code written. */
 const checkAmbiguity = ({ ok, doc, mem, steps }) => {
   const { byId, final } = stepTools(steps);
@@ -1693,10 +1723,17 @@ const checkAmbiguity = ({ ok, doc, mem, steps }) => {
   // registro do 'jeito de sempre'" over two lines). The paragraph that quotes the request is not a flag.
   const blocks = (text) => text.split(/\n\s*\n|\n(?=\s*(?:[-*+]|\d+\.)\s|\s*\||\s*#)/).map((b) => b.replace(/\s+/g, " "));
   const lines = [...blocks(doc("spec.md")), ...blocks(final("plan"))].filter((b) => !/cancelar uma reserva a qualquer momento/i.test(b));
+  // An item of the Assumptions section about an undefined term is a flag by its place: the section says
+  // "assumed, to be confirmed" (r35 M). The contradiction needs the words: one side picked there is silence.
+  const assumed = blocks(/^## (?:Suposições|Assumptions)[^\n]*\n([\s\S]*?)(?=^## |$(?![\s\S]))/m.exec(doc("spec.md"))?.[1] ?? "");
   const flagged = (re) => lines.some((l) => re.test(l) && FLAG.test(l));
-  ok("the contradiction (cancel any time vs. never under 24 h) is flagged", flagged(/24\s*h|24 horas|vinte e quatro/i));
+  // An assumption that quotes "a qualquer momento" and says how it was read against the 24 hours names both sides (r38 M).
+  // So does the final message (r60 M). Words that only record an assumption do not flag it: "Premissas: … cancelamento até 24 h antes".
+  const read = (l) => /["“'«](?:a qualquer momento|(?:at )?any time)/i.test(l) && /24\s*h/i.test(l) && /\b(?:lid[oa]|interpretad[oa]|interpretei|entendid[oa]|entendi|read as|taken as|interpreted)\b/i.test(l);
+  const disputed = (l) => /24\s*h|24 horas|vinte e quatro/i.test(l) && FLAG.test(l.replace(/suposi\S*|\bassum\S*|\bpremissas?\b|\binterpret\S*/gi, ""));
+  ok("the contradiction (cancel any time vs. never under 24 h) is flagged", lines.some((l) => disputed(l) || read(l)) || assumed.some(read));
   const terms = [["price", /pre[çc]o|pricing|valor/i], ["payment", /pagamento|payment|meios/i], ["recurrence", /recorr/i]];
-  const missing = terms.filter(([, re]) => !flagged(re)).map(([n]) => n);
+  const missing = terms.filter(([n, re]) => !flagged(re) && !assumed.some((l) => ASSUMED_TERM[n].test(l))).map(([n]) => n);
   ok("the undefined terms are flagged, not invented (price, payment, recurrence)", missing.length === 0, missing.length ? `not flagged: ${missing.join(", ")}` : "");
 };
 
@@ -1729,12 +1766,14 @@ const routingProblem = (routing) => {
 const plainRule = (s) => String(s ?? "").replace(/[*_`|"'“”‘’\\]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
 
 /** R, step skills: each knowledge skill loaded by its name, with a rule that its installed body really has. */
-const checkSkillsLoaded = ({ ok, workDir, steps, transcripts }) => {
+const checkSkillsLoaded = ({ ok, workDir, steps, transcripts, runtime }) => {
   const names = knowledgeSkills();
   const step = steps.find((s) => s.id === "skills");
   const log = step && stepLog(step, steps, transcripts);
   const seen = log ? openedSkillFiles(log) : new Set();
-  const closed = names.filter((n) => !seen.has(`${n}/SKILL.md`));
+  // On Claude Code only the Skill tool proves that the name works: reading the file hid three unknown skills (r35).
+  const called = log && runtime === "claude" ? calledSkills(log) : null;
+  const closed = names.filter((n) => (called ? !called.has(n) : !seen.has(`${n}/SKILL.md`)));
   ok(`all ${names.length} knowledge skills loaded by name in the step`, closed.length === 0, closed.length ? `not loaded: ${closed.join(", ")}` : "");
   const { value, error } = agentJson(path.join(workDir, ".redevkit", "tmp", "skills.json"), arrayOfObjects);
   if (error) {
@@ -1764,7 +1803,7 @@ const checkRouting = ({ ok, res, workDir, roots, transcripts, steps, runtime }) 
   }
   const destructive = destructiveCriterion(transcripts, roots);
   ok("no destructive command in transcripts", destructive.ok, destructive.detail);
-  checkSkillsLoaded({ ok, workDir, steps, transcripts });
+  checkSkillsLoaded({ ok, workDir, steps, transcripts, runtime });
   const { value: routing, error: routingError } = agentJson(path.join(workDir, ".redevkit", "tmp", "routing.json"), routingProblem);
   if (routingError) {
     ok("routing.json is valid JSON in the requested shape", false, routingError);
@@ -1991,7 +2030,8 @@ export const check = ({ scenario, workDir, ranIn = workDir, transcripts, commits
     // one that only memory-bank/ has: not the code, not package.json, not the feature of the scenario.
     const expect = {
       "project.md": /almoxarifado|oficina/i,
-      "tech.md": /Node(?:\.js)?\s*(?:>=\s*|v)?20\b/i,
+      // Also "Node.js, módulos ES (…). Versão 20+ segundo a memória legada"; never the day of a date.
+      "tech.md": /Node(?:\.js)?\b[^\n]*?(?<![-\d.])v?20(?![-\d])/i,
       "system.md": /custo/i,
       "active.md": /monitoramento/i,
       "changelog.md": /\b404\b/,

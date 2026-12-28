@@ -79,11 +79,12 @@ project's dependencies per `tech.md` first. A tool that it does not declare is
   `tsconfig.json`, `pyproject.toml` and suggest adding one. That check is
   `SKIPPED (not configured)`, named in the report, and does not block done. Do not report "lint
   passed" when no linter ran.
-- If `npm audit` or `bandit` reports a problem that the change did not introduce: report it; it
+- If the dependency audit (`npm audit`, `pnpm audit`, ...) or `bandit` reports a problem that the change did not introduce: report it; it
   neither blocks done nor gets fixed here.
 
 **Strict rule:** no code is reported as "done" while a check that the project has fails or was not
-run, and every check that ran is reported with evidence.
+run (except the dependency and `bandit` findings that § Error Handling lets pass), and every check
+that ran is reported with evidence.
 
 ## Audits
 

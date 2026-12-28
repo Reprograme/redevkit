@@ -24,7 +24,7 @@ Split code into layers by responsibility. A unit of code does ONE of these, not 
 | **Type** | TypeScript types, domain models | `types.ts` / `*.types.ts` |
 | **Validation** | Form/data schemas | `*.schema.ts` (zod/yup/valibot) |
 
-> **Directory layout** (top-level folders) follows the project's scaffolding skill — do not invent a competing structure here. This skill is about *which layer code belongs to*, not where the folders sit.
+> **Directory layout** (top-level folders) follows the existing project, or the project's scaffolding skill in a new one: the folders in the table are typical names, used where that layout has no other place for the layer — do not invent a competing structure here. This skill is about *which layer code belongs to*, not where the folders sit.
 
 ---
 

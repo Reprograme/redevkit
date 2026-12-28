@@ -62,8 +62,8 @@ Modernize one pattern at a time, under tests: the last column lists where behavi
   `decode()`; `{ fatal: true }` throws `TypeError` on bad UTF-8; `"latin1"` means
   windows-1252.
 - `replaceChildren("")` leaves an empty text node; strings are never parsed as HTML (untrusted
-  HTML: `{{SKILLDIR:vulnerability-scanner}}/references/dom-xss.md`); a live `NodeList`
-  argument moves its nodes; a `<template>` uses `template.content.replaceChildren()`. It works
+  HTML: `{{SKILLDIR:vulnerability-scanner}}/references/dom-xss.md`); spread a
+  `NodeList` (`...list`), since passed whole it becomes the text `[object NodeList]`; a `<template>` uses `template.content.replaceChildren()`. It works
   under Trusted Types, where `innerHTML = ""` fails.
 - Events: `bubbles` and `cancelable` default to `false`; `composed: true` crosses shadow roots;
   wrong init types throw (`relatedTarget: 0`).

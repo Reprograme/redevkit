@@ -31,7 +31,8 @@ Three read-only lanes cover the six NSA actions. Each brief follows the delegati
 
 - Every direct and indirect use of cryptography in code, configuration and dependencies, and
   its **function**: key exchange, signature, certificate, cipher, hash, KDF, MAC, RNG, trust
-  anchor. Tests, comments and dead code are inventory only.
+  anchor. Tests, comments and unreachable code are inventory only; an exported module that nothing
+  imports is a finding (`post-quantum.md` § 5 of `{{SKILL:vulnerability-scanner}}`).
 - The data each use protects and how long it must stay secret (short, medium, long).
 - What has no upgrade path (third-party services, old clients, hardware), the compensating
   controls that exist (segmentation, allowlists), and whether a CI guard or a log of the
@@ -82,7 +83,7 @@ Three read-only lanes cover the six NSA actions. Each brief follows the delegati
       "confidence": "high | medium | low",
       "risk": "critical | high | medium | low | info",
       "disposition": "FIX | FIX_WITH_APPROVAL | MITIGATE | VENDOR_ACTION | PLATFORM_CHANGE | TRACK_ONLY",
-      "recommendation": "ssl_protocols TLSv1.3; ssl_ecdh_curve X25519MLKEM768:X25519:secp256r1:secp384r1",
+      "recommendation": "ssl_protocols TLSv1.2 TLSv1.3; ssl_ecdh_curve X25519MLKEM768:X25519:secp256r1:secp384r1",
       "tests_needed": ["handshake with a legacy client in staging"],
       "references": ["official URL"]
     }

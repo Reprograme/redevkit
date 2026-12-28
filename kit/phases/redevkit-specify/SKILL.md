@@ -71,7 +71,8 @@ a feature with the same intent, update that spec instead of creating a new one.
    4. Write measurable, technology-agnostic success criteria `SC-001...` (time, rate,
       count, satisfaction; no frameworks, databases or APIs).
    5. For unclear aspects, make informed guesses from context and common practice and
-      record each one under Assumptions. Insert `[NEEDS CLARIFICATION: specific question]`
+      record each one under Assumptions. When the description contradicts itself, quote both sides
+      there with the reading you adopted, also when a story already applies it. Insert `[NEEDS CLARIFICATION: specific question]`
       only when the choice changes scope, security or UX, has several reasonable readings
       and no reasonable default. **At most 3 markers**, prioritized scope > security and
       privacy > UX > technical detail.
@@ -95,8 +96,8 @@ a feature with the same intent, update that spec instead of creating a new one.
     starts new Failing scope, Test cycle and Correction cycle lines, and appends the previous
     active feature to `- Unverified:` unless its latest verify is `converged+verified` on the
     current code with no approved task left open, or its plan was never approved and nothing was
-    built for it (rules in `{{SKILLDIR:redevkit-test}}/references/loops.md`). Tell the user in one line when a
-    feature was added to the list, or left out as unapproved (also recorded in `changelog.md`,
+    built for it, or it was approved and not started, with no `[X]` and no `[!]` task (rules in `{{SKILLDIR:redevkit-test}}/references/loops.md`). Tell the user in one line when a
+    feature was added to the list, or left out as unapproved or not built (also recorded in `changelog.md`,
     as loops.md says).
 11. **Offer the branch** as described below.
 

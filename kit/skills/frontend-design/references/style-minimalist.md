@@ -74,7 +74,7 @@ Color is a scarce resource, utilized only for semantic meaning or subtle accents
 
 - System Icons: Use "Phosphor Icons (Bold or Fill weights)" or "Radix UI Icons" for a technical, slightly thicker-stroke aesthetic. Standardize stroke width across all icons.
 - Illustrations: Monochromatic, rough continuous-line ink sketches on a white background, featuring a single offset geometric shape filled with a muted pastel color.
-- Photography: Use high-quality, desaturated images with a warm tone. Apply subtle overlays (`opacity: 0.04` warm grain) to blend photos into the monochrome palette. Never use oversaturated stock photos. Use reliable placeholders like `https://picsum.photos/seed/{context}/1200/800` when real assets are unavailable.
+- Photography: Use high-quality, desaturated images with a warm tone. To blend photos into the monochrome palette, use one page-wide warm grain at `opacity: 0.04` on a fixed, `pointer-events-none` pseudo-element (Section 6.E), never a layer per photo. Never use oversaturated stock photos. Use reliable placeholders like `https://picsum.photos/seed/{context}/1200/800` when real assets are unavailable.
 - Hero & Section Backgrounds: Sections should not feel empty and flat. Use subtle full-width background imagery at very low opacity, soft radial light spots (`radial-gradient` with warm tones at `opacity: 0.03`), or minimal geometric line patterns to add depth without breaking the clean aesthetic.
 
 ## 7. Subtle Motion & Micro-Animations
@@ -82,7 +82,7 @@ Color is a scarce resource, utilized only for semantic meaning or subtle accents
 Motion should feel invisible — present but never distracting. The goal is quiet sophistication, not spectacle.
 
 - Scroll Entry: Elements fade in gently as they enter the viewport. Use `translateY(12px)` + `opacity: 0` resolving over `600ms` with `cubic-bezier(0.16, 1, 0.3, 1)`. Use `IntersectionObserver`, never `window.addEventListener('scroll')`.
-- Hover States: Cards lift with an ultra-subtle shadow: a pseudo-element carrying `0 2px 8px rgba(0,0,0,0.04)` fades its `opacity` from 0 to 1 over `200ms` (the shadow itself never animates). Buttons respond with `scale(0.98)` on `:active`.
+- Hover States: Cards lift with an ultra-subtle shadow: a pseudo-element carrying `0 2px 8px` in the ink colour at 4% opacity (tinted, never pure black: `directives.md`, Section 4.4) fades its `opacity` from 0 to 1 over `200ms` (the shadow itself never animates). Buttons respond with `scale(0.98)` on `:active`.
 - Staggered Reveals: Lists and grid items enter with a cascade delay (`animation-delay: calc(var(--index) * 80ms)`). Never mount everything at once.
 - Background Ambient Motion: Optional. A single, very slow-moving radial gradient blob (`animation-duration: 20s+`, `opacity: 0.02-0.04`) drifting behind hero sections. Must be applied to a `position: fixed; pointer-events: none` layer. Never on scrolling containers. It moves on its own for more than 5 seconds, so it needs the visible pause control of Section 6.B, or stays static.
 - Reduced motion: every animation above runs only under `prefers-reduced-motion: no-preference`; with motion off, elements show in their final state (Section 6.B).

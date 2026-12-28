@@ -48,7 +48,7 @@ if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 from audit_common import (  # noqa: E402
     PathFilter, add_exclusion_arguments, holds_jsx, is_server_template_suffix, is_test_file, path_filter_from_args,
-    read_markup_source, read_text,
+    read_markup_source, read_text, views_not_read,
 )
 from accessibility_checker import MARKUP_SUFFIXES, OWNERSHIP_FILE, strip_comments  # noqa: E402
 from seo_checker import _php_as_expressions, h1_shown_together  # noqa: E402
@@ -83,17 +83,30 @@ LISTING_SEGMENTS = {
 }
 # The form that writes an article is none: ``blog/new``, ``posts/[id]/edit``.
 FORM_SEGMENTS = {"new", "create", "edit", "update", "delete"}
+_DJANGO_VIEW = re.compile(r"_(?:list|form|confirm_delete|archive(?:_\w+)?)$")  # the names of its generic views; ``post_detail`` is the article
 _H1 = re.compile(r"<h1(?![\w-])", re.IGNORECASE)
 MAX_DEPTH = 3  # how far imports are followed while no <h1> is found
 _NAMED_IMPORT = re.compile(r"\bimport\s{1,20}((?:(?!\bimport\b)[^;\"'])*?)\bfrom\s*[\"']([^\"'\n]+)[\"']")
 _REEXPORT = re.compile(r"\bexport\s+(\*|\{[^{}]*\})(?:\s+as\s+\w+)?\s*from\s*[\"']([^\"'\n]+)[\"']")
 # A page that search engines are told to leave out, always: ``content={isProd ? "index" : "noindex"}``, a tag behind a
 # condition and what ``generateMetadata`` returns may be the case of a preview or of a missing record.
-_META_TAG = re.compile(r"<meta\b[^<>]*>", re.IGNORECASE)
+_META_TAG = re.compile(r"<meta\b[^<>]{0,1000}>", re.IGNORECASE)
 _ROBOTS_NAME = re.compile(r"\bname\s*=\s*\{?\s*[\"']robots[\"']", re.IGNORECASE)
 _ROBOTS_NOINDEX = re.compile(r"\bcontent\s*=\s*\{?\s*([\"'])[^\"'{}<>]*\bnoindex\b[^\"'{}<>]*\1", re.IGNORECASE)
-_CONDITION_BEFORE = re.compile(r"(?:&&|\|\||\?\??|:)\s*\(?\s*\Z")
-_STATIC_METADATA = re.compile(r"\bexport\s+const\s+metadata\b[^=;{}]{0,100}=\s*\{")
+# Whether a tag is always there is not worked out from the code around it: anything that may be a condition, and the page is audited.
+# In a page: PHP, ERB, Blade, Jinja, Liquid or Handlebars before the tag. In a component: a condition, a loop or a second case.
+_CODE_AROUND_TAG = re.compile(
+    r"<\?(?!xml\b)|<%|\{%|\{#|\{!!|\{\{|@(?!(?:media|import|charset|font-face|keyframes|supports|page|layer|container|property)\b)[a-z]+\s*\("
+    r"|(?<![\w\"'.@])@(?:auth|guest|production|else|php|once|verbatim)\b",
+    re.IGNORECASE)
+_COMPONENT_CONDITION = re.compile(
+    r"\b(?:if|for|while|switch|catch)\s*\(|\bcatch\s*\{|\bfallback\s*=|&&|\|\||\?\?|(?:[{(=]|\breturn\b)(?:[^<>{}\n;]|[<>](?=[\s\d=])){0,200}\?(?![.:?])|\n\s{0,200}\?\s|\.\s*map\s*\(|\{#"
+    r"|\s(?:v-(?:if|else|for|show)|when)\b|<(?:Show|If|When|Match)\b")
+_APOSTROPHE = re.compile(r"(?<=\w)'(?=\w)")  # Don't
+_TEXT_IN_LINE = re.compile(r"\"[^\"\n]*\"|'[^'\n]*'")
+# A condition written as an attribute: th:if, th:content, v-if, x-show, ng-if, *ngIf, :content.
+_CONDITION_ATTRIBUTE = re.compile(r"\s(?:(?:data-)?th[:-]|v-|x-|ng-|\*ng|:|\[)[a-z][\w-]*\]?\s*=", re.IGNORECASE)
+_STATIC_METADATA = re.compile(r"(?m)^\s{0,20}export\s+const\s+metadata\b[^=;{}]{0,100}=\s*\{")
 _METADATA_NOINDEX = re.compile(r"\brobots\s*:\s*(?:\{[^{}]*\bindex\s*:\s*false\b|([\"'])[^\"'\n]*\bnoindex\b)")
 # A page that only sends the visitor elsewhere.
 _REDIRECT = re.compile(r"\b(?:permanentRedirect|redirect|notFound)\s*\(")
@@ -199,7 +212,7 @@ def _php_content_page(file_path: Path) -> bool:
 
 _DOCUMENT = re.compile(r"<!doctype\s+html|<(?:html|body)(?![\w-])", re.IGNORECASE)
 _BODY = re.compile(r"<body(?![\w-])[^<>]*>", re.IGNORECASE)
-_NOT_CONTENT = re.compile(r"<(script|noscript|style|template)\b[^<>]*>.*?</\1\s*>|%sveltekit\.[\w.]+%", re.IGNORECASE | re.DOTALL)
+_NOT_CONTENT = re.compile(r"<(script|noscript|style|template)\b[^<>]*>.*?(?:</\1\s*>|\Z)|%sveltekit\.[\w.]+%", re.IGNORECASE | re.DOTALL)
 # What a server fills (``<!--app-html-->`` of Vite SSR): the document is a template of its pages, not an empty page.
 _FILLED_BY_SERVER = re.compile(r"%sveltekit\.|<!--\s*(?:app|ssr)-(?:html|body|outlet|root)\s*-->", re.IGNORECASE)
 # Django, Jinja, Handlebars, EJS, Thymeleaf and the front matter of Jekyll; not in a script (see _NOT_CONTENT).
@@ -265,36 +278,57 @@ def _document_kind(file_path: Path, content: str) -> str:
     return "shell" if _is_loading_screen(rest, content) else "page"
 
 
-def _is_noindex(source: str) -> bool:
-    for tag in _META_TAG.finditer(source):
-        if (_ROBOTS_NAME.search(tag.group()) and _ROBOTS_NOINDEX.search(tag.group())
-                and not _CONDITION_BEFORE.search(source, max(0, tag.start() - 40), tag.start())):
+def _in_a_text(source: str, position: int) -> bool:
+    """True inside an open template or an open quote of the line: a sample of code, not a tag or a setting."""
+    before = source[:position]
+    line = _APOSTROPHE.sub("", before[before.rfind("\n") + 1:])
+    return bool(before.count("`") % 2 or line.count('"') % 2 or line.count("'") % 2)
+
+
+def _is_noindex(source: str, suffix: str = ".html") -> bool:
+    page = suffix.lower() in {".html", ".htm", ".php", ".phtml"}
+    tag = next((tag for tag in _META_TAG.finditer(source) if _ROBOTS_NAME.search(tag.group()) and _ROBOTS_NOINDEX.search(tag.group())), None)
+    if tag is not None and page:
+        before = source[:tag.end()].lower()
+        return (_CODE_AROUND_TAG.search(before) is None and _CONDITION_ATTRIBUTE.search(before) is None
+                and before.rfind("<script") <= before.rfind("</script"))
+    if tag is not None and not _in_a_text(source, tag.start()):
+        if _COMPONENT_CONDITION.search(_TEXT_IN_LINE.sub('""', _APOSTROPHE.sub("", source))) is None:
             return True
-    metadata = _STATIC_METADATA.search(source)
-    if metadata is None:
+    metadata = None if page else _STATIC_METADATA.search(source)
+    if metadata is None or _in_a_text(source, metadata.start()):
         return False
-    depth, end = 1, len(source)
-    for brace in re.compile(r"[{}]").finditer(source, metadata.end()):
-        depth += 1 if brace.group() == "{" else -1
-        if not depth:
-            end = brace.start()
-            break
-    return _METADATA_NOINDEX.search(source, metadata.end(), end) is not None
+    # A setting of the object itself; one level deeper it is a case: ...(isPreview && { robots: { index: false } })
+    setting = _METADATA_NOINDEX.search(source, metadata.end())
+    if setting is None or _in_a_text(source, setting.start()):
+        return False
+    depth = 0
+    for bracket in re.compile(r"[{}()\[\]]").finditer(_TEXT_IN_LINE.sub('""', source[metadata.end():setting.start()])):
+        depth += 1 if bracket.group() in "{([" else -1
+        if depth < 0:
+            return False  # after the end of the object
+    return depth == 0
 
 
 def _is_left_out(file_path: Path, root: Path) -> bool:
     """True for a page marked ``noindex`` (itself or by a layout above it) and for one that only redirects."""
     try:
         source = strip_comments(read_text(file_path))
-        if _is_noindex(source):
+        if _is_noindex(source, file_path.suffix):
             return True
         if file_path.suffix.lower() in {".html", ".htm", ".php", ".phtml"}:
             return False
         if _REDIRECT.search(source) and not _RETURNS_MARKUP.search(source):
             return True
-        return any(_is_noindex(strip_comments(read_text(layout)))
-                   for folder in file_path.parents if folder == root or root in folder.parents
-                   for layout in (folder / "layout.tsx", folder / "layout.jsx", folder / "layout.js") if layout.is_file())
+        if re.search(r"\brobots\b", source):
+            return False  # the page has a setting of its own, which wins over the one of its layout
+        for folder in file_path.parents:  # the nearest layout with a setting wins
+            for layout in (folder / "layout.tsx", folder / "layout.jsx", folder / "layout.js"):
+                if (folder == root or root in folder.parents) and layout.is_file():
+                    source = strip_comments(read_text(layout))
+                    if re.search(r"\brobots\b", source):
+                        return _is_noindex(source, layout.suffix)
+        return False
     except OSError:
         return False
 
@@ -504,7 +538,9 @@ def _is_article(parts: Sequence[str]) -> bool:
     if not folders:
         return False
     below = [part for part in parts[folders[-1] + 1:-1] if not part.startswith("(")]  # (group): not in the URL
-    stem = Path(parts[-1]).stem
+    stem = parts[-1].split(".")[0]  # ``index.blade.php``
+    if _DJANGO_VIEW.search(stem):
+        return False
     below += [] if stem in {"page", "index"} else [stem]
     return bool(below) and below[0] not in LISTING_SEGMENTS and below[-1] not in FORM_SEGMENTS
 
@@ -628,6 +664,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     # Find web pages only
     found = _scan(target_path, path_filter)
     all_pages, left_out, not_read = found.get("page", []), found.get("left out", []), _not_read(found)
+    views = views_not_read(target_path, path_filter)
     pages = all_pages[:MAX_PAGES]
     shell_names, server_names = (
         ", ".join(path.relative_to(target_path).as_posix() for path in found.get(kind, [])) for kind in ("shell", "server"))
@@ -651,6 +688,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print("    Skipping: tests, components, layouts, partials, error and e-mail templates, node_modules")
         reasons = [f"app shell only: {shell_names}"] if shell_names else []
         reasons += [f"page(s) found and not read by this audit: {not_read}"] if not_read else []
+        reasons += [views] if views else []
         if "asset" in found:
             reasons.append(f"{len(found['asset'])} file(s) in a public/ without a home page: to read them, add !public/ to .redevkit/audit-ignore")
         if any(path.suffix.lower() in {".html", ".htm"} for path in found.get("template", [])):
@@ -660,6 +698,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     
     if not_read:
         print(f"SKIPPED (page(s) found and not read by this audit: {not_read})")
+    if views:
+        print(f"SKIPPED ({views})")
     if len(all_pages) > len(pages):
         print(f"Found {len(all_pages)} public pages; analyzing the first {len(pages)}\n")
     else:

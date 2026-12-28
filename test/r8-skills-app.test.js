@@ -150,7 +150,10 @@ test("r8 SKA-13: the hoisting example defines the escape function it calls", () 
   const good = part(part(raw(NEXT + "7-js-javascript-performance.md"), "## Rule 7.9"), "**Correct", "**Warning");
   const m = good.match(/const escapeRegex = \(s: string\) => (.*)/);
   assert.ok(m, "escapeRegex is defined");
-  const escapeRegex = new Function("s", `return ${m[1]}`);
+  // one RegExp object for every call: a literal inside the function would be a new one each time
+  const special = good.match(/^const SPECIAL = (\/.*\/g)$/m);
+  assert.ok(special, "the literal is hoisted");
+  const escapeRegex = new Function("s", `const SPECIAL = ${special[1]}; return ${m[1]}`);
   for (const q of ["c++", "(", ")", "a.b", "[x]", "\\", "|", "$1", "{2}", "-", "/", "^"]) {
     assert.deepEqual(`x${q}y`.split(new RegExp(`(${escapeRegex(q)})`, "gi")), ["x", q, "y"], q);
   }

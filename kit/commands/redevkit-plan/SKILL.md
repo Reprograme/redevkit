@@ -25,7 +25,8 @@ is written.
 
 - Memory initialized (`.redevkit/memory/constitution.md` exists). If not, suggest
   `{{CMD:redevkit-new}}` and stop.
-- Empty input and no active feature: ask for the feature description (or suggest
+- Empty input and no active feature: take the `MVP:` line of `active.md`, which
+  `{{CMD:redevkit-new}}` leaves for this command, and remove it when the spec exists. Without one, ask for the feature description (or suggest
   `{{CMD:redevkit-brainstorm}}` when the idea is vague).
 - Templates resolve per T10: `.redevkit/templates/overrides/<name>` if it exists, otherwise
   `.redevkit/templates/<name>` (`spec.md`, `plan.md`, `tasks.md`, `checklist.md`, `design.md`).
@@ -86,7 +87,8 @@ and the verify commands read the spec, so a change that is only in the plan is n
 
 Follow `{{SKILL:redevkit-route}}` for each part of the feature (UI, API, data, game, mobile,
 security, …). Announce the choice in one line per part (persona + skills + references). Load
-the chosen knowledge skills for the plan. Consult domain personas for their part (for example
+the chosen knowledge skills for the plan, and take from the map in each `SKILL.md` the
+`references/` files this part needs: the builders read what this table names. Consult domain personas for their part (for example
 {{DELEGATE:database-architect}} for the data model); they return findings, never questions.
 Record the routing table in `plan.md` › Domain Routing. When the feature folder holds
 `pqc-audit.md` (a post-quantum migration), route it as security and load
@@ -101,6 +103,9 @@ Write the plan with the project planner: {{DELEGATE:project-planner}}. Follow
 [plan-stage](references/plan-stage.md) exactly, including who writes what at the same time
 (§ Writing in parallel). In short:
 
+- **Who writes:** the planner gets at most the two briefs of that section. You write `DESIGN.md`
+  and `tasks.md`, make every correction once the writers have returned (never send it back to them) and run
+  steps 6 and 7 yourself: each extra subagent reads all the files again.
 - **Re-run detection (T7):** if `plan.md` exists, ask: update it (Recommended) or recreate it.
   Writing the first `plan.md` of a lightweight spec sets `mode: full` in its `spec.md`.
 - `plan.md` from the template: Summary, Technical Context (unknowns marked
@@ -140,7 +145,7 @@ No UI: in `plan.md` › Design Source-of-Truth, set the DESIGN.md status to the 
 Follow `{{SKILL:redevkit-tasks}}` → `tasks.md`: phases Setup, Foundational, US1..n, Polish;
 in each user story the failing tests come first (D37) unless the constitution waives TDD by
 amendment; one line per task:
-`- [ ] T001 [P] [US1] description — path — @persona — VERIFY: criterion`. Personas come from
+`- [ ] TXXX [P] [US1] description — path — @persona — VERIFY: criterion`. Personas come from
 step 2. A new application gets its scaffolding tasks in Setup.
 
 ### 6. Analyze

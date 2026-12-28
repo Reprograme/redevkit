@@ -72,6 +72,11 @@ export const runSync = async (projectDir, manifest, targets, opts, log) => {
   const runId = createRunId();
   printPlan(sync, { verbose: Boolean(opts.verbose), out: log, runId, dryRun: Boolean(opts.dryRun) });
   printConfigPreview(sync, { out: log });
+  // Not in the plan's counts, which are of the managed files: a context file that was deleted comes back.
+  if (sync.agentsBefore === null) log(t(opts.dryRun ? "contextWouldReturn" : "contextReturns", { file: "AGENTS.md" }));
+  if (sync.claude.action === "create" && manifest.targets.includes("claude")) log(t(opts.dryRun ? "contextWouldReturn" : "contextReturns", { file: "CLAUDE.md" }));
+  // `update` never migrates CLAUDE.md, and nobody is asked: say that Claude Code does not see the rules, and how to fix it.
+  if (opts.migrateClaude === undefined && sync.claude.action === "migrate" && !sync.claude.imports) log(`! ${t("claudeNotImporting")}`);
   const report = reportRel ? writeConflictReport(projectDir, reportRel, sync, runId) : null;
   if (opts.dryRun) {
     if (opts.migrateClaude !== undefined && sync.claude.action === "migrate") log(sync.claude.diff); // M5, as init --dry-run

@@ -51,12 +51,18 @@ counts, even when `.gitignore` matches it; an ignored file that is not tracked (
 ## Record (test and verify)
 
 Run from the project root, right after the suite (the verify command: when it writes its
-report; it changes no code after step 1). `<PY>` is the interpreter found as
+report, with `--expect <Tree fingerprint of the test run it used>`). `<PY>` is the interpreter found as
 `.redevkit/audits/README.md` describes. The script is read-only.
 
 ```bash
 <PY> .redevkit/audits/code_state.py .
 ```
+
+The verify command edits no code after step 1, but a build or a lint script may. When both
+fingerprints are `sha256:…` and they are `DIFFERENT`, the tests ran on other code: say which files changed
+(`git status`, `git diff`), run the suite of step 1 once more on the code as it is now, and record that run
+with the new fingerprint: it is the test evidence, and nothing else runs again. With an `n/a` on either side there is
+nothing to compare: record it with its reason and go on.
 
 Copy its lines into the Code state table of the run: Commit (HEAD), Branch, Working tree,
 Changed files and Tree fingerprint (`sha256:…`).
@@ -85,9 +91,12 @@ Give the recorded fingerprint to the script; it prints `Compare: SAME` (exit 0) 
 ## Deploy reference run
 
 The single definition; the deploy command and its template refer here. Look only at the active
-feature. When there is none, or no task of its `tasks.md` is `[X]` (nothing was built for it, so
+feature. When there is none, or no task of its `tasks.md` is `[X]` or `[!]` (nothing was built for it, so
 the code is still the one an earlier feature's verify judged), "the active feature" in this section
-means the feature whose `verification.md` has the most recent run of all; name it in the report. In
+means the feature whose `verification.md` has the most recent run of all (never one that
+`changelog.md` records as `abandoned:`); name it in the report. The project's own
+`specs/verification.md`, with its `specs/test-report.md` (a verify without a feature), counts as one of
+them here. In
 that case a `FAIL` on `active.md` › `- Test:` later than that run also blocks, as item 3 says.
 
 1. **Reference:** the latest run of the active feature's `verification.md`. A test run never

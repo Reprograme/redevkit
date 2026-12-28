@@ -65,7 +65,7 @@ Templates write `<package>@<version>` where a command generates or copies code (
 | Step | Owner | What app-builder contributes |
 | --- | --- | --- |
 | Questions | `{{CMD:redevkit-new}}` / `{{CMD:redevkit-plan}}` | Only what changes stack or architecture (shared question protocol) |
-| Plan | `{{CMD:redevkit-plan}}` | Project type, stack, template, structure in `specs/NNN-short-name/plan.md` |
+| Plan | `{{CMD:redevkit-plan}}` | Project Type (one of the values of the plan stage, never a label of project-detection), stack, template, structure in `specs/NNN-short-name/plan.md` |
 | Design gate | `{{SKILL:design-spec}}` | Projects with UI need `DESIGN.md` at the root before UI tasks |
 | Scaffold | `{{CMD:redevkit-create}}` (Setup tasks) | The chosen template's setup steps |
 | Build | `redevkit-orchestrate` | Tasks delegated to the personas below |

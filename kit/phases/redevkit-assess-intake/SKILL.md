@@ -60,7 +60,8 @@ it):
 1. **Ingest.** For a URL, apply the URL Trust Policy, then extract title, body and relevant
    comments. For a repository pointer, read enough code to name what the idea touches; for a
    large codebase, run the search in a subagent: {{DELEGATE:explorer-agent}}.
-2. **Stop if there is no coherent idea** (empty, spam, unrelated). Say so, write nothing.
+2. **Stop if there is no coherent idea** (still empty after the question, or empty in auto; spam;
+   unrelated). Say so, write nothing.
 3. **Capture** the original wording as a quote, with secrets redacted, plus the source.
 4. **Restate** it in one or two neutral sentences, without endorsing or dismissing it.
 5. **Record origin and context**: who raised it, the trigger, related code (or none).

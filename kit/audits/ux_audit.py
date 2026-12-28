@@ -107,13 +107,13 @@ import os
 import re
 import sys
 from pathlib import Path
-from typing import Iterator, Optional, Sequence
+from typing import Iterator, List, Optional, Sequence
 
 sys.dont_write_bytecode = True  # importing the shared helper must not leave __pycache__ behind
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 from audit_common import (  # noqa: E402
-    PathFilter, add_exclusion_arguments, holds_jsx, is_test_file, path_filter_from_args, read_markup_source, read_text,
+    PathFilter, add_exclusion_arguments, holds_jsx, is_test_file, path_filter_from_args, read_markup_source, read_text, views_not_read,
 )
 # JSX-aware tag reading (``onClick={() => go()}`` does not end the tag) and comment removal.
 from accessibility_checker import (  # noqa: E402
@@ -372,36 +372,121 @@ _SMALL_TAILWIND_HEIGHT = re.compile(r'(?<![\w-])h-[1-5](?![\w.\[/-])')  # h-1 ..
 # once per character.
 _CSS_RULE = re.compile(r'(?<![^{}])([^{}]+)\{([^{}]*)\}')
 _CONTROL_SELECTOR = re.compile(
-    r'button|btn|\b(?:input|select|textarea|checkbox|radio|switch|toggle|chip|tab|link)\b'
+    r'button|btn|\b(?:input|select|textarea|switch|toggle|chip|tab|link)\b'
     r'|(?<![\w-])a(?![\w-])|\[role=["\']?(?:button|link|tab|menuitem)',
     re.IGNORECASE,
 )
 _CONTROL_TAGS = 'button|a|input|select|textarea|summary|Button|IconButton|Link'
 
 
+# Its label is the target too: the size of the box says nothing.
+_CHECK = re.compile(r'(?<![\w-])(?:type|role)[\s|]*=[\s|]*\{?\s*["\']?(?:checkbox|radio)\b|(?<![\w-])input[.#][\w-]*(?:checkbox|radio)', re.IGNORECASE)
+_ATTRIBUTE_OR_ARGUMENTS = re.compile(r'\[[^\[\]]*\]|(?::[\w-]+)?\([^()]*\)')
+
+
+def _without_details(selector: str) -> str:
+    """The selector without what tells nothing of the element: attributes other than ``type`` and ``role``, and the
+    arguments of the pseudo-classes other than ``:is`` and ``:where``, whose separators are not those of the selector."""
+    def shorten(match: "re.Match[str]") -> str:
+        text = match.group(0)
+        kept = re.match(r'\[\s*(?:type|role)\b|:(?:is|where)\(', text)
+        return re.sub(r'[\s>+~,]+', '|', text).replace('(', '|').replace(')', '|') if kept else ''
+    return _ATTRIBUTE_OR_ARGUMENTS.sub(shorten, _ATTRIBUTE_OR_ARGUMENTS.sub(shorten, selector))
+
+
+_CHECK_PARENT = re.compile(r'\.[\w-]*(?:checkbox|radio)', re.IGNORECASE)  # ``.checkbox input``
+_PSEUDO_ELEMENT = re.compile(r'::|:(?:before|after)\b')
+_GROWN_TAILWIND = re.compile(r'(?<![\w-])(?:before|after):-inset')
+_GROWN_CLASS = re.compile(r'\.([\w-]+)::?(?:before|after)\b')
+_NEGATIVE_INSET = re.compile(r'(?<![\w-])inset(?:-block)?\s*:\s*(?:-|calc\()')
+
+
 def has_small_touch_targets(content: str) -> bool:
-    """True when a control is sized below the WCAG 2.5.8 minimum (24x24 CSS px)."""
-    for selector, body in _CSS_RULE.findall(content):
-        if _SMALL_HEIGHT.search(body) and _CONTROL_SELECTOR.search(selector):
-            return True
+    """True when a control is sized below the WCAG 2.5.8 minimum (24x24 CSS px).
+
+    The size of an icon inside the control (``.btn svg``) is not the size of the control, and a pseudo-element with a
+    negative ``inset`` extends its hit area.
+    """
+    rules = _CSS_RULE.findall(content)
+    grown = {name for selector, body in rules if _NEGATIVE_INSET.search(body) for name in _GROWN_CLASS.findall(selector)}
+    for selector, body in rules:
+        if not _SMALL_HEIGHT.search(body):
+            continue
+        for part in _without_details(selector).split(','):
+            subject = (re.split(r'[\s>+~]+', part.strip()) or [''])[-1]
+            if _CHECK_PARENT.search(part) and re.match(r'input(?![\w-])(?!.*\[[\s|]*type\b)', subject):
+                continue
+            if (_CONTROL_SELECTOR.search(subject) and not _CHECK.search(subject) and not _PSEUDO_ELEMENT.search(subject)
+                    and not grown.intersection(re.findall(r'\.([\w-]+)', subject))):
+                return True
     return any(
-        _SMALL_TAILWIND_HEIGHT.search(attributes) or _SMALL_HEIGHT.search(attributes)
+        (_SMALL_TAILWIND_HEIGHT.search(attributes) or _SMALL_HEIGHT.search(attributes))
+        and not _CHECK.search(attributes) and not _GROWN_TAILWIND.search(attributes)
+        and not (grown and grown.intersection(re.findall(r'[\w-]+', attributes)))
         for attributes in _opening_tag_attributes(content, _CONTROL_TAGS)
     )
+
+
+# What a ``transition`` names, and what the steps of a ``@keyframes`` change. The value is the quoted one of a style
+# object, or ends at the quote that closes a ``style`` attribute or a string (no operator before it, no word after it:
+# not ``drag ? 'none' : 'width'``), or at the end of the declaration. Bounded: no closing brace is read twice.
+_TRANSITION_VALUE = re.compile(r"""(?<![\w-])transition(?:-?[pP]roperty)?\s*:\s*(?:(["'`])([^"'`]*)\1|([^;{}<>"'`]*[^\s;{}<>"'`?|&+:,=(\[])\s*["'`](?!\w)|([^;{}<>]*?)(?=[;{}<>]|,\s*[\w$-]+\s*:|$))""")
+_NOT_A_PROPERTY = re.compile(r'[\d.+!-]|(?:ease|linear|steps?|cubic-bezier|allow-discrete|normal|none|calc|var)\b')
+_TIME = re.compile(r'(?<![\w.])([\d.]+)m?s\b')
+_KEYFRAMES = re.compile(r'@(?:-webkit-)?keyframes\s+[\w-]+\s*\{((?:[^{}]*\{[^{}]*\})*)')
+_LAYOUT_PROPERTY = r'(?<![\w-])(?:(?:min|max)-)?(width|height|top|left|right|bottom|margin|padding)(?:-(?:top|left|right|bottom|block|inline)(?:-(?:start|end))?)?'
+_LAYOUT_NAME = re.compile(_LAYOUT_PROPERTY + r'(?![\w-])')
+_LAYOUT_DECLARATION = re.compile(_LAYOUT_PROPERTY + r'\s*:')
+
+
+def _transitions_all(value: str) -> bool:
+    """True when the value of a ``transition`` names ``all``, or only a time, which means the same. A time of 0 moves nothing."""
+    value = value.lstrip('"\'`')
+    for _ in range(4):  # ``calc(var(--speed) * 1ms)``: from the inside out
+        value = re.sub(r'(?<![\w-])[\w-]*\([^()]*\)', '', value)
+    for item in value.split(','):
+        names = [word for word in item.split() if not _NOT_A_PROPERTY.match(word)]
+        times = _TIME.findall(item)
+        timed = any(time.strip('0.') for time in times)
+        alone = 'all' in names and all(name == 'all' or name[0] in '$@#' for name in names)  # not a sentence
+        if (alone and (timed or not times)) or (not names and timed):
+            return True
+    return False
+
+
+def animated_layout_properties(content: str) -> List[str]:
+    """The layout properties that a transition or a keyframe of ``content`` (without comments) animates, ``all`` for ``transition: all``.
+
+    ``all`` is a finding by itself: which state of the element changes what is written in another rule, file or
+    script, and the ``frontend-design`` skill never uses it.
+    """
+    found = []
+    for match in _TRANSITION_VALUE.finditer(content):
+        value = match.group(2) or match.group(3) or match.group(4) or ''
+        found += _LAYOUT_NAME.findall(value)
+        if any(map(_transitions_all, re.findall(r"""[?:|&]\s*["'`]([^"'`]*)["'`]""", value) or [value])):  # ``open ? 'all .3s' : 'none'``
+            found.append('all')
+    found += [name for steps in _KEYFRAMES.findall(content) for name in _LAYOUT_DECLARATION.findall(steps)]
+    return sorted(set(found))
+
+
+# Black is right on paper and for who asks for more contrast.
+_CONTRAST_BLOCK = re.compile(r'@media[^{}]{0,200}(?:prefers-contrast|forced-colors|print)[^{}]{0,200}\{(?:[^{}]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\})*[^{}]*\}')
 
 
 # Form fields that need a label: not hidden, and not a button-like input (its name is its value or alt).
 _UNLABELLED_INPUT_TYPES = frozenset({'hidden', 'submit', 'reset', 'button', 'image'})
 # The ``title`` or the ``placeholder`` of another element labels nothing; field_needs_label reads those of the field.
 _LABEL_HINT = re.compile(r'<label\b|(?<![\w-])htmlFor\s*=', re.IGNORECASE)
-_WHOLE_PAGE = re.compile(r'<html\b', re.IGNORECASE)
+_WHOLE_PAGE = re.compile(r'<(?:html|body|!doctype)\b', re.IGNORECASE)
 
 
 def needs_form_labels(source: str) -> bool:
     """True when the source has a form field without a name of its own and no <label> at all.
 
     A field is judged as in ``accessibility_checker.py`` (``field_needs_label``). In a component or a partial
-    view, the <label> of a field with an ``id`` may be in another file.
+    view, the <label> of a field with an ``id`` may be in another file, and so may the one that wraps a field
+    component: a file with only one field, which has a ``name``, and no form.
     """
     fields = []
     for text in _opening_tag_attributes(source, 'input|select|textarea'):
@@ -414,7 +499,11 @@ def needs_form_labels(source: str) -> bool:
             fields.append(attributes)
     if not fields or _LABEL_HINT.search(source):
         return False
-    return _WHOLE_PAGE.search(source) is not None or not all(_has_any(attributes, 'id') for attributes in fields)
+    if _WHOLE_PAGE.search(source):
+        return True
+    if len(fields) == 1 and _has_any(fields[0], 'name') and not re.search(r'<form\b', source, re.IGNORECASE):
+        return False
+    return not all(_has_any(attributes, 'id') for attributes in fields)
 
 
 _IMAGE_RESPONSE = re.compile(r'\bfrom\s*["\'](?:next/og|@vercel/og|satori)["\']')
@@ -624,7 +713,7 @@ class UXAuditor:
             self.warnings.append(f"[Hick's Law] {filename}: {nav_items} nav items (Max 7). Consider grouping into categorized submenus.")
 
         # Fitts' Law (WCAG 2.5.8 AA: 24x24 CSS px; 44px is the AAA target of 2.5.5)
-        if has_small_touch_targets(content):
+        if has_small_touch_targets(source):
             self.warnings.append(f"[Fitts' Law] {filename}: Small targets (< {SMALL_TARGET_PX}px, WCAG 2.5.8 minimum)")
 
         # Miller's Law
@@ -876,14 +965,14 @@ class UXAuditor:
                 self.warnings.append(f"[Visual] {filename}: Blur used without semi-transparent background (Glassmorphism fail)")
 
         # GPU Acceleration / Performance
-        if re.search(r'@keyframes|transition:', content):
-            expensive_props = re.findall(r'width|height|top|left|right|bottom|margin|padding', content)
-            if expensive_props:
-                self.warnings.append(f"[Performance] {filename}: Animating expensive properties ({', '.join(set(expensive_props))}). Use transform/opacity where possible.")
+        expensive_props = animated_layout_properties(source)
+        if expensive_props:
+            self.warnings.append(f"[Performance] {filename}: Animating expensive properties ({', '.join(expensive_props)}). Use transform/opacity where possible"
+                                 f"{', and name the properties: `transition: all` also animates layout' if 'all' in expensive_props else ''}.")
 
-            # Reduced Motion
-            if not re.search(r'prefers-reduced-motion', content):
-                self.warnings.append(f"[Accessibility] {filename}: Animations found without prefers-reduced-motion check")
+        # Reduced Motion
+        if re.search(r'@keyframes|transition(?:-?[pP]roperty)?:', content) and not re.search(r'prefers-reduced-motion', content):
+            self.warnings.append(f"[Accessibility] {filename}: Animations found without prefers-reduced-motion check")
 
         # Natural Shadows
         shadows = re.findall(r'box-shadow:\s*([^;}]+)', content)
@@ -1014,7 +1103,7 @@ class UXAuditor:
 
         # 4.4 Dark Mode Compliance
         # Check for pure black (#000000) or pure white (#FFFFFF) text (forbidden)
-        if re.search(r'(?<![\w-])color:\s*#000(?:000)?\b', content, re.IGNORECASE):
+        if re.search(r'(?<![\w-])color:\s*#000(?:000)?\b', _CONTRAST_BLOCK.sub(' ', source), re.IGNORECASE):
             self.warnings.append(f"[Color] {filename}: Pure black (#000000) detected. Use #1a1a1a or darker grays for better dark mode.")
         if re.search(r'background(?:-color)?:\s*#fff(?:fff)?\b', content, re.IGNORECASE) and re.search(r'dark:', content):
             self.warnings.append(f"[Color] {filename}: Pure white background in dark mode context. Use slight off-white (#f9fafb) for reduced eye strain.")
@@ -1208,6 +1297,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parser.parse_args(argv)
     path = args.project
     is_json = args.as_json
+    not_read = None
     if not os.path.exists(path):
         print(json.dumps({"error": f"Path not found: {path}"}))
         return EXIT_USAGE
@@ -1219,11 +1309,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     else:
         auditor = UXAuditor(root=str(Path(path).resolve()))
         auditor.purple_allowed = design_allows_purple(Path(path).resolve())
-        auditor.audit_directory(path, path_filter_from_args(path, args, extra_dirs=SKIP_DIRS))
+        path_filter = path_filter_from_args(path, args, extra_dirs=SKIP_DIRS)
+        auditor.audit_directory(path, path_filter)
+        not_read = views_not_read(Path(path).resolve(), path_filter)
 
-    report = auditor.get_report()
+    report = {**auditor.get_report(), "not_checked": [not_read] if not_read else []}
     if report["files_checked"] == 0:
-        reason = "no frontend source files found"
+        reason = f"no frontend source files found{'; ' + not_read if not_read else ''}"
         if is_json:  # --json prints only JSON: the verdict is a value on its own line, which the orchestrators read
             print(json.dumps({**report, "status": "skipped", "reason": reason, "verdict": f"SKIPPED ({reason})"}, indent=2))
         else:
@@ -1235,6 +1327,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     else:
         # Use ASCII-safe output for Windows console compatibility
         print(f"\n[UX AUDIT] {report['files_checked']} files checked")
+        if not_read:
+            print(f"SKIPPED ({not_read})")
         print("-" * 50)
         if report['issues']:
             print(f"[!] ISSUES ({len(report['issues'])}):")

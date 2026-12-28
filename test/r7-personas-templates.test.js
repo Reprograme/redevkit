@@ -109,7 +109,7 @@ test("TPL-07: the sample tasks follow the grammar and no VERIFY needs something 
   for (const lang of ["en", "pt-BR"]) {
     const tasks = raw(`templates/${lang}/tasks.md`)
       .split("\n")
-      .filter((l) => /^- \[ \] T/.test(l) && !l.startsWith("- [ ] T001 [P] [US1]"));
+      .filter((l) => /^- \[ \] T/.test(l));
     assert.ok(tasks.length >= 14, lang);
     for (const l of tasks) assert.match(l, grammar);
     const verify = (id) => tasks.find((l) => l.includes(` ${id} `)).split("VERIFY: ")[1];
@@ -239,7 +239,9 @@ test("F4/F7/F11: every file that names an audit script follows the one rule abou
 
 test("F11: rules of the scanning and browser skills that no test held", () => {
   assert.match(read("skills/vulnerability-scanner/SKILL.md"), /a low score never lowers the priority of a flaw already exploited/);
-  assert.match(read("skills/vulnerability-scanner/SKILL.md"), /Is it in the CISA KEV catalog, or is its exploitation confirmed\? ├── YES → CRITICAL: Immediate action └── NO → Check CVSS, then raise the priority when EPSS is high/);
+  assert.match(read("skills/vulnerability-scanner/SKILL.md"), /Is it in the CISA KEV catalog, or is its exploitation confirmed\? ├── YES → CRITICAL: Immediate action └── NO → Check CVSS and EPSS \(high: 0\.10 or more\)/);
+  // what a high EPSS changes is said in each branch that it changes (audit of 2.3.0)
+  assert.match(read("skills/vulnerability-scanner/SKILL.md"), /HIGH \(CRITICAL when the asset is critical and internet-facing\) └── CVSS <7\.0 → Schedule for later \(HIGH when EPSS is high\)/);
   assert.match(read("skills/webapp-testing/SKILL.md"), /Firefox and WebKit only when the CI image already ships Playwright's own builds, otherwise `SKIPPED`/);
   assert.doesNotMatch(read("skills/webapp-testing/SKILL.md"), /npx playwright test/);
 });

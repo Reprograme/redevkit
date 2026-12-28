@@ -47,7 +47,7 @@ sys.dont_write_bytecode = True  # importing the shared helper must not leave __p
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 from audit_common import (  # noqa: E402
-    PathFilter, add_exclusion_arguments, holds_jsx, is_server_template_suffix, path_filter_from_args, read_markup_source, read_text,
+    PathFilter, add_exclusion_arguments, holds_jsx, is_server_template_suffix, path_filter_from_args, read_markup_source, read_text, views_not_read,
 )
 # JSX-aware tag reading (``onLoad={() => ...}`` does not end the tag) and comment removal.
 from accessibility_checker import (  # noqa: E402
@@ -451,6 +451,8 @@ def name_words(name: str) -> List[str]:
 def is_page_file(file_path: Path, root: Optional[Path] = None) -> bool:
     """Check if this file is likely a public-facing page."""
     words = name_words(file_path.name)
+    if words and re.fullmatch(r"4[0-5]\d|50\d|511", words[0]):  # 422.html, 406-unsupported-browser.html: what the server answers with
+        return False
     if any(word in (HTML_SKIP_WORDS if file_path.suffix.lower() in {".html", ".htm"} else SKIP_WORDS) for word in words):
         return False
     if file_path.suffix.lower() in {".jsx", ".tsx"} and any(word in COMPONENT_SKIP_WORDS for word in words):
@@ -719,17 +721,25 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     print(path_filter.describe())
     print("-" * 60)
 
+    from accessibility_checker import strip_comments
+    from geo_checker import _is_noindex  # here: geo_checker imports this file
     pages = find_pages(project_path, path_filter)
+    left_out = [path for path in pages if path.suffix.lower() in {".html", ".htm"} and _is_noindex(strip_comments(read_text(path), markup=True))]
+    pages = [path for path in pages if path not in left_out]
+    not_read = views_not_read(project_path, path_filter)
+    if left_out:
+        names = ", ".join(path.relative_to(project_path).as_posix() for path in left_out[:5])
+        print(f"Not judged: {len(left_out)} page(s) marked noindex ({names}{', ...' if len(left_out) > 5 else ''})")
     if not pages:
         print("    Looking for: HTML, JSX, TSX, PHP views in pages/app/routes/views directories")
-        print(f"SKIPPED (no page files found{_pages_in_docs(project_path, args)})")
+        print(f"SKIPPED (no page files found{_pages_in_docs(project_path, args)}{'; ' + not_read if not_read else ''})")
         return EXIT_SKIPPED
 
     print(f"Found {len(pages)} page files to analyze\n")
     elsewhere: List[str] = []
     results = [check_page(f, project_path, elsewhere) for f in pages]
     judge_root_layouts(project_path, results, path_filter)
-    not_checked = unread_heads(project_path, results, elsewhere, path_filter)
+    not_checked = [*unread_heads(project_path, results, elsewhere, path_filter), *([not_read] if not_read else [])]
     all_issues = [result for result in results if result["issues"]]
 
     print("=" * 60)

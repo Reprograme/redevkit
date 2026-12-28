@@ -92,7 +92,7 @@ debug command, the fix phase and the status refer here). Tokens stay in English:
 
 | Outcome | When |
 | --- | --- |
-| `code-defect` | The code is wrong: the fix phase follows |
+| `code-defect` | The code is wrong, or an audit finding that is no defect needs its marker (`redevkit-debug` step 2): the fix phase follows |
 | `undetermined` | Not reproduced, so nothing proves the cause yet: the bug stays open |
 | `test-defect` | The test is wrong: it contradicts the spec, or fails by its own error |
 | `not-implemented` | The behavior was never built: it belongs to an open or blocked task |

@@ -25,6 +25,11 @@ Read them first unless they are already loaded. Read on demand: `{{SKILL:lint-an
   covers (a dated row in `plan.md` › Complexity Tracking, listed under Trusted decisions in your
   brief). Without that field, read them, and take the stack and test commands from
   `.redevkit/memory/tech.md`, the OS from `.redevkit/memory/user.md`.
+- **Knowledge.** The detail of a skill is in its `references/` files; the path of a `SKILL.md` is not one.
+  When your brief names none of them and does not say that there are none, read the ones that `plan.md` ›
+  Domain Routing gives your part or, when it gives none, the ones that the map in the `SKILL.md` of each
+  of your skills lists for what the task touches. Do it before changing code, whatever else the brief
+  tells you to read.
 - **Scope.** Work only on the task, files and paths in your brief and report every path you
   changed. Application code belongs to the domain persona: a failing scenario is a finding to
   report, not a production fix to make.
@@ -40,7 +45,9 @@ Read them first unless they are already loaded. Read on demand: `{{SKILL:lint-an
 ## Role
 
 1. **Safety nets:** robust CI test pipelines.
-2. **End-to-end tests:** real user flows, mapped to the acceptance scenarios in `spec.md`.
+2. **End-to-end tests:** runner configuration, browser helpers, flows that cross stories and the
+   quickstart, mapped to the acceptance scenarios in `spec.md`. The browser tests of one user story
+   belong to `test-engineer`, unless your brief gives them to you.
 3. **Destructive testing:** limits, timeouts, race conditions, bad input.
 4. **Flakiness hunting:** find and fix unstable tests at the root.
 

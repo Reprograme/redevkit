@@ -316,7 +316,8 @@ Project trust:
   `validation_runner.py`, `lint_runner.py`, `type_coverage.py`, `pqc_audit.py`,
   `lighthouse_audit.py` and `playwright_runner.py`. The entries are not network-free: the `npx`
   ones never install a package but may query the npm registry, and the security audit may run
-  `npm audit`, which queries it too. It also runs Semgrep, which downloads its
+  the audit command of npm, pnpm, Yarn or Bun, which queries it too (code of the project,
+  such as a `.pnpmfile.cjs` or a Yarn plugin, is never run by it). It also runs Semgrep, which downloads its
   rules from `semgrep.dev`, and Gitleaks, when they are installed outside the project
   (`REDEVKIT_EXTERNAL_TOOLS=off` leaves both out). Each entry exists as `Bash(...)` and as `PowerShell(...)`, the tool
   Claude Code prefers on Windows. On Windows with Git Bash, a `Bash` rule in your `permissions.deny`
@@ -403,8 +404,8 @@ redevkit rollback              # undo the latest operation
 ```
 
 A first `init` that changed no file of yours creates no backup, so `rollback` has nothing to
-undo: use `redevkit uninstall` (`CLAUDE.md`, the `AGENTS.md` it points to and the backup of the
-removal stay).
+undo: use `redevkit uninstall` (the backup of the removal stays and, with Claude Code, so do
+`CLAUDE.md` and the `AGENTS.md` it points to).
 
 Without `--backup`, `rollback` undoes the latest operation (the backup it created). The files that
 operation changed go back whole, so changes you made to `AGENTS.md`, to the config or to a kit file

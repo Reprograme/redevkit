@@ -54,8 +54,8 @@ orchestrator instead of asking.
 1. **Plan the checks.** To prove the bug is gone: the original reproduction and the
    regression test. To prove nothing broke: the relevant suite (tests of the changed
    modules and of the feature; the full suite when the project has no narrower command) and
-   lint or type-check when configured. Take commands from `.redevkit/memory/tech.md` or the
-   project scripts.
+   lint or type-check when configured. Take commands from `.redevkit/memory/tech.md` (a
+   `{paths}` word gives way to the test files, or is left out for the whole suite) or the project scripts.
 2. **Run each check.** Record command, exit code and a short excerpt (final summary lines
    or the failing assertion). A check that `fix.md` › Light verification ran in this same debug
    run, with no file changed after it, is cited from there instead of run again; the original

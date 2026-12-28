@@ -51,7 +51,8 @@ export const personaFile = (data, body) => {
     ["name", data.name],
     ["description", data.description],
   ];
-  const tools = asList(data.tools);
+  // On Windows the PowerShell tool may stand in for Bash; a name the runtime does not have is ignored.
+  const tools = asList(data.tools).flatMap((tool) => (tool === "Bash" ? [tool, "PowerShell"] : [tool]));
   if (tools.length) pairs.push(["tools", tools.join(", ")]);
   pairs.push(["model", "inherit"]);
   const skills = asList(data.skills);

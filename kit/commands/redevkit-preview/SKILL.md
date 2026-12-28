@@ -45,7 +45,7 @@ non-interactive runs adopt the recommendation and report it, except at gates.
 ### 1. Detect the command and port
 
 For `start`, follow [detection](references/detection.md): `tech.md`, then `package.json`
-scripts, then framework conventions, then ask. A port given in the input wins.
+scripts (its section 2 says in which projects they only build the assets), then framework conventions, then ask. A port given in the input wins.
 
 `status`, `stop` and `restart` act on the preview that was started: take its port and command
 from `.redevkit/tmp/preview.json`, never from the detection, which may name a port this preview
@@ -88,13 +88,17 @@ Never use a background task of this session (`run_in_background`): it stops when
 ends, and a non-interactive run (`claude -p`) does not exit while it runs.
 {{/claude}}
 
-Windows (PowerShell):
+Windows, always in PowerShell (in Git Bash, `$!` is not a Windows process id, and `status` and `stop`
+would not find the server):
 
 ```powershell
 New-Item -ItemType Directory -Force .redevkit/tmp | Out-Null
 $p = Start-Process -FilePath cmd.exe -ArgumentList '/c', '<command> > .redevkit\tmp\preview.log 2>&1' -WindowStyle Hidden -PassThru
 $p.Id | Set-Content .redevkit/tmp/preview.pid
 ```
+
+`cmd.exe` does not read a variable before the command (`PORT=4000 npm start`): set it first, in the
+same call (`$env:PORT = '4000'`).
 
 Linux:
 

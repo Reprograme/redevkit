@@ -428,6 +428,9 @@ class TestPythonDetection(unittest.TestCase):
                 info = self.detect(files, pytest_installed=False)
                 self.assertEqual(info["framework"] if info["cmd"] else None, missing)
         self.assertEqual(self.detect({"README.md": ""}, True)["skip_reason"], "no test framework detected")
+        found = self.detect({"package.json": json.dumps({"scripts": {"test:watch": "a", "test:unit:watch": "a", "test:watchAll": "a", "test:inspect": "a", "test:db": "a", "test:unit": "node --test", "test:e2e": "playwright test", "test:e2e-ui": "a"}})}, True)
+        self.assertIsNone(found["cmd"])
+        self.assertIn('no test script, but has test:db, test:unit, test:e2e: run each one that is a test suite with --cmd "npm run <name>"', found["skip_reason"])
 
     def test_python_files_without_a_manifest_do_not_hide_another_stack(self):
         files = {"go.mod": "module x\n", "tests/test_e2e.py": self.GREEN}

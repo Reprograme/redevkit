@@ -23,7 +23,7 @@ Derived from 1960s corporate identity systems and heavy machinery blueprints.
 
 Derived from classified military databases, legacy mainframes, and aerospace Heads-Up Displays (HUDs).
 
-* **Characteristics:** Dark mode exclusivity. High-density tabular data presentation. Absolute dominance of monospaced typography. Integration of technical framing devices (ASCII brackets, crosshairs). Application of simulated hardware limitations (phosphor glow, scanlines, low bit-depth rendering).
+* **Characteristics:** Dark substrate only (a light second mode only when the user asks to follow the system scheme: Color mode, below). High-density tabular data presentation. Absolute dominance of monospaced typography. Integration of technical framing devices (ASCII brackets, crosshairs). Application of simulated hardware limitations (phosphor glow, scanlines, low bit-depth rendering).
 
 ## 3. Typographic Architecture
 
@@ -57,7 +57,7 @@ Typography is the primary structural and decorative infrastructure. Imagery is s
 
 ## 4. Color System
 
-The color architecture is uncompromising. Gradients, soft drop shadows, and modern translucency are strictly prohibited. Colors simulate physical media or primitive emissive displays.
+The color architecture is uncompromising. Gradients (except the CRT scanlines below), soft drop shadows, and modern translucency are strictly prohibited. Colors simulate physical media or primitive emissive displays.
 
 **CRITICAL: Choose ONE substrate palette per project and use it consistently. Never mix light and dark substrates within the same interface.**
 

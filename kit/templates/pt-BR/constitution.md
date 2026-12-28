@@ -62,7 +62,8 @@ conforme a necessidade. -->
 
 [RESTRICOES_TECNICAS]
 <!-- Stack, plataformas, engine, metas de desempenho, conformidade. Vêm do tech.md e das
-skills de domínio, ex.: "Engine: Phaser 3; alvo: navegadores de desktop e celular". -->
+skills de domínio, ex.: "Engine: Phaser 3; sem backend". Uma suposição fica no
+project.md. -->
 
 ## Design e Interface
 

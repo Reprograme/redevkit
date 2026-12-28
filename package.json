@@ -35,6 +35,8 @@
     "bin/",
     "src/",
     "kit/",
+    "!**/__pycache__",
+    "!**/*.pyc",
     "LICENSE",
     "NOTICE",
     "README.md",

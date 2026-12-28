@@ -64,7 +64,7 @@ export const applyConditionals = (text, keep) => {
 
 /**
  * Replace placeholders for one target. Unknown placeholders are left in place so the
- * validator reports them (§4.3: "o validador falha quando sobra algum {{...}}").
+ * validator reports them (§4.3: "the validator fails when any {{...}} is left").
  */
 export const applyPlaceholders = (text, target, ctx) => {
   const keep = new Set([target.id]);

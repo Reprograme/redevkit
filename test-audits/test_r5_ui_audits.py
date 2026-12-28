@@ -164,7 +164,7 @@ class TestMobileTouchTargets(unittest.TestCase):
             "ref.tsx": self.RN + "<Pressable style={styles.tap} />\nconst styles = StyleSheet.create({ tap: { height: 43 } });\n",
             "named.tsx": self.RN + "const styles = StyleSheet.create({ closeButton: { width: 20 } });\n",
         }
-        expected = {"wrapper.dart": 2, "child.dart": 2, "own.dart": 1, "inline.tsx": 2, "ref.tsx": 1, "named.tsx": 1}
+        expected = {"wrapper.dart": 1, "child.dart": 1, "own.dart": 1, "inline.tsx": 2, "ref.tsx": 1, "named.tsx": 1}
         for name, content in cases.items():
             with self.subTest(name):
                 self.assertEqual(len(self.targets(content, name)), expected[name], self.targets(content, name))

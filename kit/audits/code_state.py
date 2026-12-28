@@ -72,6 +72,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -377,6 +378,70 @@ def _git_refuses(project: Path) -> bool:
     except (OSError, subprocess.TimeoutExpired):
         return False
     return proc.returncode != 0 and b"dubious ownership" in proc.stderr
+
+
+# What a linter writes for itself and not into the code: its cache, its log and its report.
+_LINTER_OUTPUT = re.compile(r"(?:^|/)\.[^/]*cache$|\.(?:tsbuildinfo|log|sarif)$|report[^/]*\.(?:json|xml|html|txt)$", re.IGNORECASE)
+UNREADABLE = "unreadable"
+
+
+def _digest_or_mark(path: Path) -> Optional[str]:
+    try:
+        return _file_digest(path)
+    except OSError:  # a database that another program holds open
+        return UNREADABLE
+
+
+def _edited(project: Path) -> Optional[List[str]]:
+    """The tracked files whose content is not the one of the git index (``git diff`` reads the line endings as git
+    converts them); None outside git."""
+    listed = None if ignored_by_enclosing_repo(project) else _git(project, "diff", "--name-only", "--no-ext-diff", "--relative", "-z")
+    return None if listed is None else _split_z(listed)
+
+
+def code_before(project: Path) -> Optional[Dict[str, Any]]:
+    """What ``rewritten_files`` needs to know before a command that may edit the code: the SHA-256 of the files that
+    git does not keep as they are (it knows the others, so a large project costs no more), or of every file without
+    git. None when the files cannot be listed."""
+    try:
+        edited = _edited(project)
+        ignore_case = ignores_case(project)
+        if edited is None:
+            untracked = walked_files(project, ignore_case)
+        else:
+            generated = PathFilter(project, gitignore=False, config=False)
+            untracked = [rel for rel in _split_z(_git(project, "ls-files", "-z", "--others", "--exclude-standard") or b"")
+                         if not generated.excluded_rel(rel, rel.endswith("/"))]
+        # A tracked file is code whatever its name: templates/report.html.
+        files = [*(edited or []), *(rel for rel in untracked if not _LINTER_OUTPUT.search(rel))]
+    except (UnlistedFolder, OSError):
+        return None
+    index = _index_entries(project) if edited is not None else {}
+    # A submodule, or a repository inside this one: git names only its folder.
+    inside = [*(rel for rel, (mode, _) in index.items() if mode == "160000"), *(rel.rstrip("/") for rel in untracked if rel.endswith("/"))]
+    nested = {rel: code_before(project / rel) for rel in inside if (project / rel / ".git").exists() and not _reserved(rel, ignore_case)}
+    if None in nested.values():
+        return None
+    return {"index": index, "nested": nested,
+            "files": {rel: _digest_or_mark(project / rel) for rel in files if not rel.endswith("/") and not _reserved(rel, ignore_case)}}
+
+
+def rewritten_files(project: Path, before: Dict[str, Any]) -> List[str]:
+    """The files that changed or are gone since ``code_before``. A new file is not one of them."""
+    known, index = before["files"], before["index"]
+    ignore_case = ignores_case(project)
+    now = _index_entries(project) if index else {}
+    # Also what a script like lint-staged rewrote and added to the index.
+    suspects = [*((_edited(project) or []) if index else []), *(rel for rel in index if now.get(rel) != index[rel])]
+    changed = {rel for rel in suspects if rel not in known and not _reserved(rel, ignore_case)
+               and not (project / rel).is_dir()}  # a folder: the commit of a submodule
+    for rel, digest in known.items():
+        current = _digest_or_mark(project / rel)
+        if UNREADABLE not in (digest, current) and current != digest:
+            changed.add(rel)
+    for folder, state in before["nested"].items():
+        changed.update(f"{folder}/{rel}" for rel in rewritten_files(project / folder, state))
+    return sorted(changed)
 
 
 def compute(project: Path) -> Dict[str, Any]:

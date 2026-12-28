@@ -1,6 +1,6 @@
 // Shared console reporting for init / update / target.
 import path from "node:path";
-import { summarize } from "../core/install.js";
+import { CONFIG_FILES, summarize } from "../core/install.js";
 import { CONFLICT_ROOT, missingAfterPlan } from "../core/managed-tree.js";
 import { reasonText, t } from "../core/i18n.js";
 
@@ -41,6 +41,9 @@ export const printMissing = (sync, { out = console.log } = {}) => {
   return n;
 };
 
+/** Configuration files whose step was aborted: what they hold was not compared with this version. */
+const failedConfig = (sync) => Object.entries({ ...sync.unconfig, ...sync.config }).filter(([, c]) => c && !c.ok).map(([target]) => CONFIG_FILES[target]);
+
 /**
  * Final line of init/update. With managed files missing, never "nothing to do / already matches":
  * the installation is incomplete, so say how many files are missing and how to restore them.
@@ -48,6 +51,7 @@ export const printMissing = (sync, { out = console.log } = {}) => {
 export const printOutcome = (sync, { key, vars = {}, out = console.log } = {}) => {
   const n = missingAfterPlan(sync.plan).length;
   if (key === "upToDate" && n) out(t("missingNoop", { ...vars, n }));
+  else if (key === "upToDate" && failedConfig(sync).length) out(t("upToDateButConfig", { ...vars, files: failedConfig(sync).join(", ") }));
   else {
     out(t(key, vars));
     if (n) out(t("missingManaged", { n }));
@@ -64,6 +68,7 @@ export const printConfigPreview = (sync, { out = console.log } = {}) => {
       const [add, change, del] = [c.added.length, c.updated?.length ?? 0, c.retired?.length ?? 0];
       const counts = [add || (c.created && !del) ? `+${add}` : "", change ? `~${change}` : "", del ? `-${del}` : ""].filter(Boolean);
       if (counts.length) out(`  config ${file}: ${counts.join(" ")}`);
+      else if (c.before === null && !c.changed) out(`! ${t("configMissing", { file })}`);
     }
     if (c.held?.length) out(`! ${t("configHeld", { file, n: c.held.length })}`);
     for (const k of c.kept ?? []) out(`  ${t("configKept", { file, key: `${k.table}.${k.key}`, val: JSON.stringify(k.userValue) })}`);

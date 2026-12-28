@@ -153,8 +153,6 @@ dismissed alert, removed row) may animate its block size, about 250 ms, under `n
   (`{{SKILLDIR:frontend-architecture}}/references/native-widgets.md`) animates
   `details::details-content` (Newly available) and transitions `content-visibility` (with
   `allow-discrete`) instead.
-- `ux_audit.py` "Animating expensive properties" (it matches words such as `height` or
-  `padding` anywhere in a file with transitions) is a known false positive here.
 
 ```css
 :root { interpolate-size: allow-keywords; }

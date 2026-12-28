@@ -15,6 +15,7 @@ type: bug-assessment
 - **Severidade**: [critical | high | medium | low] — [justificativa: impacto e alcance]
 
 <!--
+Preenchido pela skill `redevkit-bug-assess`: leia-a antes de escrever este arquivo.
 Nunca grave segredos neste arquivo; oculte-os, inclusive dentro de citações.
 Mantenha em inglês o rótulo Outcome e estes tokens: valid, likely-valid, invalid, code-defect,
 undetermined, test-defect, not-implemented, environment, critical, high, medium, low,

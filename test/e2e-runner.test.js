@@ -276,10 +276,10 @@ test("B16: the R delegation step asks for the specialists only; orchestrator is 
   assert.deepEqual(specialists, all.filter((p) => p !== COORDINATOR).sort());
   assert.equal(specialists.length, 18);
   const prompt = SCENARIOS.R.steps[1].text;
-  assert.match(prompt, /Para cada uma das 18 personas especialistas/);
+  assert.match(prompt, /For each of the 18 specialist personas/);
   assert.doesNotMatch(prompt, /19 personas/);
   for (const p of specialists) assert.ok(prompt.includes(p), p);
-  assert.match(prompt, /orchestrator coordena e nunca é delegado como subagente/);
+  assert.match(prompt, /orchestrator coordinates and is never delegated as a subagent/);
 });
 
 /** An R work dir with valid (empty) routing, a personas.json and, for Claude, a delegation log. */

@@ -2,7 +2,7 @@
 name: redevkit-verify
 description: Full verification - whole suite, convergence with spec, build and flows, audits, verdict.
 short-description: Verify code against spec with real execution
-argument-hint: "[--auto]"
+argument-hint: "[project] [--auto]"
 ---
 
 # redevkit-verify
@@ -10,9 +10,14 @@ argument-hint: "[--auto]"
 **Input:** {{ARGS}}
 
 Flags: `--auto` follows the handoff on its own: to the create command on `gaps` and, on
-`failed`, to the command the failure names. There is no other argument: the verification
-covers the active feature and every feature of the Unverified list. Write artifacts in
+`failed`, to the command the failure names. The verification covers the active feature and every
+feature of the Unverified list; `project` verifies the code as it is, without a feature
+(Preconditions), only while no feature was built or verified: otherwise say so and verify the
+feature. There is no other argument. Write artifacts in
 {{LANG}}; answer the user in the user's language.
+
+After a context compaction only the start of this file may remain: when no `## Handoff` section
+follows below, open `{{SKILLDIR:redevkit-verify}}/SKILL.md` again before the next step.
 
 ## Purpose
 
@@ -27,28 +32,44 @@ verdict opens the way to the deploy. The two loops (spec and global) are defined
 
 - Memory initialized. If not, suggest `{{CMD:redevkit-new}}` and stop.
 - G5 not pending: if the Correction cycle line names the active feature and says G5 was
-  reached, present the G5 question again before anything else (`loops.md` § G5).
+  reached, present the G5 question again before anything else and stop until the user answers it
+  (`loops.md` § G5).
 - **The active feature waits for approval** (`- Plan approved: no`, or a `pending` field in its
-  `spec.md`), or there is none, and `- Unverified:` lists a feature with no `pending` (any listed
-  one, when nothing of the active feature was approved yet): the create command would refuse the
-  gaps of this run, so first make a listed feature active, one with no `pending` if possible, as
+  `spec.md`), or there is none, or it was not started (no `[X]` and no `[!]` task), and
+  `- Unverified:` lists a feature with no `pending` (any listed one, when nothing of the active feature
+  was approved yet): the create command would refuse the gaps of this run, or all of a feature nobody
+  started would count as gaps, so first make a listed feature active, one with no `pending` if possible, as
   step 10 and › Approval of `{{SKILL:redevkit-specify}}` say. Tell the user which feature left and
-  the command that resumes it.
+  the command that resumes it (approved and not started: `{{CMD:redevkit-create}} specs/NNN-name`), here
+  and in the answer at the end.
 - An active feature with `spec.md`, `tasks.md` and `plan.md`. A lightweight spec of the
   enhance command (D55; `mode: light`, rule in `{{SKILL:redevkit-specify}}` › Light mode) has no
   `plan.md`: converge against `spec.md` and `tasks.md`, and take the Project Type and the
   technical context from `tech.md`.
-- Without a feature: convergence is `SKIPPED (no feature spec)`; step 1 always runs the whole
-  suite (there is no `test-report.md` to reuse or append to: the suite result goes to the
-  answer and `active.md` › Last results), then steps 3 and 4. No report file is written, step 6
-  does not apply, and `--auto` never continues: stop and suggest `{{CMD:redevkit-plan}}`.
+- **No active feature:** when some `specs/*/verification.md` has a run, make the feature with the most
+  recent one (never one that `changelog.md` records as `abandoned:`) active (step 10 of `{{SKILL:redevkit-specify}}`) and verify it. When none has, or with
+  `project`, this is a run **without a feature**: its reports are `specs/test-report.md` and
+  `specs/verification.md`, from the same templates, with Feature `none (project)`; steps 1, 3, 4 and 5
+  use them as those of a feature, and the deploy reads them there. Convergence is `SKIPPED (no feature
+  spec)` and no gap; in scope are the changed files ([execution](references/execution.md) § Audits
+  step 6). A finding that would become a task is listed under Not verified, since no command would run
+  the task. Of `active.md` update only `- Test:` and `- Verify:`: step 6 does not apply. `--auto` never
+  continues: § Handoff by the verdict, with no create (nothing is planned).
 - **Features in scope:** the active feature plus every feature listed on `active.md` › Last
   results › `- Unverified:`. Steps 2–4 cover all of them; their in-scope files are the union
   of each feature's files.
-- **Nothing approved yet in the active feature** (`- Plan approved: no` and no `[X]` task in its
-  `tasks.md`, or no `tasks.md`): it has nothing to verify. With `- Unverified: none`, stop and
-  hand off to the command that approves it (`{{SKILL:redevkit-specify}}` › Approval); an earlier
-  feature verified on this code can still go out (`code-state.md` § Deploy reference run).
+- **Nothing built yet in the active feature** (`- Plan approved: no` and no `[X]` task in its
+  `tasks.md`, nor any `[!]`; or approved and not started, also with no `[X]` and no `[!]` task; or no `tasks.md`): it has nothing to verify. With
+  `- Unverified: none`, stop, unless the code changed since the last verify. Take the feature, not
+  abandoned, whose `verification.md` has the most recent run of all:
+  - `converged+verified` on this code, and nothing after it that would block the deploy
+    (`code-state.md` § Deploy reference run) → stop and hand off to the command
+    that approves the active feature (`{{SKILL:redevkit-specify}}` › Approval), or to
+    `{{CMD:redevkit-create}}` when it is approved; the verified one can still go out.
+  - any other run (a fix made since, outside any feature; a run that a later test `FAIL` invalidated) → make
+    that feature active, as **No active feature** says, and verify it: otherwise nothing could ever verify this code before the new feature is built.
+  - no feature has a run → stop with that same handoff, and say that `project` verifies the code
+    as it is now.
 - Templates resolve per T10: `.redevkit/templates/overrides/reports/verification.md` if it
   exists, otherwise `.redevkit/templates/reports/verification.md`.
 
@@ -111,7 +132,9 @@ that file's memory phases, handoff and `--auto` continuation: this command does 
 and the handoff once.
 
 - `FAIL` → the verdict is `failed`, with the failure classes of that run. Skip steps 2–4
-  (record them as `SKIPPED (test run FAIL)`) and go to step 5.
+  (record them as `SKIPPED (test run FAIL)`), then do steps 5 and 6 and the memory before any
+  handoff, also in `--auto`: a `failed` run that is not in `verification.md` never happened for
+  the debug, the G5 counters and the user.
 - `PASS` → continue. The run's **Not verified** scenarios and **Baseline failures** carry over
   to this report. A test that was red in the previous whole-suite run and passes now on the same
   Tree fingerprint is listed under **Not verified** too, as unstable or dependent on the
@@ -183,8 +206,8 @@ Append a `## Run YYYY-MM-DD HH:MM — <verdict>` section (`## Execução …` in
 `specs/NNN-short-name/verification.md` of the active feature (create the file from the
 template when missing; append-only, never edit a past run):
 
-- Code state table, recorded as `{{SKILLDIR:redevkit-test}}/references/code-state.md`
-  describes.
+- Code state table, recorded as `{{SKILLDIR:redevkit-test}}/references/code-state.md` § Record
+  describes: it compares this code with the one the tests ran on.
 - Features in scope: the active feature and the Unverified features covered.
 - Test evidence: the `test-report.md` run used, whether it ran in step 1 or was reused, its
   failure classes when it is `FAIL`, and its baseline failures.

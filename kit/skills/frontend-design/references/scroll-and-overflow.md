@@ -115,9 +115,9 @@ Never animate `height` (Section 6.A).
 
 ## Scrollability Hints
 
-Fade (mask) for horizontal rows (tabs, chips), non-solid backgrounds or no visible edge.
-Shadow when content must stay legible to the edge (text, tables, forms) or fixed chrome bounds
-the scroller. Otherwise shadow when vertical, fade when horizontal.
+The first that applies: shadow when content must stay legible to the edge (running text, tables,
+forms) or fixed chrome bounds the scroller; fade (mask) for rows of tabs or chips, non-solid
+backgrounds or no visible edge; otherwise shadow when vertical, fade when horizontal.
 
 - Visible scrollbar: hints optional, no contrast floor. Hidden scrollbar (only when another
   way to scroll exists, [color-theming](color-theming.md)): the only cue, so 3:1

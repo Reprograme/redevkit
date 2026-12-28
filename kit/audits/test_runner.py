@@ -79,12 +79,12 @@ import sys
 import time
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 sys.dont_write_bytecode = True  # importing the shared helper must not leave __pycache__ behind
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-from audit_common import local_bin, run_external, strip_ansi, unsafe_batch_argument, which, which_in  # noqa: E402
+from audit_common import is_workspace_member, workspace_folders, workspace_root, local_bin, pnpm_packages, run_external, strip_ansi, unsafe_batch_argument, venv_folders, which, which_in  # noqa: E402
 
 tomllib: Any
 try:
@@ -150,14 +150,19 @@ def node_package_installed(project_path: Path, package: str) -> bool:
     )
 
 
-def project_python(project_path: Path) -> str:
-    """Interpreter of the project's virtual environment (``.venv`` or ``venv``), else the current one."""
-    for name in (".venv", "venv"):
+def _venv_python(project_path: Path) -> Optional[str]:
+    """Interpreter of the project's virtual environment (``.venv`` or ``venv``, or that of its repository), None without one."""
+    for venv in venv_folders(project_path):
         for relative in (("Scripts", "python.exe"), ("bin", "python"), ("bin", "python3")):
-            candidate = project_path / name / relative[0] / relative[1]
+            candidate = venv / relative[0] / relative[1]
             if candidate.is_file():
                 return str(candidate)
-    return sys.executable
+    return None
+
+
+def project_python(project_path: Path) -> str:
+    """Interpreter of the project's virtual environment, else the current one."""
+    return _venv_python(project_path) or sys.executable
 
 
 def python_module_available(module: str, python: Optional[str] = None) -> bool:
@@ -584,12 +589,19 @@ def _shell_words(text: str) -> List[str]:
     return list(lexer)
 
 
-def _script_steps(script: Any) -> Optional[List[List[str]]]:
+# "set CI=1 && eslint .", outside of quotes: cmd.exe keeps the space before "&&" in the value.
+_SET_BY_CMD = re.compile(r""""[^"]*"|'[^']*'|(?<![\w-])(set) ([A-Za-z_]\w*=[^&|<>()"']*)(?=&)""", re.IGNORECASE)
+
+
+def _script_steps(script: Any, groups: bool = False) -> Optional[List[List[str]]]:
     """The commands of one package.json script as word lists: steps joined with ``&&``, ``||``,
     ``|`` or ``;`` are split, redirections and leading NAME=value words are dropped. None when
-    the script cannot be read."""
+    the script cannot be read. With ``groups``, the parentheses of a subshell are steps too
+    and the leading NAME=value words stay."""
     if not isinstance(script, str):
         return None
+    if groups and os.name == "nt":
+        script = _SET_BY_CMD.sub(lambda match: f'{match.group(1)} "{match.group(2)}"' if match.group(1) else match.group(0), script)
     try:
         words = _shell_words(script)
     except ValueError:
@@ -600,10 +612,10 @@ def _script_steps(script: Any) -> Optional[List[List[str]]]:
         if SHELL_OPERATOR.match(word):
             redirected = "<" in word or ">" in word
             if not redirected:
-                steps.append([])
+                steps += [[mark] for mark in word if groups and mark in "()"] + [[]]
         elif redirected:
             redirected = False  # the file of the redirection
-        elif steps[-1] or not ENV_ASSIGNMENT.match(word):
+        elif steps[-1] or groups or not ENV_ASSIGNMENT.match(word):
             steps[-1].append(word)
     return [step for step in steps if step]
 
@@ -863,9 +875,23 @@ def _detect_node(project_path: Path, result: Dict[str, Any]) -> Optional[Dict[st
         if framework in ("vitest", "jest") and not _script_takes_files(call, framework):
             result["paths_skip_reason"] = f"the test script does not hand selected files to {framework} alone"
         return _runnable(result, framework or "npm test", run, coverage_cmd, coverage_skip_reason)
+    nx = local_bin(project_path, "nx") if framework and (project_path / "nx.json").is_file() else None
+    if nx and task_plan("nx", ["run-many", "-t", "test"], ["test"], project_path, {}) == []:
+        others = _nx_test_names(project_path)
+        if others:
+            return _not_runnable(result, "nx", f"no project of the Nx workspace has a task test, but some have {', '.join(others)}: "
+                                 f"run each one that is a test suite with --cmd \"npx nx run-many -t <name>\"")
+        nx = None  # no project has a task for its tests: the framework at the root runs them
+    if nx:  # each project has its own configuration: the framework alone, at the root, reads them wrong
+        result["paths_skip_reason"] = "nx runs the tests of each project"
+        return _runnable(result, "nx", [nx, "run-many", "-t", "test"], None, COVERAGE_UNSUPPORTED)
     if framework:
         cmd = [binary, "run"] if framework == "vitest" else [binary]
         return _runnable(result, framework, cmd, coverage_cmd, coverage_skip_reason)
+    named = [name for name in scripts if re.match(r"tests?[:_-]", name) and not re.search(r"[:_-](?:watch\w*|ui|debug|inspect|cov\w*)(?![^:_-])", name)]
+    if named:
+        result["skip_reason"] = (f"package.json has no test script, but has {', '.join(named)}: run each one that is a test suite "
+                                 f"with --cmd \"{manager} run <name>\"")
     return None  # a package.json without tests (a PHP or Python app's front end): next stacks
 
 
@@ -1114,7 +1140,18 @@ def detect_test_framework(project_path: Path) -> Dict[str, Any]:
     found["other_suites"] = [name for _, name in suites]
     if found["framework"]:
         # The pytest that is not installed (see _detect) comes last: it would read every folder.
-        found["other_suites"] += _folder_suites(project_path, found, dict([(found["type"], found["framework"]), *suites]))
+        folders = _folder_suites(project_path, found, dict([(found["type"], found["framework"]), *suites]))
+        found["other_suites"] += folders
+        # An "e2e" package whose test script is Playwright is already there, as "npm test (e2e/)".
+        named = [re.sub(r"^npm test \((.*)/\)$", r"\1", name) for name in folders if name.startswith("npm test (")]
+        started = [rel for rel in named if _package_test_starts_browser(project_path / rel)]
+        scripts = _read_json(project_path / "package.json").get("scripts")
+        script = found["type"] == "node" and isinstance(scripts, dict) and "test" in scripts
+        composer = _composer_entries(project_path, ["test"]) if found["framework"] == "composer test" else None
+        browser, found["browser_runs"] = _browser_suites(
+            project_path, [[["npm", "test"]]] if script else composer or [[command] for command in _all_commands(project_path, found)])
+        found["other_suites"] += [name for name in browser
+                                  if not any(name.endswith(f" ({rel}/)") for rel in started)]
     return found
 
 
@@ -1140,6 +1177,12 @@ _STACK_COMMANDS = {
     "php": r"phpunit|pest|paratest|artisan|php|composer", "python": r"pytest|unittest|tox|nox|python[\d.]*|py|uv|poetry",
     "go": r"go", "rust": r"cargo", "dotnet": r"dotnet", "ruby": r"rspec|rails|rake|bundle|ruby", "java": r"mvnw?|gradlew?",
 }
+# The browser suites that live beside the unit tests, with a command of their own ("test:e2e").
+_BROWSER_CONFIGS = {"playwright": re.compile(r"^playwright(?:[.-]\w+)*\.config\.[cm]?[jt]s$"), "cypress": re.compile(r"^cypress\.config\.[cm]?[jt]s$")}
+_BROWSER_TEST_FILE = re.compile(r"[._-](?:test|spec|e2e|pw)\.[cm]?[jt]sx?$")
+# The words before the name of a package.json script.
+_SCRIPT_STARTERS = {*PACKAGE_MANAGERS, "npm-run-all", "npm-run-all2", "run-s", "run-p", "concurrently", "start-server-and-test",
+                    "start-test", "turbo", "nx", "lerna", "lage", "moon", "rush", "wireit"}
 # The test files of the stacks whose manifest alone does not say that there are tests: (end of the name, text in it).
 _STACK_TESTS = {
     "go": (("_test.go",), r""), "rust": ((".rs",), r"#\[(?:\w+::)*test\b"), "ruby": (("_spec.rb", "_test.rb"), r""),
@@ -1278,10 +1321,7 @@ def _workspace_patterns(project_path: Path) -> List[str]:
     if isinstance(declared, dict):  # Yarn 1: {"packages": [...], "nohoist": [...]}
         declared = declared.get("packages")
     patterns = [*(declared if isinstance(declared, list) else [])]
-    block = re.search(r"^packages:[ \t]*(\[[^\]]*\]|(?:\n(?:[ \t]*-[^\n]*|[ \t]*(?:#[^\n]*)?))+)",
-                      _file_text(project_path / "pnpm-workspace.yaml").replace("\r", ""), re.MULTILINE)
-    if block:
-        patterns += re.findall(r"""(?:^[ \t]*-|[\[,])[ \t]*["']?([^"'#,\]\n]+)""", block.group(1), re.MULTILINE)
+    patterns += pnpm_packages(project_path) or []
     listed = _read_json(project_path / "lerna.json").get("packages")
     patterns += listed if isinstance(listed, list) else []
     return [re.sub(r"^\./|/+$", "", str(pattern).strip()) for pattern in patterns]
@@ -1310,8 +1350,7 @@ def _runs_package(project_path: Path, folder: Path, command: Sequence[str]) -> b
         return False
     patterns = _workspace_patterns(project_path)
     rel = folder.relative_to(project_path).as_posix()
-    return not patterns or (any(fnmatch.fnmatchcase(rel, pattern) for pattern in patterns if not pattern.startswith("!"))
-                            and not any(fnmatch.fnmatchcase(rel, pattern[1:]) for pattern in patterns if pattern.startswith("!")))
+    return not patterns or is_workspace_member(rel, patterns)
 
 
 def _config_reaches(text: str, rel: str) -> bool:
@@ -1466,6 +1505,561 @@ def _names_tool(text: str, tools: str) -> bool:
     return re.search(rf"(?<![\w-])(?:{tools})(?![\w-])", text) is not None
 
 
+def _browser_configs(base: Path) -> Dict[str, Path]:
+    """The Playwright and Cypress configurations of a package, by tool: in its folder and up to two below it
+    ("tests/e2e/playwright.config.ts"), never in another package."""
+    found: Dict[str, Path] = {}
+    folders = [base]
+    for folder in folders:  # the loop also reads the folders it adds
+        if len(folder.relative_to(base).parts) < 2:
+            folders += [inner for inner in _subfolders(folder) if not (inner / "package.json").is_file()]
+        for tool, pattern in _BROWSER_CONFIGS.items():
+            if tool not in found:
+                found.update({tool: path for path in sorted(folder.glob(tool + "*.config.*"))[:9] if pattern.match(path.name)})
+    return found
+
+
+def _package_test_starts_browser(package: Path) -> bool:
+    started = _StartedCommands(package, [])
+    started.follow([["npm", "test"]], package)
+    return bool(started.runs)
+
+
+def _has_browser_tests(tool: str, config: Path, project_path: Path) -> bool:
+    """True when the folder of the configuration has a test file of ``tool``. A Playwright ``testDir`` says where."""
+    if tool == "cypress":
+        return any(re.search(r"\.cy\.[cm]?[jt]sx?$|/cypress/e2e/.*\.[cm]?[jt]sx?$", path.as_posix()) for path in _project_files(config.parent))
+    for value in re.findall(r"\btestDir\s*:\s*([^\n]*?)(?:,[ \t]*$|,\s*\w+\s*:|\}|$)", _JS_COMMENT.sub("", _file_text(config)), re.MULTILINE):
+        names = _CONFIG_STRING.findall(value)  # also path.join(__dirname, 'e2e'); a variable says nothing
+        folder = Path(os.path.normpath(config.parent.joinpath(*names)))
+        if names and folder.is_relative_to(project_path) and any(_BROWSER_TEST_FILE.search(path.name) for path in _project_files(folder)):
+            return True
+    def uses_it(path: Path) -> bool:  # imports it, itself or through its fixtures ("../fixtures", "@fixtures"), or asks for a page
+        text = _file_text(path)
+        if "@playwright/" in text or re.search(r"\(\s*\{[^{}()]*\bpage\b[^{}()]*\}[^()]*\)\s*=>", text):
+            return True
+        files = [_js_module(path.parent, name) for name in re.findall(r"\bfrom\s*[\"'](\.[^\"']*)[\"']", text)]
+        return any(file and "@playwright/" in _file_text(file) for file in files)
+
+    return any(_JS_TEST_FILE.search(path.relative_to(config.parent).as_posix()) and uses_it(path) for path in _project_files(config.parent))
+
+
+def _browser_runs(tool: str, commands: Sequence[Sequence[str]]) -> Tuple[int, int]:
+    """How many commands run the tests of ``tool`` (not its installer, nor a path: ``eslint src cypress``), and how many
+    of them run component tests only."""
+    action = {"playwright": "test", "cypress": "run"}[tool]
+    runs = components = 0
+    for command in commands:
+        names = [re.sub(r"(?<=\w)@.*$|(?<=^cypress)-cloud$", "", Path(word).stem) for word in command]
+        if command[0] not in ("echo", "printf") and tool in names and action in command[names.index(tool) + 1:]:
+            runs += 1
+            components += any(word == "--component" or "playwright-ct" in word for word in command)
+    return runs, components
+
+
+def _nx_targets(words: Sequence[str]) -> Tuple[List[str], List[str]]:
+    """The targets and the projects of the words after ``nx``: ``e2e web``, ``run web:e2e``, ``run-many -t test e2e``."""
+    targets: List[str] = []
+    for index, word in enumerate(words):
+        name, _, value = word.partition("=")
+        if name in ("-t", "--target", "--targets"):
+            rest = words[index + 1:]
+            end = next((i for i, after in enumerate(rest) if after.startswith("-")), len(rest))
+            targets += re.split(r"[,\s]+", value) if value else [target for after in rest[:end] for target in after.split(",")]
+    first = [word for word in words[:2] if not word.startswith("-")]
+    if first[:1] == ["run"] and ":" in first[-1]:
+        project, target = first[1].split(":")[:2]
+        return [target], [project]
+    if first and first[0] not in ("run", "run-many", "affected"):
+        return [first[0]], first[1:]
+    return targets, []
+
+
+def packages_of(project_path: Path) -> List[Path]:
+    """The project, the folders up to two levels below it that have a package.json, and the packages of its workspace."""
+    packages = [project_path]
+    for folder in _subfolders(project_path):
+        packages += [path for path in (folder, *_subfolders(folder)) if (path / "package.json").is_file()]
+    packages += [path for path in workspace_folders(project_path, _workspace_patterns(project_path)) if path not in packages]
+    return packages
+
+
+# The options whose value is a folder, or a package by its folder or name, and the packages left out.
+_WHERE_OPTIONS = {**dict.fromkeys(("--prefix", "-C", "--dir", "--cwd"), "folder"), **dict.fromkeys(("--exclude", "--ignore"), "out"),
+                  **dict.fromkeys(("-w", "--workspace", "--filter", "-F", "--scope", "--projects", "--include", "workspace"), "package"),
+                  # Their value is not the name of a script: "pnpm -r --workspace-concurrency 1 lint".
+                  **dict.fromkeys(("--workspace-concurrency", "--concurrency", "--reporter", "--loglevel", "-j", "--jobs"), "nothing")}
+# Those of concurrently whose value is a text: -n "eslint,style lint".
+_TEXT_OPTIONS = {"-s", "--success", "-m", "--max-processes", "--restart-tries", "--restart-after", "-l", "--prefix-length", "-n", "--names", "-c", "--prefix-colors", "-p", "--prefix", "-t", "--timestamp-format"}
+# The programs that run a command given as one word: concurrently "eslint .", sh -c "eslint .".
+_RUN_TEXT = {"npm-run-all", "npm-run-all2", "run-s", "run-p", "concurrently", "start-server-and-test", "start-test",
+             "sh", "bash", "zsh", "dash", "cmd", "powershell", "pwsh", "cross-env-shell"}
+_PACKAGE_SCRIPT = re.compile(r"^(?:npm|pnpm|yarn|bun|node):(\S+)")  # concurrently npm:lint:*
+# The tools that run the script of each package.
+_THROUGH_PACKAGES = {"turbo", "nx", "lerna", "lage", "moon", "rush"}
+_ALL_PACKAGES = {"npm": {"-ws", "--ws", "--workspaces", "--workspaces=true"}, "pnpm": {"-r", "--recursive"}, "yarn": {"workspaces"}}
+_CONFIG_OPTIONS = {"playwright": ("-c", "--config"), "cypress": ("-C", "--config-file", "-P", "--project")}
+
+
+# The arguments of these are names of scripts, each with its own: run-s "lint:js -- --cache" lint:css.
+_RUN_NAMED = {"npm-run-all", "npm-run-all2", "run-s", "run-p"}
+
+
+class _Task(NamedTuple):
+    """A task of a plan: the script of a package, or a command that the configuration holds."""
+
+    folder: Path
+    script: str
+    commands: Sequence[Tuple[str, List[str]]] = ()  # each with the arguments that it gets
+    passed: Sequence[str] = ()
+    env: Mapping[str, str] = {}
+    clear: bool = True  # False: the executor of a plugin, whose command is not known
+
+
+# The options of nx itself. It hands the others to the task: nx run-many -t lint --max-warnings=0.
+_NX_OPTIONS = {"-t", "--target", "--targets", "-p", "--projects", "--exclude", "--all", "--parallel", "--maxparallel", "--runner", "--batch", "--tui",
+               "--skipnxcache", "--disablenxcache", "--skipremotecache", "--disableremotecache", "--nxbail", "--nxignorecycles", "--outputstyle", "--verbose",
+               "--base", "--head", "--files", "--uncommitted", "--untracked", "-c", "--configuration", "--prod", "--graph", "--excludetaskdependencies",
+               "--cloud", "--dte", "--agents", "--project", "--tuiautoexit", "--skipsync", "--stdin", "--ifexists", "--runmigrations", "--affected", "--tag"}
+# The commands of nx that start no task: it would format the files for "nx format:write --graph".
+_NOT_TASKS = {"format", "format:check", "format:write", "sync", "sync:check", "exec", "migrate", "reset", "graph", "show", "release", "generate", "g", "add",
+              "init", "report", "list", "daemon", "connect", "repair", "watch", "view-logs", "login", "logout", "import", "mcp", "configure-ai-agents"}
+# The options of nx:run-commands. It writes the others after the command: {"command": "eslint .", "options": {"fix": true}}.
+_COMMAND_OPTIONS = {"command", "commands", "cwd", "parallel", "color", "env", "readyWhen", "envFile", "tty", "usePty", "streamOutput", "description",
+                    "forwardAllArgs", "args", "__unparsed__"}
+
+
+def _nx_task(root: Path, task: Dict[str, Any], target: Dict[str, Any], passed: List[str]) -> _Task:
+    env: Dict[str, str] = {}
+    for file in (root / ".env", root / ".env.local", root / task["projectRoot"] / ".env", root / task["projectRoot"] / ".env.local"):  # nx loads them
+        env.update((name, value.strip("\"'")) for name, value in re.findall(r"^(?:export[ \t]+)?(\w+)[ \t]*=[ \t]*([^\r\n#$]*?)[ \t]*$", _file_text(file), re.MULTILINE))
+    env = {name: value for name, value in env.items() if name not in os.environ}
+    options = {**(target.get("options") or {}), **((target.get("configurations") or {}).get(task["target"].get("configuration")) or {})}
+    package, executor = root / task["projectRoot"], target.get("executor")
+    if executor == "nx:run-script":
+        return _Task(package, str(options.get("script") or task["target"]["target"]), passed=passed, env=env)
+    if executor == "nx:noop":
+        return _Task(package, "")
+    given = options.get("commands") or [options.get("command")]
+    args = options.get("args") or []
+    more = [*_shell_words(" ".join(map(str, args)) if isinstance(args, list) else str(args)),
+            *(f"--{name}={str(value).lower() if isinstance(value, bool) else value}" for name, value in options.items()
+              if name not in _COMMAND_OPTIONS and isinstance(value, (str, int, float))), *passed]
+    commands: List[Tuple[str, List[str]]] = []
+    for item in given if isinstance(given, list) else [given]:
+        item = item if isinstance(item, dict) else {"command": item}
+        text = item.get("command")
+        text = " ".join(map(str, text)) if isinstance(text, list) else text
+        if executor != "nx:run-commands" or not isinstance(text, str) or "{args" in text or options.get("envFile"):
+            return _Task(package, "", clear=False)
+        commands.append((text, more if item.get("forwardAllArgs", options.get("forwardAllArgs", True)) else []))
+    env.update((name, str(value)) for name, value in (options.get("env") or {}).items())
+    return _Task(root / str(options.get("cwd") or ""), "", commands, passed, env)
+
+
+@functools.lru_cache(maxsize=None)
+def _told(tool: str, words: Tuple[str, ...], folder: Path, env: Tuple[Tuple[str, str], ...]) -> Optional[Dict[str, Any]]:
+    program = resolve_executable(folder, tool)
+    if not program:
+        return None
+    end = words.index("--") if "--" in words else len(words)
+    try:
+        ran = run_external([program, *words[:end], "--dry=json" if tool == "turbo" else "--graph=stdout"], cwd=folder, timeout=60,
+                           env={**dict(env), "TURBO_TELEMETRY_DISABLED": "1", "NX_DAEMON": "false", "NX_TUI": "false", "NX_NO_CLOUD": "true"})
+        start = re.search(r"^\{", ran.stdout or "", re.MULTILINE)
+        told = json.JSONDecoder().raw_decode(ran.stdout, start.start())[0] if start and ran.returncode == 0 else None
+    except (OSError, ValueError):
+        return None
+    return told if isinstance(told, dict) else None
+
+
+def task_plan(tool: str, words: Sequence[str], names: Sequence[str], folder: Path, env: Mapping[str, str]) -> Optional[List[_Task]]:
+    """What ``turbo run lint`` or ``nx run-many -t lint`` starts, in its order, as the tool itself tells it without running
+    it: the packages, the tasks that others depend on and the commands of the configuration. None when it does not tell."""
+    configs = ("nx.json",) if tool == "nx" else ("turbo.json", "turbo.jsonc")  # that of a package extends the one of the root: ["//"]
+    root = next((path for path in (folder, *folder.parents) if any(
+        (path / name).is_file() and not re.search(r'"extends"\s*:\s*\[\s*"//"', _file_text(path / name)) for name in configs)), None)
+    if root is None or not names or tool == "nx" and next((word for word in words if not word.startswith("-")), "") in _NOT_TASKS:
+        return None
+    told = _told(tool, tuple(words), folder, tuple(env.items()))
+    if told is None:
+        return None
+    passed = list(words[words.index("--") + 1:]) if "--" in words else []
+    if tool == "nx" and "--" not in words:
+        own = True
+        for word in words:
+            own = re.sub(r"(?<=\w)-|(?<=^--)no-|=.*", "", word).lower() in _NX_OPTIONS if word.startswith("-") else own
+            passed += [] if own else [word]
+    try:
+        return _plan_of(tool, told, root, names, passed)
+    except (KeyError, TypeError, AttributeError, ValueError):  # the format of another version
+        return None
+
+
+def _nx_test_names(folder: Path) -> List[str]:
+    """The tasks of an Nx workspace without a ``test`` that have a name of tests: ``test:unit``, ``unit-test``."""
+    told = _told("nx", ("run-many", "-t", "test"), folder, ()) or {}
+    try:
+        names = {name for node in told["graph"]["nodes"].values() for name in node["data"]["targets"]}
+    except (KeyError, TypeError, AttributeError):
+        return []
+    return sorted(name for name in names if re.search(r"(?<![a-z])(?:unittests?|tests?|testing|specs?|unit|vitest|jest|pytest)(?![a-z])", re.sub(r"(?<=[a-z])(?=[A-Z])", "-", name).lower())
+                  and "e2e" not in name.lower())  # not "inspect"; "e2e-ci--src/a.spec.ts" is of Playwright or Cypress
+
+
+def _plan_of(tool: str, told: Dict[str, Any], root: Path, names: Sequence[str], passed: List[str]) -> List[_Task]:
+    plan: Dict[str, _Task] = {}
+    needs: Dict[str, List[str]] = {}
+    if tool == "turbo":
+        for task in told["tasks"]:  # its cliArguments names them for every task, and only those asked for get them
+            needs[task["taskId"]] = task["dependencies"]
+            asked = task["task"] in names or task["taskId"] in names  # a repository with one package names no directory
+            package = root / str(task.get("directory") or "").replace("\\", "/")
+            script = (_read_json(package / "package.json").get("scripts") or {}).get(task["task"])
+            plan[task["taskId"]] = _Task(package, task["task"], passed=passed if asked else [],
+                                         clear=isinstance(script, str) or task.get("command") in ("", "<NONEXISTENT>"))
+    else:
+        needs = {name: [other["id"] if isinstance(other, dict) else other for other in others]  # nx 24 gives {"id": "a:build"}
+                 for name, others in told["tasks"]["dependencies"].items()}
+        for name, task in told["tasks"]["tasks"].items():
+            target = task["target"]
+            plan[name] = _nx_task(root, task, told["graph"]["nodes"][target["project"]]["data"]["targets"][target["target"]],
+                                  passed if target["target"] in names else [])
+    order: List[str] = []
+    waiting = [(name, False) for name in reversed(list(plan))]
+    seen: set = set()
+    while waiting:
+        name, ready = waiting.pop()
+        if ready:
+            order.append(name)
+        elif name in plan and name not in seen:
+            seen.add(name)
+            waiting += [(name, True), *((other, False) for other in needs.get(name) or [])]
+    return [plan[name] for name in order]
+
+
+class _Started:
+    """A command that ``_StartedCommands`` followed: its words, its folder, its variables (``CI=1 eslint .``)."""
+
+    def __init__(self, step: List[str], folder: Path, env: Dict[str, str], sure: bool, origin: Path) -> None:
+        self.step, self.folder, self.env = step, folder, env
+        self.sure = sure  # the text in quotes of `eslint --rule "no-console: off"` is not surely a command
+        self.origin = origin  # where it was written: "pnpm -r exec tsc" starts here and runs in the folder of each package
+        self.scripts = ""  # "all" when it only starts scripts, each a step of its own; "some" when a part is not known
+        self.passed: List[str] = []  # the arguments that it hands to those scripts
+
+
+class _StartedCommands:
+    """The commands that those of the project start, and the runs of Playwright and Cypress with their package.
+    A command is followed as the package manager does: in its folder (``cd e2e``, ``--prefix e2e``), in the packages
+    it selects (``--filter web``, ``turbo run e2e``), through the script with that name in each of them."""
+
+    def __init__(self, project_path: Path, packages: Sequence[Path]) -> None:
+        self.root = project_path
+        self.packages = [package for package in packages if package != project_path]
+        patterns = _workspace_patterns(project_path)  # a package of its own is in no filter and in no "--workspaces"
+        self.members = [package for package in self.packages if not patterns or (package / "project.json").is_file()
+                        or is_workspace_member(package.relative_to(project_path).as_posix(), patterns)]
+        self.runs: List[Tuple[str, Path, bool]] = []  # tool, package, component tests only
+        self.steps: List[_Started] = []
+        self._seen: set = set()
+        self._depth = 0
+        self._scripts: Dict[Path, Dict[str, Any]] = {}
+        self._names: Dict[Path, List[str]] = {}
+        for package in (project_path, *self.packages):
+            manifest = self._load(package)
+            rel = package.relative_to(project_path).as_posix()
+            self._names[package] = [rel, *(name for name in (manifest.get("name"), _read_json(package / "project.json").get("name"),
+                                                             package.name) if isinstance(name, str) and name)]
+
+    def _load(self, package: Path) -> Dict[str, Any]:
+        manifest = _read_json(package / "package.json")
+        self._scripts[package] = manifest["scripts"] if isinstance(manifest.get("scripts"), dict) else {}
+        return manifest
+
+    def scripts(self) -> List[Dict[str, Any]]:
+        return list(self._scripts.values())
+
+    def _package_of(self, folder: Path) -> Path:
+        for path in (folder, *folder.parents):  # "cd ../.." from the package that is audited: a script of the workspace
+            if path not in self._scripts and self.root not in path.parents and (path / "package.json").is_file():
+                self._load(path)
+            if path in self._scripts:
+                return path
+        return self.root
+
+    def _selected(self, values: Sequence[str], left_out: Sequence[str]) -> List[Path]:
+        """The packages of the workspace that filters name: ``web``, ``@app/*``, ``./apps/*``, ``web...``, ``!web``. All without a filter."""
+        def matches(package: Path, value: str) -> bool:
+            value = re.sub(r"^(?:\./)+|/+$", "", re.sub(r"\.\.\.|\^|[{}]", "", value))
+            return value.startswith("[") or any(fnmatch.fnmatchcase(name, value) for name in self._names[package]) \
+                or self._names[package][0].startswith(value + "/")
+
+        wanted = [value for value in values if not value.startswith("!")]
+        unwanted = [*left_out, *(value[1:] for value in values if value.startswith("!"))]
+        return [package for package in self.members if (not wanted or any(matches(package, value) for value in wanted))
+                and not any(matches(package, value) for value in unwanted)]
+
+    def follow(self, steps: Sequence[Sequence[str]], folder: Path, sure: bool = True, env: Optional[Mapping[str, str]] = None) -> None:
+        """Follows the steps of one script or command, which starts in ``folder``."""
+        if self._depth > 60 or len(self.steps) > 2000:  # scripts that start each other without end
+            return
+        self._depth += 1
+        outer: List[Path] = []
+        before = folder
+        env = dict(env or {})
+        for words in steps:
+            end = next((index for index, word in enumerate(words) if not ENV_ASSIGNMENT.match(word)), len(words))
+            step = list(words[end:])
+            if not step:
+                continue
+            if step[0] == "(":
+                outer.append(folder)
+            elif step[0] == ")":
+                folder = outer.pop() if outer else folder
+            elif step[0] == "cd" and len(step) > 1:
+                folder, before = before if step[-1] == "-" else Path(os.path.normpath(folder / step[-1])), folder
+            elif step[0].lower() == "set" and len(step) > 1 and ENV_ASSIGNMENT.match(step[1]):  # cmd.exe: set CI=1&& eslint .
+                env.update([self._set_by_cmd(" ".join(step[1:]), folder)] if os.name == "nt" else [])
+            elif step[0] not in ("echo", "printf"):
+                self._step(step, folder, {**env, **dict(word.split("=", 1) for word in words[:end])}, sure)
+        self._depth -= 1
+
+    @staticmethod
+    def _set_by_cmd(given: str, folder: Path) -> Tuple[str, str]:
+        """The variable of ``set ROOT=%CD%&& eslint .``: cmd.exe reads ``%CD%`` before it runs the line."""
+        name, _, value = given.partition("=")
+        known = {"CD": str(folder), **{key.upper(): text for key, text in os.environ.items()}}
+        return name, re.sub(r"%([^%=:]+)%", lambda match: known.get(match.group(1).upper(), match.group(0)), value)
+
+    def _step(self, step: List[str], folder: Path, env: Dict[str, str], sure: bool) -> None:
+        origin = folder
+        stems = [Path(word).stem for word in step]
+        start = next((index for index, stem in enumerate(stems) if stem in _SCRIPT_STARTERS), None)
+        for index in range(start + 1 if start is not None and stems[start] in PACKAGE_MANAGERS else len(step), len(step)):
+            if stems[index] in _SCRIPT_STARTERS and stems[index] not in PACKAGE_MANAGERS:
+                start = index  # "pnpm turbo run lint", "yarn run-s a b"
+                break
+            if not step[index].startswith("-") and step[index] not in ("exec", "x", "dlx"):
+                break
+        together = start is not None and stems[start] == "concurrently"
+        # "cross-env CI=1 npm run lint:js": the script gets it too.
+        inner = {**env, **dict(word.split("=", 1) for word in step[:start] if ENV_ASSIGNMENT.match(word))} \
+            if start is not None or stems[0] == "cross-env-shell" else env
+        for index, word in enumerate(step):
+            text = " " in word and (_RUN_TEXT - {"cross-env-shell"}) & set(stems[:index])  # sh -c "CI=1 eslint ."
+            if ENV_ASSIGNMENT.match(word) and not text or start is not None and stems[start] in _RUN_NAMED and index > start:
+                continue
+            if together and (index <= start or word.startswith("-") or step[index - 1] in _TEXT_OPTIONS or _PACKAGE_SCRIPT.match(word)):
+                continue
+            if together or " " in word:
+                self.follow(_script_steps(word, groups=True) or [], folder, sure and bool(_RUN_TEXT & set(stems)), inner)
+        words, tool = (step, "npx") if start is None else (step[start + 1:], stems[start])
+        # The options that say where, and the words left.
+        rest: List[str] = []
+        selected: List[str] = []
+        left_out: List[str] = []
+        index = 0
+        says_where = tool in _THROUGH_PACKAGES or tool in PACKAGE_MANAGERS or step[0] == "npx"  # not "concurrently --prefix"
+        while index < len(words):
+            word = words[index]
+            name, equals, value = word.partition("=")
+            takes = "package" if (tool, name) == ("nx", "-p") else _WHERE_OPTIONS.get(name)
+            if word == "--" or any(Path(word).stem == browser and _browser_runs(browser, [words[index:]])[0] for browser in _BROWSER_CONFIGS):
+                rest += words[index:]  # the options of the tool
+                break
+            if tool == "pnpm" and word in ("-w", "--workspace-root"):
+                above = workspace_root(folder)
+                folder, takes = self.root if above == folder and self.root in folder.parents else above, None
+            if not takes or not says_where or not (equals or index + 1 < len(words)):
+                rest.append(word)
+                index += 1
+                continue
+            value = value if equals else words[index + 1]
+            index += 1 if equals else 2
+            if takes == "nothing":
+                pass
+            elif takes == "folder":
+                folder = Path(os.path.normpath(folder / value))
+            else:
+                (selected if takes == "package" else left_out).extend(value.split(","))
+        targets: List[str] = []
+        if tool == "nx":
+            targets, projects = _nx_targets(rest)
+            selected += projects
+        through = tool in _THROUGH_PACKAGES or bool(_ALL_PACKAGES.get(tool, set()) & set(rest))
+        if (selected or through) and self.packages:
+            places = [(package, package) for package in self._selected(selected, left_out)]
+            # These also take the root, which no filter and no "--workspaces" names.
+            if tool == "yarn" and "foreach" in rest and not selected or any(word.startswith("--include-workspace-root") for word in rest):
+                places.append((self.root, self.root))
+        else:
+            places = [(self._package_of(folder), folder)]
+        # "pnpm --filter web exec eslint ." runs in the folder of web.
+        started = [_Started(step, place, env, sure, origin) for _package, place in places] or [_Started(step, folder, env, sure, origin)]
+        self.steps += started
+        for browser in _BROWSER_CONFIGS:
+            runs, components = _browser_runs(browser, [step])
+            if runs:
+                self._tool_runs(browser, step, places, bool(components))
+        if start is None:
+            return
+        names = targets if tool == "nx" else self.script_names(tool, rest)
+        passed = words[words.index("--") + 1:] if "--" in words else \
+            words[words.index(names[0]) + 1:] if tool in ("pnpm", "yarn", "bun") and names and names[0] in words else []
+        own = {word.split(" ")[0]: word.split(" -- ", 1)[1].split() for word in words if " -- " in word} if tool in _RUN_NAMED else {}
+        plan = task_plan(tool, step[start + 1:], names, origin, inner) if tool in ("turbo", "nx") else None
+        for task in plan or []:
+            if task.script:
+                if task.folder not in self._scripts:
+                    self._load(task.folder)
+                self._script(task.folder, task.script, task.passed, {**inner, **task.env})
+            for text, more in task.commands:
+                self._follow_with(_script_steps(text, groups=True) or [], more, task.folder, {**inner, **task.env})
+        found = {(package, wanted, name) for package, _folder in places for wanted in names for name in self._scripts[package]
+                 if fnmatch.fnmatchcase(name, wanted)} if plan is None else set()
+        for wanted in names:  # run-s runs them in this order
+            for package, _folder in places:
+                for name in self._scripts[package]:
+                    if (package, wanted, name) in found:
+                        self._script(package, name, own.get(wanted, passed), inner)
+        if plan is not None:
+            scripts = "all" if all(task.clear for task in plan) else "some"
+        elif not places or (selected or through) and folder != self.root and self.root not in folder.parents \
+                or tool in _THROUGH_PACKAGES and tool != "lerna" and (found or set(names) & set(self._scripts[self.root])):
+            scripts = "some"  # what the tool adds is not known: the tasks that others depend on, those of the root
+        elif not found and not together:
+            scripts = ""
+        elif tool in _RUN_NAMED or together:
+            scripts = "all" if {wanted for _package, wanted, _name in found} == set(names) else "some"
+        else:  # lerna run lint: with nx.json it runs the tasks that others depend on too
+            scripts = "some" if tool == "lerna" and any("dependsOn" in _file_text(package / file) for package in self._scripts
+                                                        for file in ("nx.json", "package.json", "project.json")) else "all"
+        for item in started:
+            item.passed = [*passed, *(word for words_of in own.values() for word in words_of), *(word for task in plan or [] for word in task.passed)]
+            item.scripts = scripts
+        if scripts != "all" and any("e2e" in target for target in targets):  # the target of an Nx plugin has no script
+            places += [(self.root, self.root)] if not selected or not places else []  # a project without package.json
+            self.runs += [(browser, package, False) for package in dict.fromkeys(place for place, _folder in places)
+                          if package == self.root or not any(target in self._scripts[package] for target in targets if "e2e" in target)
+                          for browser in _browser_configs(package)]
+
+    @staticmethod
+    def script_names(tool: str, words: Sequence[str]) -> List[str]:
+        words = list(words[:words.index("--")] if "--" in words else words)
+        given = [word for word in words if not word.startswith("-")]
+        words = [re.sub(r"^(?:npm|pnpm|yarn|bun):", "", word) for word in given]
+        if tool == "concurrently":  # its other words are commands
+            return [match.group(1) for match in map(_PACKAGE_SCRIPT.match, given) if match]
+        if tool not in PACKAGE_MANAGERS:
+            return [word.split(" ")[0] for word in words]  # run-p a "b -- --headed", turbo run a b, concurrently npm:a
+        while words and words[0] in ("workspaces", "foreach"):
+            words = words[1:]
+        if words[:1] and words[0] in ("run", "run-script"):
+            return words[1:2]
+        if tool == "npm":
+            return ["test"] if words[:1] and words[0] in ("test", "t", "tst") else []
+        return ["test" if word == "t" else word for word in words[:1] if (tool, word) != ("bun", "test")]
+
+    def _script(self, package: Path, name: str, passed: Sequence[str], env: Mapping[str, str]) -> None:
+        for script in ("pre" + name, name, "post" + name):
+            more = tuple(passed) if script == name else ()
+            if script in self._scripts[package] and (package, script, more, *sorted(env.items())) not in self._seen:
+                self._seen.add((package, script, more, *sorted(env.items())))
+                self._follow_with(_script_steps(self._scripts[package][script], groups=True) or [], more, package, env)
+
+    def _follow_with(self, given: Sequence[Sequence[str]], more: Sequence[str], folder: Path, env: Mapping[str, str]) -> None:
+        steps = [list(step) for step in given]
+        last = next((step for step in reversed(steps) if step[0] not in ("(", ")")), None)
+        if last:  # the package manager writes the arguments at the end of the script
+            last += more
+        self.follow(steps, folder, env=env)
+
+    def _tool_runs(self, browser: str, step: Sequence[str], places: Sequence[Tuple[Path, Path]], components: bool) -> None:
+        for _package, folder in places:
+            for word, after in zip(step, [*step[1:], ""]):
+                name, equals, value = word.partition("=")
+                if name in _CONFIG_OPTIONS[browser]:
+                    folder = Path(os.path.normpath(folder / (value if equals else after)))
+            self.runs.append((browser, self._package_of(folder), components))
+
+
+def _composer_entries(project_path: Path, words: Sequence[str]) -> List[List[List[str]]]:
+    """The steps of each entry of the composer.json script that ``composer <words>`` runs, and of the scripts
+    it starts (``@test:unit``, ``@composer lint``). Composer runs each entry on its own, from the root."""
+    scripts = _read_json(project_path / "composer.json").get("scripts")
+    scripts = scripts if isinstance(scripts, dict) else {}
+    entries: List[List[List[str]]] = []
+    names = [word for word in words if word not in ("run", "run-script") and not word.startswith("-")][:1]
+    for name in names:  # the loop also reads the names it adds
+        script = scripts.get(name)
+        for entry in script if isinstance(script, list) else [script]:
+            steps = _script_steps(entry, groups=True) or []
+            first = steps[0] if steps else [""]
+            if first[0].startswith("@") and first[0] not in ("@php", "@putenv"):
+                called = [word for word in [first[0][1:], *first[1:]] if word not in ("composer", "run", "run-script") and not word.startswith("-")][:1]
+                names += [other for other in called if other not in names]
+            entries.append(steps)
+    return entries
+
+
+def _browser_suites(project_path: Path, commands: Sequence[Sequence[Sequence[str]]]) -> Tuple[List[str], Dict[str, int]]:
+    """Playwright and Cypress when the project, or a package in it (``playwright (apps/web/)``), has their
+    configuration and tests and no script of a package.json shows that the command starts them: ``npm test`` runs
+    Vitest or Jest, and the browser tests have a script of their own (``test:e2e``). Also how many runs of each
+    tool the scripts do show. A Makefile or a shell script is not read: ``_ran_after_all`` looks at the output.
+    ``commands`` has the steps of each command."""
+    packages = packages_of(project_path)
+    configs = {package: found for package in packages for found in [_browser_configs(package)] if found}
+    known = dict.fromkeys(_BROWSER_CONFIGS, 0)
+    if not configs:
+        return [], known
+    started = _StartedCommands(project_path, packages)
+    for steps in commands:
+        started.follow(steps, project_path)
+    suites: List[str] = []
+    for package, found in configs.items():
+        manifests = [_read_json(folder / "package.json").get("scripts") for folder in dict.fromkeys((project_path, package))]
+        scripts = [step for manifest in manifests if isinstance(manifest, dict) for script in manifest.values() for step in _script_steps(script) or []]
+        scripts += [step for command in scripts for word in command if " " in word for step in _script_steps(word) or []]
+        rel = "" if package == project_path else f" ({package.relative_to(project_path).as_posix()}/)"
+        for tool, config in found.items():
+            runs = [components for name, place, components in started.runs if (name, place) == (tool, package)]
+            every, component = _browser_runs(tool, scripts)
+            known[tool] += len(runs)
+            # Component tests are the suite only when no script runs others.
+            if not (runs and (not all(runs) or every == component)) and _has_browser_tests(tool, config, project_path):
+                suites.append(tool + rel)
+    return suites, known
+
+
+# What each tool prints when it runs tests, with any of its reporters for people.
+_BROWSER_OUTPUT = {"playwright": re.compile(r"\bRunning \d+ tests? using \d+ workers?\b"), "cypress": re.compile(r"\(Run Starting\)")}
+
+
+def _ran_after_all(suites: Sequence[str], known: Dict[str, int], output: str) -> List[str]:
+    """The browser suites that did run: a Makefile, a shell script or a container started them, and the output has
+    more runs of the tool than the scripts showed, enough for every suite of that tool."""
+    text = strip_ansi(output)
+    ran: List[str] = []
+    for tool, pattern in _BROWSER_OUTPUT.items():
+        named = [suite for suite in suites if suite.split(" ")[0] == tool]
+        if named and len(pattern.findall(text)) >= len(named) + known.get(tool, 0):
+            ran += named
+    return ran
+
+
+# The number of test files in the summary of Vitest ("Test Files  8 passed (8)") and Jest ("Test Suites: 8 passed, 8 total").
+_FILES_RUN = re.compile(r"^[ \t]*Test Files[ \t]+[^\n]*\((\d+)\)[ \t]*$|^Test Suites:[^\n]*?\b(\d+) total\b", re.MULTILINE)
+
+
+def _files_left_out(output: str, asked: int) -> int:
+    """How many of the ``--paths`` files Vitest or Jest did not collect (outside its ``include``, a file of
+    another runner): it says nothing about them, and its result covers only the rest."""
+    counts = _FILES_RUN.findall(strip_ansi(output).replace("\r", ""))
+    return max(0, asked - int(counts[0][0] or counts[0][1])) if len(counts) == 1 else 0
+
+
 def _other_suites(project_path: Path, found: Dict[str, Any], detectors: Sequence[Any]) -> List[Tuple[str, str]]:
     """(stack, framework) of the other stacks of the folder, which the detected command does not name."""
     commands = [[Path(word).stem for word in found["cmd"] or []]]
@@ -1522,16 +2116,28 @@ def parse_command(text: str) -> Tuple[Dict[str, str], List[str]]:
     return env, words
 
 
+# Programs that a project does not install for itself: a file with their name in node_modules/.bin is not the real one.
+_FROM_PATH = {*PACKAGE_MANAGERS, "npx", "pnpx", "bunx", "node", "deno", "php", "composer", "git", "make"}
+
+
 def resolve_executable(project_path: Path, name: str) -> Optional[str]:
-    """Path of the command's executable: a path is taken relative to the project, a bare
-    name is looked up on PATH, then in node_modules/.bin and vendor/bin of the project."""
+    """Path of the command's executable: a path is taken relative to the project, a bare name is looked up
+    where the project installs its tools (node_modules/.bin, vendor/bin, ``.venv`` or ``venv``), as the
+    detection does, then on PATH. ``python -m pytest`` of tech.md is then the Python of the project."""
     if "/" in name or "\\" in name:
         candidate = Path(name) if Path(name).is_absolute() else project_path / name
         return which_in(candidate.parent, candidate.name) or (str(candidate) if candidate.is_file() else None)
-    found = which(name) or local_bin(project_path, name)
-    if found:
-        return found
-    return which_in(project_path / "vendor" / "bin", name)
+    if name in _FROM_PATH:
+        return which(name) or local_bin(project_path, name)
+    if re.fullmatch(r"python3?(?:\.exe)?", name):
+        return project_python(project_path)  # as the detection; on Windows "python" may be the stub of the Store
+    if re.fullmatch(r"python3\.\d+(?:\.exe)?", name):
+        return _venv_python(project_path) or which(name)
+    # "playwright test" is of Node also in a repository whose .venv has the playwright of Python.
+    found = local_bin(project_path, name) or which_in(project_path / "vendor" / "bin", name)
+    for venv in venv_folders(project_path):
+        found = found or which_in(venv / "Scripts", name) or which_in(venv / "bin", name)
+    return found or which(name)
 
 
 def _framework_of(argv: Sequence[str]) -> Optional[str]:
@@ -1567,7 +2173,10 @@ def declared_command(project_path: Path, text: str) -> Dict[str, Any]:
     result = _empty_result()
     result.update({"type": "declared", "framework": _framework_of(argv), "env": env,
                    "coverage_skip_reason": COVERAGE_DECLARED, "declared": True})
-    executable = resolve_executable(project_path, argv[0])
+    composer = Path(argv[0]).stem == "composer"
+    result["other_suites"], result["browser_runs"] = _browser_suites(project_path, _composer_entries(project_path, argv[1:]) if composer else [[argv]])
+    launcher = argv[0] == "py" and _venv_python(project_path) and not re.match(r"-\d|-V:", " ".join(argv[1:2]))
+    executable = resolve_executable(project_path, "python" if launcher else argv[0])
     if not executable:
         return _not_runnable(result, result["framework"], f"command not found: {argv[0]}")
     result["cmd"] = [executable, *argv[1:]]
@@ -1613,6 +2222,32 @@ def scoped_command(cmd: List[str], framework: Optional[str], paths: Sequence[str
     if len(cmd) == 2 and cmd[1] == "test":  # npm test
         return [*cmd, "--", *extra]
     return [*cmd, *extra]
+
+
+def _runs_one_phpunit_file(project_path: Path, framework: Optional[str], cmd: List[str], paths: Sequence[str]) -> bool:
+    """True when a declared command hands several files to a PHPUnit before 10.4, itself or through a wrapper
+    (``php artisan test {paths}``, ``composer test {paths}``), whose name says nothing about the version."""
+    if framework in ("phpunit", "pest"):
+        return not scoped_command(cmd, framework, paths, project_path)
+    wrapper = {"composer", "artisan", "sail", "paratest"} & {Path(word).stem for word in cmd}
+    return bool(wrapper and _phpunit_version(project_path)) and not scoped_command(cmd, "phpunit", paths, project_path)
+
+
+def _paths_for_the_tool(project_path: Path, framework: Optional[str], cmd: List[str], paths: Sequence[str]) -> Tuple[List[str], Optional[str]]:
+    """``paths`` as the tool behind a declared command reads them, or the reason why it cannot take them: with
+    ``app/[id]/a.test.js`` it would leave that file out and say nothing."""
+    if _runs_one_phpunit_file(project_path, framework, cmd, paths):
+        return [], "this PHPUnit runs only the first of several files"
+    if any(re.search(r"[\[\](){}*?+^$|]", path) for path in paths):
+        started = _StartedCommands(project_path, packages_of(project_path))
+        started.follow([cmd], project_path)
+        jest = any({"jest", "react-scripts"} & {Path(word).stem for word in step} and "--runTestsByPath" not in [*step, *cmd] for step in (item.step for item in started.steps))
+        if jest or any(tool == "playwright" for tool, _package, _components in started.runs):  # they read regular expressions
+            return [re.sub(r"[\[\](){}*?+^$|]", ".", path) for path in paths], None
+        if any("--test" in step and {"node", "tsx"} & {Path(word).stem for word in step} for step in (item.step for item in started.steps)) \
+                and scoped_command(cmd, "node --test", paths) is None:
+            return [], "node --test reads the path of a file as a pattern"
+    return list(paths), None
 
 
 def fill_paths(cmd: List[str], paths: Sequence[str]) -> List[str]:
@@ -2617,11 +3252,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     }
 
     other_suites = list(info.get("other_suites") or [])
+
+    def say_not_run(suites: Sequence[str]) -> None:
+        for suite in suites:  # the first stack with a test command runs, the others must not go unnoticed
+            print(f"SKIPPED ({suite} suite found, but the {'declared' if declared else 'detected'} test command does not name it: "
+                  "declare one command that runs every suite (--cmd), or run this one with its own --cmd)")
+
+    # A browser suite waits for the output of the run, which shows whether it ran.
+    waiting = [suite for suite in other_suites if info["cmd"] and suite.split(" ")[0] in _BROWSER_OUTPUT]
+    say_not_run([suite for suite in other_suites if suite not in waiting])
     if other_suites:
         output["suites_not_run"] = other_suites
-    for suite in other_suites:  # the first stack with a test command runs, the others must not go unnoticed
-        print(f"SKIPPED ({suite} suite found, but the detected test command does not name it: declare one command "
-              "that runs every suite (--cmd))")
 
     skip_reason = None if info["cmd"] else info["skip_reason"] or "no test command"
     if info["cmd"] and os.name == "nt" and unsafe_batch_argument(info["cmd"]) == str(info["cmd"][0]):
@@ -2629,6 +3270,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         skip_reason = (f"cannot run {info['cmd'][0]}: cmd.exe expands % ! \" in the path of a .cmd/.bat even "
                        "inside quotes; use a project folder without these characters")
     if skip_reason:
+        say_not_run(waiting)
         print(f"SKIPPED ({skip_reason})")
         # The same keys as a run (nothing ran: no exit code, no scope, zero counts), so a reader needs no special case.
         output.update({
@@ -2653,9 +3295,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if paths and PATHS_TOKEN not in cmd:
             paths_ignored = NO_PATHS_TOKEN
             scope = f"full suite ({paths_ignored})"
-        elif paths:
-            scope = f"paths ({len(paths)})"
-        cmd = fill_paths(cmd, paths)
+        given = paths
+        if paths and not paths_ignored:
+            given, paths_ignored = _paths_for_the_tool(project_path, info["framework"], cmd, paths)
+            scope = f"full suite ({paths_ignored})" if paths_ignored else f"paths ({len(paths)})"
+        cmd = fill_paths(cmd, [] if paths_ignored else given)
     elif paths:
         blocked = info.get("paths_skip_reason")
         scoped = None if blocked else scoped_command(cmd, info["framework"], paths, project_path)
@@ -2673,7 +3317,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return EXIT_USAGE
     print(f"Scope: {scope}")
     env_words = [f"{name}={value}" for name, value in (info.get("env") or {}).items()]
-    shown = [_LABELS.get(word, word) for word in cmd]
+    # An argument with a space is shown in quotes, so that the line can be declared as it is.
+    shown = [_LABELS.get(word) or (f'"{word}"' if index and re.search(r"\s", word) and '"' not in word else word) for index, word in enumerate(cmd)]
     print(f"Running: {' '.join([*env_words, *shown])}")
     print(f"Time limit: {timeout:g}s")
     if coverage.startswith("skipped"):
@@ -2692,12 +3337,27 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     log_path: Optional[Path] = args.log.resolve() if args.log else None
     log_error = _write_log(log_path, result["output"]) if log_path else None
 
+    # A failed run may stop before it counts its files (jest --bail): only a green one can hide the others.
+    # The files of a folder are not known here, so a folder among the paths leaves nothing to compare.
+    counted = scope.startswith("paths") and result["status"] == "passed" and all((project_path / name).is_file() for name in paths)
+    missing = _files_left_out(result["output"], len(set(paths))) if counted else 0
+    if missing:
+        output["paths_not_run"] = missing
+    ran = _ran_after_all(waiting, info.get("browser_runs") or {}, result["output"])
+    other_suites = [suite for suite in other_suites if suite not in ran]
+    output.pop("suites_not_run", None)
+    if other_suites:
+        output["suites_not_run"] = other_suites
+    say_not_run([suite for suite in waiting if suite not in ran])
+
     print("\n" + "=" * 60)
     print("SUMMARY")
     print("=" * 60)
     if result["status"] == "passed":
         flaky = [f"{result['tests_flaky']} only in a retry"] if result["tests_flaky"] else []
         left_out = [f"not run: {', '.join(other_suites)}"] if other_suites else []
+        if missing:
+            left_out.append(f"{missing} of the {len(set(paths))} files of --paths did not run")
         print("[PASS] All tests passed" + (f" ({'; '.join([*flaky, *left_out])})" if flaky or left_out else ""))
     elif result["status"] == "skipped":
         print(f"SKIPPED ({result['error']})")
@@ -2712,6 +3372,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             f"Tests: {result['tests_run']} total, {result['tests_passed']} passed, "
             f"{result['tests_failed']} failed{skipped}"
         )
+    if missing:
+        print(f"SKIPPED ({missing} of the {len(set(paths))} files of --paths did not run: the test command does not collect them; "
+              "run them with the command of their own suite (--cmd))")
     if result["tests_flaky"]:
         print(f"FLAKY: {result['tests_flaky']} test(s) failed and passed only in a retry: not green, record them in the report")
     if log_path:

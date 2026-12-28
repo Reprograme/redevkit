@@ -41,9 +41,9 @@ project-name/
 │   │   ├── secure-storage.ts # SecureStore wrapper (secrets only)
 │   │   └── storage.ts   # AsyncStorage wrapper (preferences)
 │   ├── store/           # Zustand stores
-│   └── constants/       # Colors, Theme config
+│   ├── constants/       # Colors, Theme config
+│   └── global.css       # NativeWind v5 entry: Tailwind imports + nativewind/theme
 ├── assets/              # Fonts, Images
-├── global.css           # NativeWind v5 entry: Tailwind imports + nativewind/theme
 ├── postcss.config.mjs   # @tailwindcss/postcss
 ├── metro.config.js      # withNativewind wrapper
 └── app.json             # Expo Config
@@ -103,11 +103,13 @@ project-name/
    npx --no-install expo install react-native-reanimated react-native-worklets react-native-safe-area-context
    npm install -D --save-exact tailwindcss@<version> @tailwindcss/postcss@<version> postcss
    # v5 is on a pre-release dist-tag (npm view nativewind dist-tags); use the nativewind and
-   # react-native-css pair, and any pins, that the NativeWind v5 installation page lists
+   # react-native-css pair, and any pins, that the NativeWind v5 installation page lists. The
+   # newest tag of each may not match: npm view nativewind@<version> peerDependencies names the
+   # react-native-css version to install
    ```
 
 4. Configure NativeWind (Babel, Metro, PostCSS & CSS):
-   - Babel: keep `babel-preset-expo` only (v5 has no NativeWind Babel preset and no `jsxImportSource`).
+   - Babel: keep `babel-preset-expo` only (with v5, `withNativewind` redirects the `react-native` imports in Metro; the `nativewind/babel` preset is for other bundlers).
    - Wrap Metro: `module.exports = withNativewind(getDefaultConfig(__dirname))`, with `withNativewind` from `nativewind/metro`.
    - `postcss.config.mjs`: `export default { plugins: { "@tailwindcss/postcss": {} } }`.
    - Replace the content of the scaffold's `src/global.css` with `@import "tailwindcss/theme.css" layer(theme);`, `@import "tailwindcss/preflight.css" layer(base);`, `@import "tailwindcss/utilities.css";` (unlayered) and `@import "nativewind/theme";` (theme via `@theme`, no `tailwind.config.js`).

@@ -486,7 +486,14 @@ test("DOC-01, CLI-04: an audit entry names one script in full, and only one that
   for (const name of scripts) {
     const code = fs.readFileSync(path.join(KIT_ROOT, "audits", `${name}.py`), "utf8");
     assert.doesNotMatch(code, /add_argument\(\s*"(?:--(?:cmd|log|report|url)|url)"/, `${name}: takes a command, a file to write or a URL`);
-    assert.doesNotMatch(code, /\.write_(?:text|bytes)\(|\.mkdir\(/, `${name}: writes files`);
+    // security_scan.py writes only in the temporary folder it makes and deletes (the copy the package manager runs in).
+    const own = name === "security_scan" ? code.replace(/\(work \/ "[\w.-]+"\)\.write_text\(|\btarget\.(?:parent\.mkdir|write_text)\(/g, "") : code;
+    assert.doesNotMatch(own, /\.write_(?:text|bytes)\(|\.mkdir\(|\bopen\([^)\n]*["'][wax]/, `${name}: writes files`);
+    if (name === "security_scan") {
+      assert.deepEqual(code.match(/\btarget = .*/g), ["target = work / manifest.relative_to(root)"], "a manifest is copied inside the temporary folder");
+      assert.deepEqual(code.match(/\bwork = .*/g), ["work = None", 'work = Path(tempfile.mkdtemp(prefix="redevkit-dependencies-")).resolve()']);
+      assert.deepEqual(code.match(/shutil\.\w+\(.*/g), ["shutil.copyfile(root / name, work / name)", "shutil.rmtree(work, ignore_errors=True)"]);
+    } else assert.doesNotMatch(code, /\bshutil\.(?:copy|move|rmtree)|\btempfile\b/, `${name}: writes files`);
     assert.doesNotMatch(code, /\blocal_bin\b|\btest_runner\b|\bvalidation_runner\b/, `${name}: runs programs of the folder it is given`);
     // security_scan.py runs npm audit and code_state.py read-only git: fixed programs, no argument from the command line.
     if (!["security_scan", "code_state"].includes(name)) assert.doesNotMatch(code, /\brun_external\b|\bsubprocess\.(?:run|Popen)\(/, `${name}: runs a program`);

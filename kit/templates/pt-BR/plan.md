@@ -48,14 +48,15 @@ updated: "[DATA]"
 <!--
   Preenchido pela fase de roteamento: quem constrói cada parte e quais skills de
   conhecimento se aplicam, com os arquivos de referência como caminhos (o caminho completo
-  que o roteamento entrega, ou `references/<arquivo>.md` depois do nome da skill). As
-  tarefas tiram o @persona desta tabela.
+  que o roteamento entrega, ou `references/<arquivo>.md` depois do nome da skill). Uma
+  skill que tem arquivos de referência cita os que esta parte precisa; o caminho do SKILL.md
+  não é uma referência. As tarefas tiram o @persona desta tabela.
 -->
 
 | Área | Persona | Skills (caminhos das referências) | Motivo |
 | --- | --- | --- | --- |
 | [ex.: loop do jogo e renderização] | @[persona] | [skill (`references/<arquivo>.md`, `references/<arquivo>.md`)] | [gatilho encontrado na spec] |
-| [ex.: testes] | @test-engineer | [testing-patterns, tdd-workflow] | [princípio Test-First] |
+| [ex.: testes] | @test-engineer | [testing-patterns, tdd-workflow (sem referências)] | [princípio Test-First] |
 
 ## Verificação da Constituição
 

@@ -262,8 +262,10 @@ test("TCL-10: pack-check refuses a folder that package.json publishes by mistake
 // The list compared with is a constant, so a mistake in package.json cannot widen it.
 test("TCL-10: package.json publishes only what pack-check allows", () => {
   const { files } = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
-  const inside = files.map((f) => (f.endsWith("/") ? `${f}x` : f));
+  const inside = files.filter((f) => !f.startsWith("!")).map((f) => (f.endsWith("/") ? `${f}x` : f));
   assert.deepEqual(checkPack(inside).filter((p) => p.startsWith("not in allowlist")), []);
+  // PKG-1: bytecode that an audit left in kit/ is git-ignored, and npm packs it unless a pattern takes it out.
+  assert.deepEqual(files.filter((f) => f.startsWith("!")), ["!**/__pycache__", "!**/*.pyc"]);
 });
 
 // ---------------------------------------------------------------- TCL-13: refusals of the commands

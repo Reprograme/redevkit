@@ -7,7 +7,7 @@ description: Compare code with spec, plan and tasks; append gaps as Convergence 
 
 Internal phase. Closes the gap between what the feature's artifacts ask for and what the
 code does. Called by `{{CMD:redevkit-verify}}` as its step 2. It assesses the current
-code only: no git history, no branch comparison.
+code only: no git history (one exception in step 3), no branch comparison.
 
 ## Input (from the calling command)
 
@@ -73,6 +73,19 @@ When nothing remains, `tasks.md` stays byte-for-byte unchanged (no empty header)
    `[X]`; an audit that still reports that advisory finding is the expected state (same file ›
    Advisory audit findings).
 
+   A blocked task with a `REPLACED` note (same file › Blocked tasks) is no intent and covers no gap: the
+   tasks it names are judged in its place.
+
+   **What the feature did not touch.** A constitution violation in behavior that no feature in scope built
+   or changed (an older route in a file where the feature added another one), or that the approved spec leaves out of scope as a known
+   problem, existed before: it is no finding, gets no task and does not
+   stop at G3. List it as **pre-existing** in the report, with its evidence. When the project has a `converged+verified` run and git
+   knows its Commit, the violation must not be new since then (`git diff <Commit>` on that file, the one
+   exception to "no git history"; an untracked file is new): code written outside any feature is judged. What
+   an earlier verification or plan of any feature already lists or accepted is not new, whatever the diff
+   shows. With no such run or no git, the tasks and the bug fixes of the features decide alone. What the feature built or
+   changed is always judged, and so is a requirement of its spec that the old behavior breaks.
+
    A gap already covered by an open `[ ]` or blocked `[!]` task (in an existing Convergence
    phase or anywhere else in `tasks.md`) is not a new finding: list it in the report with
    that task ID (for example "covered by T042", or "covered by blocked T042") and do not
@@ -94,7 +107,7 @@ When nothing remains, `tasks.md` stays byte-for-byte unchanged (no empty header)
    sections of the spec; with `pending: plan`, what the later clarifications or the revision
    changed. When you cannot tell whether a gap belongs to the change, it does. List all of it as
    **waiting for approval**, with the command that approves it.
-4. **Assign severity.** CRITICAL: violates a constitution MUST, or a `missing`/`contradicts`
+4. **Assign severity.** CRITICAL: violates a constitution MUST (not a pre-existing one, step 3), or a `missing`/`contradicts`
    gap that blocks a P1 story. A violation the user accepted in the plan's Complexity Tracking
    (`{{SKILLDIR:redevkit-plan}}/references/plan-stage.md` § Accepted violation) is not a
    finding, for what its row covers. HIGH: `missing` or `partial` on a core requirement, or any
@@ -162,6 +175,8 @@ When nothing remains, `tasks.md` stays byte-for-byte unchanged (no empty header)
 - What waits for approval in the analyzed feature, the active one included (step 3), with no effect
   on the outcome: the caller lists it under Not verified.
 - CRITICAL constitution findings: gate G3, the calling command stops for the user.
+- The pre-existing violations (step 3), with no effect on the outcome: the caller lists them under
+  Not verified, each as a known risk to treat in a feature of its own.
 - Next step: `tasks_appended` or `tasks_open` → the calling command hands off to the create
   command, which implements the open Convergence tasks; `converged` → continue the
   verification.

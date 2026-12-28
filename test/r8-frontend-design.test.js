@@ -149,7 +149,7 @@ test("r8 SKF-12: a pre-flight box that cannot apply is N/A with a reason, never 
   assert.match(md, /N\/A with the reason/);
   assert.match(md.trimEnd().split("\n").at(-1), /N\/A/);
   for (const box of ["**Serif discipline**", "**Premium-consumer palette check**"]) {
-    assert.match(lineWith(md, box), /when the brief or the caller names it/, box);
+    assert.match(lineWith(md, box), /when you know it/, box);
   }
   const directives = ref("directives");
   for (const rule of ["**If a serif is justified**", "**Palette-rotation rule:**"]) {

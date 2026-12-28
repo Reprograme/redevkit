@@ -6,8 +6,8 @@ updated: "YYYY-MM-DD"
 
 # Project
 
-<!-- Fill only what is explicit in the repository or in the user's answers. Anything else gets
-     <PENDING INTERVIEW — reason>. Never leave a [FIELD] fill-in. -->
+<!-- Fill only what is explicit in the repository or in the user's answers. An assumption is marked
+     as one; anything else gets <PENDING INTERVIEW — reason>. Never leave a [FIELD] fill-in. -->
 
 ## Scope
 

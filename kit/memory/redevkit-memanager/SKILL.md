@@ -72,7 +72,8 @@ non-interactive runs they stay.
   block of neighbouring lines (Last results at once); send a save's independent edits in one
   message.
 - Keep the frontmatter (line 1 stays `---`); set `updated` (`YYYY-MM-DD`), never
-  `created`, in each file written.
+  `created`, in each file written. A new topic starts from the template `memory/topic.md`,
+  resolved as in step 1 of [bootstrap](references/bootstrap.md).
 - On Claude Code the `@` import puts `MEMORY.md` in context without its frontmatter: read its
   first 5 lines before changing it, edit it in place, never write it whole; read it all only if
   an edit is refused.

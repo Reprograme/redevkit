@@ -1,7 +1,6 @@
 ---
 name: frontend-design
 description: Distinctive web UI - brief read, design system, layout, color, motion, pre-flight. Use when building web pages or UI.
-paths: "**/*.tsx, **/*.jsx, **/*.vue, **/*.svelte, **/*.astro, **/*.html, **/*.css, **/*.scss"
 ---
 
 # Frontend Design — Anti-Slop Web UI

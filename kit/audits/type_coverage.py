@@ -13,7 +13,8 @@ that declares ``vue-tsc`` or ``svelte-check`` is checked with it, because plain
 ``tsc`` cannot read ``.vue`` and ``.svelte`` files.
 
 A compiler that is missing, cannot start or times out is reported as
-``SKIPPED (<reason>)``; it never counts as a pass. The same line says that no
+``SKIPPED (<reason>)``; it never counts as a pass, and the audit exits 3 when
+no ``tsconfig.json`` was compiled. The same line says that no
 ``tsconfig.json`` was found, that a referenced project lies outside the audited
 files, and that Python files need a newer Python than the one running the audit.
 """
@@ -521,8 +522,11 @@ def check_typescript_coverage(project_path: Path, path_filter: Optional[PathFilt
             issues.append(f"SKIPPED ({run.get('tool', 'tsc')} for {_display(run['config'], project_path)}: {run['reason']})")
 
     passed.append(f"[OK] Analyzed {len(files)} TypeScript files")
+    # No compiler read any tsconfig.json (tsc not installed, timeout): the types were not checked.
     unbuilt = any(run.get("unbuilt") for run in stats["compiler_runs"])
-    return {"type": "typescript", "files": len(files), "passed": passed, "issues": issues, "stats": stats, "unbuilt": unbuilt}
+    uncompiled = bool(stats["compiler_runs"]) and all(run["status"] == "skipped" for run in stats["compiler_runs"])
+    return {"type": "typescript", "files": len(files), "passed": passed, "issues": issues, "stats": stats, "unbuilt": unbuilt,
+            "uncompiled": uncompiled}
 
 
 def _annotation_complete(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
@@ -690,6 +694,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return EXIT_FAIL
     if any(result.get("unbuilt") for result in results):
         print("SKIPPED (type check incomplete: referenced TypeScript projects are not built; the configurations are above)")
+        return EXIT_SKIPPED
+    if any(result.get("uncompiled") for result in results):
+        print("SKIPPED (type check incomplete: the TypeScript compiler did not run; the reasons are above)")
         return EXIT_SKIPPED
     print("[OK] TYPE SAFETY: ACCEPTABLE")
     return EXIT_PASS

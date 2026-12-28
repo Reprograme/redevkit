@@ -449,11 +449,11 @@ function validateUsers(users: User[]) {
   let errorMessage = ''
   
   for (const user of users) {
-    if (!user.email) {
+    if (!hasError && !user.email) {
       hasError = true
       errorMessage = 'Email required'
     }
-    if (!user.name) {
+    if (!hasError && !user.name) {
       hasError = true
       errorMessage = 'Name required'
     }
@@ -505,8 +505,9 @@ function Highlighter({ text, query }: Props) {
 **Correct (memoize or hoist):**
 
 ```tsx
-// The literal is hoisted: created once, at module load
-const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+// Hoisted: created once, at module load
+const SPECIAL = /[.*+?^${}()|[\]\\]/g
+const escapeRegex = (s: string) => s.replace(SPECIAL, '\\$&')
 
 function Highlighter({ text, query }: Props) {
   const regex = useMemo(

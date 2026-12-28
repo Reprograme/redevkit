@@ -111,9 +111,10 @@ ones). Structure, controls and auto-advance (WCAG 2.2.2):
   (`snapTargetInline` or `snapTargetBlock`): a light class only. `scrollsnapchange` fires
   once settled: move `aria-current` there (`"true"` on gallery controls, `"location"` on
   table-of-contents links in a labelled `<nav>`).
-- Neither fires for the initial or a restored position, and the default path is an
-  `IntersectionObserver` rooted on the scroller. Carousel: a thin center slice
-  (`rootMargin: "0px -49%"`), below. Article: `rootMargin: "-1px 0px 0px 0px"`, thresholds
+- Neither is reliable for the initial or a restored position (Chromium may fire one while the page
+  loads and none for the final place), and the default path is an `IntersectionObserver` rooted on
+  the scroller. Carousel: a thin slice at the snap line (the center, or the
+  start edge with `scroll-snap-align: start`), below. Article: `rootMargin: "-1px 0px 0px 0px"`, thresholds
   `[0, 0.9]`, and on each callback the heading whose bottom is nearest below the scrollport top
   (several headings intersect at once).
 
@@ -133,15 +134,21 @@ const mark = (target, settled) => {
   });
 };
 
+// The slice where a slide rests: just inside the start edge (the slide before touches the edge
+// itself) or the center, as scroll-snap-align says
+const startEdge = getComputedStyle(scroller).direction === "rtl" ? "0px -1% 0px -98%" : "0px -98% 0px -1%";
+const slice = items[0] && getComputedStyle(items[0]).scrollSnapAlign.includes("start") ? startEdge : "0px -49%";
+let seen = false;
 const observer = new IntersectionObserver((entries) => {
+  seen = true;
   for (const entry of entries) if (entry.isIntersecting) mark(entry.target, true);
-}, { root: scroller, rootMargin: "0px -49%" });
+}, { root: scroller, rootMargin: slice });
 items.forEach((item) => observer.observe(item));
 
 if (native) {
   // The observer covers initial and restored positions, then hands over to snap events
   const on = (type, settled) => scroller.addEventListener(type, (e) => {
-    observer.disconnect();
+    if (seen) observer.disconnect(); // an event may come before the first report
     mark(e.snapTargetInline, settled);
   });
   on("scrollsnapchanging", false);

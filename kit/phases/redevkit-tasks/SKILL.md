@@ -118,8 +118,9 @@ that block of decisions, and is completed from `plan.md` before step 10.
 If no task is `[X]` or blocked `[!]`, regenerate the file. If some task is `[X]` or `[!]`, ask
 with these options: keep done and blocked tasks with their IDs and notes and regenerate only
 unchecked ones (Recommended); keep the file as is. Never offer to regenerate the done and blocked
-tasks: they are the record of the work. A kept blocked task is never renumbered; this phase
-decides what replaces it, as [task-format](references/task-format.md) says. What is kept stays
+tasks: they are the record of the work. A kept blocked task is never renumbered; when the new plan does its work another way, or no
+longer needs it, give it the `REPLACED` note of [task-format](references/task-format.md) › Blocked
+tasks: without that note it would count as a gap in every verification. What is kept stays
 under its phase heading, and new tasks continue from the highest `T` number the file had. A
 `## Phase N: Convergence` heading (`## Fase N: Convergência` in pt-BR) always stays, even with no
 task left under it: `{{SKILL:redevkit-converge}}` counts the rounds by it. The tasks under it that
