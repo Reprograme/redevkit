@@ -112,7 +112,7 @@ class LogOfEveryCheck(unittest.TestCase):
             texts = {}
             for name, text in (("printed", "\n".join(PRINTED) + "\n"), ("broken", BROKEN), ("skipping", SKIPPING)):
                 texts[name] = Path(scratch) / f"{name}.txt"
-                texts[name].write_text(text, encoding="utf-8", newline="\n")
+                texts[name].write_bytes(text.encode("utf-8"))  # write_text(newline=) needs Python 3.10
             spec = validation_runner.CheckSpec
             suite = (
                 spec("UX Audit", "fake.py", "P4 UX", args=("0", str(texts["printed"]), "note one|note two|")),

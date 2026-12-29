@@ -44,7 +44,7 @@ class WarningsOfALinterThatPassed(unittest.TestCase):
         """lint_runner.py over one linter that prints ``text``: (exit code, printed text before the JSON, JSON)."""
         with TempProject() as project:
             printed = project.write("printed.txt", "")
-            printed.write_text(text, encoding="utf-8", newline="\n")
+            printed.write_bytes(text.encode("utf-8"))  # write_text(newline=) needs Python 3.10
             code = ("import pathlib, sys\nsys.stdout.reconfigure(encoding='utf-8', newline='\\n')\n"
                     "sys.stdout.write(pathlib.Path(sys.argv[1]).read_text(encoding='utf-8'))\n" f"raise SystemExit({exit_code})\n")
             linters = [{"name": name, "cmd": [sys.executable, "-c", code, str(printed)]}]
