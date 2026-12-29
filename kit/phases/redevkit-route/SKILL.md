@@ -109,6 +109,24 @@ keeps them, and every brief for that part names them for the persona to read, le
 those orchestrate step 5 leaves out. When no plan
 covers a task, `{{SKILL:redevkit-orchestrate}}` step 5 asks this phase for them.
 
+## Small read-only work
+
+The single definition; step 6 of `{{CMD:redevkit-new}}`, step 1 of `{{CMD:redevkit-enhance}}` and
+step 1 of `{{CMD:redevkit-test}}` refer here, and it applies only there: the routing of a request
+and its announcement line do not change. The discovery of a project, the analysis of an area and
+the mapping of scenarios to tests change no file. Before delegating one of them, count the source and
+test files it has to look at (vendored, generated and dependency files are not counted):
+
+- **At most 15:** the main session does the work itself, with no subagent: at that size a subagent
+  costs more than it saves, since it reads the persona, the memory and those same files again. Read
+  the files in one message and deliver exactly what the step expects back from the persona, by the
+  knowledge skill or the persona checklist the step names, with the persona's evidence rule: every
+  finding cites its file and line, or the command and its output. Report it as done inline.
+- **More than 15, or a count you cannot get:** delegate as the step says.
+
+This is the only work the main session takes from a persona. Writing tests and code is never small
+read-only work: every task with an `@persona` is delegated (`{{SKILL:redevkit-orchestrate}}` step 1).
+
 ## Assigning a persona to each task
 
 When the planner writes `tasks.md`, each line gets exactly one `@persona`, never

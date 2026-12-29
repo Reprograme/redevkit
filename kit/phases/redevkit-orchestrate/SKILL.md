@@ -42,7 +42,8 @@ stay with the caller.
 - With delegation available, every task with an `@persona` is delegated. Doing it yourself "in
   the persona's role" is not delegation: it skips the persona file and the references its brief
   carries. Speed, keeping red and green under one hand, or a small task are no reason to stay
-  inline.
+  inline. The one exception has no task line: read-only discovery or mapping of at most 15 files
+  (`{{SKILL:redevkit-route}}` § Small read-only work).
 - If no delegation is available at all, execute each task inline yourself after reading the
   persona file and the reference paths the plan's Domain Routing gives the task's part,
   strictly in order, and label every task "inline" in the report.
@@ -55,13 +56,15 @@ stay with the caller.
 
 ## 2. Understand before delegating
 
-Read, in this order, and keep what each task needs:
+Read what is missing of the list below in one message. A file that the caller or the implement
+phase already read in this run is not read again, unless it changed since:
 
 1. `.redevkit/memory/constitution.md` and the invariants in `.redevkit/memory/system.md`.
 2. `.redevkit/memory/tech.md`: build, test and lint commands; the OS in
    `.redevkit/memory/user.md`.
 3. `spec.md` (user stories, acceptance scenarios), `plan.md` (decisions, structure, Design
-   Source-of-Truth), and as relevant `data-model.md`, `contracts/`, `research.md`.
+   Source-of-Truth), and what the tasks in scope need of `data-model.md`, `contracts/`,
+   `research.md` and `quickstart.md` (`{{SKILL:redevkit-implement}}` › Prerequisites).
 4. `DESIGN.md` at the root when any task touches UI.
 5. `tasks.md`: phases, remaining `[ ]` tasks, their `@persona`, paths and VERIFY criteria.
 
@@ -236,7 +239,8 @@ For each returned result:
    run its command again before each later group that needs it and before the report. On success a
    task becomes `[X]` and the note stays as history.
 
-**The red run is bounded.** A browser or asynchronous test waits its whole timeout before it fails,
+**The red run is bounded, and yours.** The writer of a browser test only lists it (briefs › Test
+first): your red run is the only one. A browser or asynchronous test waits its whole timeout before it fails,
 so a story of missing screens can take minutes to turn red. Give a run that is expected to fail short
 limits on the command line, never in the configuration file (Playwright: `--timeout=5000`, plus
 `--workers=4` when the tests share no state). It is a valid red only when each failure names the

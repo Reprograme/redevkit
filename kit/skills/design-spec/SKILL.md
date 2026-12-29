@@ -1,6 +1,6 @@
 ---
 name: design-spec
-description: Write and maintain DESIGN.md, the design-token source of truth. Use before building or changing any UI.
+description: Write and maintain DESIGN.md design tokens before building or changing any UI.
 ---
 
 # DESIGN.md Specification

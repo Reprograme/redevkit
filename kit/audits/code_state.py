@@ -69,6 +69,7 @@ Exit codes: 0 computed (with ``--expect``: same fingerprint), 1 with
 from __future__ import annotations
 
 import argparse
+import contextvars
 import hashlib
 import json
 import os
@@ -76,6 +77,7 @@ import re
 import stat
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
@@ -104,6 +106,10 @@ class UnreadableFile(Exception):
     """A project file that exists and cannot be read: the code state is unavailable."""
 
 
+class TimeLimit(Exception):
+    """``compute_fingerprint`` was given a time limit and the project needs more: there is no answer."""
+
+
 def utf8_stdio() -> None:
     for stream in (sys.stdout, sys.stderr):
         try:
@@ -112,9 +118,29 @@ def utf8_stdio() -> None:
             pass
 
 
+_CURRENT_GIT_EXE: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("redevkit_git_exe", default=None)
+# time.monotonic() at which compute_fingerprint(seconds=...) gives up; None: no limit (code_state.py itself).
+_DEADLINE: contextvars.ContextVar[Optional[float]] = contextvars.ContextVar("redevkit_fingerprint_deadline", default=None)
+
+
+def _in_time() -> None:
+    deadline = _DEADLINE.get()
+    if deadline is not None and time.monotonic() > deadline:
+        raise TimeLimit()
+
+
+def _git_timeout() -> float:
+    """The limit of one git call: ``GIT_TIMEOUT``, or what is left of the time limit. Raises ``TimeLimit`` when none is."""
+    _in_time()
+    deadline = _DEADLINE.get()
+    return GIT_TIMEOUT if deadline is None else min(GIT_TIMEOUT, max(0.05, deadline - time.monotonic()))
+
+
 def _git(project: Path, *args: str) -> Optional[bytes]:
     """Output of a read-only git command, or None when git is missing or the command fails."""
-    git = which("git")
+    git = _CURRENT_GIT_EXE.get()
+    if git is None:
+        git = which("git")
     if not git:
         return None
     try:
@@ -124,12 +150,43 @@ def _git(project: Path, *args: str) -> Optional[bytes]:
             env=git_env(),
             stdin=subprocess.DEVNULL,
             capture_output=True,
-            timeout=GIT_TIMEOUT,
+            timeout=_git_timeout(),
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired):
+        _in_time()  # a git that the time limit stopped did not fail: no other way of listing may take its place
         return None
     return proc.stdout if proc.returncode == 0 else None
+
+
+def _probe_git(project: Path, git_exe: Optional[str]) -> Tuple[bool, bool, bool]:
+    """Return ``(in_git, is_repo_root, refused_dubious_ownership)`` in a single git call."""
+    if not git_exe:
+        return False, False, False
+    try:
+        proc = subprocess.run(
+            [git_exe, "-c", "core.quotepath=off", "-c", "core.fsmonitor=false",
+             "rev-parse", "--is-inside-work-tree", "--show-toplevel"],
+            cwd=str(project),
+            env={**git_env(), "LC_ALL": "C"},
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=_git_timeout(),
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        _in_time()
+        return False, False, False
+    if proc.returncode != 0:
+        return False, False, b"dubious ownership" in proc.stderr
+    lines = proc.stdout.decode("utf-8", errors="replace").splitlines()
+    in_git = bool(lines) and lines[0].strip() == "true"
+    top = lines[1].strip() if len(lines) > 1 else ""
+    try:
+        is_root = bool(top) and os.path.samefile(top, str(project))
+    except OSError:
+        is_root = False
+    return in_git, is_root, False
 
 
 def _text(value: Optional[bytes]) -> str:
@@ -173,11 +230,14 @@ def _split_z(value: bytes) -> List[str]:
     return [item.decode("utf-8", errors="surrogateescape") for item in value.split(b"\0") if item]
 
 
-def _index_entries(project: Path) -> Dict[str, Tuple[str, str]]:
-    """Every index entry: path -> (mode, object id). Modes: ``100644``, ``100755`` (executable),
-    ``120000`` (symlink), ``160000`` (submodule, whose object id is the recorded commit)."""
+def _index_entries(project: Path) -> Optional[Dict[str, Tuple[str, str]]]:
+    """Every index entry: path -> (mode, object id), or None when git fails. Modes: ``100644``, ``100755``
+    (executable), ``120000`` (symlink), ``160000`` (submodule, whose object id is the recorded commit)."""
+    raw = _git(project, "ls-files", "-z", "--stage")
+    if raw is None:
+        return None
     entries: Dict[str, Tuple[str, str]] = {}
-    for item in _split_z(_git(project, "ls-files", "-z", "--stage") or b""):
+    for item in _split_z(raw):
         meta, _, rel = item.partition("\t")
         fields = meta.split()
         if len(fields) == 3:
@@ -187,7 +247,7 @@ def _index_entries(project: Path) -> Dict[str, Tuple[str, str]]:
 
 def _gitlinks(project: Path) -> Dict[str, str]:
     """Submodule entries of the index (mode 160000): path -> recorded commit."""
-    return {rel: oid for rel, (mode, oid) in _index_entries(project).items() if mode == "160000"}
+    return {rel: oid for rel, (mode, oid) in (_index_entries(project) or {}).items() if mode == "160000"}
 
 
 def _posix_executable(path: Path) -> bool:
@@ -202,12 +262,16 @@ def _posix_executable(path: Path) -> bool:
 
 
 def _add_nested(project: Path, rel: str, files: Set[str], gitlinks: Optional[Dict[str, str]],
-                executables: Optional[Set[str]]) -> bool:
+                executables: Optional[Set[str]], seen: Optional[Set[str]] = None) -> bool:
     """Add the files of the repository checked out at ``rel`` (a submodule or a nested
     repository) under its path; False when git cannot list them."""
+    nested = project / rel
+    real = os.path.realpath(str(nested))
+    if seen is not None and real in seen:
+        return True
     inner_links: Dict[str, str] = {}
     inner_executables: Set[str] = set()
-    inner = git_files(project / rel, gitlinks=inner_links, top=False, executables=inner_executables)
+    inner = git_files(nested, gitlinks=inner_links, top=False, executables=inner_executables, seen=seen)
     if inner is None:
         return False
     files.update(f"{rel}/{path}" for path in inner)
@@ -219,7 +283,8 @@ def _add_nested(project: Path, rel: str, files: Set[str], gitlinks: Optional[Dic
 
 
 def git_files(project: Path, ignore_case: bool = False, gitlinks: Optional[Dict[str, str]] = None,
-              top: bool = True, executables: Optional[Set[str]] = None) -> Optional[List[str]]:
+              top: bool = True, executables: Optional[Set[str]] = None,
+              seen: Optional[Set[str]] = None) -> Optional[List[str]]:
     """Tracked files plus untracked, not ignored, not generated files; None outside git.
 
     A checked-out submodule contributes its own files (the same rule, recursively) under its
@@ -232,42 +297,47 @@ def git_files(project: Path, ignore_case: bool = False, gitlinks: Optional[Dict[
     execute bit (POSIX only) for an untracked one. The reserved root folders apply only to
     the project itself (``top``), never inside a submodule or a nested repository.
     """
-    tracked = _git(project, "ls-files", "-z", "--cached")
-    untracked = _git(project, "ls-files", "-z", "--others", "--exclude-standard")
-    if tracked is None or untracked is None:
-        return None
-    index = _index_entries(project)
-    generated = PathFilter(project, gitignore=False, config=False)
-    files: Set[str] = set()
-    for rel in _split_z(tracked):
-        if top and _reserved(rel, ignore_case):
-            continue
-        mode, oid = index.get(rel, ("", ""))
-        if mode == "160000":
-            checked_out = (project / rel / ".git").exists()
-            if checked_out:
-                if _add_nested(project, rel, files, gitlinks, executables):
-                    continue
-                # Its recorded commit would hide the edits made inside it: never in silence.
-                raise UnlistedFolder(f"{rel}/ (git fails in this submodule)")
-            if gitlinks is not None:
-                gitlinks[rel] = oid
-        elif mode == "100755" and executables is not None:
-            executables.add(rel)
-        files.add(rel)
-    for rel in _split_z(untracked):
-        folder = rel.endswith("/")
-        rel = rel.rstrip("/")
-        if (top and _reserved(rel, ignore_case)) or generated.excluded_rel(rel, folder):
-            continue
-        if folder:
-            if (project / rel / ".git").exists() and _add_nested(project, rel, files, gitlinks, executables):
+    token = _CURRENT_GIT_EXE.set(_CURRENT_GIT_EXE.get() or which("git")) if top else None
+    try:
+        index = _index_entries(project)
+        untracked = _git(project, "ls-files", "-z", "--others", "--exclude-standard")
+        if index is None or untracked is None:
+            return None
+        visited = set() if seen is None else set(seen)
+        visited.add(os.path.realpath(str(project)))
+        generated = PathFilter(project, gitignore=False, config=False)
+        files: Set[str] = set()
+        for rel, (mode, oid) in index.items():
+            if top and _reserved(rel, ignore_case):
                 continue
-            raise UnlistedFolder(f"{rel}/ (git fails in this nested repository)")
-        if executables is not None and _posix_executable(project / rel):
-            executables.add(rel)
-        files.add(rel)
-    return sorted(files)
+            if mode == "160000":
+                checked_out = (project / rel / ".git").exists()
+                if checked_out:
+                    if _add_nested(project, rel, files, gitlinks, executables, seen=visited):
+                        continue
+                    # Its recorded commit would hide the edits made inside it: never in silence.
+                    raise UnlistedFolder(f"{rel}/ (git fails in this submodule)")
+                if gitlinks is not None:
+                    gitlinks[rel] = oid
+            elif mode == "100755" and executables is not None:
+                executables.add(rel)
+            files.add(rel)
+        for rel in _split_z(untracked):
+            folder = rel.endswith("/")
+            rel = rel.rstrip("/")
+            if (top and _reserved(rel, ignore_case)) or generated.excluded_rel(rel, folder):
+                continue
+            if folder:
+                if (project / rel / ".git").exists() and _add_nested(project, rel, files, gitlinks, executables, seen=visited):
+                    continue
+                raise UnlistedFolder(f"{rel}/ (git fails in this nested repository)")
+            if executables is not None and _posix_executable(project / rel):
+                executables.add(rel)
+            files.add(rel)
+        return sorted(files)
+    finally:
+        if token is not None:
+            _CURRENT_GIT_EXE.reset(token)
 
 
 def walked_files(project: Path, ignore_case: bool = False, executables: Optional[Set[str]] = None) -> List[str]:
@@ -282,6 +352,7 @@ def walked_files(project: Path, ignore_case: bool = False, executables: Optional
     errors: List[OSError] = []
     files = []
     for path in path_filter.walk(onerror=errors.append):
+        _in_time()
         rel = path_filter.relative(path)
         if rel and not _reserved(rel, ignore_case):
             files.append(rel)
@@ -309,6 +380,7 @@ def _file_digest(path: Path) -> Optional[str]:
         with open(path, "rb") as handle:
             for chunk in iter(lambda: handle.read(CHUNK), b""):
                 digest.update(chunk)
+                _in_time()
         return digest.hexdigest()
     except (FileNotFoundError, NotADirectoryError):
         return None  # deleted from the working tree
@@ -325,6 +397,7 @@ def tree_fingerprint(project: Path, files: Sequence[str], gitlinks: Optional[Dic
     total = hashlib.sha256()
     count = 0
     for rel in files:
+        _in_time()
         if gitlinks and rel in gitlinks:
             digest: Optional[str] = hashlib.sha256(b"gitlink:" + gitlinks[rel].encode("ascii", "replace")).hexdigest()
         else:
@@ -360,9 +433,9 @@ def _repository_root(project: Path) -> bool:
         return False
 
 
-def ignored_by_enclosing_repo(project: Path) -> bool:
+def ignored_by_enclosing_repo(project: Path, is_repo_root: Optional[bool] = None) -> bool:
     """True when ``project`` sits inside another repository's working tree that ignores it."""
-    if _repository_root(project):
+    if is_repo_root is True or (is_repo_root is None and _repository_root(project)):
         return False
     return _git(project, "check-ignore", "-q", "--", ".") is not None  # exit 0: ignored
 
@@ -395,7 +468,8 @@ def _digest_or_mark(path: Path) -> Optional[str]:
 def _edited(project: Path) -> Optional[List[str]]:
     """The tracked files whose content is not the one of the git index (``git diff`` reads the line endings as git
     converts them); None outside git."""
-    listed = None if ignored_by_enclosing_repo(project) else _git(project, "diff", "--name-only", "--no-ext-diff", "--relative", "-z")
+    listed = None if ignored_by_enclosing_repo(project) else _git(
+        project, "diff", "--name-only", "--no-ext-diff", "--relative", "-z")
     return None if listed is None else _split_z(listed)
 
 
@@ -403,54 +477,68 @@ def code_before(project: Path) -> Optional[Dict[str, Any]]:
     """What ``rewritten_files`` needs to know before a command that may edit the code: the SHA-256 of the files that
     git does not keep as they are (it knows the others, so a large project costs no more), or of every file without
     git. None when the files cannot be listed."""
+    token = _CURRENT_GIT_EXE.set(_CURRENT_GIT_EXE.get() or which("git"))
     try:
-        edited = _edited(project)
-        ignore_case = ignores_case(project)
-        if edited is None:
-            untracked = walked_files(project, ignore_case)
-        else:
-            generated = PathFilter(project, gitignore=False, config=False)
-            untracked = [rel for rel in _split_z(_git(project, "ls-files", "-z", "--others", "--exclude-standard") or b"")
-                         if not generated.excluded_rel(rel, rel.endswith("/"))]
-        # A tracked file is code whatever its name: templates/report.html.
-        files = [*(edited or []), *(rel for rel in untracked if not _LINTER_OUTPUT.search(rel))]
-    except (UnlistedFolder, OSError):
-        return None
-    index = _index_entries(project) if edited is not None else {}
-    # A submodule, or a repository inside this one: git names only its folder.
-    inside = [*(rel for rel, (mode, _) in index.items() if mode == "160000"), *(rel.rstrip("/") for rel in untracked if rel.endswith("/"))]
-    nested = {rel: code_before(project / rel) for rel in inside if (project / rel / ".git").exists() and not _reserved(rel, ignore_case)}
-    if None in nested.values():
-        return None
-    return {"index": index, "nested": nested,
-            "files": {rel: _digest_or_mark(project / rel) for rel in files if not rel.endswith("/") and not _reserved(rel, ignore_case)}}
+        try:
+            edited = _edited(project)
+            ignore_case = ignores_case(project)
+            if edited is None:
+                untracked = walked_files(project, ignore_case)
+                index: Dict[str, Tuple[str, str]] = {}
+            else:
+                untracked_raw = _git(project, "ls-files", "-z", "--others", "--exclude-standard")
+                index_opt = _index_entries(project)
+                if untracked_raw is None or index_opt is None:
+                    return None
+                index = index_opt
+                generated = PathFilter(project, gitignore=False, config=False)
+                untracked = [rel for rel in _split_z(untracked_raw)
+                             if not generated.excluded_rel(rel, rel.endswith("/"))]
+            # A tracked file is code whatever its name: templates/report.html.
+            files = [*(edited or []), *(rel for rel in untracked if not _LINTER_OUTPUT.search(rel))]
+        except (UnlistedFolder, OSError):
+            return None
+        # A submodule, or a repository inside this one: git names only its folder.
+        inside = [*(rel for rel, (mode, _) in index.items() if mode == "160000"), *(rel.rstrip("/") for rel in untracked if rel.endswith("/"))]
+        nested = {rel: code_before(project / rel) for rel in inside if (project / rel / ".git").exists() and not _reserved(rel, ignore_case)}
+        if None in nested.values():
+            return None
+        return {"index": index, "nested": nested,
+                "files": {rel: _digest_or_mark(project / rel) for rel in files if not rel.endswith("/") and not _reserved(rel, ignore_case)}}
+    finally:
+        _CURRENT_GIT_EXE.reset(token)
 
 
 def rewritten_files(project: Path, before: Dict[str, Any]) -> List[str]:
     """The files that changed or are gone since ``code_before``. A new file is not one of them."""
-    known, index = before["files"], before["index"]
-    ignore_case = ignores_case(project)
-    now = _index_entries(project) if index else {}
-    # Also what a script like lint-staged rewrote and added to the index.
-    suspects = [*((_edited(project) or []) if index else []), *(rel for rel in index if now.get(rel) != index[rel])]
-    changed = {rel for rel in suspects if rel not in known and not _reserved(rel, ignore_case)
-               and not (project / rel).is_dir()}  # a folder: the commit of a submodule
-    for rel, digest in known.items():
-        current = _digest_or_mark(project / rel)
-        if UNREADABLE not in (digest, current) and current != digest:
-            changed.add(rel)
-    for folder, state in before["nested"].items():
-        changed.update(f"{folder}/{rel}" for rel in rewritten_files(project / folder, state))
-    return sorted(changed)
+    token = _CURRENT_GIT_EXE.set(_CURRENT_GIT_EXE.get() or which("git"))
+    try:
+        known, index = before["files"], before["index"]
+        ignore_case = ignores_case(project)
+        now = _index_entries(project) if index else {}
+        # If git fails while reading the index, do NOT diff against {} (that would flag every tracked file).
+        index_changed = [rel for rel in index if now.get(rel) != index[rel]] if (index and now is not None) else []
+        # Also what a script like lint-staged rewrote and added to the index.
+        suspects = [*((_edited(project) or []) if index else []), *index_changed]
+        changed = {rel for rel in suspects if rel not in known and not _reserved(rel, ignore_case)
+                   and not (project / rel).is_dir()}  # a folder: the commit of a submodule
+        for rel, digest in known.items():
+            current = _digest_or_mark(project / rel)
+            if UNREADABLE not in (digest, current) and current != digest:
+                changed.add(rel)
+        for folder, state in before["nested"].items():
+            changed.update(f"{folder}/{rel}" for rel in rewritten_files(project / folder, state))
+        return sorted(changed)
+    finally:
+        _CURRENT_GIT_EXE.reset(token)
 
 
-def compute(project: Path) -> Dict[str, Any]:
-    """The code state of ``project`` as a dictionary (see the module docstring)."""
-    in_git = _text(_git(project, "rev-parse", "--is-inside-work-tree")) == "true"
-    enclosing_ignores = in_git and ignored_by_enclosing_repo(project)
+def _compute_tree(project: Path) -> Tuple[bool, bool, bool, bool, str, str, int, Optional[str]]:
+    """Compute git membership and tree fingerprint without running HEAD/branch/status commands."""
+    in_git, is_repo_root, failing = _probe_git(project, _CURRENT_GIT_EXE.get())
+    enclosing_ignores = in_git and ignored_by_enclosing_repo(project, is_repo_root=is_repo_root)
     if enclosing_ignores:
         in_git = False  # the enclosing repository lists none of the project's files
-    failing = not in_git and not enclosing_ignores and _git_refuses(project)
     ignore_case = ignores_case(project)
     gitlinks: Dict[str, str] = {}
     executables: Set[str] = set()
@@ -458,7 +546,7 @@ def compute(project: Path) -> Dict[str, Any]:
     unavailable: Optional[str] = None
     try:
         files = git_files(project, ignore_case, gitlinks, executables=executables) if in_git else None
-        if files == [] and not _repository_root(project):
+        if files == [] and not is_repo_root:
             files = None  # a project inside a repository that lists nothing of it: walk instead
         if files is None:
             in_git = False
@@ -474,35 +562,63 @@ def compute(project: Path) -> Dict[str, Any]:
         unavailable = "git refuses this repository: another user owns it (git config safe.directory)"
     if unavailable is not None:
         fingerprint, count = f"n/a (code state unavailable: {unavailable})", 0
+    return in_git, enclosing_ignores, failing, ignore_case, basis, fingerprint, count, unavailable
 
-    state: Dict[str, Any] = {
-        "script": "code_state",
-        "project": str(project),
-        "git": in_git,
-        "basis": basis,
-        "tree_fingerprint": fingerprint,
-        "files": count,
-    }
-    if unavailable is not None:
-        state["unavailable"] = unavailable
-    if in_git:
-        head = _text(_git(project, "rev-parse", "--verify", "--quiet", "HEAD"))
-        changed = _changed(project, ignore_case)
-        state.update({
-            "head": head or "none",
-            "branch": _text(_git(project, "branch", "--show-current")) or "n/a (detached HEAD)",
-            "working_tree": STATUS_FAILED if changed is None else "dirty" if changed else "clean",
-            "changed_files": changed or [],
-        })
-    else:
-        state.update({
-            "head": ("n/a (ignored by the enclosing git repository)" if enclosing_ignores else
-                     "n/a (git fails in this repository)" if failing else "n/a (not a git repository)"),
-            "branch": "n/a",
-            "working_tree": "n/a",
-            "changed_files": [],
-        })
-    return state
+
+def compute_fingerprint(project: Path, seconds: Optional[float] = None) -> Tuple[str, str, bool]:
+    """``(tree_fingerprint, basis, ignores_case)`` as ``compute`` gives them, without HEAD, branch or ``git status``.
+
+    With ``seconds`` it raises ``TimeLimit`` when the project needs more time than that (the test runner
+    prints the fingerprint only when it costs almost nothing).
+    """
+    git_exe = which("git")
+    token = _CURRENT_GIT_EXE.set(git_exe)
+    limit = _DEADLINE.set(None if seconds is None else time.monotonic() + seconds)
+    try:
+        _, _, _, ignore_case, basis, fingerprint, _, _ = _compute_tree(project)
+        return fingerprint, basis, ignore_case
+    finally:
+        _DEADLINE.reset(limit)
+        _CURRENT_GIT_EXE.reset(token)
+
+
+def compute(project: Path) -> Dict[str, Any]:
+    """The code state of ``project`` as a dictionary (see the module docstring)."""
+    git_exe = which("git")
+    token = _CURRENT_GIT_EXE.set(git_exe)
+    try:
+        in_git, enclosing_ignores, failing, ignore_case, basis, fingerprint, count, unavailable = _compute_tree(project)
+
+        state: Dict[str, Any] = {
+            "script": "code_state",
+            "project": str(project),
+            "git": in_git,
+            "basis": basis,
+            "tree_fingerprint": fingerprint,
+            "files": count,
+        }
+        if unavailable is not None:
+            state["unavailable"] = unavailable
+        if in_git:
+            head = _text(_git(project, "rev-parse", "--verify", "--quiet", "HEAD"))
+            changed = _changed(project, ignore_case)
+            state.update({
+                "head": head or "none",
+                "branch": _text(_git(project, "branch", "--show-current")) or "n/a (detached HEAD)",
+                "working_tree": STATUS_FAILED if changed is None else "dirty" if changed else "clean",
+                "changed_files": changed or [],
+            })
+        else:
+            state.update({
+                "head": ("n/a (ignored by the enclosing git repository)" if enclosing_ignores else
+                         "n/a (git fails in this repository)" if failing else "n/a (not a git repository)"),
+                "branch": "n/a",
+                "working_tree": "n/a",
+                "changed_files": [],
+            })
+        return state
+    finally:
+        _CURRENT_GIT_EXE.reset(token)
 
 
 def normalize_fingerprint(value: str) -> str:

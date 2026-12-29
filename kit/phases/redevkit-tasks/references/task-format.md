@@ -49,7 +49,7 @@ that edit the same file, `[US1]` in Setup, an audit orchestrator in a VERIFY.
 A VERIFY may name a single audit script that judges the files of the task (for example
 `<PY> .redevkit/audits/seo_checker.py .`), never an orchestrator: `checklist.py` and `verify_all.py` run
 only inside `{{CMD:redevkit-verify}}` (the rule is `{{SKILL:lint-and-validate}}` › When Checks Run).
-`<PY>` is the interpreter found as `.redevkit/audits/README.md` describes. In the task, write that
+`<PY>` is the interpreter found as `.redevkit/audits/interpreter.md` describes. In the task, write that
 interpreter (`python`, `python3` or `py -3`), never the script path alone: the scripts are installed
 without the execute permission.
 The page audits task of the Polish phase (a feature with web pages) names several scripts, each run
@@ -129,7 +129,8 @@ gap for the verify.
 
 A check the agent could run but whose tool is not installed (the Lighthouse CLI, a browser
 such as Firefox) is neither a failure nor manual. As for a missing audit tool
-(`.redevkit/audits/README.md`), it is `SKIPPED`, never `PASS`. When the agent-runnable rest
+(`.redevkit/audits/README.md` › SKIPPED semantics: search that heading and read only that
+section), it is `SKIPPED`, never `PASS`. When the agent-runnable rest
 passes, the task becomes `- [X]` with one indented note line per kind, `MANUAL` for a check
 that needs a person and `SKIPPED` for one that needs a missing tool (with several checks of a
 kind, one line per check, so each keeps its own evidence and install command):

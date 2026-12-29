@@ -1,6 +1,6 @@
 ---
 name: mobile-design
-description: Mobile UX and performance rules for iOS, Android, React Native and Flutter; use before building any mobile app screen.
+description: UX and performance rules before building any mobile screen - iOS, Android, React Native, Flutter.
 ---
 
 # Mobile Design System
@@ -131,7 +131,7 @@ If you cannot fill the checkpoint, go back and read the reference files.
 ## 5. Automated Audit
 
 In the verify command's audit step (not during implementation, unless the task's VERIFY names it), when its orchestrator did not already run it, run `.redevkit/audits/mobile_audit.py <project_path>` (add `--json` for machine output) with
-the Python interpreter detected per `.redevkit/audits/README.md`. It checks touch targets,
+the Python interpreter detected per `.redevkit/audits/interpreter.md`. It checks touch targets,
 list performance patterns, animation drivers, cleanup, `console.log` and navigation rules.
 Its warnings are pattern matches: confirm each one against the references above before changing code.
 Without Python, record `SKIPPED (no Python)` and walk the checklists below by hand, plus the

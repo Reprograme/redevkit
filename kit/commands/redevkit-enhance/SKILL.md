@@ -31,7 +31,7 @@ feature's spec, append tasks, then implement them with the same engine as the cr
 ## Memory phase 1
 
 Recall per `{{SKILL:redevkit-memanager}}`: `MEMORY.md`, `active.md`, the invariants in
-`system.md`, `tech.md`. Read `.redevkit/memory/constitution.md`. Print
+`system.md`, `tech.md`, `constitution.md`. Print
 `📖 Memory loaded. Last entry: YYYY-MM-DD.`
 
 ## Questions
@@ -48,10 +48,16 @@ assumption, except at gates.
 
 ### 1. Understand the current state
 
-Analyze the affected area together with the memory (invariants, stack, conventions):
-{{DELEGATE:code-archaeologist}}. Expect back: affected files, dependencies, risks, and
-conflicts with the current stack or invariants (for example "use Firebase" in a PostgreSQL
-project). Warn about each conflict and ask how to proceed before going on.
+Analyze the affected area together with the memory (invariants, stack, conventions). Expect
+back: affected files, dependencies, risks, and conflicts with the current stack or invariants (for
+example "use Firebase" in a PostgreSQL project). Warn about each conflict and ask how to proceed
+before going on.
+
+- The area (the files the request names and those a search for its terms finds, with their tests)
+  has at most 15 source and test files: analyze it yourself, reading them in one message, by the
+  Dependencies and Risk factors lists of `{{PERSONA:code-archaeologist}}` § Analysis report format
+  (`{{SKILL:redevkit-route}}` § Small read-only work).
+- More: {{DELEGATE:code-archaeologist}}.
 
 ### 2. Locate the feature and draft the delta
 
@@ -133,7 +139,9 @@ names this feature, write the delta and the tasks to the files, set
 
 Same engine as the create command: before the first task, Read `{{SKILL:redevkit-implement}}`,
 `{{SKILL:redevkit-orchestrate}}` and `{{SKILLDIR:redevkit-orchestrate}}/references/briefs.md`,
-then follow them only on the phases step 4 approved — persona per task, `[P]` in
+then follow them only on the phases step 4 approved (read them in one message, together with the
+files of the feature that the tasks need and you have not read yet; those phases never read again
+what this command read) — persona per task, `[P]` in
 parallel when files are disjoint, failing tests first (D37), `[X]` only after the `VERIFY:`
 criterion was observed. The plan rarely covers this phase, and a lightweight spec has none: the
 reference paths of each brief then come from `{{SKILL:redevkit-route}}` (orchestrate step 5).
@@ -142,6 +150,8 @@ Destructive or irreversible actions need confirmation (G4).
 ### 6. Light verification (D25)
 
 On the changed files, with evidence: build or type check, the touched and new tests, lint.
+When `redevkit-implement` step 8 already ran a check on this code and no file changed after it,
+cite its result instead of running it again, and run only what it did not run.
 Fix failures caused by this change, within the retry budget of
 `{{SKILL:redevkit-orchestrate}}`; record the rest, and any still failing after it, in
 `active.md` › Known issues.

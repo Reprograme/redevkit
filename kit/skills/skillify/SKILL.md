@@ -1,6 +1,6 @@
 ---
 name: skillify
-description: Turn a repeated multi-step workflow into a user skill for Claude Code and Codex; use when asked to make it a skill.
+description: Turn a repeated workflow into a Claude Code and Codex skill, when asked.
 ---
 
 # Skillify - Create User Skills from Workflows

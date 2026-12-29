@@ -154,11 +154,11 @@ test("TPL-10: the new command saves workflow preferences where the specify phase
 });
 
 test("TPL-11: Outside the spec and the baseline have the same place in the test command and the template", () => {
-  const rule = section("commands/redevkit-test/SKILL.md", "**Outside the spec.**", "### 5.");
+  const rule = section("commands/redevkit-test/references/classification.md", "## Outside the spec", "## Scenarios");
   assert.doesNotMatch(rule, /in Not verified/);
   assert.match(rule, /List it under \*\*Outside the spec\*\* \(in Results\)/);
   assert.match(section("templates/en/reports/test-report.md", "### Results", "### Acceptance"), /\*\*Outside the spec\*\*/);
-  assert.match(read("commands/redevkit-test/SKILL.md"), /Listed under \*\*Baseline failures\*\* and, in the verify report, also under Not verified/);
+  assert.match(read("commands/redevkit-test/references/classification.md"), /Listed under \*\*Baseline failures\*\* and, in the verify report, also under Not verified/);
 });
 
 test("TPL-12: DESIGN.md does not forbid the radius mix its own Shapes table defines", () => {

@@ -44,9 +44,9 @@ test("CMD-01: the test procedure does not take unapproved spec text as a require
 test("CMD-01: with nothing approved there is no PASS to earn: test stops, verify leaves the feature out", () => {
   const pre = section(cmdRaw("test"), "## Preconditions", "## Memory phase 1");
   assert.match(pre, /`- Plan approved: no` and no `\[X\]` task in `tasks\.md` .*? nothing of this feature was approved and built\. Stop without a run/);
-  const v = section(cmdRaw("verify"), "## Preconditions", "## Memory phase 1");
-  assert.match(v, /`- Plan approved: no` and no `\[X\]` task/);
-  assert.match(v, /With `- Unverified: none`, stop/);
+  const v = raw("commands/redevkit-verify/references/preconditions.md");
+  assert.match(flat(v), /`- Plan approved: no` and no `\[X\]` task/);
+  assert.match(flat(v), /With `- Unverified: none`, stop/);
   assert.match(cmd("verify"), /the changes of any feature in scope that wait for approval/);
   // A PASS that skipped a pending scenario does not vouch for it once it is approved.
   assert.match(section(cmdRaw("verify"), "### 1. Whole suite", "### 2."), /`SKIPPED \(waiting for approval\)` is reused only while all of it still waits/);
@@ -86,11 +86,11 @@ test("CMD-04/CMD-19: a change handed to the plan revises the feature it names, s
 });
 
 test("CMD-05: only a whole-suite command the runner printed in full is recorded in tech.md", () => {
-  const step3 = section(cmdRaw("test"), "### 3. Run the tests", "### 4.");
-  assert.match(step3, /printed by a run without `--paths`/);
-  assert.match(step3, /shows no `<…>` label/);
+  const runner = raw("commands/redevkit-test/references/runner.md");
+  assert.match(runner, /printed by a run without `--paths`/);
+  assert.match(runner, /shows no `<…>` label/);
   // The recording rule belongs to the branch where the runner ran, the only one with a `Running:` line.
-  const noRunner = step3.slice(step3.indexOf("3. No Python"));
+  const noRunner = runner.slice(runner.indexOf("## 3. Fallback without Python or runner"));
   assert.doesNotMatch(noRunner, /`Running:`/);
 });
 
@@ -152,10 +152,10 @@ test("CMD-10: the block limits the adopted recommendation to --auto and non-inte
 });
 
 test("CMD-11: a red test an earlier whole-suite run did not list as baseline is a regression", () => {
-  const row = rows(cmdRaw("test").slice(cmdRaw("test").indexOf("| Class |"))).find((r) => r[0] === "`baseline`");
-  assert.match(row[1], /latest such run lists it under \*\*Baseline failures\*\*/);
-  assert.match(row[1], /`global` run .* that executed the suite \(no `environment` failure\)/);
-  assert.match(row[2], /A red test that run did not list is a regression/);
+  const cls = flat(raw("commands/redevkit-test/references/classification.md"));
+  assert.match(cls, /latest such run lists it under \*\*Baseline failures\*\*/);
+  assert.match(cls, /`global` run .* that executed the suite \(no `environment` failure\)/);
+  assert.match(cls, /A red test that run did not list is a regression/);
 });
 
 test("CMD-12: --auto never goes past the task range the user gave", () => {
@@ -284,10 +284,10 @@ test("SKO-07: the TLS group list of the lanes keeps the NIST curves, as the know
 
 test("AUT handoff 1 (CMD-05): a copied <…> label is dropped, not run by hand", () => {
   assert.match(raw("audits/test_runner.py"), /it holds a <\.\.\.> label/);
-  const step3 = section(cmdRaw("test"), "### 3. Run the tests", "### 4.");
-  assert.match(step3, /a `<…>` label copied from a `Running:` line → run without `--cmd`/);
-  assert.match(step3, /and remove it from `tech\.md`/);
-  assert.ok(step3.indexOf("`<…>` label copied") < step3.indexOf("any other reason → run it as item 3 says"));
+  const runner = flat(raw("commands/redevkit-test/references/runner.md"));
+  assert.match(runner, /a `<…>` label copied from a `Running:` line → run without `--cmd`/);
+  assert.match(runner, /and remove it from `tech\.md`/);
+  assert.ok(runner.indexOf("`<…>` label copied") < runner.indexOf("any other reason → run it as item 3 says"));
 });
 
 test("AUT handoff 2 (AUT-05): a suite of another stack that did not run never counts as passed", () => {
@@ -295,7 +295,7 @@ test("AUT handoff 2 (AUT-05): a suite of another stack that did not run never co
   const runner = raw("audits/test_runner.py");
   assert.match(runner, /suite found, but the \{'declared' if declared else 'detected'\} test command does not name it/);
   assert.match(runner, /"suites_not_run"/);
-  const step3 = section(cmdRaw("test"), "### 3. Run the tests", "### 4.");
+  const step3 = flat(raw("commands/redevkit-test/references/runner.md"));
   assert.match(step3, /`SKIPPED \(<suite> suite found, but the detected test command does not name it: …\)` \(JSON `suites_not_run`\)/);
   assert.match(step3, /\(JSON `paths_not_run`\) says that\s+the command left files out: that `PASS` says nothing about them/);
   assert.match(step3, /Run each suite\s+with its own command \(`--cmd`\)/);
@@ -306,7 +306,7 @@ test("AUT handoff 2 (AUT-05): a suite of another stack that did not run never co
 });
 
 test("AUT handoff 3 (AUT-07): go test is always run with -v", () => {
-  const t = cmd("test");
+  const t = flat(raw("commands/redevkit-test/references/runner.md"));
   assert.doesNotMatch(t, /`go test \.\/\.\.\.`/);
   assert.match(t, /`go test -v \.\/\.\.\.`/);
   assert.match(t, /A `go test` command without `-v` gets it/);

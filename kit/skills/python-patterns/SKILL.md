@@ -1,6 +1,6 @@
 ---
 name: python-patterns
-description: Python decisions - framework, async vs sync, type hints, structure, testing; use when writing or structuring Python.
+description: Python decisions - framework, async, typing, structure, testing.
 ---
 
 # Python Patterns

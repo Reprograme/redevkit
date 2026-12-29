@@ -373,15 +373,21 @@ Nenhum comando declara sucesso sem evidência: o comando que rodou e o resultado
   de um laço, pergunta para onde ir e recomenda pelo contexto. Quando a causa não é um bug do
   código (o teste está errado, o comportamento nunca foi construído, o ambiente não deixa a
   suíte rodar), o debug para sem corrigir e devolve ao laço de origem (test ou verify, que
-  julga o teste de novo), ao create ou a você.
+  julga o teste de novo), ao create ou a você. Quando julga a falha de um laço como comportamento
+  esperado, pergunta a você o que está errado: a spec (`redevkit-enhance`), o fluxo do
+  `quickstart.md` ou o código; só com a sua resposta de que o código está errado ele volta a
+  corrigir essa falha.
 - **Verify** (`redevkit-verify`): verifica no **escopo global**. Começa pela **suíte
   inteira**: se a última execução da suíte inteira no `test-report.md` (escopo `global`, ou um
   `PASS` em `spec (full suite)`) foi sobre o mesmo estado do código atual (o mesmo Tree
-  fingerprint), ela é reaproveitada: um `PASS` global segue; um `PASS` em `spec (full suite)`
+  fingerprint) e os mesmos cenários (a tabela de cobertura dela ainda descreve a spec: todo ID de
+  cenário tem linha, nenhuma com texto mais novo), ela é reaproveitada: um `PASS` global segue; um
+  `PASS` em `spec (full suite)`
   segue só se não listou falhas fora da spec; um `FAIL` nunca é reaproveitado, qualquer que seja a classe,
   nem um `PASS` seguido de uma execução `FAIL`, nem um `PASS` que pulou conteúdo já aprovado depois. Senão,
   o verify executa o procedimento do `redevkit-test` no escopo `global` e grava a execução no
-  `test-report.md`. Com os testes verdes, a fase `redevkit-converge` compara o código com
+  `test-report.md`; o mapeamento parte da tabela da última execução, e só o que mudou é mapeado
+  de novo. Com os testes verdes, a fase `redevkit-converge` compara o código com
   spec, plano e tarefas da feature ativa e de cada feature da lista
   [Unverified](#features-não-verificadas), e cada lacuna vira uma tarefa anexada na fase de
   Convergência (uma seção só, no `tasks.md` da feature ativa, para todas as features da

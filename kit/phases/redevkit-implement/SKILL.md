@@ -26,9 +26,15 @@ phases of that format (T4).
 created by the enhance command (D55; `mode: light`, rule in `{{SKILL:redevkit-specify}}` › Light
 mode): then continue and take the technical context from `.redevkit/memory/tech.md` and
 `.redevkit/memory/system.md`. If a required file is missing, stop and point the caller to
-`{{CMD:redevkit-plan}}`. Read as well: `spec.md`, `.redevkit/memory/constitution.md`,
-`.redevkit/memory/tech.md` (build, test and lint commands), `DESIGN.md` for UI tasks, and
-`data-model.md`, `contracts/`, `research.md`, `quickstart.md` when present.
+`{{CMD:redevkit-plan}}`.
+
+**One wave, what the scope needs.** What the caller already read in this run (the memory files,
+`spec.md`, `tasks.md`, `plan.md`) is not read again. Once step 2 shows there are tasks to run, read
+in one message what is still missing of `spec.md`, `.redevkit/memory/constitution.md` and
+`.redevkit/memory/tech.md` (build, test and lint commands) and what the tasks in scope need:
+`DESIGN.md` for UI tasks, `data-model.md` for entities and storage, `contracts/` for an interface a
+task implements or calls, `quickstart.md` for flow tests and the page audits, `research.md` for a
+decision the plan cites. In doubt, read it: a brief that misses a decision costs a retry.
 
 ## Steps
 
@@ -87,7 +93,8 @@ When TDD is required:
 
 1. Run the tests sub-section tasks: the persona writes the tests.
 2. Run the story's tests, with the short limits of a red run (orchestrate step 7), and confirm they
-   **fail** for the expected reason (missing behavior, not a syntax or import error). Tests written
+   **fail** for the expected reason (missing behavior, not a syntax or import error). For browser
+   tests this is the only red run: their writer only lists them. Tests written
    ahead are confirmed here too, once the previous story is green, or its remaining tasks are
    blocked or skipped. Keep the command and the failure summary as
    evidence. A test that already passes does not test the new behavior: fix the test

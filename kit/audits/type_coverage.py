@@ -176,7 +176,7 @@ def compile_tsconfigs(tsconfigs: Sequence[Path], project: Path, budget: float,
     with tempfile.TemporaryDirectory(prefix="redevkit-tsc-") as scratch:
         while queue:
             tsconfig = queue.pop(0)
-            key = os.path.normcase(str(tsconfig))
+            key = os.path.normcase(os.path.normpath(str(tsconfig)))
             if key in seen:
                 continue
             seen.add(key)
@@ -199,9 +199,9 @@ def compile_tsconfigs(tsconfigs: Sequence[Path], project: Path, budget: float,
                 queue.extend(inside)
                 if inside or config.get("files"):  # else the line below says that nothing was checked
                     for path in references:
-                        key = os.path.normcase(str(path))
-                        if path not in inside and key not in seen:
-                            seen.add(key)
+                        rkey = os.path.normcase(os.path.normpath(str(path)))
+                        if path not in inside and rkey not in seen:
+                            seen.add(rkey)
                             runs.append({"config": str(path), "status": "skipped",
                                          "reason": "referenced project outside the audited files"})
                 if references and not config.get("files"):
@@ -235,33 +235,37 @@ def compile_tsconfigs(tsconfigs: Sequence[Path], project: Path, budget: float,
                         raise _TscUnavailable(f"tsc cannot read the {' and '.join(sorted(components))} files it imports; "
                                               "run the project's own type check", False)
             except _TscUnavailable as exc:
-                runs.append({"config": str(tsconfig), "status": "skipped", "tool": tool, "reason": exc.args[0],
-                             "timed_out": exc.args[1]})
+                entry = {"config": str(tsconfig), "status": "skipped", "tool": tool, "reason": exc.args[0],
+                         "timed_out": exc.args[1]}
+                runs.append(entry)
                 continue
             generated = _GENERATED_CONFIG.search(output)
             if proc.returncode != 0 and generated and not os.path.exists(generated.group(1)):
-                runs.append({"config": str(tsconfig), "status": "skipped", "tool": tool,
-                             "reason": f"not checked: it extends {os.path.relpath(generated.group(1), tsconfig.parent)}, which the "
-                                       "framework generates; run the project's own type check".replace("\\", "/")})
-                continue
-            if proc.returncode != 0 and "error TS6305:" in output:
+                entry = {"config": str(tsconfig), "status": "skipped", "tool": tool,
+                         "reason": f"not checked: it extends {os.path.relpath(generated.group(1), tsconfig.parent)}, which the "
+                                   "framework generates; run the project's own type check".replace("\\", "/")}
+                runs.append(entry)
+            elif proc.returncode != 0 and "error TS6305:" in output:
                 # The declarations of a referenced project were never built: its imports are ``any``, and
                 # that causes errors of many kinds (TS7006, TS2339, TS4112, ...) in correct code. The others
                 # cannot be told from real ones: they are named, and the type check is not a pass.
                 others = [line.strip() for line in output.splitlines() if "error TS" in line and "error TS6305:" not in line]
                 hidden = f". {len(others)} other error(s) may be real: {' | '.join(others[:3])}" if others else ""
-                runs.append({"config": str(tsconfig), "status": "skipped", "tool": tool, "unbuilt": True,
-                             "reason": "not checked: it imports from referenced projects that are not built; "
-                                       f"run the project's own {tool} -b{hidden}"})
-                continue
-            runs.append({"config": str(tsconfig), "status": "passed" if proc.returncode == 0 else "failed", "tool": tool,
-                         "returncode": proc.returncode, "output": output[-4000:]})
+                entry = {"config": str(tsconfig), "status": "skipped", "tool": tool, "unbuilt": True,
+                         "reason": "not checked: it imports from referenced projects that are not built; "
+                                   f"run the project's own {tool} -b{hidden}"}
+                runs.append(entry)
+            else:
+                entry = {"config": str(tsconfig), "status": "passed" if proc.returncode == 0 else "failed", "tool": tool,
+                         "returncode": proc.returncode, "output": output[-4000:]}
+                runs.append(entry)
     return runs
 
 
-def _run_typescript_compilers(project: Path, path_filter: Optional[PathFilter] = None) -> list[dict[str, Any]]:
-    tsconfigs = sorted(path for path in _walk(project, path_filter) if path.name == "tsconfig.json")
-    return compile_tsconfigs(tsconfigs, project, TSC_TOTAL_BUDGET, path_filter)
+def _run_typescript_compilers(project: Path, path_filter: Optional[PathFilter] = None,
+                              tsconfigs: Optional[Sequence[Path]] = None) -> list[dict[str, Any]]:
+    configs = sorted(tsconfigs) if tsconfigs is not None else sorted(path for path in _walk(project, path_filter) if path.name == "tsconfig.json")
+    return compile_tsconfigs(configs, project, TSC_TOTAL_BUDGET, path_filter)
 
 
 def _display(config: str, project_path: Path) -> str:
@@ -296,6 +300,7 @@ class _TypePositions:
         self.same_line = [index + 1 < len(found) and "\n" not in code[match.end():found[index + 1].start()]
                           for index, match in enumerate(found)]
         self.match: dict[int, int] = {}
+        self._neg_angle_fail: set[int] = set()
         stack: list[int] = []
         for index, token in enumerate(self.tokens):
             if token in "([{":
@@ -353,8 +358,12 @@ class _TypePositions:
             if token in _PAIRS:
                 index = self.match.get(index, 0)
             elif token == ">":
-                pair = self._angle(index, -1)
-                index = index if pair is None else pair
+                if index not in self._neg_angle_fail:
+                    pair = self._angle(index, -1)
+                    if pair is None:
+                        self._neg_angle_fail.add(index)
+                    else:
+                        index = pair
             elif token == "<" and self._angle(index, 1) is not None:
                 return index
             index -= 1
@@ -427,12 +436,16 @@ class _TypePositions:
 _QUOTED = re.compile(r"\"(?:\\.|[^\"\\\n])*\"?|'(?:\\.|[^'\\\n])*'?|`(?:\\.|[^`\\])*`?", re.DOTALL)
 
 
+_SUBST_TOKEN = re.compile(r"\\.|\$\{", re.DOTALL)
+_SUPPRESSION_PATTERN = re.compile(r"@ts-(?:ignore|nocheck)")
+
+
 def _substitutions(template: str) -> list[str]:
     """The code of each ``${...}`` of a template literal."""
     found = []
     position = 0
     while True:
-        match = re.compile(r"\\.|\$\{", re.DOTALL).search(template, position)
+        match = _SUBST_TOKEN.search(template, position)
         if match is None:
             return found
         position = match.end()
@@ -449,16 +462,19 @@ def count_any_types(content: str, suffix: str) -> int:
     """Explicit ``any`` types of a TypeScript source, those inside the ``${...}`` of a template literal included."""
     no_comments, code = code_views(content, suffix)
     count = _TypePositions(code).count()
-    for match in _QUOTED.finditer(no_comments):
-        if match.group(0)[0] == "`" and code[match.start()] != "`":  # blank there: code_views read a template too
-            count += sum(_TypePositions(code_views(part, suffix)[1]).count() for part in _substitutions(match.group(0)))
+    if "`" in no_comments:
+        for match in _QUOTED.finditer(no_comments):
+            if match.group(0)[0] == "`" and code[match.start()] != "`":  # blank there: code_views read a template too
+                count += sum(_TypePositions(code_views(part, suffix)[1]).count() for part in _substitutions(match.group(0)))
     return count
 
 
-def check_typescript_coverage(project_path: Path, path_filter: Optional[PathFilter] = None) -> dict[str, Any]:
+def check_typescript_coverage(project_path: Path, path_filter: Optional[PathFilter] = None,
+                              files: Optional[list[Path]] = None,
+                              tsconfigs: Optional[Sequence[Path]] = None) -> dict[str, Any]:
     issues: list[str] = []
     passed: list[str] = []
-    files = _source_files(project_path, {".ts", ".tsx", ".mts", ".cts"}, path_filter)
+    ts_files = files if files is not None else _source_files(project_path, {".ts", ".tsx", ".mts", ".cts"}, path_filter)
     stats: dict[str, Any] = {
         "any_count": 0,
         "suppression_count": 0,
@@ -466,11 +482,10 @@ def check_typescript_coverage(project_path: Path, path_filter: Optional[PathFilt
         "compiler_runs": [],
     }
 
-    if not files:
+    if not ts_files:
         return {"type": "typescript", "files": 0, "passed": [], "issues": ["[!] No TypeScript files found"], "stats": stats}
 
-    suppression_pattern = re.compile(r"@ts-(?:ignore|nocheck)")
-    for file_path in files:
+    for file_path in ts_files:
         try:
             content = file_path.read_text(text_encoding(file_path), errors="ignore")
         except OSError:
@@ -479,10 +494,10 @@ def check_typescript_coverage(project_path: Path, path_filter: Optional[PathFilt
         any_count = count_any_types(content, file_path.suffix)
         stats["any_count"] += any_count
         stats["files_with_any"] += int(any_count > 0)
-        stats["suppression_count"] += len(suppression_pattern.findall(content))
+        stats["suppression_count"] += len(_SUPPRESSION_PATTERN.findall(content))
 
-    any_fail_threshold = max(10, math.ceil(len(files) * 0.25))
-    suppression_fail_threshold = max(3, math.ceil(len(files) * 0.05))
+    any_fail_threshold = max(10, math.ceil(len(ts_files) * 0.25))
+    suppression_fail_threshold = max(3, math.ceil(len(ts_files) * 0.05))
 
     if stats["any_count"] == 0:
         passed.append("[OK] No explicit 'any' escape hatches found")
@@ -504,7 +519,7 @@ def check_typescript_coverage(project_path: Path, path_filter: Optional[PathFilt
     else:
         passed.append("[OK] No @ts-ignore or @ts-nocheck suppressions found")
 
-    stats["compiler_runs"] = _run_typescript_compilers(project_path, path_filter)
+    stats["compiler_runs"] = _run_typescript_compilers(project_path, path_filter, tsconfigs=tsconfigs)
     failed_runs = [run for run in stats["compiler_runs"] if run["status"] == "failed"]
     completed_runs = [run for run in stats["compiler_runs"] if run["status"] == "passed"]
     if failed_runs:
@@ -521,11 +536,11 @@ def check_typescript_coverage(project_path: Path, path_filter: Optional[PathFilt
         if run["status"] == "skipped":
             issues.append(f"SKIPPED ({run.get('tool', 'tsc')} for {_display(run['config'], project_path)}: {run['reason']})")
 
-    passed.append(f"[OK] Analyzed {len(files)} TypeScript files")
+    passed.append(f"[OK] Analyzed {len(ts_files)} TypeScript files")
     # No compiler read any tsconfig.json (tsc not installed, timeout): the types were not checked.
     unbuilt = any(run.get("unbuilt") for run in stats["compiler_runs"])
     uncompiled = bool(stats["compiler_runs"]) and all(run["status"] == "skipped" for run in stats["compiler_runs"])
-    return {"type": "typescript", "files": len(files), "passed": passed, "issues": issues, "stats": stats, "unbuilt": unbuilt,
+    return {"type": "typescript", "files": len(ts_files), "passed": passed, "issues": issues, "stats": stats, "unbuilt": unbuilt,
             "uncompiled": uncompiled}
 
 
@@ -584,18 +599,77 @@ def required_python(project_path: Path) -> tuple[int, int]:
     return max(((int(major), int(minor)) for major, minor in bounds), default=(0, 0))
 
 
-def check_python_coverage(project_path: Path, path_filter: Optional[PathFilter] = None) -> dict[str, Any]:
+def _analyze_python_ast(tree: ast.AST) -> tuple[int, int, int]:
+    """Single-pass AST scan returning ``(typed_functions, untyped_functions, any_references)``."""
+    modules = {"typing", "typing_extensions"}
+    names = {"Any"}
+    typed = 0
+    untyped = 0
+    name_ids: list[str] = []
+    attr_refs: list[tuple[str, str]] = []
+    string_notes: list[str] = []
+
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if _annotation_complete(node):
+                typed += 1
+            else:
+                untyped += 1
+            if isinstance(node.returns, ast.Constant) and isinstance(node.returns.value, str):
+                string_notes.append(node.returns.value)
+        elif isinstance(node, ast.Import):
+            modules |= {item.asname for item in node.names if item.asname and item.name in ("typing", "typing_extensions")}
+        elif isinstance(node, ast.ImportFrom) and node.module in ("typing", "typing_extensions"):
+            names |= {item.asname for item in node.names if item.asname and item.name == "Any"}
+        elif isinstance(node, ast.Name):
+            name_ids.append(node.id)
+        elif isinstance(node, ast.Attribute):
+            if node.attr == "Any" and isinstance(node.value, ast.Name):
+                attr_refs.append((node.value.id, node.attr))
+        else:
+            note = getattr(node, "returns", None) or getattr(node, "annotation", None)
+            if isinstance(note, ast.Constant) and isinstance(note.value, str):
+                string_notes.append(note.value)
+
+    def count_eval(root: ast.AST) -> int:
+        total = 0
+        for sub in ast.walk(root):
+            if isinstance(sub, ast.Name):
+                total += sub.id in names
+            elif isinstance(sub, ast.Attribute):
+                total += sub.attr == "Any" and isinstance(sub.value, ast.Name) and sub.value.id in modules
+            else:
+                note = getattr(sub, "returns", None) or getattr(sub, "annotation", None)
+                if isinstance(note, ast.Constant) and isinstance(note.value, str):
+                    try:
+                        total += count_eval(ast.parse(note.value.strip(), mode="eval"))
+                    except (SyntaxError, ValueError):
+                        pass
+        return total
+
+    any_total = sum(1 for nid in name_ids if nid in names)
+    any_total += sum(1 for mod, _attr in attr_refs if mod in modules)
+    for note_str in string_notes:
+        try:
+            any_total += count_eval(ast.parse(note_str.strip(), mode="eval"))
+        except (SyntaxError, ValueError):
+            pass
+    return typed, untyped, any_total
+
+
+def check_python_coverage(project_path: Path, path_filter: Optional[PathFilter] = None,
+                          files: Optional[list[Path]] = None) -> dict[str, Any]:
     issues: list[str] = []
     passed: list[str] = []
-    files = _source_files(project_path, {".py"}, path_filter)
+    py_files = files if files is not None else _source_files(project_path, {".py"}, path_filter)
     stats = {"typed_functions": 0, "untyped_functions": 0, "any_count": 0, "parse_errors": 0, "newer_python": 0}
     # ast reads the grammar of this interpreter: code of a project for a newer Python is not judged by it.
     too_old = required_python(project_path) > sys.version_info[:2]
 
-    if not files:
+    if not py_files:
         return {"type": "python", "files": 0, "passed": [], "issues": ["[!] No Python files found"], "stats": stats}
 
-    for file_path in files:
+    for file_path in py_files:
         try:
             source = file_path.read_bytes()  # bytes: Python itself handles a BOM and an encoding declaration
         except OSError:
@@ -605,17 +679,16 @@ def check_python_coverage(project_path: Path, path_filter: Optional[PathFilter] 
         except (SyntaxError, ValueError):  # ValueError: null bytes (Python < 3.12)
             stats["newer_python" if too_old else "parse_errors"] += 1
             continue
-        for node in ast.walk(tree):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                key = "typed_functions" if _annotation_complete(node) else "untyped_functions"
-                stats[key] += 1
-        stats["any_count"] += _any_references(tree)
+        typed, untyped, any_refs = _analyze_python_ast(tree)
+        stats["typed_functions"] += typed
+        stats["untyped_functions"] += untyped
+        stats["any_count"] += any_refs
 
     if stats["newer_python"]:
         issues.append(f"SKIPPED ({stats['newer_python']} Python file(s) not checked: they need a newer Python than "
                       f"{sys.version_info[0]}.{sys.version_info[1]}, which runs this audit)")
-        if stats["newer_python"] == len(files):  # nothing was read: no ratio, no count
-            return {"type": "python", "files": len(files), "checked": 0, "passed": [], "issues": issues, "stats": stats}
+        if stats["newer_python"] == len(py_files):  # nothing was read: no ratio, no count
+            return {"type": "python", "files": len(py_files), "checked": 0, "passed": [], "issues": issues, "stats": stats}
 
     total = stats["typed_functions"] + stats["untyped_functions"]
     typed_ratio = (stats["typed_functions"] / total * 100) if total else 100.0
@@ -633,7 +706,7 @@ def check_python_coverage(project_path: Path, path_filter: Optional[PathFilter] 
     else:
         issues.append(f"[X] Fully annotated Python functions: {typed_ratio:.0f}%")
 
-    any_fail_threshold = max(50, len(files) * 3)
+    any_fail_threshold = max(50, len(py_files) * 3)
     if stats["any_count"] == 0:
         passed.append("[OK] No Python Any references found")
     elif stats["any_count"] > any_fail_threshold:
@@ -643,8 +716,8 @@ def check_python_coverage(project_path: Path, path_filter: Optional[PathFilter] 
     else:
         issues.append(f"[!] {stats['any_count']} Python Any reference(s) found")
 
-    passed.append(f"[OK] Analyzed {len(files)} Python files")
-    return {"type": "python", "files": len(files), "passed": passed, "issues": issues, "stats": stats}
+    passed.append(f"[OK] Analyzed {len(py_files)} Python files")
+    return {"type": "python", "files": len(py_files), "passed": passed, "issues": issues, "stats": stats}
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -664,11 +737,27 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     path_filter = path_filter_from_args(project_path, args)
     print(path_filter.describe() + "\n")
 
+    ts_files: list[Path] = []
+    py_files: list[Path] = []
+    tsconfigs: list[Path] = []
+    ts_exts = {".ts", ".tsx", ".mts", ".cts"}
+    for path in path_filter.walk(project_path):
+        suffix = path.suffix.lower()
+        if suffix in ts_exts and not path.name.endswith((".d.ts", ".d.mts", ".d.cts")):
+            ts_files.append(path)
+        elif suffix == ".py":
+            py_files.append(path)
+        if path.name == "tsconfig.json":
+            tsconfigs.append(path)
+    ts_files.sort()
+    py_files.sort()
+    tsconfigs.sort()
+
     results = [
         result
         for result in (
-            check_typescript_coverage(project_path, path_filter),
-            check_python_coverage(project_path, path_filter),
+            check_typescript_coverage(project_path, path_filter, files=ts_files, tsconfigs=tsconfigs),
+            check_python_coverage(project_path, path_filter, files=py_files),
         )
         if result["files"] > 0
     ]

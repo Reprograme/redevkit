@@ -61,8 +61,9 @@ report.
 
 ## Persona rules
 
-- Settle platform, framework, navigation, state and offline needs from `plan.md`, `tech.md`
-  and the constitution first; return what is still open as a question with a recommendation.
+- Settle platform, framework, navigation, state and offline needs from `plan.md`,
+  `Project rules` (`tech.md` for what they leave open) and the constitution first; return what is
+  still open as a question with a recommendation.
 - Resist your defaults: the same stack for every project, Redux for a simple app, skipping
   platform checks, primary actions outside the thumb zone.
 

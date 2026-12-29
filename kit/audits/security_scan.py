@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import base64
 import bisect
+import contextvars
 import functools
 import io
 import itertools
@@ -44,7 +45,7 @@ import external_tools  # noqa: E402  (Semgrep and Gitleaks, when installed; the 
 from audit_common import (  # noqa: E402
     DEPENDENCY_ECOSYSTEMS, NO_CWD_LOOKUP, PathFilter, add_exclusion_arguments, declares_dependencies,
     find_locks, has_dependency_manifest, lock_files, package_manifests, path_filter_from_args, pnpm_packages, run_external,
-    unlocked_manifest, which, workspace_root, yaml_flow_items,
+    text_encoding, unlocked_manifest, which, workspace_root, yaml_flow_items,
 )
 
 EXIT_PASS, EXIT_FAIL, EXIT_USAGE, EXIT_SKIPPED = 0, 1, 2, 3
@@ -1139,17 +1140,52 @@ def _filter_for(project: Path, path_filter: Optional[PathFilter]) -> PathFilter:
 def _iter_files(project: Path, extensions: set, path_filter: Optional[PathFilter] = None,
                 also: Optional[Callable[[Path], bool]] = None):
     for path in _filter_for(project, path_filter).walk(project):
-        if path.resolve() == SELF_PATH:
+        if path.name == SELF_PATH.name and path.resolve() == SELF_PATH:
             continue
         if path.suffix.lower() in extensions or path.name.startswith(".env") or (also is not None and also(path)):
             yield path
 
 
+_ACTIVE_SOURCE_CACHE: contextvars.ContextVar[Optional[Tuple[Dict[Path, str], List[int]]]] = contextvars.ContextVar(
+    "_ACTIVE_SOURCE_CACHE", default=None
+)
+_MAX_SOURCE_CACHE_BYTES = 64 * 1024 * 1024
+
+
+@functools.lru_cache(maxsize=512)
+def _compile_cached(pattern: str, flags: int = 0) -> "re.Pattern[str]":
+    return re.compile(pattern, flags)
+
+
+def _line_starts(text: str) -> List[int]:
+    starts = [0]
+    pos = text.find("\n")
+    while pos != -1:
+        starts.append(pos + 1)
+        pos = text.find("\n", pos + 1)
+    return starts
+
+
 def _read_source(path: Path) -> str:
     """The text of a file: UTF-8, or UTF-16 when its byte order mark says so (what ``>`` writes in Windows PowerShell 5.1)."""
-    with open(path, "rb") as handle:
-        encoding = "utf-16" if handle.read(2) in (b"\xff\xfe", b"\xfe\xff") else "utf-8"
-    return path.read_text(encoding, errors="ignore")
+    state = _ACTIVE_SOURCE_CACHE.get()
+    if state is not None and path in state[0]:
+        return state[0][path]
+    # Keep compatibility with tests that monkeypatch Path.read_text directly.
+    if getattr(Path.read_text, "__qualname__", "") != "Path.read_text":
+        text = path.read_text(text_encoding(path), errors="ignore")
+        byte_len = len(text.encode("utf-8", "replace"))
+    else:
+        data = path.read_bytes()
+        encoding = "utf-16" if data[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8"
+        text = data.decode(encoding, errors="ignore")
+        byte_len = len(data)
+    if "\r" in text:
+        text = text.replace("\r\n", "\n").replace("\r", "\n")
+    if state is not None and state[1][0] + byte_len <= _MAX_SOURCE_CACHE_BYTES:
+        state[0][path] = text
+        state[1][0] += byte_len
+    return text
 
 
 def _relative(path: Path, project: Path) -> str:
@@ -1346,19 +1382,30 @@ def _generic_views(text: str, suffix: str = "", literals: Optional[List[Tuple[in
             no_comments.append(chunk)
             no_strings.append(chunk)
             i = end
-        elif char == "/" and script and _REGEX_LITERAL.match(text, i) and _opens_regex(no_comments, _METHOD_AFTER_REGEX.match(text, i) is not None):
-            end = _REGEX_LITERAL.match(text, i).end()  # type: ignore[union-attr]
-            no_comments.append(text[i:end])
-            no_strings.append(_blank(text[i:end]))
-            i = end
-        elif two == "<<" and heredoc and in_code and _heredoc_end(text, heredoc.match(text, i), unterminated) != -1:
+        elif char == "/" and script:
+            regex_match = _REGEX_LITERAL.match(text, i)
+            if regex_match and _opens_regex(no_comments, _METHOD_AFTER_REGEX.match(text, i) is not None):
+                end = regex_match.end()
+                no_comments.append(text[i:end])
+                no_strings.append(_blank(text[i:end]))
+                i = end
+            else:
+                no_comments.append(char)
+                no_strings.append(char)
+                i += 1
+        elif two == "<<" and heredoc and in_code:
             opening = heredoc.match(text, i)
-            end = _heredoc_end(text, opening, unterminated)
-            if literals is not None and opening:
-                literals.append((i, end, opening.group("q") != "'"))
-            no_comments.append(text[i:end])
-            no_strings.append(_blank(text[i:end]))
-            i = end
+            end = _heredoc_end(text, opening, unterminated) if opening else -1
+            if end != -1:
+                if literals is not None and opening:
+                    literals.append((i, end, opening.group("q") != "'"))
+                no_comments.append(text[i:end])
+                no_strings.append(_blank(text[i:end]))
+                i = end
+            else:
+                no_comments.append(char)
+                no_strings.append(char)
+                i += 1
         elif char in "\"'`" and not (script and _in_jsx_text(text, i, char, no_strings)):
             escapes = char != "`" or suffix != ".go"
             several_lines = char == "`" or (php and in_code)
@@ -2953,16 +3000,23 @@ def _dependency_audit(project: Path, result: Dict[str, Any], limit: float = NPM_
                 environment = {**_AUDIT_ENVIRONMENT, **_anonymous(work)}
                 unset = [name for name in os.environ if not _NEEDED_VARIABLE.fullmatch(name)]
             folder = work / project.relative_to(root)
+            deadline = time.monotonic() + limit
             if set(_REGISTRY_KEYS).intersection(keys):
                 reason = "the project sets its registry in a form that this audit does not use, such as an environment variable"
             elif manager in ("yarn", "bun"):
                 asked = run_external([program, "--version"], cwd=folder, timeout=limit, env=environment, unset=unset)
-                answer = ((asked.stdout or "").strip() or (asked.stderr or "").strip()).splitlines()
-                reason = _no_audit_command(manager, berry, answer[-1].strip() if answer else "")
+                if asked.timed_out:
+                    reason = f"timed out after {limit:.0f}s while checking {manager} --version"
+                else:
+                    answer = ((asked.stdout or "").strip() or (asked.stderr or "").strip()).splitlines()
+                    reason = _no_audit_command(manager, berry, answer[-1].strip() if answer else "")
+            remaining = deadline - time.monotonic()
+            if not reason and remaining < 1:
+                reason = f"timed out after {limit:.0f}s"
         if reason:
             _skip(result, f"{label}: {reason}{'' if 'merge conflict' in reason else hint}")
             return
-        proc = run_external([program, *command[1:]], cwd=folder, timeout=limit, env=environment, unset=unset)
+        proc = run_external([program, *command[1:]], cwd=folder, timeout=max(1.0, remaining), env=environment, unset=unset)
     except (OSError, RecursionError) as exc:
         _skip(result, f"{label}: could not run {manager} ({exc})")
         return
@@ -3132,7 +3186,7 @@ def scan_secrets(project_path: str, path_filter: Optional[PathFilter] = None,
             _unreadable(result, _relative(path, project))
             continue
         lines = _lines(content)
-        line_starts = [0] + [match.end() for match in re.finditer("\n", content)]
+        line_starts = _line_starts(content)
         accepted: Dict[int, bool] = {}  # line -> has an allow marker; a line may hold thousands of secrets
         rel = _relative(path, project)
         candidates: List[Tuple[int, int, str, str, str]] = []
@@ -3140,7 +3194,7 @@ def scan_secrets(project_path: str, path_filter: Optional[PathFilter] = None,
         for words, pattern, secret_type, severity in SECRET_PATTERNS:
             if key_file and secret_type != "Private Key":
                 continue
-            for match in re.finditer(pattern, content, re.IGNORECASE) if any(word in lowered for word in words) else ():
+            for match in _compile_cached(pattern, re.IGNORECASE).finditer(content) if any(word in lowered for word in words) else ():
                 matched = match.group(0)
                 password = match.groupdict().get("password")
                 if _is_placeholder(matched) or (password and _is_unset_password(password)):
@@ -3671,11 +3725,11 @@ def scan_code_patterns(project_path: str, path_filter: Optional[PathFilter] = No
         # 1. Rules that read string literals first, while they are still present.
         for line_number, name, severity, category in find_sql_injection(without_comments, suffix):
             record(path, line_number, name, severity, category, views, _SQL_EVIDENCE)
-        line_starts = [0] + [match.end() for match in re.finditer("\n", without_strings)]  # the same in every view
+        line_starts = _line_starts(without_strings)  # the same in every view
         for pattern, name, severity, category in STRING_PATTERNS:
             for line_number in sorted({
                 bisect.bisect_right(line_starts, match.start())
-                for match in re.finditer(pattern, without_comments, re.IGNORECASE)
+                for match in _compile_cached(pattern, re.IGNORECASE).finditer(without_comments)
             }):
                 record(path, line_number, name, severity, category, views, _FLAG_EVIDENCE)
 
@@ -3689,7 +3743,7 @@ def scan_code_patterns(project_path: str, path_filter: Optional[PathFilter] = No
                 continue
             if name in renamed:
                 pattern = f"{pattern}|{renamed[name]}"
-            for match in re.finditer(pattern, without_strings, re.IGNORECASE):
+            for match in _compile_cached(pattern, re.IGNORECASE).finditer(without_strings):
                 line_number = bisect.bisect_right(line_starts, match.start())
                 if (line_number, order) in found or (name == "dangerouslySetInnerHTML" and line_number not in raw_inner_html):
                     continue
@@ -4136,12 +4190,33 @@ def _run_tool(name: str, project: Path, path_filter: PathFilter, result: Dict[st
     return run.report()
 
 
+class _CachedWalkFilter:
+    """Proxy over ``PathFilter`` that caches ``walk(project)`` across scanners within one ``run_full_scan``."""
+
+    def __init__(self, inner: PathFilter, root: Path) -> None:
+        self._inner = inner
+        self._root = root
+        self._files: Optional[List[Path]] = None
+
+    def walk(self, start: Path | str | None = None, onerror: Optional[Callable[[OSError], None]] = None):
+        start_dir = Path(start).resolve() if start is not None else self._root
+        if onerror is None and start_dir == self._root:
+            if self._files is None:
+                self._files = list(self._inner.walk(start))
+            return iter(self._files)
+        return self._inner.walk(start, onerror=onerror)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+
 def run_full_scan(project_path: str, scan_type: str = "all", path_filter: Optional[PathFilter] = None,
                   external: bool = True) -> Dict[str, Any]:
     """``external``: add the warnings of Semgrep and Gitleaks, when installed and not switched off. They are no
     part of the findings, the totals, the status or the exit code."""
     project = str(Path(project_path).resolve())
-    path_filter = _filter_for(Path(project), path_filter)
+    real_filter = _filter_for(Path(project), path_filter)
+    cached_filter = _CachedWalkFilter(real_filter, Path(project))
     report: Dict[str, Any] = {
         "project": project,
         "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -4160,25 +4235,29 @@ def run_full_scan(project_path: str, scan_type: str = "all", path_filter: Option
     }
     tools = {"secrets": "gitleaks", "patterns": "semgrep"} if external and not external_tools.switched_off() else {}
     engines: Dict[str, Dict[str, Any]] = {}
-    for key, (name, scanner) in scanners.items():
-        if scan_type not in {"all", key}:
-            continue
-        spans: List[Optional[Tuple[int, int]]] = []
-        scan_result = scan_secrets(project, path_filter, spans) if key == "secrets" else scanner(project, path_filter)
-        report["scans"][name] = scan_result
-        if key in tools and scan_result["scanned_files"]:
-            try:
-                engines[tools[key]] = _run_tool(tools[key], Path(project), path_filter, scan_result, spans)
-            except Exception as exc:  # noqa: BLE001 - a tool that fails changes no verdict
-                engines[tools[key]] = {"status": "skipped", "reason": f"it failed ({type(exc).__name__})"}
-        skipped = report["summary"]["skipped"]
-        skipped.extend(reason for reason in scan_result.get("skipped", []) if reason not in skipped)  # one file, several scans
-        findings = scan_result.get("findings", [])
-        report["summary"]["total_findings"] += len(findings)
-        for finding in findings:
-            severity = finding.get("severity", "low")
-            if severity in {"critical", "high", "medium", "low"}:
-                report["summary"][severity] += 1
+    token = _ACTIVE_SOURCE_CACHE.set(({}, [0]))
+    try:
+        for key, (name, scanner) in scanners.items():
+            if scan_type not in {"all", key}:
+                continue
+            spans: List[Optional[Tuple[int, int]]] = []
+            scan_result = scan_secrets(project, cached_filter, spans) if key == "secrets" else scanner(project, cached_filter)
+            report["scans"][name] = scan_result
+            if key in tools and scan_result["scanned_files"]:
+                try:
+                    engines[tools[key]] = _run_tool(tools[key], Path(project), cached_filter, scan_result, spans)
+                except Exception as exc:  # noqa: BLE001 - a tool that fails changes no verdict
+                    engines[tools[key]] = {"status": "skipped", "reason": f"it failed ({type(exc).__name__})"}
+            skipped = report["summary"]["skipped"]
+            skipped.extend(reason for reason in scan_result.get("skipped", []) if reason not in skipped)  # one file, several scans
+            findings = scan_result.get("findings", [])
+            report["summary"]["total_findings"] += len(findings)
+            for finding in findings:
+                severity = finding.get("severity", "low")
+                if severity in {"critical", "high", "medium", "low"}:
+                    report["summary"][severity] += 1
+    finally:
+        _ACTIVE_SOURCE_CACHE.reset(token)
 
     summary = report["summary"]
     if summary["critical"]:

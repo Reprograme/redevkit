@@ -23,6 +23,8 @@ const section = (rel, start, end) => {
 const VERIFY = "commands/redevkit-verify/SKILL.md";
 const EXECUTION = "commands/redevkit-verify/references/execution.md";
 const TEST = "commands/redevkit-test/SKILL.md";
+const TEST_RUNNER = "commands/redevkit-test/references/runner.md";
+const TEST_CLASS = "commands/redevkit-test/references/classification.md";
 const LOOPS = "commands/redevkit-test/references/loops.md";
 const DEBUG = "commands/redevkit-debug/SKILL.md";
 const CREATE = "commands/redevkit-create/SKILL.md";
@@ -64,9 +66,9 @@ test("A04: test verdict accepts failures outside the spec in scope spec (full su
   assert.match(verdict, /`baseline` failures \(scope `global`\) or tests listed under \*\*Outside the spec\*\* \(scope `spec \(full suite\)`/);
   const evidence = section(TEST, "## Evidence rule", "## Handoff");
   assert.match(evidence, /a test of this run's scope \(not `baseline`, not listed under \*\*Outside the spec\*\*, not waiting for approval\) failed/);
-  assert.match(section(TEST, "**Outside the spec.**", "### 5."), /it never reuses a run whose \*\*Outside the spec\*\* lists a failure/);
+  assert.match(section(TEST_CLASS, "## Outside the spec", "## Scenarios that cannot be automated"), /it never reuses a run whose \*\*Outside the spec\*\* lists a failure/);
   // The exemption names its one scope: with `global` in it the verify would pass over red tests (TKT-12).
-  assert.match(section(TEST, "**Outside the spec.**", "### 5."), /and, in scope `spec \(full suite\)` \([^)]*\), every other test of the suite\./);
+  assert.match(section(TEST_CLASS, "## Outside the spec", "## Scenarios that cannot be automated"), /and, in scope `spec \(full suite\)` \([^)]*\), every other test of the suite\./);
 });
 
 test("A04: both test-report templates state the same PASS rule and reuse rule", () => {
@@ -157,7 +159,7 @@ test("A01: loops count the wrong-test handback and the verify never reuses a FAI
   assert.match(correction, /its verdict is `failed` while debug rounds is 3 or more/);
   assert.match(read(VERIFY), /also when it judges the test wrong, and that handback counts as a debug round/);
   // The disputed test is judged again by the test procedure, which asks the user on disagreement.
-  assert.match(read(TEST), /in scope `global` it comes back through the verify command\) and you still judge it a `product-defect`, the spec is unclear: it stays `test-defect` and you ask the user/);
+  assert.match(read(TEST_CLASS), /in scope `global` it comes back through the verify command\) and you still judge it a `product-defect`, the spec is unclear: it stays `test-defect` and you ask the user/);
   // The verify records the counters of the loop.
   for (const lang of LANGS) {
     assert.match(raw(`templates/${lang}/reports/verification.md`), /debug rounds \[N\]\/3/);
@@ -251,7 +253,7 @@ const tableRow = (rel, cell) => {
 test("B05: the verify never reuses a test-defect FAIL and the answer is recorded so it is never asked again", () => {
   assert.match(verifyStep1(), /only the test procedure corrects a test or follows the answer recorded in `spec\.md`/);
   // The answer persists in the spec, so the rerun follows it instead of asking again.
-  const limits = section(TEST, "Limits: one extra run", "**Outside the spec.**");
+  const limits = section(TEST_CLASS, "## Retry limits and test ↔ debug disagreements", "## Outside the spec");
   assert.match(limits, /never send it to the debug command again before the user answers/);
   assert.match(limits, /Record each (?:user )?answer to a `test-defect` question .* in `spec\.md` › `## Clarifications` \/ `## Esclarecimentos`/);
   assert.match(limits, /every later run follows it and never asks it again/);
@@ -297,7 +299,7 @@ test("B06: a test FAIL after the reference verify blocks the deploy, even on the
 });
 
 test("B07: a green spec (full suite) run with nothing failing outside the spec ends the baseline", () => {
-  const row = flat(tableRow(TEST, "| `baseline` |"));
+  const row = read(TEST_CLASS);
   assert.match(row, /and none with Scope `spec \(full suite\)` that is `PASS` with no failure under \*\*Outside the spec\*\*: the whole suite ran and passed, also when the verify reused that run/);
   assert.match(verifyStep1(), /a reused `spec \(full suite\)` `PASS` with no failure under \*\*Outside the spec\*\* is a fully green whole-suite run for the `baseline` class/);
   // The fix policy keeps the same definition: any fully green whole-suite run, not only a `global` one (TKT-18).
@@ -542,7 +544,7 @@ test("1.5.0 MANUAL/SKIPPED: the task format has one rule for a check only a pers
   // A tool that is not installed is SKIPPED with evidence of absence, as for an audit (E2E r18 G: T032 blocked
   // over the Lighthouse CLI and Firefox). A tool that is installed but fails is still a failure.
   const missing = section(TASK_FORMAT, "### Checks that need a missing tool", "## Phase headings");
-  assert.match(missing, /A check the agent could run but whose tool is not installed \(the Lighthouse CLI, a browser such as Firefox\) is neither a failure nor manual\. As for a missing audit tool \(`\.redevkit\/audits\/README\.md`\), it is `SKIPPED`, never `PASS`/);
+  assert.match(missing, /A check the agent could run but whose tool is not installed \(the Lighthouse CLI, a browser such as Firefox\) is neither a failure nor manual\. As for a missing audit tool \(`\.redevkit\/audits\/README\.md` › SKIPPED semantics: search that heading and read only that section\), it is `SKIPPED`, never `PASS`/);
   assert.match(missing, /the task becomes `- \[X\]` with one indented note line per kind, `MANUAL` for a check that needs a person and `SKIPPED` for one that needs a missing tool/);
   assert.match(missing, /- SKIPPED \d{4}-\d{2}-\d{2}: .* needs lighthouse, not installed \(`lighthouse --version`: command not found\); install: `npm install -g lighthouse@<version>`/);
   assert.match(missing, /`SKIPPED` needs evidence of absence: the command tried and its output/);
@@ -566,13 +568,13 @@ test("1.5.0 MANUAL/SKIPPED: the orchestrator applies both notes; the test comman
   assert.match(pass, /which also says what `SKIPPED` needs\) and report it as a check left, never as `PASS`/);
   assert.match(pass, /A tool that is installed but fails, or a check that ran and failed, is a failure \(retry, then `\[!\]`\)/);
   assert.doesNotMatch(pass, /for lack of a tool/);
-  const skipped = section(TEST, "A scenario that cannot be automated at all", "## Gates that apply");
+  const skipped = section(TEST_CLASS, "A scenario that cannot be automated at all");
   assert.match(skipped, /because it needs a person \(human visual review, a reference device, a real OS or browser event no harness can produce\), is `SKIPPED \(needs a person\)`/);
   assert.match(skipped, /A scenario that needs a tool or browser that is not installed \(the Lighthouse CLI, Firefox\) is `SKIPPED \(tool missing: <tool>\)`, listed under \*\*Not verified\*\* with the install command: it is never `PASS` and never a failure, but it needs evidence of absence \(the command tried and its output\)/);
   assert.match(skipped, /A tool that is installed and errors, or a browser that launches and fails, is a failure, classified by step 4/);
   assert.match(skipped, /The project's own test command, the suite itself, is not a scenario: when it cannot run or finish it stays an `environment` failure \(step 4\)/);
   // The runner that skips hands over to the project's own test command (TKT-31).
-  assert.match(section(TEST, "### 3.", "### 4."), /Exit `3` means SKIPPED, never PASS: fall back to item 3\./);
+  assert.match(section(TEST_RUNNER, "## 2. Run with `test_runner.py`", "## 3. Fallback"), /Exit `3` means SKIPPED, never PASS: fall back to item 3\./);
   assert.doesNotMatch(skipped, /is not one of these: it is an `environment` failure/);
   // The suite that cannot run keeps the environment class.
   assert.match(flat(tableRow(TEST, "| `environment` |")), /The suite could not run or finish: missing dependency or tool, runner crash before any test/);
@@ -645,8 +647,11 @@ test("1.5.0 MANUAL: the rules survive rendering on both targets and languages", 
       assert.match(get("redevkit-status/SKILL.md"), /count and list the `- MANUAL` and `- SKIPPED` notes under `\[X\]` tasks as pending checks/);
       assert.match(get("redevkit-converge/SKILL.md"), /A `\[X\]` task with an indented `MANUAL` or `SKIPPED` note/);
       assert.match(get("redevkit-verify/SKILL.md"), /the `MANUAL` and `SKIPPED` notes of `tasks\.md` \(a `SKIPPED` note keeps its install command\)/);
-      assert.match(get("redevkit-test/SKILL.md"), /is `SKIPPED \(needs a person\)`/);
-      assert.match(get("redevkit-test/SKILL.md"), /is `SKIPPED \(tool missing: <tool>\)`/);
+      // In the SKILL.md, which a green run reads, and with the examples in the reference a red one opens.
+      for (const p of ["redevkit-test/SKILL.md", "redevkit-test/references/classification.md"]) {
+        assert.match(get(p), /is `SKIPPED \(needs a person\)`/, p);
+        assert.match(get(p), /is `SKIPPED \(tool missing: <tool>\)`/, p);
+      }
       assert.match(get("redevkit-tasks/references/task-format.md"), /- SKIPPED \d{4}-\d{2}-\d{2}: .* install: `npm install -g lighthouse@<version>`/);
       assert.match(get("redevkit-debug/SKILL.md"), /run the investigation in a subagent: /);
     }
@@ -836,7 +841,7 @@ test("audit P1 A1: a feature whose plan was never approved and has nothing built
 });
 
 test("audit P1 AF1: the recorded test command runs the whole suite and is never narrowed to get a green run", () => {
-  const t = flat(read("commands/redevkit-test/SKILL.md"));
+  const t = flat(read(TEST_RUNNER));
   assert.match(t, /The test command recorded in `tech\.md` runs the whole suite: no test-name filters, skip or ignore lists, path subsets, `\|\| true`/);
   assert.match(t, /Never narrow it to get a green run\./);
   // Replacing the command by one that runs less is narrowing it too (TKT-34).
@@ -846,7 +851,7 @@ test("audit P1 AF1: the recorded test command runs the whole suite and is never 
 });
 
 test("audit P1 A2/F4: in --auto the agent never answers the wrong-test question itself, and only user answers go to Clarifications", () => {
-  const t = flat(read("commands/redevkit-test/SKILL.md"));
+  const t = flat(read(TEST_CLASS));
   assert.match(t, /In `--auto` or a non-interactive run you never answer this question yourself \(adopting a recommendation is not an answer here\): the failure stays `test-defect`, nothing is written to Clarifications/);
   assert.match(t, /Record each user answer to a `test-defect`/);
   // Both Questions sections keep the exception to the adopted recommendation (TKT-35).

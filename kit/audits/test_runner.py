@@ -62,6 +62,12 @@ Verdict (the exit code follows the 0/1/2/3 contract of the audits):
   a failure or a log line ("2 failed"), it is a failure, unless a known runner printed its
   own summary with passed tests and no failed one. A timeout prints a ``[TIMEOUT]`` line and
   the JSON carries ``"status": "timeout"`` and ``"timed_out": true``.
+
+Code state: when the project is the one this script is installed in (``<project>/.redevkit/audits/``),
+the last line before the JSON is ``Tree fingerprint: sha256:...`` (JSON ``"tree_fingerprint"``): what
+``code_state.py .`` prints for the code as the run left it. It is left out, and never changes the verdict,
+for a subfolder given as the project (the reports record the code state of the whole project), when it
+cannot be computed, or when it would take more than ``TREE_FINGERPRINT_SECONDS``: run ``code_state.py`` then.
 """
 from __future__ import annotations
 
@@ -95,6 +101,7 @@ except ImportError:  # Python 3.9 and 3.10: pyproject.toml is read by a line sca
 EXIT_PASS, EXIT_FAIL, EXIT_USAGE, EXIT_SKIPPED = 0, 1, 2, 3
 TIMEOUT_SECONDS = 300  # default of --timeout
 TAIL_LINES = 40  # lines of test output shown (the end: failures and the summary are there)
+TREE_FINGERPRINT_SECONDS = 0.5  # the Tree fingerprint line is printed only when it costs less than this
 NO_TESTS_EXIT_CODES = {5}  # pytest "no tests collected", unittest "NO TESTS RAN" (3.12+)
 PYTHON_FRAMEWORKS = {"pytest", "unittest"}  # the only commands whose exit 5 means "no tests"
 NPM_PLACEHOLDER = "no test specified"  # `npm init` default: echo "Error: no test specified" && exit 1
@@ -1353,10 +1360,19 @@ def _runs_package(project_path: Path, folder: Path, command: Sequence[str]) -> b
     return not patterns or is_workspace_member(rel, patterns)
 
 
+def _strip_js_comments(text: str, suffix: str = ".js") -> str:
+    """Strip JS/TS comments while preserving strings, template literals, and globs (e.g. ``src/**/*.ts``)."""
+    try:
+        from security_scan import code_views
+        return code_views(text, suffix or ".js")[0]
+    except Exception:
+        return _JS_COMMENT.sub("", text)
+
+
 def _config_reaches(text: str, rel: str) -> bool:
     """False when a Vitest or Jest configuration limits the tests to folders other than ``rel``."""
     name, top = rel.rsplit("/", 1)[-1], rel.split("/")[0]
-    for key, value in _CONFIG_KEY.findall(_CONFIG_COVERAGE.sub("", _JS_COMMENT.sub("", text))):
+    for key, value in _CONFIG_KEY.findall(_CONFIG_COVERAGE.sub("", _strip_js_comments(text, ".ts"))):
         entries = [re.sub(r"^(?:<rootDir>)?(?:\.?/)*", "", entry) for entry in _CONFIG_STRING.findall(value)]
         if key in ("exclude", "testPathIgnorePatterns"):
             if any(_pattern_is_folder(entry, [rel, name]) for entry in entries):
@@ -1529,7 +1545,7 @@ def _has_browser_tests(tool: str, config: Path, project_path: Path) -> bool:
     """True when the folder of the configuration has a test file of ``tool``. A Playwright ``testDir`` says where."""
     if tool == "cypress":
         return any(re.search(r"\.cy\.[cm]?[jt]sx?$|/cypress/e2e/.*\.[cm]?[jt]sx?$", path.as_posix()) for path in _project_files(config.parent))
-    for value in re.findall(r"\btestDir\s*:\s*([^\n]*?)(?:,[ \t]*$|,\s*\w+\s*:|\}|$)", _JS_COMMENT.sub("", _file_text(config)), re.MULTILINE):
+    for value in re.findall(r"\btestDir\s*:\s*([^\n]*?)(?:,[ \t]*$|,\s*\w+\s*:|\}|$)", _strip_js_comments(_file_text(config), config.suffix), re.MULTILINE):
         names = _CONFIG_STRING.findall(value)  # also path.join(__dirname, 'e2e'); a variable says nothing
         folder = Path(os.path.normpath(config.parent.joinpath(*names)))
         if names and folder.is_relative_to(project_path) and any(_BROWSER_TEST_FILE.search(path.name) for path in _project_files(folder)):
@@ -1657,8 +1673,8 @@ def _nx_task(root: Path, task: Dict[str, Any], target: Dict[str, Any], passed: L
     return _Task(root / str(options.get("cwd") or ""), "", commands, passed, env)
 
 
-@functools.lru_cache(maxsize=None)
-def _told(tool: str, words: Tuple[str, ...], folder: Path, env: Tuple[Tuple[str, str], ...]) -> Optional[Dict[str, Any]]:
+@functools.lru_cache(maxsize=256)
+def _told_cached(tool: str, words: Tuple[str, ...], folder: Path, env: Tuple[Tuple[str, str], ...]) -> Optional[Dict[str, Any]]:
     program = resolve_executable(folder, tool)
     if not program:
         return None
@@ -1671,6 +1687,10 @@ def _told(tool: str, words: Tuple[str, ...], folder: Path, env: Tuple[Tuple[str,
     except (OSError, ValueError):
         return None
     return told if isinstance(told, dict) else None
+
+
+def _told(tool: str, words: Tuple[str, ...], folder: Path, env: Tuple[Tuple[str, str], ...]) -> Optional[Dict[str, Any]]:
+    return _told_cached(tool, words, folder, tuple(sorted(env)))
 
 
 def task_plan(tool: str, words: Sequence[str], names: Sequence[str], folder: Path, env: Mapping[str, str]) -> Optional[List[_Task]]:
@@ -2592,7 +2612,7 @@ def _parse_counts(output: str, result: Dict[str, Any]) -> bool:
     before a later green summary is never lost. When two runners printed a summary, only the first
     format recognised below is counted; a failure of the other is still found by ``_FAILURE_SIGNALS``.
     """
-    output = strip_ansi(output)
+    output = strip_ansi(output) if "\x1b" in output else output
     passed = failed = run = skipped = expected = 0
     result["generic"] = False
 
@@ -2618,15 +2638,20 @@ def _parse_counts(output: str, result: Dict[str, Any]) -> bool:
                        if re.search(r"\d+\s+(?:passed|failed|total|skipped|todo|expected fail)\b", m.group(1))
                        or _PEST_LINE.search(m.group(1))]
         node: Dict[str, int] = {}
-        for m in _NODE_TEST.finditer(output):
-            node[m.group(1)] = node.get(m.group(1), 0) + int(m.group(2))
-        pytest_summaries = [m.group(1) for m in _PYTEST_SUMMARY.finditer(output)]  # one per session
+        pytest_summaries: List[str] = []
         mocha: Dict[str, int] = {}
-        for m in _MOCHA.finditer(output):  # one summary per run, added up
-            mocha[m.group(2)] = mocha.get(m.group(2), 0) + int(m.group(1))
         bun: Dict[str, int] = {}
-        for m in _BUN.finditer(output):
-            bun[m.group(2)] = bun.get(m.group(2), 0) + int(m.group(1))
+        if not tests_lines:
+            for m in _NODE_TEST.finditer(output):
+                node[m.group(1)] = node.get(m.group(1), 0) + int(m.group(2))
+            if "tests" not in node:
+                pytest_summaries = [m.group(1) for m in _PYTEST_SUMMARY.finditer(output)]  # one per session
+                if not pytest_summaries:
+                    for m in _MOCHA.finditer(output):  # one summary per run, added up
+                        mocha[m.group(2)] = mocha.get(m.group(2), 0) + int(m.group(1))
+                    if "passing" not in mocha:
+                        for m in _BUN.finditer(output):
+                            bun[m.group(2)] = bun.get(m.group(2), 0) + int(m.group(1))
         if tests_lines:  # jest, vitest: one summary per run, added up
             # Jest ends the line with "3 total", Vitest with "(3)", Pest with "(3 assertions)": "Tests: 3 passed"
             # is another tool's.
@@ -2719,8 +2744,7 @@ def _parse_counts(output: str, result: Dict[str, Any]) -> bool:
             for match in _DOTNET_PROJECT.finditer(output):
                 failed, passed, run = failed + int(match.group(1)), passed + int(match.group(2)), run + int(match.group(4))
                 skipped += int(match.group(3))
-        elif any(m["state"] != "FAIL" or _GO_RUN.search(output) for m in _go_results(output)):  # without -v only the failures have a line
-            tests = _go_results(output)
+        elif (tests := _go_results(output)) and any(m["state"] != "FAIL" or _GO_RUN.search(output) for m in tests):  # without -v only the failures have a line
             for m, following in zip(tests, [*tests[1:], None]):
                 if following and following["name"].startswith(m["name"] + "/"):
                     continue  # the subtests count, not their parent: it passes when all of them are skipped
@@ -2734,25 +2758,27 @@ def _parse_counts(output: str, result: Dict[str, Any]) -> bool:
             states = [state for index, (name, state) in enumerate(results) if state != "FAILED" or last_pass.get(name, -1) < index]
             passed, failed, skipped = (states.count(state) for state in ("PASSED", "FAILED", "SKIPPED"))
             run = len(states)
-        elif _COUNT_LINE.search(output):  # one summary per run, added up
-            for line in _COUNT_LINE.finditer(output):
+        elif (count_matches := list(_COUNT_LINE.finditer(output))):  # one summary per run, added up
+            for line in count_matches:
                 kinds = re.findall(r"(\d+) ([\w-]+)", line.group(1))
                 line_run = sum(int(number) for number, kind in kinds if not kind.startswith("assertion"))
                 line_failed = int(line.group(2)) + _count("errors?", line.group(3)) + _count("invalid", line.group(3))
                 line_skipped = sum(_count(word, line.group(3)) for word in ("skipped", "skips", "pendings?", "omissions?", "not run"))
                 run, failed, skipped = run + line_run, failed + line_failed, skipped + line_skipped
                 passed += max(line_run - line_failed - line_skipped, 0)
-        elif any(pattern.search(output) for pattern in _LINE_SUMMARIES.values()):  # every one, added up
-            for name, pattern in _LINE_SUMMARIES.items():
-                for match in pattern.finditer(output):
+        elif (line_hits := {name: list(pattern.finditer(output)) for name, pattern in _LINE_SUMMARIES.items()}) and any(line_hits.values()):
+            for name, matches in line_hits.items():
+                if not matches:
+                    continue
+                for match in matches:
                     line_run, line_failed, line_skipped, line_expected = _line_counts(match)
                     run, failed, skipped = run + line_run, failed + line_failed, skipped + line_skipped
                     expected += line_expected
                     passed += max(line_run - line_failed - line_skipped - line_expected, 0)
-                if name in _LINE_NOT_RUN and pattern.search(output):
+                if name in _LINE_NOT_RUN:
                     not_run = min(len(_LINE_NOT_RUN[name].findall(output)), passed)
                     passed, skipped = passed - not_run, skipped + not_run
-            if _LINE_SUMMARIES["gotestsum"].search(output):
+            if line_hits.get("gotestsum"):
                 # go test counts a test besides its subtests: it passes when all of them are skipped.
                 names = [match.group(1) for match in _GOTESTSUM_SKIPPED.finditer(output)]
                 parents = {name[:end] for name in names for end, char in enumerate(name) if char == "/" and " " in name[:end]}
@@ -2855,7 +2881,7 @@ def _read_output(output: str) -> Tuple[Tuple[str, str], ...]:
     ``posttest``; "other", another task of a task runner (the ``build`` a Turborepo runs before
     ``test``); "unknown". Only a test shows that tests ran: "✓ 34 modules transformed" in a hook or a
     build is no test evidence."""
-    streams = _task_streams(strip_ansi(output))
+    streams = _task_streams(strip_ansi(output) if "\x1b" in output else output)
     lerna = "Lerna (powered by Nx)" in output
 
     def announced_task(line: str) -> Optional[str]:
@@ -2966,7 +2992,7 @@ def _js_checks(path: Path, script: bool, depth: int = 0) -> bool:
     that nothing uses is no check. ``script``: a ``throw`` counts too, as in the code that a test calls; the
     one in a module that is only loaded (a setup file) does not."""
     try:
-        code = _JS_COMMENT.sub("", path.read_text("utf-8", errors="ignore"))
+        code = _strip_js_comments(path.read_text("utf-8", errors="ignore"), path.suffix)
     except (OSError, ValueError):
         return False
     if _JS_CHECK.search(code) or (script and _JS_STOP.search(code)):
@@ -3187,6 +3213,34 @@ def _write_log(path: Path, text: str) -> Optional[str]:
     return None
 
 
+def _installed_in(project_path: Path) -> bool:
+    """True when this script is ``<project_path>/.redevkit/audits/test_runner.py``: the copy the kit installed there."""
+    audits = Path(__file__).resolve().parent
+    return (audits.name, audits.parent.name) == ("audits", ".redevkit") and os.path.samefile(audits.parent.parent, project_path)
+
+
+def tree_fingerprint(project_path: Path) -> Optional[str]:
+    """The ``sha256:...`` that ``code_state.py .`` prints as Tree fingerprint, for the code as it is now; None
+    when the project is not the one this script is installed in, or when it cannot be computed in
+    ``TREE_FINGERPRINT_SECONDS``. Never raises: the code state is not part of the verdict."""
+    try:
+        if not _installed_in(project_path):
+            return None  # a subfolder (test_runner.py backend): the reports record the code state of the whole project
+        import code_state  # the same computation, by construction
+        fingerprint = code_state.compute_fingerprint(project_path, TREE_FINGERPRINT_SECONDS)[0]
+        return fingerprint if fingerprint.startswith(code_state.PREFIX) else None  # "n/a (...)": code_state.py gives the reason
+    except Exception:  # TimeLimit, a missing code_state.py, anything else
+        return None
+
+
+def _report_code_state(project_path: Path, output: Dict[str, Any]) -> None:
+    """Print the Tree fingerprint line and add it to the JSON, when ``tree_fingerprint`` gives one."""
+    fingerprint = tree_fingerprint(project_path)
+    if fingerprint:
+        print(f"Tree fingerprint: {fingerprint}")
+        output["tree_fingerprint"] = fingerprint
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     utf8_stdio()
     parser = argparse.ArgumentParser(description="Run the project's test suite")
@@ -3280,6 +3334,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "coverage": "skipped (no test command)" if args.coverage else "not requested", "scope": None,
             "reason": skip_reason,
         })
+        _report_code_state(project_path, output)
         print(json.dumps(output, indent=2))
         return EXIT_SKIPPED
 
@@ -3403,6 +3458,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         output["reason"] = result["error"]
     if log_path and not log_error:
         output["log"] = str(log_path)
+    _report_code_state(project_path, output)  # after the run and its log: the code as the tests left it
     print("\n" + json.dumps(output, indent=2))
     return {"passed": EXIT_PASS, "skipped": EXIT_SKIPPED}.get(result["status"], EXIT_FAIL)
 

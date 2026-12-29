@@ -29,13 +29,15 @@ export const which = (cmd, env = process.env) => {
   for (const dir of (env.PATH ?? env.Path ?? "").split(path.delimiter).filter(Boolean)) {
     for (const ext of win ? ["", ...exts] : [""]) {
       if (win && ext === "" && !hasExt) continue; // "git" alone is not runnable on Windows
-      const p = path.join(dir, cmd + ext.toLowerCase());
-      const P = path.join(dir, cmd + ext);
-      for (const cand of [P, p]) {
+      const cand = path.join(dir, cmd + ext);
+      const lowerCand = path.join(dir, cmd + ext.toLowerCase());
+      // Both spellings where they differ (a case-sensitive directory on Windows); one stat where they do not.
+      const cands = lowerCand === cand ? [cand] : [cand, lowerCand];
+      for (const c of cands) {
         try {
-          if (!fs.statSync(cand).isFile()) continue;
-          if (!win) fs.accessSync(cand, fs.constants.X_OK);
-          return cand;
+          if (!fs.statSync(c).isFile()) continue;
+          if (!win) fs.accessSync(c, fs.constants.X_OK);
+          return c;
         } catch {
           // keep looking
         }
@@ -465,22 +467,37 @@ export const runDoctor = async (opts, { log = console.log, projectDir = process.
     // M1: only regular files are read (a directory or a broken link at a managed path is already
     // reported by the drift check above), and the .redevkit/ files both targets share are reported once.
     const seen = new Set();
+    const sharedText = new Map();
+    const onDiskCache = new Map();
+    const onDisk = (rel) => {
+      if (!isSafeRelative(rel)) return false;
+      if (!onDiskCache.has(rel)) onDiskCache.set(rel, fs.existsSync(resolveInside(projectDir, rel)));
+      return onDiskCache.get(rel);
+    };
     for (const target of manifest.targets) {
       const files = new Map();
       for (const rel of Object.keys(manifest.files)) {
+        const isShared = rel.startsWith(".redevkit/");
         const inTarget = target === "claude" ? /^\.claude\//.test(rel) : /^(\.agents|\.codex)\//.test(rel);
-        if (!inTarget && !rel.startsWith(".redevkit/")) continue;
+        if (!inTarget && !isShared) continue;
+        if (isShared && sharedText.has(rel)) {
+          files.set(rel, sharedText.get(rel));
+          continue;
+        }
+        const abs = resolveInside(projectDir, rel);
         let st = null;
         try {
-          st = fs.lstatSync(resolveInside(projectDir, rel));
+          st = fs.lstatSync(abs);
         } catch {
           // missing: reported by the drift check
         }
         if (!st?.isFile()) continue;
-        files.set(rel, /\.(md|toml|yaml|json)$/.test(rel) ? readText(resolveInside(projectDir, rel)) : "");
+        const text = /\.(md|toml|yaml|json)$/.test(rel) ? readText(abs) : "";
+        if (isShared) sharedText.set(rel, text);
+        files.set(rel, text);
       }
       // CLI-06: these files are the project's now; the maintainers' rules for the kit text do not apply.
-      const r = validateRendered(files, target, { kitRules: false, onDisk: (rel) => isSafeRelative(rel) && fs.existsSync(resolveInside(projectDir, rel)) });
+      const r = validateRendered(files, target, { kitRules: false, onDisk });
       for (const i of r.issues) {
         const key = `${i.level}|${i.file}|${i.message}`;
         if (seen.has(key)) continue;
@@ -554,11 +571,12 @@ export const runDoctor = async (opts, { log = console.log, projectDir = process.
         else add("warn", CONFIG_FILES.claude, "missing: managed allow entries never added (run redevkit update)");
       } else if (userFile(CONFIG_FILES.claude)) {
         try {
-          const allow = JSON.parse(readText(abs))?.permissions?.allow ?? [];
+          const parsed = JSON.parse(readText(abs)) ?? {};
+          const permissions = parsed?.permissions;
+          const allow = permissions?.allow ?? [];
           // M3: a non-list would throw (reported as invalid JSON) or, as a string, match substrings.
           if (!Array.isArray(allow)) add("error", CONFIG_FILES.claude, "permissions.allow is not an array");
           else {
-            const { permissions } = JSON.parse(readText(abs)) ?? {};
             const held = heldByDeny(entries.claudeAllow, permissions);
             const missing = entries.claudeAllow.filter((e) => !allow.includes(e) && !held.includes(e));
             const removed = missing.filter((e) => removedByUser(e, allow, offered.claude)).length;

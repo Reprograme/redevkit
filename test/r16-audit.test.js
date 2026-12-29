@@ -277,11 +277,11 @@ test("r101: no state of the pipeline is left without a way out", () => {
   // An old defect that the approved spec leaves out of scope stopped the feature at G3.
   assert.match(source("phases/redevkit-converge/SKILL.md"), /A constitution violation in behavior that no feature in scope built\s+or changed[^]*?does not\s+stop at G3[^]*?\*\*pre-existing\*\*/);
   // Code changed outside a feature could be deployed only with an override.
-  const verify = source("commands/redevkit-verify/SKILL.md");
+  const verify = source("commands/redevkit-verify/references/preconditions.md");
   assert.match(verify, /any other run \(a fix made since, outside any feature; a run that a later test `FAIL` invalidated\) → make\s+that feature active/);
   assert.match(verify, /its reports are `specs\/test-report\.md` and\s+`specs\/verification\.md`/);
   assert.match(verify, /\*\*Nothing built yet in the active feature\*\*[^]*?or approved and not started/);
-  assert.match(source("commands/redevkit-test/SKILL.md"), /nor of `specs\/test-report\.md`, which a verify without a feature writes/, "a green project run ends the baseline period");
+  assert.match(source("commands/redevkit-test/references/classification.md"), /nor of `specs\/test-report\.md`, which a verify without a feature writes/, "a green project run ends the baseline period");
   assert.match(source("commands/redevkit-verify/references/execution.md"), /code changed outside a feature is judged too/);
   assert.match(source("commands/redevkit-test/references/code-state.md"), /`specs\/verification\.md`, with its `specs\/test-report\.md` \(a verify without a feature\), counts as one of\s+them/);
   // A verify may take the place of an approved feature: it names the command that goes back to it, and the create accepts it.

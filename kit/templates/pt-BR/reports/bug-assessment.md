@@ -10,14 +10,14 @@ type: bug-assessment
 - **Feature**: `specs/[NNN-nome-curto]/`, ou nenhuma
 - **Relatório de testes**: `specs/[NNN-nome-curto]/test-report.md`, execução [AAAA-MM-DD HH:MM], ou nenhum
 - **Bug relacionado**: `.redevkit/bugs/[SLUG-ANTERIOR]/`, ou nenhum
-- **Veredito**: [valid | likely-valid | invalid]
+- **Veredito**: [valid | likely-valid | invalid (expected behavior) | invalid (duplicate) | invalid (misuse)]
 - **Outcome**: [code-defect | undetermined | test-defect | not-implemented | environment | invalid]
 - **Severidade**: [critical | high | medium | low] — [justificativa: impacto e alcance]
 
 <!--
 Preenchido pela skill `redevkit-bug-assess`: leia-a antes de escrever este arquivo.
 Nunca grave segredos neste arquivo; oculte-os, inclusive dentro de citações.
-Mantenha em inglês o rótulo Outcome e estes tokens: valid, likely-valid, invalid, code-defect,
+Mantenha em inglês o rótulo Outcome e estes tokens: valid, likely-valid, invalid com o motivo, code-defect,
 undetermined, test-defect, not-implemented, environment, critical, high, medium, low,
 always, often, sometimes, rare, not reproduced, allowlisted, confirmed-by-user, auto-refused,
 search-snippet.

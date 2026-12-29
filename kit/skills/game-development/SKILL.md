@@ -1,6 +1,6 @@
 ---
 name: game-development
-description: Game development principles and routing to platform, 2D/3D, design, network, art and audio refs. Use for game work.
+description: Game dev principles and routing - platform, 2D/3D, net, art, audio.
 ---
 
 # Game Development

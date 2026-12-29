@@ -330,10 +330,13 @@ def run_semgrep(executable: str, project: Path, files: Sequence[str], rules: str
                 else:
                     rule_errors += 1
             for item in data.get("results") or []:
-                name = known(item.get("path", ""))
-                finding = _semgrep_finding(item, name) if name else None
-                if finding:
-                    findings.append(finding)
+                try:
+                    name = known(item.get("path", ""))
+                    finding = _semgrep_finding(item, name) if name else None
+                    if finding:
+                        findings.append(finding)
+                except (AttributeError, KeyError, TypeError, ValueError):
+                    rule_errors += 1
         except (AttributeError, KeyError, TypeError, ValueError):
             problems.append("its output is not JSON of Semgrep (exit 0)")
             break
@@ -390,7 +393,11 @@ def _gitleaks_config(project: Path, files: Sequence[Path], single: bool = False)
     """The default rules of Gitleaks, without the folders the audit does not read (faster, same findings).
     ``single``: write [allowlist], for a version that ignores [[allowlists]]."""
     lines = ["[extend]", "useDefault = true", ""]
-    folders = _other_folders(project, files)[:1000]
+    priority = {"node_modules", ".git", ".venv", "venv", "dist", "build", "target", ".next"}
+    folders = sorted(
+        _other_folders(project, files),
+        key=lambda f: (0 if f.rsplit("/", 1)[-1] in priority else 1, f),
+    )[:1000]
     if folders:
         either = r"[/\\]"  # old versions give the paths of Windows with "\\"
 

@@ -1,6 +1,6 @@
 ---
 name: context-compression
-description: "Long-session checkpoints: summarize finished phases, keep decisions, evidence, files."
+description: "Long-session checkpoints - summarize finished phases, keep decisions, evidence, files."
 ---
 
 # Context Compression — Long Session Management

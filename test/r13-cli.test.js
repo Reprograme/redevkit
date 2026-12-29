@@ -54,7 +54,7 @@ const as210 = (dir, { removed = [], settings = {} } = {}) => {
 // ---------------------------------------------------------------- CLI-01: the PowerShell tool of Claude Code
 
 test("CLI-01: every Bash entry has its PowerShell twin, and the other way round", () => {
-  assert.ok(bash.length > 0);
+  assert.equal(bash.length, 60, "54 up to 2.3.1; 2.4.0 adds five test runners and git check-ignore");
   assert.deepEqual(powershell, bash.map(twin));
   assert.equal(claudeAllow.length, bash.length * 2);
 });
@@ -66,8 +66,8 @@ test("CLI-01: update gives the twins to an installation of 2.1.0, once, and unin
   const s = settingsOf(dir);
   s.permissions.allow.push("PowerShell(Get-Date)");
   write(dir, SETTINGS, json(s));
-  assert.match(issuesOf(dir, SETTINGS).join(), /^warn: 54 managed allow entr\(ies\) never added \(run redevkit update\)$/);
-  assert.match(ok(["update"], dir), /settings\.json: \+54/);
+  assert.match(issuesOf(dir, SETTINGS).join(), new RegExp(`^warn: ${bash.length} managed allow entr\\(ies\\) never added \\(run redevkit update\\)$`));
+  assert.match(ok(["update"], dir), new RegExp(`settings\\.json: \\+${bash.length}`));
   assert.deepEqual(allowOf(dir).filter((e) => e !== "PowerShell(Get-Date)"), claudeAllow);
   assert.match(ok(["update"], dir), /Nothing to do/);
   assert.deepEqual(issuesOf(dir, SETTINGS), []);
@@ -108,13 +108,13 @@ test("CLI-01: a Bash deny rule turns the PowerShell tool off, and the entries do
   for (const p of [undefined, {}, { deny: ["Read(.env)", "BashOutput"] }, { ask: ["Bash(git push *)"] }, { deny: ["Bash(git push *)", "PowerShell(git push *)"] }, { deny: "Bash" }]) assert.deepEqual(heldByDeny(claudeAllow, p), [], JSON.stringify(p));
   write(dir, SETTINGS, json(deny));
   const r = init(dir, "claude");
-  assert.match(r, /! \.claude\/settings\.json: the 54 permissions of the PowerShell tool stay out/);
+  assert.match(r, new RegExp(`! \\.claude\\/settings\\.json: the ${powershell.length} permissions of the PowerShell tool stay out`));
   assert.deepEqual(allowOf(dir), bash);
   assert.match(ok(["update"], dir), /Nothing to do/);
-  assert.match(issuesOf(dir, SETTINGS).join(), /^info: 54 PowerShell allow entries left out: permissions\.deny/);
+  assert.match(issuesOf(dir, SETTINGS).join(), new RegExp(`^info: ${powershell.length} PowerShell allow entries left out: permissions\\.deny`));
   // With the PowerShell form of the rule they come, and are not taken for entries the user removed.
   write(dir, SETTINGS, json({ permissions: { ...settingsOf(dir).permissions, deny: ["Bash(git push *)", "PowerShell(git push *)"] } }));
-  assert.match(ok(["update"], dir), /\+54/);
+  assert.match(ok(["update"], dir), new RegExp(`\\+${powershell.length}`));
   assert.deepEqual([allowOf(dir), issuesOf(dir, SETTINGS)], [claudeAllow, []]);
   // A deny rule written after the installation: doctor says that it does not cover the tool.
   write(dir, SETTINGS, json({ permissions: { ...settingsOf(dir).permissions, ...deny.permissions } }));

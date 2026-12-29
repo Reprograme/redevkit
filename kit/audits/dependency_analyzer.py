@@ -100,13 +100,20 @@ def _version_issue(spec: str, peer: bool) -> Optional[tuple[str, str]]:
 
 
 def analyze_package_json(path: Path, root: Path, findings: list[dict[str, Any]],
-                         local_packages: Any = frozenset()) -> dict[str, Any]:
+                         local_packages: Any = frozenset(),
+                         preloaded: Any = None) -> dict[str, Any]:
     """``local_packages``: names of the project's own packages; ``"@acme/ui": "*"`` links a workspace."""
-    try:
-        data = json.loads(path.read_text("utf-8-sig"))  # npm accepts a UTF-8 BOM
-    except (OSError, ValueError) as exc:  # ValueError: invalid JSON or invalid UTF-8
-        add(findings, "high", "Invalid package.json", path.relative_to(root), str(exc))
-        return {"file": path.relative_to(root).as_posix(), "dependencies": 0}
+    if preloaded is not None:
+        if isinstance(preloaded, Exception):
+            add(findings, "high", "Invalid package.json", path.relative_to(root), str(preloaded))
+            return {"file": path.relative_to(root).as_posix(), "dependencies": 0}
+        data = preloaded
+    else:
+        try:
+            data = json.loads(path.read_text("utf-8-sig"))  # npm accepts a UTF-8 BOM
+        except (OSError, ValueError) as exc:  # ValueError: invalid JSON or invalid UTF-8
+            add(findings, "high", "Invalid package.json", path.relative_to(root), str(exc))
+            return {"file": path.relative_to(root).as_posix(), "dependencies": 0}
     if not isinstance(data, dict):
         add(findings, "high", "Invalid package.json", path.relative_to(root), "top-level value is not an object")
         return {"file": path.relative_to(root).as_posix(), "dependencies": 0}
@@ -173,9 +180,19 @@ def analyze(root: Path, path_filter: Optional[PathFilter] = None) -> dict[str, A
     manifests: list[dict[str, Any]] = []
     named = list(iter_manifests(root, path_filter))
     packages = [p for p in named if p.name == "package.json"]
-    local_packages = {_package_name(path) for path in packages}
+    parsed_packages: dict[Path, Any] = {}
+    local_packages: set[Optional[str]] = set()
     for path in packages:
-        manifests.append(analyze_package_json(path, root, findings, local_packages))
+        try:
+            data = json.loads(path.read_text("utf-8-sig"))
+        except (OSError, ValueError) as exc:
+            parsed_packages[path] = exc
+            local_packages.add(None)
+        else:
+            parsed_packages[path] = data
+            local_packages.add(str(data["name"]) if isinstance(data, dict) and data.get("name") else None)
+    for path in packages:
+        manifests.append(analyze_package_json(path, root, findings, local_packages, preloaded=parsed_packages[path]))
     for path in (p for p in named if is_requirements_file(p)):
         manifests.append(analyze_requirements(path, root, findings))
 

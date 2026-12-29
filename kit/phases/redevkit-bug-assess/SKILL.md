@@ -54,8 +54,13 @@ instead of asking.
 ## Slug
 
 1. Use the slug the caller gave, or derive one from the symptom (for example
-   `login-timeout-500`). Format, path safety under `.redevkit/bugs/` and collisions follow
-   the slug rule in `{{SKILL:redevkit-assess-intake}}`.
+   `login-timeout-500`), by the slug rule (the same as `{{SKILL:redevkit-assess-intake}}` › Slug,
+   which you need not open): lowercase ASCII (accents transliterated), words joined by `-`, at most
+   40 characters, only `a-z`, `0-9` and `-` (whitespace and `_` become `-`, repeated `-` collapse,
+   outer `-` are trimmed; an empty result is rejected); `.redevkit/`, `.redevkit/bugs/` and the slug
+   folder, where they exist, must be real directories (not symlinks) inside the project root, or you
+   refuse and report; never overwrite an existing folder, append the shortest suffix that makes the
+   slug unique (`-2`, `-3`, …).
 2. A re-assessment after a `failed` bug test always gets a new directory and links the
    previous one under **Related bug**. An `undetermined` assessment (§ Outcome) with new
    information is updated in place, in the same directory.

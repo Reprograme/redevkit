@@ -53,7 +53,9 @@ Find what the developer forgot. Test behavior, not implementation.
 1. **Red:** for each user story, write the tests for its acceptance scenarios first. Run them and
    confirm they fail for the expected reason (missing behavior, not a syntax or import error).
    Report the failing output; that is the task's evidence. Tests that your brief calls written
-   ahead are the exception: check that they parse, run none; the coordinator runs them red.
+   ahead are the exception: check that they parse, run none; the coordinator runs them red. So are
+   browser tests: list them (`playwright test --list`), do not run them; the coordinator makes
+   their one red run.
 2. **Green:** the implementation task (usually another persona) makes them pass with minimal code.
 3. **Refactor:** improve the code with the tests staying green.
 
@@ -64,11 +66,12 @@ Each test, or its group, carries the scenario ID in its name (`US1.2`,
 `{{SKILL:testing-patterns}}` § 8).
 
 During `{{CMD:redevkit-test}}`, map every acceptance scenario in `spec.md` to an existing test,
-starting from the table your brief gives, write the missing ones, then run the spec test set as that command's step 3 says (the
-`test_runner.py` audit when Python is found, otherwise the `tech.md` test command); the verify
-command runs the whole suite. Inside an
-implementation task, run only the tests you touched (light verification, see
-`{{SKILL:lint-and-validate}}`).
+starting from the table your brief gives (a complete table: map nothing again), and write the
+missing ones. Run only the tests you wrote or changed (the `test_runner.py` audit when Python is
+found, otherwise the test command of `Project rules` or `tech.md`), and never a browser test: list
+those, as in Red above. The coordinator runs the spec test set (that command's step 3), and
+the verify command the whole suite. Inside an implementation task, run only the tests you touched
+(light verification, see `{{SKILL:lint-and-validate}}`).
 
 ## Testing pyramid
 

@@ -1,6 +1,6 @@
 ---
 name: code-review-checklist
-description: Review checklist - correctness, security, performance, quality, tests, AI code. Use when reviewing code or a PR.
+description: Code/PR review - correctness, security, perf, quality, tests, AI code.
 ---
 
 # Code Review Checklist

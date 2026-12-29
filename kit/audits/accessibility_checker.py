@@ -168,12 +168,15 @@ _CODE_ELEMENT = re.compile(  # Vue: ``<script setup generic="T extends Record<st
     r"<(script|style)(?![\w-])(?:[^<>\"']|\"[^\"]{0,2000}\"|'[^']{0,2000}')*>.*?(?:</\1\s*>|\Z)", re.IGNORECASE | re.DOTALL)
 
 
-def strip_comments(content: str, tokens: "re.Pattern[str]" = _COMMENT_OR_STRING, markup: bool = False) -> str:
+def strip_comments(content: str, tokens: "re.Pattern[str]" = _COMMENT_OR_STRING, markup: bool = False,
+                   spans: Optional[list[tuple[int, int]]] = None) -> str:
     """Blank out comments while keeping line numbers stable; a comment mark inside a string is not a comment.
 
-    ``markup``: the source is that of a file of MARKUP_SUFFIXES.
+    ``markup``: the source is that of a file of MARKUP_SUFFIXES. ``spans``: a list that receives the start and the
+    end of each ``/* */`` and ``//`` comment that was blanked (not of ``<!-- -->``), in the order of the source.
     """
     code = [match.span() for match in _CODE_ELEMENT.finditer(content)] if markup else []
+    code_idx = 0
     pieces, copied, position = [], 0, 0
     last_closer = {kind: content.rfind(closer) for kind, closer in _COMMENT_CLOSERS.items()}
     lines = _LineReader(content)
@@ -185,13 +188,16 @@ def strip_comments(content: str, tokens: "re.Pattern[str]" = _COMMENT_OR_STRING,
         if kind is None:
             continue  # a string
         if kind == "line":
-            while code and code[0][1] <= match.start():
-                code.pop(0)
-            if (markup and not (code and code[0][0] < match.start())) or lines.in_text(match.start()):
+            while code_idx < len(code) and code[code_idx][1] <= match.start():
+                code_idx += 1
+            if (markup and not (code_idx < len(code) and code[code_idx][0] < match.start())) or lines.in_text(match.start()):
                 position = match.start() + 2
                 continue  # "a // b" in the text of an element
         if kind == "template":
-            clean = strip_comments(match.group(), _COMMENT_IN_TEMPLATE)
+            inner: Optional[list[tuple[int, int]]] = None if spans is None else []
+            clean = strip_comments(match.group(), _COMMENT_IN_TEMPLATE, spans=inner)
+            if inner:
+                spans += [(match.start() + start, match.start() + end) for start, end in inner]
         else:
             if kind in _COMMENT_CLOSERS:
                 if last_closer[kind] < position:
@@ -199,6 +205,8 @@ def strip_comments(content: str, tokens: "re.Pattern[str]" = _COMMENT_OR_STRING,
                 closer = _COMMENT_CLOSERS[kind]
                 position = content.index(closer, position) + len(closer)
             clean = re.sub(r"[^\n]", " ", content[match.start():position])
+            if spans is not None and kind != "html":
+                spans.append((match.start(), position))
         pieces += (content[copied:match.start()], clean)
         copied = position
     return "".join(pieces) + content[copied:]
@@ -225,11 +233,12 @@ def lower_html_tags(content: str, path: Path | str) -> str:
 OWNERSHIP_FILE = re.compile(r"(?:google[0-9a-f]{12,}|yandex_[0-9a-f]{12,}|pinterest-[0-9a-z]{5,})\.html", re.IGNORECASE)
 
 
-def find_html_files(project_path: Path, path_filter: Optional[PathFilter] = None) -> list[Path]:
+def find_html_files(project_path: Path, path_filter: Optional[PathFilter] = None,
+                    paths: Optional[list[Path]] = None) -> list[Path]:
     """Markup files to check; PHP files count only when they hold markup (views)."""
     path_filter = path_filter if path_filter is not None else PathFilter(project_path)
     files = []
-    for path in path_filter.walk(project_path):
+    for path in (paths if paths is not None else path_filter.walk(project_path)):
         if path.suffix.lower() not in SUFFIXES or is_test_file(path.relative_to(project_path)) or OWNERSHIP_FILE.fullmatch(path.name):
             continue
         if path.suffix.lower() == ".js" and not holds_jsx(path):
@@ -656,9 +665,11 @@ def check_content(content: str, markup: bool = False, static_page: bool = False)
             break
 
     # Only the attribute: a variable or a parameter called tabIndex is not one.
-    if TABINDEX_WRITE.search(content) or any(
-            "tabindex" in text and POSITIVE_NUMBER.match(tag_attributes(text).get("tabindex", ""))
-            for text in _opening_tag_attributes(content, r"[A-Za-z][\w.:-]*")):
+    if TABINDEX_WRITE.search(content) or (
+            "tabindex" in content.lower() and any(
+                "tabindex" in text and POSITIVE_NUMBER.match(tag_attributes(text).get("tabindex", ""))
+                for text in _opening_tag_attributes(content, r"[A-Za-z][\w.:-]*")
+            )):
         issues.append("Avoid positive tabIndex values")
 
     for text in _opening_tag_attributes(content, "audio|video"):
@@ -717,14 +728,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     path_filter = path_filter_from_args(project_path, args)
     print(path_filter.describe())
-    files = find_html_files(project_path, path_filter)
+    all_paths = list(path_filter.walk(project_path))
+    files = find_html_files(project_path, path_filter, paths=all_paths)
     print(f"Found {len(files)} HTML/JSX/TSX/PHP view files")
-    not_read = views_not_read(project_path, path_filter)
+    not_read = views_not_read(project_path, path_filter, paths=all_paths)
     if not files:
         print(f"SKIPPED (no HTML, JSX, TSX or PHP view files found{'; ' + not_read if not_read else ''})")
         return EXIT_SKIPPED
     if not_read:
         print(f"SKIPPED ({not_read})")
+    # Read as it always was: the search for a skip link stops at the first file that has one, and only a file with
+    # the issue is read again for its own <nav> or <header>.
     all_issues, skip_link_somewhere = [], any(_renders_skip_link(path) for path in files)
     for file_path in files:
         issues = check_accessibility(file_path)

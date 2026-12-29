@@ -1,6 +1,6 @@
 ---
 name: frontend-architecture
-description: Organize frontend code - UI/logic/data/type layers, state, API services, schemas. Use when structuring UI code.
+description: Frontend structure - UI/logic/data/type layers, state, API, schemas.
 ---
 
 # Frontend Architecture

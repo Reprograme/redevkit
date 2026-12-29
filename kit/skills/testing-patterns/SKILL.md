@@ -1,6 +1,6 @@
 ---
 name: testing-patterns
-description: Unit and integration test patterns - pyramid, AAA, mocking, test data, suite runs; use when writing or running tests.
+description: Unit and integration testing - pyramid, AAA, mocking, test data, suites.
 ---
 
 # Testing Patterns
@@ -20,8 +20,8 @@ writes the missing ones, runs the active spec's tests (the whole suite inside
 
 How to run:
 
-1. The tests run as `{{CMD:redevkit-test}}` step 3 says: Python found →
-   `.redevkit/audits/test_runner.py` per `.redevkit/audits/README.md` (exit `3` → the
+1. The tests run as `{{CMD:redevkit-test}}` step 3 says: Python found
+   (`.redevkit/audits/interpreter.md`) → `.redevkit/audits/test_runner.py` (exit `3` → the
    `tech.md` test command); no Python → the `tech.md` test command. While implementing, run
    only the tests you touched (light verification, `{{SKILL:lint-and-validate}}`).
 2. Each run in the report records: the commands, the observed results (passed, failed,

@@ -1,6 +1,6 @@
 ---
 name: bash-linux
-description: Bash and Linux shell patterns - operators, files, processes, text tools, scripts. Use for shell work on Linux.
+description: Bash/Linux shell - operators, files, processes, text tools, scripts.
 ---
 
 # Bash Linux Patterns

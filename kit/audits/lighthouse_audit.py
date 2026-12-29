@@ -110,18 +110,25 @@ def run_lighthouse(url: str, timeout: int = 180) -> dict:
                         "fix": "install Chrome, or set CHROME_PATH to an installed Chrome or Chromium"}
             return {"url": url, "status": "error", "error": "Lighthouse execution failed", "stderr": proc.stderr[-1200:]}
         report = json.loads(output_path.read_text("utf-8"))
+        if not isinstance(report, dict):
+            return {"url": url, "status": "error", "error": "Lighthouse wrote non-object JSON report"}
         runtime_error = report.get("runtimeError")
         if runtime_error:  # the page did not load: Lighthouse still writes a report, without scores
-            return {"url": url, "status": "error", "code": runtime_error.get("code"),
-                    "error": runtime_error.get("message") or "Lighthouse could not load the page"}
+            detail = runtime_error if isinstance(runtime_error, dict) else {"message": str(runtime_error)}
+            return {"url": url, "status": "error", "code": detail.get("code"),
+                    "error": detail.get("message") or "Lighthouse could not load the page"}
         categories, audits = report.get("categories", {}), report.get("audits", {})
+        # A report that cannot be read is an error, never a page without findings.
+        if not all(isinstance(part, dict) and all(isinstance(one, dict) for one in part.values()) for part in (categories, audits)):
+            return {"url": url, "status": "error", "error": "Lighthouse wrote a report whose categories or audits are not objects"}
         scores, unscored = {}, {}
         for key, label in CATEGORIES:
             category = categories.get(key, {})
             score = category.get("score")
             scores[label] = None if score is None else round(float(score) * 100)
             if score is None:  # one audit that errors leaves the whole category without a score
-                failed = (audits.get(ref.get("id"), {}) for ref in category.get("auditRefs", []))
+                refs = category.get("auditRefs") if isinstance(category.get("auditRefs"), list) else []
+                failed = (audits.get(ref.get("id"), {}) for ref in refs if isinstance(ref, dict))
                 unscored[label] = [f"{audit.get('id')}: {audit.get('errorMessage') or 'error'}" for audit in failed
                                    if audit.get("scoreDisplayMode") == "error"]
         metrics = {}

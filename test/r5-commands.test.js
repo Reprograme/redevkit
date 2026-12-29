@@ -43,8 +43,8 @@ test("r5 X2 and D-11: new edits MEMORY.md in place; the static preview server is
 
 test("r5 M49: the Claude Code Bash tool limit is not rendered for Codex", () => {
   const { perTarget } = renderAll({ targets: ["claude", "codex"], lang: "en" });
-  assert.match(perTarget.claude.get(".claude/skills/redevkit-test/SKILL.md"), /Bash tool accepts up to 600000 ms/);
-  assert.doesNotMatch(perTarget.codex.get(".agents/skills/redevkit-test/SKILL.md"), /Bash tool|600000/);
+  assert.match(perTarget.claude.get(".claude/skills/redevkit-test/references/runner.md"), /Bash tool accepts up to 600000 ms/);
+  assert.doesNotMatch(perTarget.codex.get(".agents/skills/redevkit-test/references/runner.md"), /Bash tool|600000/);
 });
 
 test("r5 follow-up: deploy templates allow n/a (rollback) in both languages; status defers the last entry to memanager", () => {

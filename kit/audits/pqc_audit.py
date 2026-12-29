@@ -634,11 +634,11 @@ def _dependency_text(name: str, body: str) -> str:
     return body
 
 
-def scan_manifest(path: Path, rel: str) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+def scan_manifest(path: Path, rel: str, text: Optional[str] = None) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """(crypto libraries declared, runtime declarations) of one dependency manifest."""
     libraries: List[Dict[str, Any]] = []
     runtimes: List[Dict[str, Any]] = []
-    text = read_text(path)
+    text = read_text(path) if text is None else text
     name = path.name
     declared: List[str] = []
     known = [lib for lib, entry in CRYPTO_LIBRARIES.items() if _ecosystem(path) in entry[2]]
@@ -655,8 +655,9 @@ def scan_manifest(path: Path, rel: str) -> Tuple[List[Dict[str, Any]], List[Dict
             if name == "package.json" and isinstance(engines, dict) and engines.get("node"):
                 runtimes.append({"file": rel, "runtime": "node", "declared": str(engines["node"]),
                                  "note": "confirm the bundled OpenSSL (node -p process.versions.openssl): hybrid ML-KEM groups need OpenSSL 3.5+"})
+        declared_lower = {d.lower() for d in declared}
         for lib in known:
-            if lib in declared or lib.lower() in (d.lower() for d in declared):
+            if lib in declared or lib.lower() in declared_lower:
                 libraries.append(_library_entry(rel, lib))
     elif name in DOTNET_MANIFESTS or path.suffix.lower() in DOTNET_PROJECTS:
         found = DOTNET_PACKAGE.findall(XML_COMMENT.sub("", text))
@@ -825,27 +826,70 @@ _WEAK_RSA_BLOCK = _re(
     r"\bsize:[ \t]*(?P<c>512|1024)[ \t\r]*\n(?:[ \t]+(?:encoding|rotationPolicy):[^\n]*\n)*[ \t]+algorithm:[ \t]*[\"']?RSA\b")
 
 
-def weak_rsa_blocks(text: str) -> Iterable[Tuple[int, Rule, str]]:
-    rule = next(rule for rule in RULES if rule.rule_id == "PQ101")
+_PQ101_RULE = next(rule for rule in RULES if rule.rule_id == "PQ101")
+_RULE_HINTS: Dict[str, Tuple[str, ...]] = {
+    "PQ101": ("rsa", "key_size", "moduluslength", "generatekey", "private_key_bits", "default_bits", "generatekeypair", "genrsa"),
+    "PQ102": ("rsa", "key_size", "moduluslength", "generatekey", "private_key_bits", "default_bits", "generatekeypair", "genrsa"),
+    "PQ103": ("rsa", "generatekeypair", "publicencrypt", "privatedecrypt"),
+    "PQ104": ("dsa", "ssh-dss"),
+    "PQ105": ("eddsa", "ed25519", "ed448"),
+    "PQ106": ("p-224", "p224", "p-256", "p256", "secp224", "secp256", "prime256v1", "brainpool"),
+    "PQ107": ("x25519", "x448"),
+    "PQ108": ("modp", "dh_group", "diffie", "dhparam"),
+    "PQ109": ("ffdhe2048", "modp", "dh_group14", "diffie-hellman-group14"),
+    "PQ110": ("bls12", "bn254", "alt_bn128", "bn256"),
+    "PQ111": ("md5", "sha-1", "sha1", "ssh-rsa"),
+    "PQ112": ("des", "rc4", "rc2", "arcfour", "arc4", "blowfish", "bf-cbc", "bf_"),
+    "PQ113": ("aes",),
+    "PQ114": ("kyber", "dilithium"),
+    "PQ116": ("p-384", "p384", "p-521", "p521", "secp384", "secp521", "ecdsa", "ecdh", "ec", "rsa", "genrsa", "genpkey", "ecparam"),
+    "PQ117": ("kem", "dsa"),
+    "PQ118": ("sha",),
+    "PQ201": ("tls", "ssl"),
+    "PQ202": ("tls",),
+    "PQ203": ("curve", "groups", "curves"),
+    "PQ204": ("kem",),
+    "PQ301": ("certificate", "openssl", "issuer", "cert-manager", "step-ca", "acmpca", "cabundle", "trust"),
+    "PQ401": ("256", "384", "512"),
+    "PQ402": ("cosign", "sigstore", "gpg", "signtool", "jarsigner", "codesign", "minisign", "notation", "provenance"),
+}
+
+
+def weak_rsa_blocks(text: str, lowered: Optional[str] = None) -> Iterable[Tuple[int, Rule, str]]:
+    hay = text.lower() if lowered is None else lowered
+    if "rsa" not in hay:
+        return
     for match in _WEAK_RSA_BLOCK.finditer(text):
         name = match.lastgroup or "a"
-        yield text.count("\n", 0, match.start(name)) + 1, rule, f"RSA {match.group(name)}"
+        yield text.count("\n", 0, match.start(name)) + 1, _PQ101_RULE, f"RSA {match.group(name)}"
 
 
-def match_rules(text: str, profile: str) -> Iterable[Tuple[int, Rule, str]]:
+def match_rules(text: str, profile: str, lines: Optional[Sequence[str]] = None,
+                lowered: Optional[str] = None) -> Iterable[Tuple[int, Rule, str]]:
     """(line number, rule, matched text) for every rule hit in ``text`` (comments already removed)."""
-    lines = text.split("\n")
-    for index, line in enumerate(lines):
+    hay = text.lower() if lowered is None else lowered
+    active_rules = [
+        rule for rule in RULES
+        if profile in rule.severity
+        and (rule.rule_id not in _RULE_HINTS or any(hint in hay for hint in _RULE_HINTS[rule.rule_id]))
+    ]
+    if not active_rules:
+        return
+    all_lines = text.split("\n") if lines is None else lines
+    for index, line in enumerate(all_lines):
+        if not line:
+            continue
         hits: List[Tuple[Rule, str]] = []
-        for rule in RULES:
-            if profile not in rule.severity:
-                continue
+        for rule in active_rules:
             match = rule.pattern.search(line)
             if not match:
                 continue
             skip = rule.skip_if.get(profile) if rule.skip_if else None
-            if skip is not None and any(skip.search(near) for near in lines[index:index + 1 + rule.skip_window]):
-                continue
+            if skip is not None:
+                start = index
+                end = index + 1 + rule.skip_window
+                if any(skip.search(near) for near in all_lines[start:end]):
+                    continue
             hits.append((rule, _matched_text(line, match)))
         covered = any(rule.rule_id in CLASSICAL_RULES for rule, _ in hits)
         for rule, matched in hits:
@@ -875,13 +919,14 @@ def scan(project_path: str, profile: str = "commercial", path_filter=None, only:
     )
 
     for path in path_filter.walk(project):
-        if path.resolve() == SELF_PATH or path.is_symlink():
+        if (path.name == SELF_PATH.name and path.resolve() == SELF_PATH) or path.is_symlink():
             continue
         rel = path.relative_to(project).as_posix()
         if not _in_scope(rel, only):
             continue
         kind = file_kind(path)
         manifest = is_manifest(path)
+        is_runtime_file = path.name in {".nvmrc", ".node-version"} or path.name.startswith("Dockerfile") or path.name == "Containerfile"
         if manifest:
             try:
                 libs, rts = scan_manifest(path, rel)
@@ -895,7 +940,7 @@ def scan(project_path: str, profile: str = "commercial", path_filter=None, only:
                 if lib["library"] in UNMAINTAINED:
                     findings.append(_finding(5, "vulnerability", "PQ501", "Unmaintained cryptography library",
                                              "high", rel, 0, lib["library"], "test" if is_test_path(rel) else "config"))
-        if path.name in {".nvmrc", ".node-version"} or path.name.startswith("Dockerfile") or path.name == "Containerfile":
+        if is_runtime_file:
             try:
                 runtimes.extend(scan_runtime_file(path, rel))
             except OSError as error:
@@ -920,29 +965,36 @@ def scan(project_path: str, profile: str = "commercial", path_filter=None, only:
             if path.stat().st_size > MAX_FILE_BYTES:
                 gaps.append(f"{rel}: larger than 2 MB, not read")
                 continue
-            with open(path, "rb") as handle:
-                if b"\0" in handle.read(8192):
-                    gaps.append(f"{rel}: binary or UTF-16 content, not read")
-                    continue
-            text = read_text(path)
+            raw_bytes = path.read_bytes()
+            if b"\0" in raw_bytes[:8192]:
+                gaps.append(f"{rel}: binary or UTF-16 content, not read")
+                continue
+            enc = "utf-16" if raw_bytes[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig"
+            text = raw_bytes.decode(enc, errors="replace").replace("\r\n", "\n").replace("\r", "\n")
         except OSError as error:
             gaps.append(f"{rel}: {error}")
             continue
         counts[kind] += 1
         context = "test" if is_test_path(rel) else kind
         body = without_disabled(without_comments(text, path, kind))
+        body_lower = body.lower()
+        body_lines = body.split("\n")
         seen = set()
-        for number, rule, matched in itertools.chain(match_rules(body, profile), weak_rsa_blocks(body)):
+        for number, rule, matched in itertools.chain(
+            match_rules(body, profile, lines=body_lines, lowered=body_lower),
+            weak_rsa_blocks(body, lowered=body_lower),
+        ):
             key = (number, rule.rule_id)
             if key in seen:
                 continue
             seen.add(key)
             findings.append(_finding(rule.action, rule.kind, rule.rule_id, rule.label,
                                      rule.severity[profile], rel, number, matched, context))
-        for number, line in enumerate(body.split("\n"), 1):
-            match = PQC_PRESENT.search(line)
-            if match:
-                pqc_present.append({"file": rel, "line": number, "match": match.group(0), "context": context})
+        if any(tok in body_lower for tok in ("kem", "dsa", "xmss", "lms")):
+            for number, line in enumerate(body_lines, 1):
+                match = PQC_PRESENT.search(line)
+                if match:
+                    pqc_present.append({"file": rel, "line": number, "match": match.group(0), "context": context})
 
     for runtime in runtimes:
         if runtime["runtime"] == "go" and runtime["note"].startswith("below"):

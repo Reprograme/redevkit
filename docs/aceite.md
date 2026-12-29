@@ -145,7 +145,7 @@ Comandos de verificação usados abaixo:
 
 | ID | Destino | Evidência |
 | --- | --- | --- |
-| R1–R12 | E | Scripts não portados (D14). Lição: detecção de intérprete executando `--version` (`kit/audits/README.md`, `doctor` `detectPython`). |
+| R1–R12 | E | Scripts não portados (D14). Lição: detecção de intérprete executando `--version` (`kit/audits/interpreter.md`, `doctor` `detectPython`). |
 | T1 | C | Fases e templates citam `.redevkit/memory/constitution.md`; validador proíbe `/memory/` solto. |
 | T2 | C | `kit/phases/redevkit-checklist/SKILL.md`: só `spec.md` é pré-requisito. |
 | T3 | C | `kit/phases/redevkit-clarify/SKILL.md`: passos 1–8 numerados de forma consistente. |
@@ -1014,7 +1014,11 @@ Testes e E2E:
 - **`--work` só aceita pasta nova ou vazia, fora do kit (`E2E-04`).** Antes, o runner copiava, fazia
   `git add -A` e commit em qualquer pasta. Não há `--force`.
 - **O teste PIP-16 fixa a lista exata de entradas git da allowlist (`TKT-08`).** Incluir uma exige
-  mudar o teste.
+  mudar o teste. Desde a 2.4.0 a lista tem quatro comandos, cada um para o Bash e para o PowerShell:
+  `git status`, `git rev-parse`, `git branch --show-current` e `git check-ignore`. O último entrou
+  porque a fase implement manda rodar `git check-ignore --no-index .env .env.example` e o runtime
+  pedia aprovação; ele só lê (não tem opção que grave). Desfazer: tirar as duas entradas de
+  `kit/runtime/claude-allow.json` e da lista do teste.
 
 #### Decisões da terceira rodada
 

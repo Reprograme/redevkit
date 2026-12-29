@@ -32,7 +32,8 @@ const LOOPS = raw("commands", "redevkit-test", "references", "loops.md");
 
 test("NV-PIP-1: a verify never sends its gaps to a feature that waits for approval while a listed one can take them", () => {
   const pre = between(cmd("verify"), "## Preconditions", "## Memory phase 1");
-  const rule = between(cmd("verify"), "- **The active feature waits for approval", "- **Features in scope:**");
+  const preRef = raw("commands", "redevkit-verify", "references", "preconditions.md");
+  const rule = between(preRef, "- **The active feature waits for approval", "- **No active feature");
   assert.match(rule, /`- Plan approved: no`.*`pending`/);
   assert.match(rule, /`- Unverified:` lists a feature/);
   assert.match(rule, /make a listed feature active/);
@@ -41,7 +42,7 @@ test("NV-PIP-1: a verify never sends its gaps to a feature that waits for approv
   assert.ok(pre.indexOf("G5 not pending") < pre.indexOf("waits for approval"), "G5 first");
   assert.ok(pre.indexOf("waits for approval") < pre.indexOf("Features in scope"), "then the scope");
   // The other side: nothing listed and nothing approved still stops.
-  assert.match(pre, /With `- Unverified: none`, stop/);
+  assert.match(flat(preRef), /With `- Unverified: none`, stop/);
   // The definition of the list says the same.
   assert.match(between(LOOPS, "### Unverified", "## G5"), /waits for approval receives none.*makes a listed feature active first/);
 });

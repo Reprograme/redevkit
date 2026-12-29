@@ -49,7 +49,7 @@ test("M5: the kit's own instructions for agents do not teach what the rule forbi
     const text = raw(f).replace(/One plain command per shell call:[\s\S]*?prefixes|with no `echo \$\?` after it/, "");
     assert.doesNotMatch(text, /`[^`\n]*(\$\?|PIPESTATUS|for \w+ in )[^`\n]*`|`(CI|NODE_ENV|FORCE_COLOR)=[^`\s]+ [^`\n]*`|`npm run lint &&/, f);
   }
-  assert.match(read("audits/README.md"), /An agent runs each candidate as a command of its own/);
+  assert.match(read("audits/interpreter.md"), /An agent runs each candidate as a command of its own/);
 });
 
 const EXECUTION = "commands/redevkit-verify/references/execution.md";

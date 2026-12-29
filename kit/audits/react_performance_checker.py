@@ -47,10 +47,37 @@ COMPONENT_PATTERN = re.compile(
     r"(?:React\.)?(?:memo\s*\(|forwardRef\s*[<(]|function\b|async\s*\(|\([^)\n]*\)\s*(?::\s*[^=\n]+)?=>|[A-Za-z_$][\w$]*\s*=>))",
     re.MULTILINE,
 )
-# Two awaits on consecutive lines; the second may be assigned to a name, ``{ data }`` or ``[rows]``.
-WATERFALL_PATTERN = re.compile(
-    r"await\s+\w+.*?\n\s*"
-    r"(?:(?:const|let|var)\s+(?:\w+|\{[^{}\n]*\}|\[[^\[\]\n]*\])\s*(?::[^=\n]+)?=\s*)?await\s+\w+")
+# An ``await`` up to the first character of the word after it, and a line that starts with an await, which may be
+# assigned to a name, ``{ data }`` or ``[rows]``.
+_AWAITED = re.compile(r"await(?=(\s+)\w)")
+_STARTS_WITH_AWAIT = re.compile(
+    r"(?:(?:const|let|var)\s+(?:\w+|\{[^{}\n]*\}|\[[^\[\]\n]*\])\s*(?::[^=\n]+)?=\s*)?await\s+\w")
+_NOT_SPACE = re.compile(r"\S")
+
+
+def has_consecutive_awaits(content: str) -> bool:
+    """Two awaits on consecutive lines (the empty ones between them do not count): the word that the first one
+    awaits is on a line, and the next line with text starts with the second one.
+
+    The answer of a search for ``await\\s+\\w+.*?\\n\\s*`` followed by ``_STARTS_WITH_AWAIT``, in linear time: that
+    expression read the rest of the line again for every await of a long line (a minified file)."""
+    awaited = [found.end(1) for found in _AWAITED.finditer(content)]  # where the awaited word starts
+    index, start, after_await = 0, 0, False
+    while index < len(awaited) or after_await:
+        end = content.find("\n", start)
+        if end == -1:
+            end = len(content)
+        text = _NOT_SPACE.search(content, start, end)
+        if text:
+            if after_await and _STARTS_WITH_AWAIT.match(content, text.start()):
+                return True
+            after_await = index < len(awaited) and awaited[index] < end
+            while index < len(awaited) and awaited[index] < end:
+                index += 1
+        if end == len(content):
+            break
+        start = end + 1
+    return False
 # ``fetch(`` or ``window.fetch(``, not ``refetch(`` or ``router.prefetch(``.
 FETCH_CALL = re.compile(r"(?<![\w$])fetch\(")
 # The start of a named function: ``function load``, ``const load = async () =>``, ``const load = useCallback(``.
@@ -239,10 +266,14 @@ class PerformanceChecker:
         self.info.append({"file": self._rel(path), "type": "INFO", "issue": issue, "fix": fix, "section": section})
 
     def check_waterfalls(self) -> None:
-        """Sequential awaits (Section 1). Advisory: they may be dependent."""
+        """Sequential awaits (Section 1). Advisory: they may be dependent.
+
+        This check, the barrel imports and the ``<img>`` hint read the source as it is: ``mask_source`` knows no JSX,
+        and ``<p>src/* files</p>`` or ``<p>a // b</p>`` would blank the code that follows.
+        """
         print("\n[*] Checking for waterfalls (sequential awaits)...")
         for path, content in self._iter_files(["ts", "tsx", "js", "jsx"]):
-            if WATERFALL_PATTERN.search(content):
+            if has_consecutive_awaits(content):
                 self._warn(
                     path,
                     "Consecutive awaits (possible waterfall; fine if the second depends on the first)",
@@ -253,7 +284,10 @@ class PerformanceChecker:
     def check_barrel_imports(self) -> None:
         """Barrel imports (Section 2): an import of an ``index`` file that re-exports several modules."""
         print("[*] Checking for barrel imports...")
+        self._barrel_cache: dict[tuple[Path, str], bool] = {}
         for path, content in self._iter_files(["ts", "tsx", "js", "jsx"]):
+            if "import" not in content:
+                continue
             if any(self._is_barrel(path, spec) for spec in dict.fromkeys(LOCAL_IMPORT.findall(content))):
                 self._warn(path, "Potential barrel imports detected", "Import directly from specific files",
                            "2-bundle-bundle-size-optimization.md")
@@ -265,22 +299,38 @@ class PerformanceChecker:
         ``.../index`` that cannot be resolved still counts.
         """
         spec = re.sub(r"/index\.[jt]sx?$", "/index", spec)
+        cache_key = (importer.parent, spec)
+        cached = getattr(self, "_barrel_cache", {}).get(cache_key)
+        if cached is not None:
+            return cached
         if spec[0] in "@~":
             targets = [base / folder / spec[2:] for base in self.bases for folder in ("src", "", "app")]
         else:
             targets = [importer.parent / spec]
+        answer = spec.endswith("/index")
         for target in targets:
             if spec not in (".", "..") and any(Path(f"{target}{ext}").is_file() for ext in SOURCE_EXTENSIONS):
                 if target.name != "index":
-                    return False  # ./ui.tsx wins over ./ui/index.tsx
+                    answer = False  # ./ui.tsx wins over ./ui/index.tsx
+                    break
                 target = target.parent
             for ext in SOURCE_EXTENSIONS:
-                try:
-                    index = (target / f"index{ext}").read_text(encoding="utf-8", errors="replace")
-                except OSError:
-                    continue
-                return len(set(RE_EXPORT.findall(index))) >= 2
-        return spec.endswith("/index")
+                candidate = target / f"index{ext}"
+                if candidate in self.files:
+                    index = self.files[candidate]
+                else:
+                    try:
+                        index = candidate.read_text(encoding="utf-8", errors="replace")
+                    except OSError:
+                        continue
+                answer = len(set(RE_EXPORT.findall(index))) >= 2
+                break
+            else:
+                continue
+            break
+        if hasattr(self, "_barrel_cache"):
+            self._barrel_cache[cache_key] = answer
+        return answer
 
     def check_dynamic_imports(self) -> None:
         """Large components imported statically (Section 2), using one import index."""

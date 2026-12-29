@@ -1,6 +1,6 @@
 ---
 name: architecture
-description: Architecture decisions - requirements, trade-offs, patterns, ADRs. Use when designing a system or comparing approaches.
+description: System design and comparing approaches - requirements, trade-offs, patterns, ADRs.
 ---
 
 # Architecture Decision Framework

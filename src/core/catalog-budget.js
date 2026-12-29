@@ -19,15 +19,19 @@ export const measureCatalog = (files, targetId) => {
     entries.push({ name: String(data.name ?? rel), description, length: description.length });
   }
   const total = entries.reduce((s, e) => s + e.length, 0);
+  const names = entries.reduce((s, e) => s + e.name.length, 0);
+  const combined = total + names;
   return {
     target: targetId,
     count: entries.length,
     total,
-    names: entries.reduce((s, e) => s + e.name.length, 0),
+    names,
+    combined,
     limit: BUDGET_LIMIT,
     softLimit: SOFT_LIMIT,
     withinLimit: total <= BUDGET_LIMIT,
     withinSoftLimit: total <= SOFT_LIMIT,
+    withinCombinedSoftLimit: combined <= SOFT_LIMIT,
     longest: [...entries].sort((a, b) => b.length - a.length).slice(0, 5),
   };
 };

@@ -3,7 +3,7 @@
 
 Usage:
     python checklist.py [project] [--url URL] [--no-runtime] [--no-tests] [--stop-on-fail]
-                        [--report FILE] [--exclude PATTERN ...] [--no-gitignore]
+                        [--report FILE] [--log FILE] [--exclude PATTERN ...] [--no-gitignore]
 """
 from __future__ import annotations
 
@@ -27,14 +27,15 @@ CORE_CHECKS = (
         args=("--output", "summary", "--fail-on", "high"),
         excludes=True,
         timeout=SECURITY_CHECK_TIMEOUT,
+        parallel_safe=True,
     ),
     CheckSpec("Lint Check", "lint_runner.py", "P1 Code Quality", required=True, timeout=LINT_CHECK_TIMEOUT),
-    CheckSpec("Type Coverage", "type_coverage.py", "P1 Code Quality", excludes=True),
-    CheckSpec("Schema Validation", "schema_validator.py", "P2 Data Layer", excludes=True),
+    CheckSpec("Type Coverage", "type_coverage.py", "P1 Code Quality", excludes=True, parallel_safe=True),
+    CheckSpec("Schema Validation", "schema_validator.py", "P2 Data Layer", excludes=True, parallel_safe=True),
     CheckSpec("Test Runner", "test_runner.py", "P3 Testing", tests=True, timeout=TEST_CHECK_TIMEOUT),
-    CheckSpec("UX Audit", "ux_audit.py", "P4 UX & Accessibility", excludes=True),
-    CheckSpec("Accessibility Check", "accessibility_checker.py", "P4 UX & Accessibility", excludes=True),
-    CheckSpec("SEO Check", "seo_checker.py", "P5 SEO", excludes=True),
+    CheckSpec("UX Audit", "ux_audit.py", "P4 UX & Accessibility", excludes=True, parallel_safe=True),
+    CheckSpec("Accessibility Check", "accessibility_checker.py", "P4 UX & Accessibility", excludes=True, parallel_safe=True),
+    CheckSpec("SEO Check", "seo_checker.py", "P5 SEO", excludes=True, parallel_safe=True),
 )
 
 URL_CHECKS = (

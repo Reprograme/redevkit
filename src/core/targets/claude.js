@@ -81,7 +81,7 @@ and follow \`${paths.skillFile("redevkit-orchestrate")}\`.
   // the Agent tool, so the pointer skill only needs to be findable by name.
   const fm = stringifyFrontmatter([
     ["name", data.name],
-    ["description", `Persona pointer: delegate to the ${data.name} subagent.`],
+    ["description", `Delegate to ${data.name}.`],
   ]);
   return `${fm}
 

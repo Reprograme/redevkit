@@ -30,7 +30,7 @@ from typing import List, Optional, Sequence, Tuple
 sys.dont_write_bytecode = True  # importing the shared helper must not leave __pycache__ behind
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-from audit_common import PathFilter, add_exclusion_arguments, path_filter_from_args, read_text  # noqa: E402
+from audit_common import PathFilter, add_exclusion_arguments, path_filter_from_args, read_text, text_encoding  # noqa: E402
 
 EXIT_PASS, EXIT_FAIL, EXIT_USAGE, EXIT_SKIPPED = 0, 1, 2, 3
 MAX_SCHEMAS = 10
@@ -117,7 +117,10 @@ def validate_prisma_schema(file_path: Path) -> List[str]:
     """Validate a Prisma schema file."""
     issues: List[str] = []
     try:
-        content = file_path.read_text(encoding="utf-8", errors="ignore")
+        # UTF-8, or UTF-16 by its byte order mark. A byte that does not decode (Latin-1) is dropped, as it always
+        # was: the U+FFFD of ``read_text`` is no word character, so ``model Café {`` would not be read as a model.
+        with open(file_path, encoding=text_encoding(file_path), errors="ignore") as handle:
+            content = handle.read()
     except OSError as exc:
         return [f"Error reading schema: {str(exc)[:80]}"]
     content = _without_comments(content)

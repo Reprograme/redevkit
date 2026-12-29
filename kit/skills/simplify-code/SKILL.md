@@ -1,6 +1,6 @@
 ---
 name: simplify-code
-description: Simplify over-engineered code (dead code, needless abstractions, deep nesting) keeping behavior; use on request.
+description: Simplify over-engineered code while keeping behavior. Use on request.
 ---
 
 # Simplify Code — Reduce Unnecessary Complexity

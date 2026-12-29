@@ -47,8 +47,8 @@ chain and never triggered by another command's handoff.
 ## Memory phase 1
 
 Recall per `{{SKILL:redevkit-memanager}}`: `MEMORY.md`, `active.md` (Last results), the
-invariants in `system.md`, `tech.md` (deploy platform, environments, build command). Read
-`.redevkit/memory/constitution.md`. Print `📖 Memory loaded. Last entry: YYYY-MM-DD.`
+invariants in `system.md`, `tech.md` (deploy platform, environments, build command),
+`constitution.md`. Print `📖 Memory loaded. Last entry: YYYY-MM-DD.`
 
 ## Questions
 

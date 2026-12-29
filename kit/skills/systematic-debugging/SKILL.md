@@ -1,6 +1,6 @@
 ---
 name: systematic-debugging
-description: Four-phase debugging - reproduce, isolate, root cause, fix behind a failing regression test; use for any bug or failure.
+description: Four-phase debugging for any bug or failure - reproduce, isolate, root cause, regression test.
 ---
 
 # Systematic Debugging

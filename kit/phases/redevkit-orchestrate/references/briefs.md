@@ -36,7 +36,8 @@ Return: summary · changed paths · commands run with results · VERIFY result o
 Rules: do not ask the user; do not edit tasks.md; do not delegate; project language for artifacts
        is <lang from .redevkit/manifest.json>. One plain command per shell call: no `echo $?`
        (the tool reports a command that fails), loops, `{a,b}` lists, `${...}` or `VAR=x` prefixes;
-       read files with the file tool, several in one message. A command that `tech.md` or a skill
+       read files with the file tool, several in one message. The shell already starts in the
+       project: no `cd` to it and no `git -C <path>`. A command that `tech.md` or a skill
        gives runs as written, with the test files in place of `{paths}`
 ```
 
@@ -66,8 +67,12 @@ The behavior does not exist yet; tests must fail because of the missing behavior
 syntax or import errors. Use <framework from tech.md>, the helpers in <path> and the conventions of
 <one existing test file: the model; the others need no reading>, with the scenario ID in each test name
 or group (US<n>.<scenario>).
-Verify: <test command with short limits, e.g. Playwright `--timeout=5000`> → the new tests fail with
-<expected reason>. Run it red once and report the failing output: the coordinator confirms it.
+Verify: <test command with short limits> → the new tests fail with <expected reason>. Run it red
+once and report the failing output: the coordinator confirms it.
+Browser tests (Playwright, Cypress, any test that opens a browser): do not run them. Verify:
+<the listing of the tool, e.g. `npx --no-install playwright test --list <files>`> → every new test
+is listed. Report what each test expects to see missing: the coordinator makes their one red run,
+with short limits (Playwright `--timeout=5000`).
 ```
 
 **Tests of the next story (written ahead), and of the one after it when the brief takes both:**

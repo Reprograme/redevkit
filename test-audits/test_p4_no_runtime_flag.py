@@ -35,7 +35,7 @@ class TestP4NoRuntimeFlag(unittest.TestCase):
         self.assertEqual(
             option_strings(validation_runner.build_parser("a")),
             # --exclude and --no-gitignore: see test_s11_exclusions; --no-tests: see test_s13_audit_review
-            {"-h", "--help", "--url", "--no-runtime", "--no-tests", "--stop-on-fail", "--report",
+            {"-h", "--help", "--url", "--no-runtime", "--no-tests", "--stop-on-fail", "--report", "--log",
              "--exclude", "--no-gitignore"},
         )
 

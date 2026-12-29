@@ -90,7 +90,7 @@ test("XCT-04: a VERIFY that runs an audit starts it with the interpreter", () =>
     }
   }
   assert.ok(found.length >= 3, `only ${found.length} found`);
-  assert.match(flat("kit/phases/redevkit-tasks/references/task-format.md"), /`<PY>` is the interpreter found as `\.redevkit\/audits\/README\.md` describes/);
+  assert.match(flat("kit/phases/redevkit-tasks/references/task-format.md"), /`<PY>` is the interpreter found as `\.redevkit\/audits\/interpreter\.md` describes/);
 });
 
 test("the ignore rule of .env is the same wherever the kit gives it", () => {

@@ -48,15 +48,17 @@ Tells the debug command where to hand back.
   holds the handoff back), and `none` after any other verdict.
 - The debug command reads it: `spec` → back to `redevkit-test`; `global` → back to
   `redevkit-verify`; `none`, another feature or no line → it asks (`redevkit-debug` §
-  Handoff).
+  Handoff). It never changes the line: after a debug that handed off to nobody (`invalid`, not
+  reproduced) the loop is still the one that sent the failure.
 
 ### Test cycle (spec scope)
 
 - **Debug rounds:** the debug command adds 1 on every handoff it makes in this loop (Failing
   scope `spec`), whatever the run changed: back to `redevkit-test` after a fix or with a wrong
   test (so a test ↔ debug disagreement is bounded too), and to `redevkit-create` for behavior
-  never built (so test → debug → create → test is bounded too). Reset to 0 by a test `PASS` and
-  when the user chooses continue at G5.
+  never built (so test → debug → create → test is bounded too). A debug run that ends `invalid`
+  inside the loop adds what § Verdict `invalid` says. Reset to 0 by a test `PASS` and when the
+  user chooses continue at G5.
 - **G5:** a test run that would hand off to the debug command while debug rounds is 5 or more
   (five fixes did not make the spec tests pass) reaches G5 instead.
 
@@ -67,16 +69,16 @@ Tells the debug command where to hand back.
   wrong test (a wrong test of a `global` failure always goes back to `redevkit-verify`, never
   to `redevkit-test`, so the whole suite judges it again), and to `redevkit-create` for
   behavior never built, so verify → debug → create → test → verify is bounded too. A test
-  `PASS` never resets this counter. Reset to 0 by a verify that ends in `converged+verified` or
-  `gaps`. A verify never reuses a `FAIL` test run (`redevkit-verify` step 1), so every round is
+  `PASS` never resets this counter. A debug run that ends `invalid` inside the loop adds what
+  § Verdict `invalid` says. Reset to 0 by a verify that ends in `converged+verified` or `gaps`. A verify never reuses a `FAIL` test run (`redevkit-verify` step 1), so every round is
   judged on a new run, also after a debug that changed nothing.
 - **Rounds without convergence:** the verify command adds 1 for a `gaps` verdict and for a
   `failed` verdict that hands off to the create command (`not-implemented`), and resets it to 0
   on `converged+verified`. A `failed` verdict that hands off to the debug command is counted by
   the debug rounds instead, so the limit of 3 debug rounds is the one that applies to a code
   defect. Test runs never change it, so a gaps → create → test → verify loop still reaches
-  G5. A `failed` verdict whose only failure class is `environment` changes neither counter: the
-  code was not judged.
+  G5. A `failed` verdict whose only failure classes are `environment` or `test-defect` (no handoff
+  to `create` or `debug`) changes neither counter: the code was not judged.
 - **G5:** a verify reaches G5 when its verdict is `failed` while debug rounds is 3 or more
   and that verdict would hand off to the debug command, or when rounds without convergence
   reaches 3. A `failed` verdict by `environment` or `test-defect` names its fix or question
@@ -128,6 +130,48 @@ convergence and the audits.
   abandoned, the user asks `redevkit-memanager` to remove it from the line; the reason goes to
   `changelog.md`, as `abandoned: specs/NNN-name — reason`. A feature left unapproved (never on
   the line) is abandoned with the same entry.
+
+## Verdict `invalid`
+
+The single definition; the debug, test, verify and status commands refer here. The debug command
+judged that the failure a loop sent (Failing scope `spec` or `global`) is no bug: the failure is
+still red, and the debug command is not its way out. The scope's command is `redevkit-test` for
+`spec` and `redevkit-verify` for `global`. The debug command writes the reason on the Verdict line
+(**Veredito**) of `assessment.md`, as in `invalid (duplicate)`. By that reason:
+
+| Reason | Debug rounds | Next |
+| --- | --- | --- |
+| Content that waits for approval | none | The command its `pending` field names (`redevkit-specify` › Approval): only the user approves |
+| Duplicate | +1 | By the bug it repeats (**Related bug**): without a `test.md`, `redevkit-debug`, which continues it; with one, the scope's command, which runs the tests on its fix |
+| Misuse | +1 | Explain the right use, then the scope's command. A test that misuses the product is not this row but a wrong test (Outcome `test-defect`), and a flow of `quickstart.md` that does is the next row |
+| Expected behavior: the code does what was meant, and the test or the flow follows the spec | +1 | The question |
+
+`--auto` stops at every row.
+
+**The question:** the text of `spec.md` or `quickstart.md` is wrong, or that judgment is; which?
+Only the user answers it, never an adopted recommendation: in `--auto` or a non-interactive run it
+stays pending. The command that hears the answer applies it: the debug command, at its question or
+as its input, or the test procedure, at its step 4.
+
+| Answer | Apply | Next |
+| --- | --- | --- |
+| 1. The spec must change | Nothing | `redevkit-enhance` (Recommended) |
+| 2. Only the flow of `quickstart.md` is wrong | Correct that file as the user says; record the answer | The scope's command: its test procedure corrects the test |
+| 3. The code is wrong, and the user says what it must do | Record the answer | `redevkit-debug` with the answer as evidence: it fixes, and never judges that failure expected again |
+
+Answers 2 and 3 are recorded in `spec.md` › Clarifications, as `redevkit-clarify` step 6 does;
+answer 1 by `redevkit-enhance`, under Enhancements. A debug run that takes the answer as its input,
+with no test or verify run since that `invalid` run, adds no debug round: the red run was counted.
+
+The question of a failure is **open** when the newest `.redevkit/bugs/*/assessment.md` that names
+it (the test, flow, build or audit) says `invalid (expected behavior)`, and nothing closed it since
+that file: no entry of `spec.md` › Clarifications or Enhancements settles the behavior (the
+answer), and every run showed the failure again (none where the test passed, or failed another
+way). While it is open, a run that shows the failure again leaves it with the user and never with
+the debug command: the test procedure keeps the test `test-defect` and asks again, the verify
+command names the question instead of a handoff for a flow, a build or an audit (no counter
+changes), and the debug command, called with no answer, asks again and stops, with no assessment
+and no round.
 
 ## G5
 

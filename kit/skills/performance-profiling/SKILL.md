@@ -1,6 +1,6 @@
 ---
 name: performance-profiling
-description: Measure-first performance work - Core Web Vitals, bundle and runtime profiling, Lighthouse; use when something is slow.
+description: Measure-first performance when something is slow - Core Web Vitals, bundle, runtime, Lighthouse.
 ---
 
 # Performance Profiling
@@ -15,7 +15,7 @@ React and Next.js specific rules are in `{{SKILL:nextjs-react-expert}}`; mobile 
 
 These run in the verify command's audit step (not during implementation, unless the task's VERIFY
 names one: `{{SKILL:lint-and-validate}}` › When Checks Run). Alone, in a case that rule allows, run
-one with the Python interpreter detected per `.redevkit/audits/README.md`; without Python, record
+one with the Python interpreter detected per `.redevkit/audits/interpreter.md`; without Python, record
 it as `SKIPPED (no Python)`. To measure at any other time, use the Fallback column.
 
 | Audit | Command | Needs | Fallback |

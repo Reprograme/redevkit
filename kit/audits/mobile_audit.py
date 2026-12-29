@@ -59,6 +59,7 @@ Analyzes React Native / Flutter code for compliance with:
 from __future__ import annotations
 
 import argparse
+import bisect
 import json
 import os
 import re
@@ -145,8 +146,9 @@ def plain_box_styles(content: str) -> set[str]:
         if start not in wrappers and not RN_BOX_IS_TOUCHED.search(tag):
             for name in RN_STYLE_REFERENCE.findall(tag):
                 uses[name] = uses.get(name, 0) + 1
-    everywhere = RN_STYLE_REFERENCE.findall(content)
-    return {name for name, count in uses.items() if count == everywhere.count(name)}
+    from collections import Counter
+    everywhere = Counter(RN_STYLE_REFERENCE.findall(content))
+    return {name for name, count in uses.items() if count == everywhere[name]}
 
 
 def _dart_calls(code: str) -> dict[int, tuple[str, dict[str, tuple[int, int]]]]:
@@ -559,6 +561,26 @@ def _rendering_maps(text: str, literals: set[str] = frozenset()) -> list[int]:
     return found + [start for kind, start, child in opened if kind == '.map(' and child]
 
 
+_SV_OPEN = re.compile(r'<ScrollView\b')
+_SV_CLOSE = re.compile(r'</ScrollView\s*>')
+
+
+def _map_after_scrollview_on_its_line(source: str) -> bool:
+    """True when a line has ``ScrollView`` and, after it, ``.map(``: a search for ``ScrollView.*\\.map\\(``, without
+    reading the rest of a long line again for each ``ScrollView`` on it."""
+    position = 0
+    while True:
+        name = source.find('ScrollView', position)
+        if name == -1:
+            return False
+        end = source.find('\n', name)
+        if end == -1:
+            end = len(source)
+        if source.find('.map(', name, end) != -1:
+            return True
+        position = end
+
+
 def maps_inside_scrollview(source: str) -> bool:
     """True when a ``.map()`` renders inside a ``<ScrollView>``; one in an event handler (``onPress={...}``) or in the
     value of a prop without JSX (``data={xs.map(f)}``) does not."""
@@ -579,14 +601,33 @@ def maps_inside_scrollview(source: str) -> bool:
         return ''.join(out) + text[index:]
 
     literals = _literal_lists(source)
-    # The .map() is inside the element, on the same line or not (the usual JSX layout).
-    if any('.map(' in element.group() and _rendering_maps(without_values(element.group()), literals)
-           for element in re.finditer(r'<ScrollView\b.*?</ScrollView\s*>', source, re.DOTALL)):
-        return True
-    if not re.search(r'ScrollView.*\.map\(', source):
+    # Linear scan for <ScrollView>...</ScrollView> pairs (avoids O(n^2) DOTALL regex on unclosed tags).
+    pos = 0
+    while True:
+        opened = _SV_OPEN.search(source, pos)
+        if opened is None:
+            break
+        closed = _SV_CLOSE.search(source, opened.end())
+        if closed is None:
+            break
+        element = source[opened.start():closed.end()]
+        if '.map(' in element and _rendering_maps(without_values(element), literals):
+            return True
+        pos = closed.end()
+    if not _map_after_scrollview_on_its_line(source):
         return False
     text = without_values(source)
-    return any('ScrollView' in text[text.rfind('\n', 0, start) + 1:start] for start in _rendering_maps(text, literals))
+    maps = _rendering_maps(text, literals)
+    names = [found.start() for found in re.finditer('ScrollView', text)] if maps else []
+    if not names:
+        return False
+    breaks = [found.start() for found in re.finditer('\n', text)]
+    for start in maps:  # 'ScrollView' between the start of the line and the .map()
+        at = bisect.bisect_left(breaks, start)
+        first = bisect.bisect_left(names, breaks[at - 1] + 1 if at else 0)
+        if first < len(names) and names[first] + len('ScrollView') <= start:
+            return True
+    return False
 
 
 # --- Tokens written to AsyncStorage ---

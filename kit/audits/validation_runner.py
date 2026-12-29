@@ -29,6 +29,13 @@ keeps the output printed so far. An audit that runs external tools has its own
 shorter limits, so the limit here is always the audit's worst case plus
 ``TIMEOUT_MARGIN``: the audit reports its own timeout (with the evidence)
 before the orchestrator has to kill it.
+
+Order: the checks are printed and reported in the order of the suite. Consecutive checks
+that only read the project (``CheckSpec.parallel_safe``) run side by side, up to
+``REDEVKIT_JOBS`` at a time (default: the CPU count, from 2 to 6; ``1`` runs one by one). A
+check that may write files (the linters, the test suite) or that uses the running app runs
+alone, after every check before it and before every check after it, so each check reads the
+project in the state it would find in a one-by-one run. ``--stop-on-fail`` runs one by one.
 """
 from __future__ import annotations
 
@@ -37,16 +44,20 @@ import json
 import os
 import re
 import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 from urllib.parse import urlparse
 
 sys.dont_write_bytecode = True  # importing the shared helper must not leave __pycache__ behind
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-from audit_common import run_external  # noqa: E402
+from audit_common import kill_running_commands, run_external  # noqa: E402
 
 EXIT_PASS = 0
 EXIT_FAIL = 1
@@ -96,6 +107,7 @@ class CheckSpec:
     timeout: int = DEFAULT_CHECK_TIMEOUT
     excludes: bool = False  # the script walks the project: forward --exclude / --no-gitignore
     tests: bool = False  # runs the project's test suite: SKIPPED with --no-tests
+    parallel_safe: bool = False  # only reads the project: may run beside the checks next to it in the suite
 
 
 @dataclass
@@ -116,6 +128,18 @@ class CheckResult:
         return self.status == "passed"
 
 
+_CAPTURED = threading.local()  # .lines: what a check running beside others would have printed
+
+
+def _say(text: str) -> None:
+    """Print, or keep the text for the main thread when the check runs beside others."""
+    lines = getattr(_CAPTURED, "lines", None)
+    if lines is None:
+        print(text)
+    else:
+        lines.append(text)
+
+
 class Console:
     def __init__(self) -> None:
         enabled = sys.stdout.isatty() and "NO_COLOR" not in os.environ
@@ -128,19 +152,19 @@ class Console:
 
     def header(self, text: str) -> None:
         line = "=" * 70
-        print(f"\n{self.bold}{self.cyan}{line}\n{text.center(70)}\n{line}{self.end}\n")
+        _say(f"\n{self.bold}{self.cyan}{line}\n{text.center(70)}\n{line}{self.end}\n")
 
     def passed(self, text: str) -> None:
-        print(f"{self.green}[PASS] {text}{self.end}")
+        _say(f"{self.green}[PASS] {text}{self.end}")
 
     def skipped(self, text: str) -> None:
-        print(f"{self.yellow}[SKIP] {text}{self.end}")
+        _say(f"{self.yellow}[SKIP] {text}{self.end}")
 
     def failed(self, text: str) -> None:
-        print(f"{self.red}[FAIL] {text}{self.end}")
+        _say(f"{self.red}[FAIL] {text}{self.end}")
 
     def info(self, text: str) -> None:
-        print(text)
+        _say(text)
 
 
 CONSOLE = Console()
@@ -175,6 +199,7 @@ def build_parser(description: str) -> argparse.ArgumentParser:
     )
     parser.add_argument("--stop-on-fail", action="store_true", help="Stop after the first failed check (the rest is reported as SKIPPED)")
     parser.add_argument("--report", type=Path, help="Write a machine-readable JSON report")
+    parser.add_argument("--log", type=Path, metavar="FILE", help="Write the complete output of every check to FILE, as plain text")
     parser.add_argument(
         "--exclude", action="append", default=[], metavar="PATTERN",
         help="Exclude paths matching this .gitignore-style pattern (relative to the project root) "
@@ -302,7 +327,84 @@ def _print_failure_output(result: CheckResult, limit: int = 1600) -> None:
     shown = TRAILING_JSON.sub("", result.stdout)
     combined = "\n".join(part.strip() for part in (shown if shown.strip() else result.stdout, result.stderr) if part.strip())
     if combined:
-        print(combined[-limit:])
+        _say(combined[-limit:])
+
+
+def _max_jobs() -> int:
+    """How many read-only checks run side by side: ``REDEVKIT_JOBS`` (1 = one by one), else the CPU count from 2 to 6."""
+    raw = os.environ.get("REDEVKIT_JOBS", "").strip()
+    if raw:
+        try:
+            return max(1, int(raw))
+        except ValueError:
+            pass
+    return min(6, max(2, os.cpu_count() or 2))
+
+
+def _starts_nothing(spec: CheckSpec, audits_dir: Path, url: Optional[str], no_tests: bool) -> bool:
+    """True when ``run_check`` answers SKIPPED without starting the audit: such a check writes no file."""
+    return (no_tests and spec.tests) or not (audits_dir / spec.script).is_file() or (spec.target == "url" and not url)
+
+
+def _groups(specs: Sequence[CheckSpec], audits_dir: Path, url: Optional[str], no_tests: bool) -> List[List[int]]:
+    """The positions of ``specs`` in the groups that run one after the other, in the order of the suite.
+
+    A check that may write files (or that uses the app) is a group of its own; the read-only checks between
+    two of them are one group, whose members may run side by side.
+    """
+    groups: List[List[int]] = [[]]
+    for position, spec in enumerate(specs):
+        if spec.parallel_safe or _starts_nothing(spec, audits_dir, url, no_tests):
+            groups[-1].append(position)
+        else:
+            groups += [[position], []]
+    return [group for group in groups if group]
+
+
+POLL_SECONDS = 0.2  # a wait without a limit cannot be interrupted on Windows: Ctrl+C is seen between two short ones
+
+
+def _run_side_by_side(pool: ThreadPoolExecutor, group: Sequence[int], specs: Sequence[CheckSpec], arguments: tuple,
+                      results: List[Optional[CheckResult]], header: Callable[[CheckSpec], None]) -> None:
+    """Run the checks of ``group`` in ``pool``. Each one is printed whole, in the order of the suite: the first
+    that is not finished shows its lines as it writes them (its ``[RUN]`` line while it runs), the ones after it wait."""
+    stop = threading.Event()
+
+    def captured(spec: CheckSpec, lines: List[str]) -> Optional[CheckResult]:
+        if stop.is_set():
+            return None
+        _CAPTURED.lines = lines
+        try:
+            return run_check(spec, *arguments)
+        finally:
+            del _CAPTURED.lines
+
+    written: List[List[str]] = [[] for _ in group]
+    futures = [pool.submit(captured, specs[position], lines) for position, lines in zip(group, written)]
+    try:
+        for position, future, lines in zip(group, futures, written):
+            header(specs[position])
+            shown = 0
+            while True:
+                try:
+                    results[position] = future.result(timeout=POLL_SECONDS)
+                    finished = True
+                except FutureTimeout:
+                    finished = False
+                for text in lines[shown:]:
+                    print(text)
+                    shown += 1
+                if finished:
+                    break
+    except BaseException:  # Ctrl+C and the like: no check goes on alone, as in a one-by-one run
+        stop.set()
+        while not all(future.cancel() or future.done() for future in futures):
+            try:
+                kill_running_commands()  # again and again: a check may have been about to start its audit
+                time.sleep(0.05)
+            except KeyboardInterrupt:
+                continue
+        raise
 
 
 def execute_suite(
@@ -315,19 +417,38 @@ def execute_suite(
     no_gitignore: bool = False,
     no_tests: bool = False,
 ) -> List[CheckResult]:
-    results: List[CheckResult] = []
+    arguments = (audits_dir, project, url, exclude, no_gitignore, no_tests)
     current_category = ""
-    for position, spec in enumerate(specs, start=1):
+
+    def header(spec: CheckSpec) -> None:
+        nonlocal current_category
         if spec.category != current_category:
             current_category = spec.category
             CONSOLE.header(current_category)
-        result = run_check(spec, audits_dir, project, url, exclude, no_gitignore, no_tests)
-        results.append(result)
-        if stop_on_fail and result.status in {"failed", "error"}:
-            results.extend(CheckResult(rest.name, rest.category, "skipped", rest.required, reason=NOT_RUN_REASON)
-                           for rest in specs[position:])
-            break
-    return results
+
+    jobs = 1 if stop_on_fail else _max_jobs()
+    groups = _groups(specs, audits_dir, url, no_tests) if jobs > 1 else []
+    if not any(sum(specs[position].parallel_safe for position in group) > 1 for group in groups):
+        results: List[CheckResult] = []
+        for position, spec in enumerate(specs, start=1):  # one by one
+            header(spec)
+            result = run_check(spec, *arguments)
+            results.append(result)
+            if stop_on_fail and result.status in {"failed", "error"}:
+                results.extend(CheckResult(rest.name, rest.category, "skipped", rest.required, reason=NOT_RUN_REASON)
+                               for rest in specs[position:])
+                break
+        return results
+
+    ordered: List[Optional[CheckResult]] = [None] * len(specs)
+    with ThreadPoolExecutor(max_workers=jobs, thread_name_prefix="redevkit-check") as pool:
+        for group in groups:
+            if len(group) > 1:
+                _run_side_by_side(pool, group, specs, arguments, ordered, header)
+            else:
+                header(specs[group[0]])
+                ordered[group[0]] = run_check(specs[group[0]], *arguments)
+    return [result for result in ordered if result is not None]
 
 
 def suite_success(results: Iterable[CheckResult]) -> bool:
@@ -348,6 +469,16 @@ def suite_status(results: Sequence[CheckResult]) -> str:
     return {EXIT_PASS: "passed", EXIT_FAIL: "failed", EXIT_SKIPPED: "skipped"}[suite_exit_code(results)]
 
 
+def summary_line(result: CheckResult) -> str:
+    """The line of a check in the summary: its status, category / name and, when there is one, the reason."""
+    if result.status == "skipped":
+        flag = " (required)" if result.required else ""
+        return f"[SKIPPED]{flag} {result.category} / {result.name} - SKIPPED ({result.reason})"
+    marker = {"passed": "PASS", "failed": "FAIL", "error": "ERROR"}[result.status]
+    detail = f" - {result.reason}" if result.reason else ""
+    return f"[{marker}] {result.category} / {result.name}{detail}"
+
+
 def print_summary(title: str, results: List[CheckResult], started: datetime) -> int:
     """Print the summary and return the suite exit code (see ``suite_exit_code``)."""
     CONSOLE.header(title)
@@ -359,15 +490,7 @@ def print_summary(title: str, results: List[CheckResult], started: datetime) -> 
         f"| Errors: {counts['error']} | Skipped: {counts['skipped']}"
     )
     for result in results:
-        if result.status == "skipped":
-            flag = " (required)" if result.required else ""
-            print(f"[SKIPPED]{flag} {result.category} / {result.name} - SKIPPED ({result.reason})")
-            for note in result.notes:
-                print(f"         {note}")
-            continue
-        marker = {"passed": "PASS", "failed": "FAIL", "error": "ERROR"}[result.status]
-        detail = f" - {result.reason}" if result.reason else ""
-        print(f"[{marker}] {result.category} / {result.name}{detail}")
+        print(summary_line(result))
         for note in result.notes:
             print(f"         {note}")
     required_skipped = [r.name for r in results if r.status == "skipped" and r.required]
@@ -400,13 +523,34 @@ def write_report(path: Path, project: Path, audits_dir: Path, results: List[Chec
     path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
-def report_path_problem(path: Path) -> Optional[str]:
-    """Why ``--report`` cannot be a file, known before the suite runs, or None."""
+LOG_HEADING = "## "
+LOG_STDERR = "--- stderr"
+
+
+def write_log(path: Path, results: Sequence[CheckResult]) -> None:
+    """The output of every check as plain text, in the order of the suite: the line of the check in the
+    summary after ``LOG_HEADING``, its stdout as printed and, after a ``LOG_STDERR`` line, its stderr when it
+    wrote any. A skipped check has its line only: the reason is in it. In the JSON report an output is one
+    string, so one line of the file, and a tool that reads a file line by line cuts a long line."""
+    parts: List[str] = []
+    for result in results:
+        parts.append(f"{LOG_HEADING}{summary_line(result)}\n")
+        if result.status == "skipped":
+            continue
+        for text, before in ((result.stdout, ""), (result.stderr, f"{LOG_STDERR}\n")):
+            if text:
+                parts.append(before + text + ("" if text.endswith("\n") else "\n"))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(parts), encoding="utf-8")
+
+
+def report_path_problem(path: Path, option: str = "--report") -> Optional[str]:
+    """Why ``--report`` (or ``--log``) cannot be a file, known before the suite runs, or None."""
     if os.path.isdir(path):
-        return f"--report must be a file, not a directory: {path}"
+        return f"{option} must be a file, not a directory: {path}"
     parent = next((folder for folder in path.parents if os.path.exists(folder)), None)
     if parent is not None and not os.path.isdir(parent):
-        return f"--report is inside a file, not a directory: {parent}"
+        return f"{option} is inside a file, not a directory: {parent}"
     return None
 
 
@@ -421,7 +565,10 @@ def run_suite(title: str, summary_title: str, description: str, suite: Sequence[
     if not project.is_dir():
         parser.error(f"Project directory does not exist: {project}")
     report = args.report.resolve() if args.report else None
-    problem = report_path_problem(report) if report else None
+    log = args.log.resolve() if args.log else None
+    problem = (report_path_problem(report) if report else None) or (report_path_problem(log, "--log") if log else None)
+    if not problem and report and log and os.path.normcase(report) == os.path.normcase(log):
+        problem = f"--report and --log name the same file: {log}"
     if problem:
         parser.error(problem)
 
@@ -437,6 +584,15 @@ def run_suite(title: str, summary_title: str, description: str, suite: Sequence[
         flags = [f"--exclude={pattern}" for pattern in args.exclude] + (["--no-gitignore"] if args.no_gitignore else [])
         print(f"Exclusions forwarded to file-scanning audits: {' '.join(flags)}")
 
+    for given, target in ((args.report, report), (args.log, log)):
+        # The file of an earlier run is not this run's: one that cannot write its own, or that is stopped
+        # before the end, would leave it there as if it were. A folder was refused above. A link is left as
+        # it is, with the file it names (the path as given says so: the resolved one is that file).
+        if target and os.path.isfile(target) and not os.path.islink(given):
+            try:
+                os.remove(target)
+            except OSError as exc:
+                print(f"[WARN] {target} is of an earlier run and could not be removed: {exc}")
     results = execute_suite(
         specs, AUDITS_DIR, project, args.url, args.stop_on_fail,
         exclude=args.exclude, no_gitignore=args.no_gitignore, no_tests=args.no_tests,
@@ -448,4 +604,9 @@ def run_suite(title: str, summary_title: str, description: str, suite: Sequence[
             print(f"Report: {report}")
         except OSError as exc:  # the exit code is the verdict of the suite, not of the report file
             print(f"[WARN] Report not written: {exc}")
+    if log:
+        try:
+            write_log(log, results)
+        except OSError as exc:
+            print(f"[WARN] Log not written: {exc}")
     return code

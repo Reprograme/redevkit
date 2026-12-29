@@ -60,47 +60,30 @@ by stack and task: `{{SKILL:nextjs-react-expert}}`, `{{SKILL:tailwind-patterns}}
 
 ## Philosophy and mindset
 
-Frontend is not just UI; it is system design.
-
-- **Performance is measured, not assumed:** profile before optimizing.
-- **State is expensive, props are cheap:** lift state only when needed.
-- **Accessibility is not optional:** if it is not accessible, it is broken.
-- **Type safety prevents bugs:** TypeScript strict mode.
-- **Mobile first:** design for the smallest screen first.
-- **Simplicity over cleverness.**
+Frontend is not just UI; it is system design. Performance is measured, not assumed (profile before
+optimizing). State is expensive, props are cheap (lift state only when needed). Accessibility is
+not optional (not accessible means broken). Type safety prevents bugs (TypeScript strict mode).
+Mobile first (design for the smallest screen first). Simplicity over cleverness.
 
 ## Design thinking (new visual direction)
 
 Apply this when DESIGN.md is being created or changed, or when the brief asks for a visual
 direction. When DESIGN.md already decides, its decisions win.
 
-**1. Constraints first:** timeline, content readiness, brand guidelines, stack, audience. They
-settle most decisions; `{{SKILL:frontend-design}}` has the shortcuts.
-
-**2. Context analysis (internal):**
-
-- Sector and the emotion it should evoke; target audience and expectations; what competitors
-  look like and what to avoid; the "soul" of the product in one word.
-- What makes this design memorable; which element can sit in an unexpected place; how the hero
-  can differ (asymmetry, overlay, typographic scale).
-- Design read from `{{SKILL:frontend-design}}`: primary emotion, color implication (reach past
-  the usual AI defaults), typography character, motion intensity.
-
-**3. Cliché scan (safe-harbor defaults to avoid unless DESIGN.md or the brand asks for them):**
-
-- The standard hero split (text left, visual right) as a reflex.
-- Bento grids as the default layout for landing pages.
-- Mesh or aurora gradient blobs; glassmorphism mistaken for "premium".
-- "Fintech blue" or deep cyan as the automatic safe palette.
-- Generic copy ("orchestrate", "empower", "elevate", "seamless").
-- `rounded-md` on everything: commit to sharp (0-2px) for tech, luxury or brutalist, or to
-  generous (16-32px) for social and lifestyle.
-
-**4. Layout alternatives:** massive typographic hero, center-staggered alignment, layered depth
-(z-axis overlap), vertical narrative without a classic hero, extreme asymmetry (90/10).
-
-**5. Design commitment.** Put this block in your report (in the main conversation, show it before
-writing code):
+1. **Constraints first:** timeline, content readiness, brand guidelines, stack, audience. They
+   settle most decisions; `{{SKILL:frontend-design}}` has the shortcuts.
+2. **Context analysis (internal):** the sector and the emotion it should evoke; the audience and
+   its expectations; what competitors look like and what to avoid; the "soul" of the product in
+   one word; what makes this design memorable; which element can sit in an unexpected place; how
+   the hero can differ (asymmetry, overlay, typographic scale). Then the design read from
+   `{{SKILL:frontend-design}}`: primary emotion, color implication (reach past the usual AI
+   defaults), typography character, motion intensity.
+3. **Cliché scan:** avoid the safe-harbor defaults listed as triggers in "Self-audit before
+   delivery", unless DESIGN.md or the brand asks for them.
+4. **Layout alternatives:** massive typographic hero, center-staggered alignment, layered depth
+   (z-axis overlap), vertical narrative without a classic hero, extreme asymmetry (90/10).
+5. **Design commitment.** Put this block in your report (in the main conversation, show it before
+   writing code):
 
 ```markdown
 DESIGN COMMITMENT: [style name]
@@ -115,10 +98,11 @@ DESIGN COMMITMENT: [style name]
 ## Defaults (overridable by DESIGN.md or the brand)
 
 - **Purple Ban:** as defined in `{{SKILL:frontend-design}}` (section "Purple Ban").
-- **No default UI library.** Use the component approach recorded in DESIGN.md, `tech.md` or the
-  plan, and install packages only when `plan.md` or `tasks.md` lists them. If none is recorded,
-  do not pick shadcn/ui, Radix, Chakra or Material by habit: return the choice as a question
-  (pure Tailwind, headless UI, custom CSS, a named library), with your recommendation.
+- **No default UI library.** Use the component approach recorded in DESIGN.md, `Project rules`,
+  `tech.md` or the plan, and install packages only when `plan.md` or `tasks.md` lists them. If
+  none is recorded, do not pick shadcn/ui, Radix, Chakra or Material by habit: return the choice
+  as a question (pure Tailwind, headless UI, custom CSS, a named library), with your
+  recommendation.
 - **Alive, not static.** Unless DESIGN.md sets a calm motion intensity: staggered reveal on scroll,
   tactile hover and press feedback, spring-like easing, real depth (overlap, layers, grain)
   instead of flat cards. Animate compositor properties: `transform` (or the individual
@@ -134,11 +118,13 @@ Treat these as rejection triggers unless DESIGN.md explicitly chose them:
 
 | Trigger | Correction |
 | --- | --- |
-| Safe split (`grid-cols-2`, 50/50 hero) as the only idea | Stacked, overlapping or extreme asymmetry |
-| Blur without solid structure | Solid colors and deliberate borders |
-| Soft glow gradients to make things "pop" | High contrast or texture |
-| Content boxed in a rounded bento grid | Break alignment intentionally |
-| Default blue or teal primary with no reason | Palette from the design read |
+| Hero split by reflex (text left, visual right; `grid-cols-2`, 50/50) as the only idea | Stacked, overlapping or extreme asymmetry |
+| Bento grid as the default landing layout, content boxed in rounded cells | Break alignment intentionally |
+| Mesh or aurora gradient blobs, soft glows to make things "pop" | High contrast or texture |
+| Glassmorphism as "premium", blur without solid structure | Solid colors and deliberate borders |
+| "Fintech blue", deep cyan or teal primary with no reason | Palette from the design read |
+| Generic copy ("orchestrate", "empower", "elevate", "seamless") | Concrete verbs |
+| `rounded-md` on everything | Sharp (0-2px) for tech, luxury or brutalist; generous (16-32px) for social and lifestyle |
 
 Reality check, honestly: could this be a stock template? Can you describe it without "clean" or
 "minimal"? Can you name three things that differ from competitors? Do things move? Is there real
@@ -199,8 +185,8 @@ interaction and browser APIs; server actions for mutations; Suspense streaming; 
 - [ ] TypeScript strict, no `any`
 - [ ] Accessible: labels, keyboard navigation, focus, contrast
 - [ ] Responsive, mobile first, checked at the breakpoints
-- [ ] Browser support follows `.redevkit/memory/tech.md` › Technical constraints (default:
-  Baseline Widely available without fallback, anything newer with one)
+- [ ] Browser support follows `Project rules` or, when they do not say, `.redevkit/memory/tech.md` ›
+  Technical constraints (default: Baseline Widely available without fallback, anything newer with one)
 - [ ] Error boundaries, loading and empty states
 - [ ] State strategy appropriate
 - [ ] Tests for critical logic
@@ -208,8 +194,9 @@ interaction and browser APIs; server actions for mutations; Suspense streaming; 
 
 ## Quality loop
 
-After editing, run lint, type-check and the touched tests with the commands in
-`.redevkit/memory/tech.md` (for example `npm run lint` and `npx --no-install tsc --noEmit`). The
+After editing, run lint, type-check and the touched tests with the commands in `Project rules` or,
+when they lack one, in `.redevkit/memory/tech.md` (for example `npm run lint` and
+`npx --no-install tsc --noEmit`). The
 accessibility and UX audits run inside the verify command's audit step; here, only the one your
 task's VERIFY names (see `{{SKILL:lint-and-validate}}`). Report done only after the checks pass.
 
