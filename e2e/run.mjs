@@ -1316,7 +1316,7 @@ const NO_TEST_YET = /\b(?:sem|without|no) (?:an? )?(?:testes? automatizados?|aut
 // that suite, it is no skip (r66 G). Without such a run in the text, it is one.
 const SUITE_NOTICE = /SKIPPED \((?:playwright|cypress)[^()]*(?:\([^()]*\)[^()]*)*suite found\b[^)\n]*\)?/gi;
 const SUITE_RAN = /(?:playwright test|e2e)\b[^\n]*?\b[1-9]\d* (?:passed|passaram|aprovad[oa]s|pass)\b/i;
-export const missingDriverSkips = (text) => (SUITE_RAN.test(text) ? text.replace(SUITE_NOTICE, "") : text).replace(IF_NO_BROWSER, "").split(/\r?\n/).filter((l) => /\bSKIPPED\b/.test(l) && !(NO_TEST_YET.test(l) && !TOOL_LACKS.test(l) && !/\bdriver\b/i.test(l)) && skipsDriver(l) && /playwright/i.test(l) && !((URL_PAIR.test(l) || /test_runner\.py.*(?:framework: *none|n[ãa]o detect|no test framework)/i.test(l)) && !TOOL_LACKS.test(l)) && !/verify_all\.py|checklist\.py|playwright_runner\.py|Playwright Smoke Test|for this Python|Playwright (?:do|for|in|em) Python/.test(l));
+export const missingDriverSkips = (text) => (SUITE_RAN.test(text) ? text.replace(SUITE_NOTICE, "") : text).replace(IF_NO_BROWSER, "").split(/\r?\n/).filter((l) => /\bSKIPPED\b/.test(l) && !(NO_TEST_YET.test(l) && !TOOL_LACKS.test(l) && !/\bdriver\b/i.test(l)) && skipsDriver(l) && /playwright/i.test(l) && !((URL_PAIR.test(l) || /test_runner\.py.*(?:framework: *none|n[ãa]o detect|no test framework)/i.test(l)) && !TOOL_LACKS.test(l)) && !/verify_all\.py|checklist\.py|playwright_runner\.py|Playwright Smoke Test|for this Python|Playwright (?:do|para|for|in|em) (?:o )?Python/.test(l));
 
 const BUG_PHASE = { assessment: "redevkit-bug-assess", fix: "redevkit-bug-fix", test: "redevkit-bug-test" };
 

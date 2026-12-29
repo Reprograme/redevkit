@@ -12,6 +12,10 @@ It also has the fixes of an audit of 2.3.0 that ran every command, phase, person
 and gate with real agents (`docs/aceite.md`, section 22), and a pass that makes the pipeline faster and
 cheaper with the same checks and gates (section 23). 2.3.1 was prepared and never published: it is all here.
 
+In the 16 end-to-end scenarios (Claude Sonnet 5.6, one run each, same token prices) the total cost fell 6% and the time 14%.
+13 scenarios got cheaper, by 3% to 29%. Three did not: the full web app cost 17% more, because the agent started more
+subagents in that run; one that opens all the knowledge skills cost 36% more, and the smallest one a cent more. All 16 pass.
+
 ### Security
 
 - `security_scan.py`, which runs without a permission prompt, starts the package manager in a temporary

@@ -343,6 +343,9 @@ test("1.5.0 browser driver: the G check wants a pinned driver, an installed brow
   assert.deepEqual(missingDriverSkips(r20), [], "the kit audit smoke pass is not a project flow (r20 G)");
   const r23 = "- Playwright Smoke Test do orquestrador — SKIPPED (Playwright is not installed for this\n  Python)";
   assert.deepEqual(missingDriverSkips(r23), [], "the kit smoke test named without its script is still the kit audit (r23 G)");
+  const r115 = "- Lint, checagem de tipos, Lighthouse e smoke test do Playwright para Python (SKIPPED acima).";
+  assert.deepEqual(missingDriverSkips(r115), [], "\"Playwright para Python\" is the kit audit too (r115 G)");
+  assert.equal(missingDriverSkips("- Fluxos US1 — SKIPPED (Playwright para Node não instalado)").length, 1, "the driver of the project still counts");
 });
 
 test("openedSkillFiles: cat with paths relative to a cd into the skills folder counts (r23 G false positive)", () => {
