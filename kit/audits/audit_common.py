@@ -72,6 +72,7 @@ import os
 import posixpath
 import re
 import signal
+import stat
 import subprocess
 import threading
 import time
@@ -172,12 +173,13 @@ _TEMPLATE_SUFFIXES = {".erb", ".eex", ".j2", ".jinja", ".jinja2", ".njk", ".hbs"
 _ANGULAR_TEMPLATE = re.compile(r"@Component\s*\(\s*\{(?:(?!\n\}\)).){0,4000}?\btemplate\s*:\s*([`'\"])(?:(?!\1).){0,4000}?<(?!/|router-outlet\b|ng-)[a-z]", re.DOTALL)
 
 
-def views_not_read(project: Path, path_filter: "PathFilter") -> Optional[str]:
+def views_not_read(project: Path, path_filter: "PathFilter", paths: Optional[Sequence[Path]] = None) -> Optional[str]:
     """What an audit of pages did not read, counted: ``3 .erb, 2 Angular inline (app/views/home/index.html.erb, ...)``; None without any.
     A green result for the static pages of ``public/`` says nothing about them."""
     counts: Dict[str, int] = {}
     names: List[str] = []
-    for path in path_filter.walk(project):
+    source_paths = paths if paths is not None else path_filter.walk(project)
+    for path in source_paths:
         rel, suffix = path.relative_to(project), path.suffix.lower()
         inner = Path(path.stem).suffix.lower()
         html = inner in (".html", ".htm")
@@ -445,6 +447,7 @@ class PathFilter:
         self._gitignore_rules: Dict[str, List[Rule]] = {}
         self._outer_rules = self._repository_rules() if gitignore else []
         self._dir_cache: Dict[str, bool] = {}
+        self._dir_entries_cache: Dict[Path, Tuple[Set[str], Set[str]]] = {}
         self._opened_cache: Dict[str, bool] = {"": False}
         self._tracked: Optional[Tuple[Set[str], Set[str]]] = None
         self.tracked_unknown = False  # a repository whose tracked files git did not list
@@ -520,15 +523,15 @@ class PathFilter:
         self._gitignore_rules[base] = rules
         return rules
 
-    def _match(self, rel: str, is_dir: bool, gitignore: bool) -> bool:
-        """The last matching rule for ``rel`` itself; ``gitignore`` False leaves that layer out."""
+    def _match_both(self, rel: str, is_dir: bool, gitignore: bool = True) -> Tuple[bool, bool]:
+        """Return ``(excluded_with_gitignore, excluded_without_gitignore)`` in one pass."""
         by_default = False
         for rule in self._base_rules:
             if rule.matches(rel, is_dir):
                 by_default = not rule.negate
         if by_default and is_dir and self._is_source_folder(rel):
             by_default = False
-        excluded = by_default
+        with_ignore = by_default
         if gitignore:
             name = rel.rpartition("/")[2].lower()
             parts = rel.split("/")
@@ -540,11 +543,43 @@ class PathFilter:
                         continue
                     if rule.negate and by_default and is_dir and (rule.wildcard or name in THIRD_PARTY_DIRS):
                         continue  # "!*/" answers an earlier "*": it says nothing about the shared defaults
-                    excluded = not rule.negate
+                    with_ignore = not rule.negate
+        without_ignore = by_default
         for rule in self._user_rules:
             if rule.matches(rel, is_dir):
-                excluded = not rule.negate
-        return excluded
+                val = not rule.negate
+                with_ignore = val
+                without_ignore = val
+        return with_ignore, without_ignore
+
+    def _match(self, rel: str, is_dir: bool, gitignore: bool) -> bool:
+        """The last matching rule for ``rel`` itself; ``gitignore`` False leaves that layer out."""
+        with_ignore, without_ignore = self._match_both(rel, is_dir, gitignore=gitignore)
+        return with_ignore if gitignore else without_ignore
+
+    def _dir_entries(self, folder: Path) -> Tuple[Set[str], Set[str]]:
+        """Cached ``(all_entry_names, file_names)`` for ``folder`` using a single ``os.scandir`` call."""
+        cached = self._dir_entries_cache.get(folder)
+        if cached is not None:
+            return cached
+        all_names: Set[str] = set()
+        file_names: Set[str] = set()
+        fold = os.name == "nt"
+        try:
+            with os.scandir(str(folder)) as it:
+                for entry in it:
+                    name = entry.name.lower() if fold else entry.name
+                    all_names.add(name)
+                    try:
+                        if entry.is_file():
+                            file_names.add(name)
+                    except OSError:
+                        pass
+        except OSError:
+            pass
+        result = (all_names, file_names)
+        self._dir_entries_cache[folder] = result
+        return result
 
     def _is_source_folder(self, rel: str) -> bool:
         """True when a folder the defaults exclude by an ambiguous name (``src/commands/build``) holds source code.
@@ -557,9 +592,18 @@ class PathFilter:
             return False
         if ASSET_DIRS.intersection(parent.lower().split("/")):
             return False
-        if any((self.root / rel / index).exists() for index in OUTPUT_INDEXES):
-            return False
-        return not any((self.root / parent / manifest).is_file() for manifest in PACKAGE_MANIFESTS)
+        fold = os.name == "nt"
+        rel_dir = self.root / rel
+        rel_all, _ = self._dir_entries(rel_dir)
+        for index in OUTPUT_INDEXES:
+            key = index.lower() if fold else index
+            if "/" in index:
+                if (rel_dir / index).exists():
+                    return False
+            elif key in rel_all and (rel_dir / index).exists():
+                return False
+        _, parent_files = self._dir_entries(self.root / parent)
+        return not any((manifest.lower() if fold else manifest) in parent_files for manifest in PACKAGE_MANIFESTS)
 
     def _is_tracked(self, rel: str, is_dir: bool) -> bool:
         """True for a file that git tracks and for a folder that holds one (git runs once, when first needed)."""
@@ -576,17 +620,19 @@ class PathFilter:
         """True inside a folder that .gitignore excludes and that is entered only for the tracked files it holds."""
         cached = self._opened_cache.get(folder)
         if cached is None:
+            with_ignore, without_ignore = self._match_both(folder, True, True)
             cached = self._opened(folder.rpartition("/")[0]) or (
-                self._match(folder, True, True) and not self._match(folder, True, False) and self._is_tracked(folder, True))
+                with_ignore and not without_ignore and self._is_tracked(folder, True))
             self._opened_cache[folder] = cached
         return cached
 
     def _decide(self, rel: str, is_dir: bool) -> bool:
         if not self.gitignore:
             return self._match(rel, is_dir, False)
-        if self._match(rel, is_dir, True):
+        with_ignore, without_ignore = self._match_both(rel, is_dir, True)
+        if with_ignore:
             # git ignores only what it does not track: for a tracked path the .gitignore layer does not count.
-            return self._match(rel, is_dir, False) or not self._is_tracked(rel, is_dir)
+            return without_ignore or not self._is_tracked(rel, is_dir)
         return self._opened(rel.rpartition("/")[0]) and not self._is_tracked(rel, is_dir)
 
     # -- queries ---------------------------------------------------------
@@ -709,8 +755,10 @@ def text_encoding(path: Path | str) -> str:
 
 def read_text(path: Path | str) -> str:
     """Read a source file as UTF-8, or as UTF-16 with a BOM (BOM stripped), never failing on odd bytes."""
-    with open(path, "r", encoding=text_encoding(path), errors="replace") as handle:
-        return handle.read()
+    with open(path, "rb") as handle:
+        data = handle.read()
+    encoding = "utf-16" if data[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig"
+    return data.decode(encoding, errors="replace").replace("\r\n", "\n").replace("\r", "\n")
 
 
 _PHP_OPEN = re.compile(r"<\?(?:php\b|=)?", re.IGNORECASE)
@@ -1187,7 +1235,11 @@ def which_in(folder: Path | str, name: str) -> Optional[str]:
         names += [name + ext for ext in extensions]
     for candidate in names:
         path = os.path.join(str(folder), candidate)
-        if os.path.exists(path) and not os.path.isdir(path) and os.access(path, os.F_OK | os.X_OK):
+        try:
+            st = os.stat(path)
+        except OSError:
+            continue
+        if stat.S_ISREG(st.st_mode) and (os.name == "nt" or os.access(path, os.X_OK)):
             return path
     return None
 
@@ -1245,8 +1297,14 @@ def past_batch_file(cmd: Sequence[str]) -> Optional[List[str]]:
     node = which("node")
     if not script or not node or not script.is_file() or batch_file([node]):
         return None
-    if not re.fullmatch(r"\.[cm]?js", script.suffix) and not re.match(r"#!.*\bnode\b", _text_of(script)):  # turbo/bin/turbo has no ".js"
-        return None
+    if not re.fullmatch(r"\.[cm]?js", script.suffix.lower()):
+        try:
+            with open(script, "rb") as handle:
+                head = handle.read(256).decode("utf-8-sig", errors="replace")
+        except OSError:
+            return None
+        if not re.match(r"#!.*\bnode\b", head):  # turbo/bin/turbo has no ".js"
+            return None
     return [node, str(script), *(str(arg) for arg in cmd[1:])]
 
 
@@ -1392,6 +1450,33 @@ def kill_process_tree(proc: "subprocess.Popen[bytes]") -> None:
         pass
 
 
+# The commands run_external is waiting for, in any thread: an orchestrator that runs audits side by side
+# is interrupted (Ctrl+C) in its main thread, while each audit is awaited in another one.
+_RUNNING: "Set[subprocess.Popen[bytes]]" = set()
+_RUNNING_LOCK = threading.Lock()
+
+
+def kill_running_commands() -> int:
+    """Kill the process tree of every command that ``run_external`` is waiting for, in any thread; the number
+    killed. Each ``run_external`` then returns as after a command that ended by itself."""
+    killed = 0
+    with _RUNNING_LOCK:
+        for proc in list(_RUNNING):
+            # POSIX: while this lock is held the waiting thread cannot reap the process, so its PID cannot
+            # pass to another one before the kill (a wait without a time limit holds it until the process
+            # ends: then go on without it). Windows keeps the PID for as long as the handle is open.
+            reaping = getattr(proc, "_waitpid_lock", None)
+            held = reaping is not None and reaping.acquire(timeout=1)
+            try:
+                if proc.poll() is None:
+                    kill_process_tree(proc)
+                    killed += 1
+            finally:
+                if held:
+                    reaping.release()
+    return killed
+
+
 def _pump(stream, sink: List[bytes]) -> None:
     """Reader thread: collect a pipe chunk by chunk (so a timeout keeps what was printed)."""
     try:
@@ -1465,15 +1550,16 @@ def run_external(
     )
     sinks: Dict[str, List[bytes]] = {"stdout": [], "stderr": []}
     readers: List[threading.Thread] = []
-    for name in ("stdout", "stderr"):
-        stream = getattr(proc, name)
-        if stream is not None:
-            reader = threading.Thread(target=_pump, args=(stream, sinks[name]), daemon=True)
-            reader.start()
-            readers.append(reader)
-
     timed_out = False
+    with _RUNNING_LOCK:
+        _RUNNING.add(proc)
     try:
+        for name in ("stdout", "stderr"):
+            stream = getattr(proc, name)
+            if stream is not None:
+                reader = threading.Thread(target=_pump, args=(stream, sinks[name]), daemon=True)
+                reader.start()
+                readers.append(reader)
         proc.wait(timeout=timeout)
     except subprocess.TimeoutExpired:
         timed_out = True
@@ -1481,6 +1567,9 @@ def run_external(
     except BaseException:  # Ctrl+C and the like: never leave the command running
         kill_process_tree(proc)
         raise
+    finally:
+        with _RUNNING_LOCK:
+            _RUNNING.discard(proc)
 
     # A process that outlived the command and still holds a pipe must not block the audit.
     # The reader of a pipe that is still held goes on alone and closes it when it ends.

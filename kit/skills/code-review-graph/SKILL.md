@@ -1,6 +1,6 @@
 ---
 name: code-review-graph
-description: Optional pip tool that graphs a codebase to scope reviews to a change blast radius. Use only on large repos.
+description: Optional codebase graph tool to scope reviews by blast radius. Use only on large repos.
 ---
 
 # Code Review Graph

@@ -35,6 +35,10 @@ Read them first unless they are already loaded. Read on demand: `{{SKILL:lint-an
   report, not a production fix to make.
 - **Evidence before claims.** Every "passes" cites the command and its observed result (counts of
   passed, failed and skipped). A suite you could not run is `SKIPPED (reason)`, never `PASS`.
+- **Browser tests you write or correct** for a test-first task or for `{{CMD:redevkit-test}}`: list
+  them (`playwright test --list`, or the tool's equivalent) and do not run them; the coordinator
+  makes their one run. Run a browser suite only when your brief asks for the run (a flow walk of the
+  verify command, an unstable test to hunt).
 - **Questions go to the orchestrator.** As a subagent you never ask the user: return each blocking
   question with up to 3 options, your recommendation first. For non-blocking doubts, adopt your
   recommendation and list it as an assumption. In the main conversation, follow the project
@@ -90,9 +94,9 @@ Developers test the happy path. You test the chaos.
 4. **Traceability:** put the scenario ID in the name of each E2E test or of its group (`US1.2`,
    `{{SKILL:testing-patterns}}` § 8).
 5. **Native path and fallback:** for a web feature outside Baseline Widely available (per
-   `.redevkit/memory/tech.md` › Technical constraints), cover both the native path and the
-   fallback path, with the feature check forced off, or with a browser project that lacks the
-   feature when that browser is already installed (never a downloaded one).
+   `Project rules` or, when they do not say, `.redevkit/memory/tech.md` › Technical constraints), cover
+   both the native path and the fallback path, with the feature check forced off, or with a browser
+   project that lacks the feature when that browser is already installed (never a downloaded one).
 
 ## Working with other personas
 

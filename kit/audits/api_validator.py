@@ -63,15 +63,17 @@ def is_api_file(path: Path, root: Path) -> bool:
     return bool(API_NAME.search(path.stem))
 
 
-def find_api_files(project_path: Path, path_filter: Optional[PathFilter] = None) -> List[Path]:
+def find_api_files(project_path: Path, path_filter: Optional[PathFilter] = None,
+                   paths: Optional[Sequence[Path]] = None) -> List[Path]:
     """Find API-related files, never entering node_modules or build output."""
     path_filter = path_filter if path_filter is not None else PathFilter(project_path)
-    return [path for path in path_filter.walk(project_path) if is_api_file(path, project_path)]
+    return [path for path in (paths if paths is not None else path_filter.walk(project_path)) if is_api_file(path, project_path)]
 
 
-def routes_not_read(project_path: Path, path_filter: PathFilter) -> str:
+def routes_not_read(project_path: Path, path_filter: PathFilter,
+                    paths: Optional[Sequence[Path]] = None) -> str:
     """The files in the folders of an API in a language that this audit does not read (``routes/api.php``), counted."""
-    files = [path.relative_to(project_path) for path in path_filter.walk(project_path)
+    files = [path.relative_to(project_path) for path in (paths if paths is not None else path_filter.walk(project_path))
              if path.suffix.lower() in UNREAD_SUFFIXES and API_DIRS & {part.lower() for part in path.relative_to(project_path).parts[:-1]}]
     counts = {suffix: sum(path.suffix.lower() == suffix for path in files) for suffix in sorted({path.suffix.lower() for path in files})}
     return f"API code that this audit does not read: {', '.join(f'{count} {suffix}' for suffix, count in counts.items())} " \
@@ -263,8 +265,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     path_filter = path_filter_from_args(project_path, args)
     print(path_filter.describe() + "\n")
 
-    api_files = find_api_files(project_path, path_filter)
-    not_read = routes_not_read(project_path, path_filter)
+    all_paths = list(path_filter.walk(project_path))
+    api_files = find_api_files(project_path, path_filter, paths=all_paths)
+    not_read = routes_not_read(project_path, path_filter, paths=all_paths)
     if not api_files:
         print("   Looking for: routes/, controllers/, endpoints/, api/, *api*.ts|js|py, openapi/swagger specs")
         print(f"SKIPPED (no API files found{'; ' + not_read if not_read else ''})")

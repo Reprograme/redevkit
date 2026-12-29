@@ -1,6 +1,6 @@
 ---
 name: webapp-testing
-description: End-to-end web testing with Playwright - route discovery, critical flows, visual and API checks; use for e2e tests.
+description: Playwright e2e web testing - routes, flows, visual and API checks.
 ---
 
 # Web App Testing
@@ -20,7 +20,7 @@ observed run.
 This is an audit, not a test of the suite: `verify_all.py` already runs it in the verify
 command's audit step, and `{{SKILL:lint-and-validate}}` › When Checks Run says when it may run
 alone. To run it, `.redevkit/audits/playwright_runner.py <url>` with the Python interpreter
-detected per `.redevkit/audits/README.md`:
+detected per `.redevkit/audits/interpreter.md`:
 
 | Option | Purpose |
 | --- | --- |

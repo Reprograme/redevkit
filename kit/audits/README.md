@@ -19,27 +19,9 @@ time limit and without access to the terminal (see
 
 ## Interpreter detection protocol
 
-Every skill that runs an audit first finds a working Python interpreter. Do this once
-per session and reuse the result.
-
-1. Try the candidates in this order: `python`, then `py -3` (Windows only), then
-   `python3`.
-2. Validate each candidate by **executing** `<candidate> --version` with its output
-   captured and a timeout of about 10 seconds. A candidate is valid only when the
-   command exits 0 and prints `Python 3.<minor>` with a minor version of 9 or more
-   (`Python 3.9.0` and newer). `Python 2.7.18` or `Python 3.8.10` is not valid: try the
-   next candidate. Never accept a candidate just because it
-   exists on `PATH`: the Microsoft Store stub (`python.exe` or `python3.exe` under
-   `WindowsApps`) prints nothing, exits non-zero (9009) or opens the Store, and can
-   block when attached to a console, so a timeout counts as a failure.
-3. Use the first candidate that succeeds for every audit in the session, by that name and never by
-   its full path: the permissions of the kit name `python` and `python3`.
-4. If no candidate succeeds, every audit is `SKIPPED (no Python)`. Say so in the
-   report and fall back to the project's own build, test and lint commands recorded in
-   `.redevkit/memory/tech.md`.
-
-An agent runs each candidate as a command of its own (`python --version`, then the next one): a loop
-stops at a permission prompt. The snippets are for a script.
+The protocol an agent follows (candidates, validation, the name to use, no Python) is in
+[interpreter.md](interpreter.md), a short file of its own, so that no agent reads this README only
+to find Python. The snippets below do the same for a script.
 
 ```bash
 # POSIX shells (Git Bash included); `timeout` guards against a blocking stub
@@ -103,7 +85,8 @@ Orchestrator options (identical in `checklist.py` and `verify_all.py`):
 | `--exclude PATTERN` | Exclude paths in every audit that scans files (repeatable); see [Excluding paths](#excluding-paths) |
 | `--no-gitignore` | Audits that scan files do not read `.gitignore` |
 | `--stop-on-fail` | Stop after the first failed check; the checks that did not run are listed as `SKIPPED (not run: --stop-on-fail ...)` |
-| `--report FILE` | Write a JSON report with commands, durations, output and status. A directory, or a path inside a file, is a usage error (exit `2`) before anything runs; a report that cannot be written afterwards prints `[WARN] Report not written: ...` and the exit code stays the verdict of the suite |
+| `--report FILE` | Write a JSON report with commands, durations, output and status. A directory, or a path inside a file, is a usage error (exit `2`) before anything runs; the file of an earlier run at that path is removed before the suite starts (`[WARN] ... is of an earlier run and could not be removed` when it cannot; a symbolic link is left as it is); a report that cannot be written afterwards prints `[WARN] Report not written: ...` and the exit code stays the verdict of the suite |
+| `--log FILE` | Write the complete output of every check to `FILE` as plain UTF-8 text, in the order of the suite: one `##` line per check (its line of the summary: status, category / name, reason), then its stdout and, after a `--- stderr` line, its stderr when there is any. A skipped check has its line only. The console shows the output of a failed check only (its last 1600 characters). Same path errors, same removal of the file of an earlier run and same warning (`[WARN] Log not written: ...`) as `--report`; the same file as `--report` is a usage error |
 
 The orchestrators find the audits next to themselves (`Path(__file__).parent`), so they
 work from any working directory. They forward `--exclude` and `--no-gitignore` only to
@@ -111,6 +94,12 @@ the audits that scan project files (every audit except `lint_runner.py`,
 `test_runner.py`, `lighthouse_audit.py` and `playwright_runner.py`, which run external
 tools with their own configuration). Before each check they print
 `[RUN]  <check> (time limit Ns)`, so a long step is visible while it runs.
+
+Checks that only read the project run side by side, up to `REDEVKIT_JOBS` at a time (environment
+only; default: the CPU count, from 2 to 6; `1` runs them one by one, as `--stop-on-fail` does). The
+linters, the test suite and the runtime checks run alone, each after every check listed before it, so
+the output, the report and the exit code are those of a one-by-one run; the lines of a check that ran
+beside others are printed together, in the order of the suite.
 
 `test_runner.py` options:
 
@@ -334,6 +323,13 @@ which `git status` refreshes by default, is written.
 <PY> .redevkit/audits/code_state.py . --expect sha256:<fingerprint>    # Compare: SAME (exit 0) or DIFFERENT (exit 1)
 ```
 
+`test_runner.py` prints the same `Tree fingerprint: sha256:…` line as the last line before its JSON
+(`"tree_fingerprint"` there), for the code as the run left it, when the project it is given is the one
+the kit is installed in (`<project>/.redevkit/audits/`). The line is left out, and the verdict never
+changes, for a subfolder given as the project (`test_runner.py backend`: the reports record the code
+state of the whole project), when the code state is unavailable and when it would take more than
+0.5 s: run `code_state.py .` then.
+
 The **Tree fingerprint** is a SHA-256 over the sorted list of `<file sha256>  <path>` lines,
 so it changes when any file is added, removed, renamed or edited, whether git tracks it or
 not. The two fingerprints the kit used before (of `git status` and of `git diff`) did not
@@ -440,7 +436,8 @@ line. It does not fail the suite on its own, but a run where everything skipped 
 never `0`. The JSON report carries `status` (`passed`, `failed`, `skipped`), `exit_code`
 and `success` (true only for exit `0`); each entry of `results` has its own `status`
 (`passed`, `failed`, `skipped`, or `error` for a check that timed out or could not start),
-`reason`, `stdout` and `stderr`.
+`reason`, `stdout` and `stderr`. Each output is one string there, so one line of the file: to
+read the output of the checks, use `--log FILE`.
 
 ## SKIPPED semantics
 

@@ -28,7 +28,7 @@ decisions and findings listed with their evidence in [aceite.md](aceite.md).
 | `kit/personas/<name>.md` | 19 personas | `.claude/agents/<name>.md` + thin skill / `.codex/agents/<name>.toml` |
 | `kit/context/` | `AGENTS.block.md`, `CLAUDE.<lang>.md` | `AGENTS.md` managed block, `CLAUDE.md` |
 | `kit/templates/<lang>/` | artifact templates | `.redevkit/templates/` (chosen language only) |
-| `kit/audits/` | Python audits + `README.md` | `.redevkit/audits/` |
+| `kit/audits/` | Python audits + `README.md` and `interpreter.md` | `.redevkit/audits/` |
 | `kit/runtime/` | managed runtime config entries | merged into `.claude/settings.json`, `.codex/config.toml` |
 
 A skill directory holds `SKILL.md` and, optionally, `references/*.md` (one level, Markdown
@@ -77,9 +77,12 @@ Any other key is dropped by the renderer (`version`, `priority`, `trigger`, `whe
 them. No skill uses `context: fork`.
 
 **Description rules** (catalog budget, D46): one sentence, "what it does + when to use it",
-at most 160 characters, no Markdown. Budget targets (soft): commands <= 130, phases <= 100
-(Codex prepends `[internal]`), knowledge <= 120, personas <= 110. The sum per target must
-stay under 12,000 characters.
+at most 160 characters, no Markdown. The "when" may be the subject itself (`Tailwind CSS v4 - ...`,
+`Code/PR review - ...`); when neither the name nor the subject gives it, write it out, in as
+few words as it takes (`Four-phase debugging for any bug or failure - ...`). Budget targets (soft):
+commands <= 130, phases <= 100 (Codex prepends `[internal]`), knowledge <= 120, personas <= 110. The
+sum per target must stay under 12,000 characters, and descriptions plus names under 7,900 (Claude
+Code falls back to 8,000 characters for the whole listing, RC1 in `notas-runtime.md`).
 
 ### Personas
 
@@ -158,7 +161,7 @@ forbidden product name.
 | --- | --- |
 | Project memory | `.redevkit/memory/` (`MEMORY.md`, `constitution.md`, `project.md`, `system.md`, `tech.md`, `active.md`, `changelog.md`, `user.md`, `topics/<topic>.md`, `archive/`) |
 | Templates | `.redevkit/templates/<name>`, overridden by `.redevkit/templates/overrides/<name>` |
-| Audits | `.redevkit/audits/<script>.py`; interpreter detection in `.redevkit/audits/README.md` |
+| Audits | `.redevkit/audits/<script>.py`; interpreter detection in `.redevkit/audits/interpreter.md`; any other citation of `.redevkit/audits/README.md` names the section to read |
 | Feature artifacts | `specs/NNN-short-name/` (`spec.md`, `plan.md`, `research.md`, `data-model.md`, `quickstart.md`, `tasks.md`, `contracts/`, `checklists/requirements.md`, `checklists/<domain>.md`, `test-report.md`, `verification.md`) |
 | Bugs | `.redevkit/bugs/<slug>/{assessment,fix,test}.md` |
 | Assessments | `.redevkit/assessments/<slug>/{intake,research,definition,shape,decision}.md` |

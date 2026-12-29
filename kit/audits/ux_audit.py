@@ -645,6 +645,24 @@ _PLAIN_BACKGROUND = re.compile(
     r'(?<![\w-])background(?:-color)?\s*:\s*(?!none|initial|unset|inherit|revert|url\(|[\w-]*gradient\()[^\s;}]', re.IGNORECASE)
 
 
+_TAG_IN_COMMENT = re.compile(r'<[A-Za-z/!]')
+
+
+def with_markup_comments(content: str, source: str, spans: Sequence[tuple[int, int]]) -> str:
+    """``source`` (``content`` without its comments) with the ``/* */`` and ``//`` comments of ``spans`` that hold a
+    tag read again.
+
+    A ``/*`` in the text of a page (``<p>a /* b</p>``) is no comment, but it reads as one up to the next ``*/``: the
+    styles and the scripts between them would not be judged. A comment that does hold a tag is judged, as it was.
+    """
+    pieces, copied = [], 0
+    for start, end in spans:
+        if _TAG_IN_COMMENT.search(content, start, end):
+            pieces += (source[copied:start], content[start:end])
+            copied = end
+    return ''.join(pieces) + source[copied:] if pieces else source
+
+
 def blurs_an_opaque_background(source: str) -> bool:
     """True when a rule with a ``backdrop-filter`` sets an opaque background, or when nothing in the file is translucent.
 
@@ -695,7 +713,11 @@ class UXAuditor:
         self.files_checked += 1
         filename = Path(os.path.relpath(filepath, self.root)).as_posix() if self.root else os.path.basename(filepath)
         # for the tag and color checks: a tag or a color inside a comment is not one of the page
-        source = strip_comments(content, markup=os.path.splitext(filepath)[1].lower() in MARKUP_SUFFIXES)
+        comments: list[tuple[int, int]] = []
+        source = strip_comments(content, markup=os.path.splitext(filepath)[1].lower() in MARKUP_SUFFIXES, spans=comments)
+        # for the fonts, will-change and the throttle of a scroll handler, which were read with the comments: a
+        # commented-out rule or call is not one of the page, and no text of the page hides one
+        written = with_markup_comments(content, source, comments)
 
         # Pre-calculate common flags
         divs = _opening_tag_attributes(content, 'div')
@@ -834,13 +856,13 @@ class UXAuditor:
         # Google Fonts URLs and the first font of every font-family declaration (@font-face included)
         font_families = {
             family.split(':')[0].strip().lower()
-            for url in _GOOGLE_FONT_URL.findall(content) for value in _GOOGLE_FONT.findall(url)
+            for url in _GOOGLE_FONT_URL.findall(written) for value in _GOOGLE_FONT.findall(url)
             for family in value.replace('+', ' ').replace('%7C', '|').split('|')}
-        for names in _FIRST_FONT.findall(content):
+        for names in _FIRST_FONT.findall(written):
             first_font = re.sub(r'\s*!\s*important$', '', ''.join(names).strip().lower())
             if first_font not in _NOT_A_FONT_CHOICE and not first_font.startswith(('ui-', 'var(', '$', '{', '#{', '@')):
                 font_families.add(first_font)
-        font_families = {family for family in font_families - _fallback_faces(content) if family and not _ICON_FONT.match(family)}
+        font_families = {family for family in font_families - _fallback_faces(written) if family and not _ICON_FONT.match(family)}
 
         if len(font_families) > 3:
             self.issues.append(f"[Typography] {filename}: {len(font_families)} font families detected. Limit to 2-3 for cohesion.")
@@ -888,11 +910,15 @@ class UXAuditor:
                     weight_values.append(int(val))
                 except: pass
 
-        # Check for adjacent weights (400/500, 500/600, etc.)
+        # Check for adjacent weights (400/500, 500/600, etc.) — deduplicate pairs per file.
+        seen_pairs = set()
         for i in range(len(weight_values) - 1):
             diff = abs(weight_values[i] - weight_values[i+1])
             if diff == 100:
-                self.warnings.append(f"[Typography] {filename}: Adjacent font weights ({weight_values[i]}/{weight_values[i+1]}). Skip at least 2 levels for contrast.")
+                pair = (weight_values[i], weight_values[i+1])
+                if pair not in seen_pairs:
+                    seen_pairs.add(pair)
+                    self.warnings.append(f"[Typography] {filename}: Adjacent font weights ({pair[0]}/{pair[1]}). Skip at least 2 levels for contrast.")
 
         # Too many weight levels
         unique_weights = set(weight_values)
@@ -1043,15 +1069,15 @@ class UXAuditor:
                 self.warnings.append(f"[Visual] {filename}: Text over image without overlay. Add gradient overlay for readability.")
 
         # --- 3.7 PERFORMANCE: will-change ---
-        # Check for will-change usage
-        if re.search(r'will-change:', content):
-            will_change_props = re.findall(r'will-change:\s*([^;}]+)', content)
+        # Check for will-change usage (a commented-out rule is not counted)
+        if re.search(r'will-change:', written):
+            will_change_props = re.findall(r'will-change:\s*([^;}]+)', written)
             for prop in (name.strip().lower() for value in will_change_props for name in value.split(',')):
                 if prop in ['width', 'height', 'top', 'left', 'right', 'bottom', 'margin', 'padding']:
                     self.issues.append(f"[Performance] {filename}: will-change on '{prop}' (layout property). Use only for transform/opacity.")
 
         # Check for excessive will-change usage
-        will_change_count = len(re.findall(r'will-change:', content))
+        will_change_count = len(re.findall(r'will-change:', written))
         if will_change_count > 3:
             self.warnings.append(f"[Performance] {filename}: Many will-change declarations ({will_change_count}). Use sparingly, only for heavy animations.")
 
@@ -1172,9 +1198,23 @@ class UXAuditor:
             self.warnings.append(f"[Animation] {filename}: Routing detected without page transitions. Consider fade/slide or View Transitions for context continuity.")
 
         # 5.6 Scroll Animation Performance
-        # Only what the handler does counts: a class such as ``left-0`` next to it, or a state object with a
-        # ``top`` key, writes no layout property.
-        if any(_LAYOUT_WRITE.search(handler) for handler in scroll_handlers(source) + named_scroll_handlers(source)):
+        # Only what the handler does counts: a class such as ``left-0`` next to it, a string literal
+        # inside console/logger calls, or a state object with a ``top`` key, writes no layout property.
+        # A log call is left as it is when it may hold code that writes: a template literal with a substitution
+        # (``${el.style.top = y}``), or ``style`` or ``setProperty`` outside its strings.
+        def _strip_log_strings(code: str) -> str:
+            str_pat = r"`(?:\\[\s\S]|[^`\\])*`|\"(?:\\[\s\S]|[^\"\\])*\"|'(?:\\[\s\S]|[^'\\])*'"
+            def _clean(match: re.Match[str]) -> str:
+                body = match.group(0)
+                if "${" in body:
+                    return body
+                stripped = re.sub(str_pat, '""', body)
+                if re.search(r"\bstyle\b|setProperty", stripped):
+                    return body
+                return stripped
+            return re.sub(r"\b(?:console|logger)\.\w+\s*\((?:[^()]|\([^()]*\))*\)", _clean, code)
+
+        if any(_LAYOUT_WRITE.search(_strip_log_strings(handler)) for handler in scroll_handlers(source) + named_scroll_handlers(source)):
             self.issues.append(f"[Animation] {filename}: Scroll handler animating layout properties. Use transform/opacity for 60fps.")
 
         # --- 6. MOTION GRAPHICS ---
@@ -1221,12 +1261,12 @@ class UXAuditor:
         # 6.6 Scroll-Driven Animation Performance
         # CSS timelines (animation-timeline: view()/scroll(), view-timeline, scroll-timeline) are not JS scroll code.
         # ``scroll.*progress`` counts only next to a JavaScript scroll handler: a ``.scroll-progress`` selector or copy is not code.
-        js_scroll_source = _CSS_SCROLL_TIMELINE.sub('', content)
+        js_scroll_source = _CSS_SCROLL_TIMELINE.sub('', written)
         # An IntersectionObserver is no scroll handler: it does not run on every frame.
         has_scroll_driven = bool(_JS_SCROLL_HANDLER.search(js_scroll_source) and _SCROLL_PROGRESS.search(js_scroll_source))
         if has_scroll_driven:
             # Check for throttling/debouncing
-            has_throttle = bool(re.search(r'throttle|debounce|requestAnimationFrame', content))
+            has_throttle = bool(re.search(r'throttle|debounce|requestAnimationFrame', written))
             if not has_throttle:
                 self.issues.append(f"[Motion] {filename}: Scroll-driven animation without throttling. Add requestAnimationFrame for 60fps.")
 
@@ -1260,16 +1300,23 @@ class UXAuditor:
 
     def audit_colors(self, filepath: str) -> None:
         """The colors of a Tailwind 3 theme (``primary: '#7c3aed'``): ``bg-primary`` does not say that it is purple."""
+        try:
+            text = read_text(Path(filepath))
+        except OSError:
+            return
         self.files_checked += 1
-        self._check_purple(Path(os.path.relpath(filepath, self.root)).as_posix(), strip_comments(read_text(Path(filepath))))
+        self._check_purple(Path(os.path.relpath(filepath, self.root)).as_posix(), strip_comments(text))
 
-    def audit_directory(self, directory: str, path_filter: Optional[PathFilter] = None) -> None:
+    def audit_directory(self, directory: str, path_filter: Optional[PathFilter] = None,
+                        paths: Optional[Sequence[Path]] = None) -> None:
+        root = Path(directory).resolve()
         if path_filter is None:
             path_filter = PathFilter(directory, extra_dirs=SKIP_DIRS)
-        for path in path_filter.walk(Path(directory).resolve()):
+        walked = paths if paths is not None else path_filter.walk(root)
+        for path in walked:
             if THEME_FILE.search(path.name):
                 self.audit_colors(str(path))
-            elif path.suffix.lower() in EXTENSIONS and not is_test_file(path.relative_to(Path(directory).resolve())) and (
+            elif path.suffix.lower() in EXTENSIONS and not is_test_file(path.relative_to(root)) and (
                     path.suffix.lower() != '.js' or holds_jsx(path)):
                 self.audit_file(str(path))
 
@@ -1307,11 +1354,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         auditor.purple_allowed = design_allows_purple(Path(path).resolve().parent)
         auditor.audit_file(path)
     else:
-        auditor = UXAuditor(root=str(Path(path).resolve()))
-        auditor.purple_allowed = design_allows_purple(Path(path).resolve())
+        root = Path(path).resolve()
+        auditor = UXAuditor(root=str(root))
+        auditor.purple_allowed = design_allows_purple(root)
         path_filter = path_filter_from_args(path, args, extra_dirs=SKIP_DIRS)
-        auditor.audit_directory(path, path_filter)
-        not_read = views_not_read(Path(path).resolve(), path_filter)
+        all_paths = list(path_filter.walk(root))
+        auditor.audit_directory(path, path_filter, paths=all_paths)
+        not_read = views_not_read(root, path_filter, paths=all_paths)
 
     report = {**auditor.get_report(), "not_checked": [not_read] if not_read else []}
     if report["files_checked"] == 0:

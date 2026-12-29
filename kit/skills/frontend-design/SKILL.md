@@ -1,6 +1,6 @@
 ---
 name: frontend-design
-description: Distinctive web UI - brief read, design system, layout, color, motion, pre-flight. Use when building web pages or UI.
+description: Distinctive design for building web pages or UI - design system, layout, color, motion, pre-flight.
 ---
 
 # Frontend Design — Anti-Slop Web UI
@@ -187,7 +187,7 @@ Before delivering a page, run every box of the [pre-flight check](references/pre
 
 In the verify command's audit step (not during implementation, unless the task's VERIFY names it), when its orchestrator did not already run it, run `.redevkit/audits/ux_audit.py <project_path>` and
 `.redevkit/audits/accessibility_checker.py <project_path>` with the Python interpreter detected
-per `.redevkit/audits/README.md`. If no Python is available, both audits are
+per `.redevkit/audits/interpreter.md`. If no Python is available, both audits are
 `SKIPPED (no Python)`: say so and fall back to the project's own commands (lint with
 accessibility rules, e2e/axe checks, Lighthouse via `{{SKILL:performance-profiling}}`). Never
 report a skipped audit as PASS.

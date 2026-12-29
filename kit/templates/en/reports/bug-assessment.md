@@ -10,14 +10,14 @@ type: bug-assessment
 - **Feature**: `specs/[NNN-short-name]/`, or none
 - **Test report**: `specs/[NNN-short-name]/test-report.md`, run [YYYY-MM-DD HH:MM], or none
 - **Related bug**: `.redevkit/bugs/[PREVIOUS-SLUG]/`, or none
-- **Verdict**: [valid | likely-valid | invalid]
+- **Verdict**: [valid | likely-valid | invalid (expected behavior) | invalid (duplicate) | invalid (misuse)]
 - **Outcome**: [code-defect | undetermined | test-defect | not-implemented | environment | invalid]
 - **Severity**: [critical | high | medium | low] — [rationale: impact and reach]
 
 <!--
 Filled in by the skill `redevkit-bug-assess`: read it before you write this file.
 Never write secrets in this file; redact them, also inside quotes.
-Keep these tokens in English: valid, likely-valid, invalid, code-defect, undetermined,
+Keep these tokens in English: valid, likely-valid, invalid with its reason, code-defect, undetermined,
 test-defect, not-implemented, environment, critical, high, medium, low,
 always, often, sometimes, rare, not reproduced, allowlisted, confirmed-by-user, auto-refused,
 search-snippet.

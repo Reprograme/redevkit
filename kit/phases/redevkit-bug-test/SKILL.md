@@ -30,8 +30,11 @@ the same session) and the mode.
 1. Resolve in order: slug given by the caller → slug reported earlier in this session
    (confirmed by `.redevkit/bugs/<slug>/fix.md`) → the only bug with `fix.md` and without
    `test.md` → ask (interactive) or stop listing the candidates (auto). Never guess.
-2. Normalize it and check path safety per the slug rule in
-   `{{SKILL:redevkit-assess-intake}}`.
+2. Normalize it and check path safety by the slug rule (the same as
+   `{{SKILL:redevkit-assess-intake}}` › Slug, which you need not open): lowercase ASCII, words joined
+   by `-`, only `a-z`, `0-9` and `-`, at most 40 characters; `.redevkit/`, `.redevkit/bugs/` and the
+   slug folder must be real directories (not symlinks) inside the project root: refuse and report
+   otherwise.
 
 ## Questions
 
@@ -58,8 +61,8 @@ orchestrator instead of asking.
    `{paths}` word gives way to the test files, or is left out for the whole suite) or the project scripts.
 2. **Run each check.** Record command, exit code and a short excerpt (final summary lines
    or the failing assertion). A check that `fix.md` › Light verification ran in this same debug
-   run, with no file changed after it, is cited from there instead of run again; the original
-   reproduction always runs here.
+   run, with no file changed after it, is cited from there instead of run again; when that run is
+   the identical reproduction command, cite it for the original reproduction too.
 3. **Judge the result**:
    - `verified`: `fix.md` has the status `applied`, the original reproduction no longer fails,
      the regression test passes and the relevant suite is green;

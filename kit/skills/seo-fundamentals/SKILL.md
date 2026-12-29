@@ -1,6 +1,6 @@
 ---
 name: seo-fundamentals
-description: Technical and content SEO - E-E-A-T, Core Web Vitals, meta tags, schema markup; use when building public web pages.
+description: SEO when building public web pages - E-E-A-T, Core Web Vitals, meta tags, schema markup.
 ---
 
 # SEO Fundamentals
@@ -125,7 +125,7 @@ page-experience ranking signal; measure field data where available.
 ## 9. Automated Audit
 
 In the verify command's audit step (not during implementation, unless the task's VERIFY names it), when its orchestrator did not already run it, run `.redevkit/audits/seo_checker.py <project_path>` with the Python interpreter detected per
-`.redevkit/audits/README.md`. It checks public pages (HTML, JSX/TSX page components) for
+`.redevkit/audits/interpreter.md`. It checks public pages (HTML, JSX/TSX page components) for
 titles, meta descriptions, Open Graph tags, no more than one H1 shown at a time and image `alt`
 attributes. It does not report a page without an H1: check that yourself.
 

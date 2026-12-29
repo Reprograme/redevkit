@@ -1,6 +1,6 @@
 ---
 name: clean-code
-description: Pragmatic coding standards - clear names, small functions, no over-engineering. Use whenever you write or edit code.
+description: Coding standards for any code you write or edit - clear names, small functions, simplicity.
 ---
 
 # Clean Code - Pragmatic AI Coding Standards

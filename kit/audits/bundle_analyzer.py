@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import gzip
+import hashlib
 import json
 import re
 import sys
@@ -87,8 +88,8 @@ def _node_entries(root: Path) -> set[Path]:
     for name, script in (scripts.items() if isinstance(scripts, dict) else ()):
         if name.split(":")[0] == "start" and isinstance(script, str):
             names += re.findall(r"(?<![\w./-])node(?:[ \t]+-[^\s]+)*[ \t]+[\"']?([^\s\"'-][^\s\"']*)", script)
-    paths = [(root / name).resolve() for name in names if isinstance(name, str)]
-    return {*paths, *(path.with_name(path.name + ".js") for path in paths)}  # "node dist/main" is dist/main.js
+    paths = [(root / name).resolve() for name in names if isinstance(name, str) and name.strip()]
+    return {*paths, *(path.with_name(path.name + ".js") for path in paths if path.name)}  # "node dist/main" is dist/main.js
 
 
 def _server_output(path: Path, build_root: Path) -> bool:
@@ -109,7 +110,7 @@ def analyze(root: Path, file_warn_kib: int, file_fail_kib: int, total_fail_kib: 
     path_filter = path_filter if path_filter is not None else bundle_filter(root)
     assets: list[dict[str, Any]] = []
     seen: set[Path] = set()
-    exported: dict[str, bytes] = {}  # out/_next/static: path below it -> content
+    exported: dict[str, tuple[int, str]] = {}  # out/_next/static: path below it -> (size, sha256)
     measured: list[str] = []
     node_entries = _node_entries(root)
     server_files = 0
@@ -134,11 +135,14 @@ def analyze(root: Path, file_warn_kib: int, file_fail_kib: int, total_fail_kib: 
             except OSError:
                 continue
             below = path.relative_to(build_root).as_posix()
+            digest: Optional[tuple[int, str]] = None
             if relative == "out/_next/static":
-                exported[below] = data
-            elif relative == ".next/static" and exported.get(below) == data:
-                copies += 1  # ``output: 'export'`` copied it to out/; an old out/ does not hide the current build
-                continue
+                digest = (len(data), hashlib.sha256(data).hexdigest())
+                exported[below] = digest
+            elif relative == ".next/static" and below in exported:
+                if exported[below] == (len(data), hashlib.sha256(data).hexdigest()):
+                    copies += 1  # ``output: 'export'`` copied it to out/; an old out/ does not hide the current build
+                    continue
             assets.append({
                 "file": path.relative_to(root).as_posix(),
                 "type": path.suffix.lower().lstrip("."),

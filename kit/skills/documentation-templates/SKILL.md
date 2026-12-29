@@ -1,6 +1,6 @@
 ---
 name: documentation-templates
-description: Templates for README, API docs, code comments, changelog, ADR and llms.txt. Use when writing project documentation.
+description: Templates for README, API docs, comments, changelog, ADR, llms.txt.
 ---
 
 # Documentation Templates

@@ -15,7 +15,7 @@ Body with ''' triple quotes and "double" quotes and a /redevkit-demo reference.
 === .claude/skills/helper/SKILL.md
 ---
 name: helper
-description: "Persona pointer: delegate to the helper subagent."
+description: Delegate to helper.
 ---
 
 # helper (persona)

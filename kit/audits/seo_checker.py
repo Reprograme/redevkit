@@ -474,11 +474,12 @@ def seo_filter(project_path: Path, args=None) -> PathFilter:
     return PathFilter(project_path, extra_dirs=SKIP_DIRS)
 
 
-def find_pages(project_path: Path, path_filter: Optional[PathFilter] = None) -> List[Path]:
+def find_pages(project_path: Path, path_filter: Optional[PathFilter] = None,
+               paths: Optional[Sequence[Path]] = None) -> List[Path]:
     """Every page file."""
     path_filter = path_filter if path_filter is not None else seo_filter(project_path)
     files: List[Path] = []
-    for path in path_filter.walk(project_path):
+    for path in (paths if paths is not None else path_filter.walk(project_path)):
         if path.suffix.lower() not in PAGE_SUFFIXES or not is_page_file(path, project_path) or OWNERSHIP_FILE.fullmatch(path.name):
             continue
         if path.suffix.lower() == ".js" and not holds_jsx(path):
@@ -542,7 +543,10 @@ def metadata_gaps(project_path: Path, layout: Path, path_filter: PathFilter) -> 
         image = image or path.name.startswith("opengraph-image.")
         if path.stem not in {"layout", "page"} or path.suffix.lower() not in {".tsx", ".jsx", ".ts", ".js", ".mdx"}:
             continue
-        source = strip_comments(read_text(path))
+        try:
+            source = strip_comments(read_text(path))
+        except OSError:
+            continue
         for writer in _METADATA_WRITER.finditer(source):
             literal = _METADATA_LITERAL.match(source, writer.start())
             end = _balanced_tag_end(source, literal.end(), "}") if literal else -1
@@ -564,8 +568,13 @@ def unread_heads(project_path: Path, results: List[dict], elsewhere: List[str], 
     notes, elsewhere = [], list(elsewhere)
     for result in results:
         path = project_path / result["file"]
-        if not _ROOT_LAYOUT.fullmatch(path.name) or "app" not in Path(result["file"]).parts or not re.search(
-                r"<html(?![\w-])", strip_comments(read_text(path))):
+        if not _ROOT_LAYOUT.fullmatch(path.name) or "app" not in Path(result["file"]).parts:
+            continue
+        try:
+            layout_text = strip_comments(read_text(path))
+        except OSError:
+            continue
+        if not re.search(r"<html(?![\w-])", layout_text):
             continue
         if result["file"] in elsewhere:
             elsewhere.remove(result["file"])
@@ -581,19 +590,28 @@ def unread_heads(project_path: Path, results: List[dict], elsewhere: List[str], 
     return notes
 
 
-def judge_root_layouts(project_path: Path, results: List[dict], path_filter: PathFilter) -> None:
+def judge_root_layouts(project_path: Path, results: List[dict], path_filter: PathFilter,
+                       paths: Optional[Sequence[Path]] = None) -> None:
     """Judge the head of each App Router root layout (one with ``<html>``) with the files of its folder."""
     sources = None
     for result in results:
         path = project_path / result["file"]
         if not _ROOT_LAYOUT.fullmatch(path.name) or "app" not in Path(result["file"]).parts:
             continue
-        source = strip_comments(read_text(path))
+        try:
+            source = strip_comments(read_text(path))
+        except OSError:
+            continue
         if not re.search(r"<html(?![\w-])", source) or _WRITES_TITLE.search(source):
             continue
         if sources is None:
-            sources = {item: strip_comments(read_text(item)) for item in path_filter.walk(project_path)
-                       if item.suffix.lower() in {".tsx", ".jsx", ".ts", ".js", ".mdx", ".md"} and "app" in item.relative_to(project_path).parts}
+            sources = {}
+            for item in (paths if paths is not None else path_filter.walk(project_path)):
+                if item.suffix.lower() in {".tsx", ".jsx", ".ts", ".js", ".mdx", ".md"} and "app" in item.relative_to(project_path).parts:
+                    try:
+                        sources[item] = strip_comments(read_text(item))
+                    except OSError:
+                        continue
         below = {item: text for item, text in sources.items() if path.parent in item.parents and item != path}
         writers = [item for item, text in below.items() if _WRITES_TITLE.search(text)]
         pages = [item for item in below if item.stem == "page"]
@@ -683,6 +701,12 @@ def check_page(file_path: Path, root: Optional[Path] = None, elsewhere: Optional
     except OSError as exc:
         return {"file": display, "issues": [f"Error: {exc}"]}
     markup = file_path.suffix.lower() in MARKUP_SUFFIXES
+    if content is not None:
+        from accessibility_checker import lower_html_tags
+        content = lower_html_tags(content, file_path)
+    if head_source is not None:
+        from accessibility_checker import lower_html_tags
+        head_source = lower_html_tags(head_source, file_path)
     if elsewhere is not None and content is not None and HEAD_ELEMENT.search(content):
         if _head_is_elsewhere(strip_comments(content, markup=markup), head_source if head_source is not None else content, markup):
             elsewhere.append(display)
@@ -721,12 +745,21 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     print(path_filter.describe())
     print("-" * 60)
 
-    from accessibility_checker import strip_comments
+    from accessibility_checker import lower_html_tags, strip_comments
     from geo_checker import _is_noindex  # here: geo_checker imports this file
-    pages = find_pages(project_path, path_filter)
-    left_out = [path for path in pages if path.suffix.lower() in {".html", ".htm"} and _is_noindex(strip_comments(read_text(path), markup=True))]
-    pages = [path for path in pages if path not in left_out]
-    not_read = views_not_read(project_path, path_filter)
+    all_paths = list(path_filter.walk(project_path))
+    pages = find_pages(project_path, path_filter, paths=all_paths)
+    left_out = []
+    for path in pages:
+        if path.suffix.lower() in {".html", ".htm"}:
+            try:
+                if _is_noindex(strip_comments(lower_html_tags(read_text(path), path), markup=True)):
+                    left_out.append(path)
+            except OSError:
+                continue
+    left_out_set = set(left_out)
+    pages = [path for path in pages if path not in left_out_set]
+    not_read = views_not_read(project_path, path_filter, paths=all_paths)
     if left_out:
         names = ", ".join(path.relative_to(project_path).as_posix() for path in left_out[:5])
         print(f"Not judged: {len(left_out)} page(s) marked noindex ({names}{', ...' if len(left_out) > 5 else ''})")
@@ -738,7 +771,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     print(f"Found {len(pages)} page files to analyze\n")
     elsewhere: List[str] = []
     results = [check_page(f, project_path, elsewhere) for f in pages]
-    judge_root_layouts(project_path, results, path_filter)
+    judge_root_layouts(project_path, results, path_filter, paths=all_paths)
     not_checked = [*unread_heads(project_path, results, elsewhere, path_filter), *([not_read] if not_read else [])]
     all_issues = [result for result in results if result["issues"]]
 

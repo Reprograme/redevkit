@@ -87,6 +87,8 @@ const readIfFile = (abs) => (fs.statSync(abs, { throwIfNoEntry: false })?.isFile
 
 const rollback = async (opts, log, projectDir) => {
   const { manifest, error } = loadManifest(projectDir);
+  // Read once: nothing below changes the manifest before the restore.
+  const state = readStateId(projectDir);
   // Messages in the manifest language, like the other commands. With none (after an uninstall), in the
   // language of the newest backup that has one (CLI-26).
   const lang = manifest?.lang ?? backupLang(listBackups(projectDir));
@@ -95,7 +97,7 @@ const rollback = async (opts, log, projectDir) => {
   // but without it the files the reverted run added cannot be told apart: say so (A13).
   if (error && !opts.list) log(t("rollbackManifestInvalid", { v: error }));
   if (opts.list) {
-    const backups = readHistory(projectDir, readStateId(projectDir));
+    const backups = readHistory(projectDir, state);
     if (!backups.length) log(t("noBackups"));
     // The outcome only when it is not the usual one: "preparing" (cut short before it changed anything),
     // "pending" (cut short), "undone" (failed) or "unreadable" (its metadata is missing or damaged).
@@ -107,14 +109,14 @@ const rollback = async (opts, log, projectDir) => {
   const edits = {
     before: new Map([...USER_FILES].map((rel) => [rel, readIfFile(resolveInside(projectDir, rel))])),
     // After an operation cut short, the files it had written look the same as edits of the user.
-    modified: manifest && !interruptedOperation(projectDir, readStateId(projectDir)) ? managedDrift(projectDir, manifest).modified : [],
+    modified: manifest && !interruptedOperation(projectDir, state) ? managedDrift(projectDir, manifest).modified : [],
     own: ownParts(manifest?.config),
   };
   let r;
   try {
     // B02/B10: the backup (or the chain of backups down to it) is chosen from the current state and
     // every backup is checked before anything is written; --dry-run reports the same errors.
-    r = restoreBackup({ projectDir, backupId: opts.backup ?? null, currentManaged, dryRun: Boolean(opts.dryRun), state: readStateId(projectDir), onlyCliPaths: true });
+    r = restoreBackup({ projectDir, backupId: opts.backup ?? null, currentManaged, dryRun: Boolean(opts.dryRun), state, onlyCliPaths: true });
   } catch (err) {
     if (!(err instanceof BackupError)) throw err;
     let text = t(err.code, { ...err.vars, recover: t("manifestRecover") });
@@ -136,7 +138,8 @@ const rollback = async (opts, log, projectDir) => {
   const safety = r.safetyBackupDir ? path.relative(projectDir, r.safetyBackupDir) : "-";
   log(t("rollbackDone", { v: r.selected.id, safety }));
   if (lost.length) log(t("rollbackEditsLost", { files: sample(lost), v: safety }));
-  if (r.addedStay) log(t("rollbackAddedStay", { next: readStateId(projectDir).runId === null ? "init" : "update" }));
+  const afterState = readStateId(projectDir);
+  if (r.addedStay) log(t("rollbackAddedStay", { next: afterState.runId === null ? "init" : "update" }));
 
   // B02: every file of the restored manifest must exist, except the ones that were already missing
   // (deleted locally) before the operation that was undone.
@@ -155,7 +158,7 @@ const rollback = async (opts, log, projectDir) => {
       }
     }
   }
-  const interrupted = interruptedOperation(projectDir, readStateId(projectDir));
+  const interrupted = interruptedOperation(projectDir, afterState);
   if (interrupted) log(t("rollbackInterrupted", { v: interrupted }));
   return r;
 };

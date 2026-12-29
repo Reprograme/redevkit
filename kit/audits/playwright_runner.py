@@ -96,8 +96,10 @@ def launch_installed(runtime):
 
 def run_axe(context, page, source: str) -> dict:
     """axe-core in the page, over the DevTools protocol: its time limit also stops a script that never yields."""
+    session = None
     try:
-        reply = context.new_cdp_session(page).send("Runtime.evaluate", {
+        session = context.new_cdp_session(page)
+        reply = session.send("Runtime.evaluate", {
             "expression": external_tools.axe_expression(source), "awaitPromise": True, "returnByValue": True,
             "timeout": external_tools.AXE_TIMEOUT_MS,
         })
@@ -108,15 +110,29 @@ def run_axe(context, page, source: str) -> dict:
     except Exception as exc:  # noqa: BLE001 - the other checks of the page stand without it
         lines = str(exc).strip().splitlines()
         return {"status": "skipped", "reason": lines[0][:200] if lines else type(exc).__name__}
+    finally:
+        if session is not None:
+            try:
+                session.detach()
+            except Exception:  # noqa: BLE001
+                pass
 
 
 def browser_process(browser) -> Optional[int]:
     """The process of the browser, asked before anything can hang; None when it does not say."""
+    session = None
     try:
-        processes = browser.new_browser_cdp_session().send("SystemInfo.getProcessInfo")["processInfo"]
+        session = browser.new_browser_cdp_session()
+        processes = session.send("SystemInfo.getProcessInfo")["processInfo"]
         return next((int(one["id"]) for one in processes if one["type"] == "browser"), None)
     except Exception:  # noqa: BLE001 - then nothing that could hang is started
         return None
+    finally:
+        if session is not None:
+            try:
+                session.detach()
+            except Exception:  # noqa: BLE001
+                pass
 
 
 class Watchdog:
@@ -126,12 +142,22 @@ class Watchdog:
     def __init__(self, pid: int, seconds: float) -> None:
         self.pid = pid
         self.fired = False
+        self._canceled = False
+        self._lock = threading.Lock()
         self.timer = threading.Timer(seconds, self.stop)
         self.timer.daemon = True
         self.timer.start()
 
+    def cancel(self) -> None:
+        with self._lock:
+            self._canceled = True
+        self.timer.cancel()
+
     def stop(self) -> None:
-        self.fired = True  # set first: the call that the kill ends reads it
+        with self._lock:
+            if self._canceled:
+                return
+            self.fired = True  # set first: the call that the kill ends reads it
         kill_pid_tree(self.pid)  # the whole tree: a busy renderer outlives its browser
 
 
@@ -267,7 +293,7 @@ def run_test(url: str, screenshot: bool, accessibility_only: bool, timeout_ms: i
                         axe = {"status": "skipped", "reason": problem}
                     elif source is not None:
                         if page_watchdog is not None:  # the checks of the page are done
-                            page_watchdog.timer.cancel()
+                            page_watchdog.cancel()
                         watchdog = Watchdog(pid, external_tools.AXE_WATCHDOG_SECONDS)
                         axe = run_axe(context, page, source)
                 except Exception as exc:  # noqa: BLE001 - a tool that fails changes no verdict

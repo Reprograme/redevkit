@@ -1,6 +1,6 @@
 ---
 name: mcp-builder
-description: Build and review MCP servers and clients against the current MCP spec; register MCP servers in Claude Code and Codex.
+description: Build, review and register MCP servers and clients.
 ---
 
 # MCP Builder

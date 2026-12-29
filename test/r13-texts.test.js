@@ -20,11 +20,11 @@ test("DOC-02: the documents never install the kit without a version", () => {
 
 test("PIPE-01: a Playwright timing file by path runs with --no-deps, and the option is never recorded", () => {
   assert.match(kit("phases/redevkit-tasks/SKILL.md"), /npx --no-install playwright test --no-deps <file>/);
-  assert.match(kit("commands/redevkit-test/SKILL.md"), /`--no-deps` in the `--cmd` of that run only \(`npx --no-install playwright test --no-deps \{paths\}`\), never in `tech\.md`/);
+  assert.match(kit("commands/redevkit-test/references/runner.md"), /`--no-deps` in the `--cmd` of that run only \(`npx --no-install playwright test --no-deps \{paths\}`\), never in `tech\.md`/);
 });
 
 test("RUN-01, RUN-02: the test command runs a suite in a subfolder and names the flaky tests", () => {
-  const text = kit("commands/redevkit-test/SKILL.md");
+  const text = kit("commands/redevkit-test/references/runner.md");
   assert.match(text, /`pytest \(backend\/\)`, give the runner that folder instead of `\.`, without `--cmd`/);
   assert.match(text, /`FLAKY: N test\(s\)` line \(JSON `tests_flaky`\)/);
 });

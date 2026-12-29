@@ -1,6 +1,7 @@
 # Verification by execution and audits
 
-Steps 3 and 4 of redevkit-verify. The test suite is not part of this reference: step 1 of
+Steps 3 and 4 of redevkit-verify. Every run needs this file: read it once, in the same message as
+the memory files, never again in the same run. The test suite is not part of this reference: step 1 of
 redevkit-verify runs the whole suite through the test procedure in the global scope (or
 reuses a `PASS` run on the same code, under the rules of its step 1). The **features in scope** are the active feature and every
 feature on the `- Unverified:` line of `active.md`. Principle: code that exists is not code that works. Verify
@@ -77,9 +78,9 @@ reproduction that still fails is a broken flow (`failed`).
 
 ## Audits (step 4)
 
-1. Detect a Python interpreter as `.redevkit/audits/README.md` › Interpreter detection protocol
-   describes; read only the sections you need, the file is long (`python`, then
-   `py -3` on Windows, then `python3`, each validated by running `--version`).
+1. Detect a Python interpreter as `.redevkit/audits/interpreter.md` describes (`python`, then
+   `py -3` on Windows, then `python3`, each validated by running `--version`). An interpreter this
+   run already validated (step 1) is used as it is.
 2. Choose by Project Type (from `plan.md`, or `tech.md` for a lightweight spec):
 
    | Project Type | Audit | Runtime flag |
@@ -91,13 +92,18 @@ reproduction that still fails is a broken flow (`failed`).
 
    Always add `--no-tests`: step 1 already ran or reused the test suite, so the orchestrator
    reports its test check (Test Runner, or Test Suite in `verify_all.py`) as `SKIPPED`
-   instead of running the suite again. Other arguments follow the README. An orchestrator
-   run can take minutes: give the call a timeout above that, or run it in the background and
+   instead of running the suite again. Always add `--log .redevkit/tmp/audits.log` too (git
+   ignores the folder): the orchestrator prints the output of an audit only when it fails, and
+   the log keeps the output of every audit, under a `##` line per check. Other arguments are in
+   `.redevkit/audits/README.md` › How to run: search that heading and read only that section. An
+   orchestrator run can take minutes: give the call a timeout above that, or run it in the background and
    wait for it.
 3. One orchestrator run is the audit suite. `checklist.py` runs security, lint, types,
    schema, UX, accessibility, SEO and (with `--url`) the runtime checks;
    `verify_all.py` adds dependencies, GEO, bundle, React, mobile, i18n and API. Never run an
-   audit again on its own when the orchestrator already ran it. Run a single audit (the
+   audit again on its own when the orchestrator already ran it: the warnings and advisory
+   findings of an audit that passed are read in `.redevkit/tmp/audits.log`, never by running
+   that audit again. Run a single audit (the
    knowledge skills give its command) only when the chosen orchestrator does not include it
    and the feature touches its domain, or to re-check one finding.
 4. No Python: every audit is `SKIPPED (no Python)`. Fall back to the project's
@@ -131,7 +137,8 @@ reproduction that still fails is a broken flow (`failed`).
    A secret finding on a value that is no credential (a fixture, a public key, a local default)
    is still in scope: its fix is a placeholder or an environment variable, or the marker
    `redevkit: allow-secret` with the reason in a comment on that same line
-   (`.redevkit/audits/README.md` › Secret scan). The marker covers only the secret scan. Never
+   (`.redevkit/audits/README.md` › Secret scan: search that heading and read only that section).
+   The marker covers only the secret scan. Never
    mark a real credential: it is removed and rotated.
 
    A dangerous-pattern finding is fixed in the code. Only when the user reviewed that line and

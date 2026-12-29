@@ -34,9 +34,8 @@ is written.
 ## Memory phase 1
 
 Recall per `{{SKILL:redevkit-memanager}}`: `MEMORY.md`, `active.md`, the invariants in
-`system.md`, `tech.md` (stack and setup), `project.md` (scope, out of scope). Read
-`.redevkit/memory/constitution.md` before planning. Print
-`📖 Memory loaded. Last entry: YYYY-MM-DD.`
+`system.md`, `tech.md` (stack and setup), `project.md` (scope, out of scope),
+`constitution.md` (before planning). Print `📖 Memory loaded. Last entry: YYYY-MM-DD.`
 
 ## Questions
 
@@ -72,7 +71,7 @@ back when it was approved and nothing waits, by › Approval there) and continue
 Continuing an existing feature: skip this step, but `spec.md` must exist (T7); if it does not,
 run this step. When the plan or the tasks of a feature that was already approved are about to
 change (a revision, for example after G5), set `- Plan approved: no` in `active.md` (and
-`status: draft` in the front matter of `spec.md` and `plan.md`, with `pending: plan` in `spec.md`) first:
+`status: draft` in the front matter of `spec.md` and `plan.md` when it exists, with `pending: plan` in `spec.md`) first:
 the create command must not run on a plan that is being revised, and only step 8 approves it
 again (`{{SKILL:redevkit-specify}}` › Approval).
 

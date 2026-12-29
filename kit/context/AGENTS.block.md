@@ -47,17 +47,13 @@ In Codex invoke them as `$redevkit-<name>`.
 | `redevkit-status` | Show facts: active feature, progress, last test and verify |
 | `redevkit-post-quantum` | Audit cryptography against the NSA post-quantum actions and open a fix spec (user only) |
 
-Every command ends with a handoff: the next command and why. With `--auto` the chain
-(new → plan → create, or enhance) → test → verify runs on its own. The test runs the active spec's
-tests (loop test → debug → test); the verify runs the whole suite and every check
-(loop verify → debug → verify) and only its `converged+verified` opens the deploy. A red test
-follows its failure class: a bug to debug, unbuilt behavior back to create; an
-environment problem, a wrong-test question for the user or a blocked task stops the chain.
-It always stops at the gates: G1 constitution creation or amendment, G2 plan approval, G3
-constitution violation, G4 destructive or irreversible action, G5 loop limit (5 debug rounds
-in the spec loop; 3 debug rounds or 3 rounds without convergence in the global loop; rules in
-`redevkit-test` references/loops.md), G6 deploy (user only), G7 legacy memory choice. In `--auto`
-or non-interactive runs, adopt the recommendation and record it as an assumption, except at gates
+Every command ends with a handoff: the next command and why. With `--auto`, `(new → plan → create,
+or enhance) → test → verify` runs on its own; only verify's `converged+verified` opens deploy. Red
+tests follow their failure class (bug → debug; unbuilt → create; environment, user test-defect question or
+only blocked tasks left → stop). It always stops at the gates: G1 constitution creation or amendment,
+G2 plan approval, G3 violation, G4 destructive/irreversible, G5 loop limit (rules in
+`redevkit-test` `references/loops.md`), G6 deploy (user only), G7 legacy memory. In `--auto` or
+non-interactive runs, adopt the recommendation and record it as an assumption, except at gates
 and for questions a command keeps for the user.
 
 Small, direct edits need no command; bigger ones use the commands and leave artifacts in `specs/NNN-name/`.
@@ -82,8 +78,11 @@ at a time, at most 3 options, the recommended one first, at most 5 per command. 
   and times in artifacts come from the system clock.
 - Test suites, builds and audits run without input and bounded: never watch mode, a timeout above
   the expected duration (or a background run you wait for).
-- Shell: no `echo $?` (a failure shows its exit code) and no full path of `python`: an allowed
-  command then waits for approval.
+- Shell: one plain command per call: no loops or `$variables` (they stop at a permission prompt),
+  no `cd` to project root (already there), no `git -C`, no `echo $?` (failures show exit code), no
+  full path of `python` (an allowed command then needs approval). A command that a skill or
+  `tech.md` gives runs as written. Read several files in one message, with the file tool when
+  there is one.
 - Write every file as UTF-8. Prefer the file-editing tool; on Windows never write artifacts through
   shell redirection without an explicit UTF-8 encoding, and never pipe text with accents into
   another program (`@'…'@ | python -`, `echo … |`): the shell re-encodes it and accents become `?`.

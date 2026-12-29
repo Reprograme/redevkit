@@ -1,6 +1,6 @@
 ---
 name: i18n-localization
-description: Internationalization - translation keys, locale files, plurals, Intl formats, RTL. Use when adding or auditing i18n.
+description: Add or audit i18n - translation keys, locales, plurals, Intl formats, RTL.
 ---
 
 # i18n & Localization
@@ -159,6 +159,6 @@ Before shipping:
 | `i18n_checker.py` | Locale completeness and likely hardcoded user-facing strings |
 
 In the verify command's audit step (not during implementation, unless the task's VERIFY names it), when its orchestrator did not already run it, run `.redevkit/audits/i18n_checker.py <project_path>` with the Python interpreter detected per
-`.redevkit/audits/README.md`. If no Python is available, the audit is `SKIPPED (no Python)`:
+`.redevkit/audits/interpreter.md`. If no Python is available, the audit is `SKIPPED (no Python)`:
 say so and fall back to the project's own commands (i18n lint rules, missing-key reports of
 the i18n library, the test suite). Never report a skipped audit as PASS.

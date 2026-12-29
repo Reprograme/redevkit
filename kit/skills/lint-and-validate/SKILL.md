@@ -1,6 +1,6 @@
 ---
 name: lint-and-validate
-description: Run linters, type checks and static analysis per ecosystem. Use after code changes, before calling work done.
+description: Run linters, type checks and static analysis after code changes, before calling work done.
 ---
 
 # Lint and Validate
@@ -17,8 +17,8 @@ One rule for tests and audits:
   scripts, except one that the task's VERIFY names (below).
 - **Test scope:** the spec's tests in `{{CMD:redevkit-test}}` step 3, the whole suite in
   `{{CMD:redevkit-verify}}` step 1.
-- **Test execution, in both:** Python found → `.redevkit/audits/test_runner.py` per
-  `.redevkit/audits/README.md` (exit `3` → the `tech.md` test command); no Python → the
+- **Test execution, in both:** Python found (`.redevkit/audits/interpreter.md`) →
+  `.redevkit/audits/test_runner.py` (exit `3` → the `tech.md` test command); no Python → the
   `tech.md` test command.
 - **Audits** (`.redevkit/audits/*.py`): inside `{{CMD:redevkit-verify}}` step 4, as one
   orchestrator run (`checklist.py` or `verify_all.py`); the test command runs only
@@ -98,6 +98,6 @@ When they run: § When Checks Run.
 Both orchestrators already run these two. To re-check one finding alone, run
 `.redevkit/audits/lint_runner.py <project_path>` and
 `.redevkit/audits/type_coverage.py <project_path>` with the Python interpreter detected per
-`.redevkit/audits/README.md`. If no Python is available, both audits are
+`.redevkit/audits/interpreter.md`. If no Python is available, both audits are
 `SKIPPED (no Python)`: say so and fall back to the project's own commands listed above. Never
 report a skipped audit as PASS.

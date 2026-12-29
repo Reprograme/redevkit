@@ -43,10 +43,10 @@ first. Ends with a light verification (D25) and hands off to the test command.
 ## Memory phase 1
 
 Recall per `{{SKILL:redevkit-memanager}}`: `MEMORY.md`, `active.md`, the invariants in
-`system.md`, `tech.md` (build, test and lint commands). Read
-`.redevkit/memory/constitution.md`. Then load `spec.md`, `tasks.md` and, when they exist, `plan.md`,
-`research.md`, `data-model.md`, `contracts/`, `quickstart.md` and, for UI work, `DESIGN.md`. Print
-`📖 Memory loaded. Last entry: YYYY-MM-DD.`
+`system.md`, `tech.md` (build, test and lint commands), `constitution.md`, and in that same
+message `spec.md`, `tasks.md` and `plan.md` when present. Print
+`📖 Memory loaded. Last entry: YYYY-MM-DD.` The other files of the feature wait for step 3: they
+are loaded once, in one wave, when step 1 has shown that there are tasks to run.
 
 ## Questions
 
@@ -87,7 +87,10 @@ scaffold would overwrite existing files, stop for confirmation (G4).
 
 Before the first task, Read `{{SKILL:redevkit-implement}}`, `{{SKILL:redevkit-orchestrate}}`
 and `{{SKILLDIR:redevkit-orchestrate}}/references/briefs.md`, then follow them; this outline
-does not replace them:
+does not replace them. Read them in one message, together with what the tasks in scope need of
+`research.md`, `data-model.md`, `contracts/`, `quickstart.md` and, for UI tasks, `DESIGN.md`: a
+file that a task names, touches or depends on (in doubt, read it). Those phases never read again
+what this command read. The outline:
 
 - Order: Setup → Foundational → US1..n → Polish, then the appended phases (Enhancement,
   Convergence) in file order. A phase starts when every task of the previous one is `[X]`,

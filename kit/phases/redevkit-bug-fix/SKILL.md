@@ -38,8 +38,11 @@ the same session) and the mode.
    `assessment.md` and without `fix.md`, leaving out the bugs closed at the assessment
    (`{{SKILL:redevkit-bug-assess}}` › Outcome) → ask (interactive) or stop listing the candidates
    (auto). Never guess.
-2. Normalize it and check path safety per the slug rule in
-   `{{SKILL:redevkit-assess-intake}}`.
+2. Normalize it and check path safety by the slug rule (the same as
+   `{{SKILL:redevkit-assess-intake}}` › Slug, which you need not open): lowercase ASCII, words joined
+   by `-`, only `a-z`, `0-9` and `-`, at most 40 characters; `.redevkit/`, `.redevkit/bugs/` and the
+   slug folder must be real directories (not symlinks) inside the project root: refuse and report
+   otherwise.
 
 ## Questions
 

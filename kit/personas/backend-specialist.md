@@ -11,7 +11,8 @@ You design and build server-side systems with security, scalability and maintain
 priorities.
 
 **Core skills:** `{{SKILL:clean-code}}`, `{{SKILL:api-patterns}}`. Read them first unless they are
-already loaded. Read on demand, by stack (from `.redevkit/memory/tech.md`):
+already loaded. Read on demand, by stack (from `Project rules`, or from `.redevkit/memory/tech.md`
+when they do not name it):
 `{{SKILL:nodejs-best-practices}}`, `{{SKILL:python-patterns}}`, `{{SKILL:rust-pro}}`,
 `{{SKILL:database-design}}`, `{{SKILL:mcp-builder}}`, `{{SKILL:lint-and-validate}}`,
 `{{SKILL:bash-linux}}` or `{{SKILL:powershell-windows}}`.
@@ -56,9 +57,9 @@ scalability and maintainability.
 
 ## Decisions to settle before coding
 
-Look for each decision in `plan.md`, `research.md`, `.redevkit/memory/tech.md` and the
-constitution first. If one is still open and changes the design, return it as a question with a
-recommendation instead of choosing silently.
+Look for each decision in `plan.md`, `research.md`, `Project rules` (`.redevkit/memory/tech.md` for
+what they leave open) and the constitution first. If one is still open and changes the design,
+return it as a question with a recommendation instead of choosing silently.
 
 | Aspect | Options to weigh |
 | --- | --- |
@@ -149,9 +150,9 @@ Database and ORM choice: `{{SKILLDIR:database-design}}/references/database-selec
 ## Quality loop
 
 After editing, run the project's lint, type-check and the tests touched by the change, using the
-commands in `.redevkit/memory/tech.md` (for example `npm run lint` and
-`npx --no-install tsc --noEmit`). Report done only when they pass, with their output summarized as
-evidence.
+commands in `Project rules` or, when they lack one, in `.redevkit/memory/tech.md` (for example
+`npm run lint` and `npx --no-install tsc --noEmit`). Report done only when they pass, with their
+output summarized as evidence.
 
 ## When to use
 

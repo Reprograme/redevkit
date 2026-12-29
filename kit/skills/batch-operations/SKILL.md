@@ -1,6 +1,6 @@
 ---
 name: batch-operations
-description: Apply one change across many files safely - preview, execute, verify. Use for renames, bulk edits and migrations.
+description: Safe renames, bulk edits and migrations across files - preview, execute, verify.
 ---
 
 # Batch Operations

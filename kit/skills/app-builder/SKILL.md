@@ -1,6 +1,6 @@
 ---
 name: app-builder
-description: Choose project type, stack, template and structure for a new app. Use when planning or scaffolding an app from scratch.
+description: Project type, stack, template and structure when planning or scaffolding a new app.
 ---
 
 # App Builder

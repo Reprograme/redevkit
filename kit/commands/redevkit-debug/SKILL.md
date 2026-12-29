@@ -35,6 +35,10 @@ outside a loop it asks. The loops and their limits are defined in
   `- Debug:` line and no debug round. Name it, hand off to the command its `pending` field names
   and stop, also in `--auto`: only the user approves it. Other failures of the same run go on.
   When it shows only in step 2, the Verdict is `invalid`, with this reason and this handoff.
+- No open question: when a `.redevkit/bugs/*/assessment.md` that names the failure says `invalid`,
+  read `loops.md` § Verdict `invalid`. A failure whose question is open is taken only with the
+  user's answer, applied as that section says. Without it, ask the question again and stop: no
+  assessment, no debug round.
 - G5 check: if the Test cycle or the Correction cycle line names the active feature and says
   G5 was reached, present the G5 question before starting and stop until the user answers it: the
   request to fix the failures is not the answer "continue" (`loops.md` § G5).
@@ -45,8 +49,8 @@ outside a loop it asks. The loops and their limits are defined in
 ## Memory phase 1
 
 Recall per `{{SKILL:redevkit-memanager}}`: `MEMORY.md`, `active.md` (Known issues, Last
-results: Failing scope, Test cycle, Correction cycle), the invariants in `system.md`, `tech.md` (build and test commands). Read
-`.redevkit/memory/constitution.md`. Print `📖 Memory loaded. Last entry: YYYY-MM-DD.`
+results: Failing scope, Test cycle, Correction cycle), the invariants in `system.md`, `tech.md`
+(build and test commands), `constitution.md`. Print `📖 Memory loaded. Last entry: YYYY-MM-DD.`
 
 ## Questions
 
@@ -68,8 +72,15 @@ it (a subagent gets the path); the headings of the template do not replace it.
 
 ### 1. Slug
 
-Short name of the symptom, following the slug rule of `{{SKILL:redevkit-assess-intake}}`. An
-**open bug** is one listed as `- Bug <slug>: open` in `active.md` › Known issues. When an open
+Short name of the symptom, by the slug rule (the same as `{{SKILL:redevkit-assess-intake}}` › Slug,
+which you need not open): lowercase ASCII (accents transliterated), words joined by `-`, at most 40
+characters, only `a-z`, `0-9` and `-` (whitespace and `_` become `-`, repeated `-` collapse, outer
+`-` are trimmed; an empty result is rejected); `.redevkit/`, `.redevkit/bugs/` and the slug folder,
+where they exist, must be real directories (not symlinks) inside the project root, or you refuse and
+report; never overwrite an existing folder, append the shortest suffix that makes the slug unique
+(`-2`, `-3`, …).
+
+An **open bug** is one listed as `- Bug <slug>: open` in `active.md` › Known issues. When an open
 bug matches the symptom:
 
 - its `assessment.md` says **Outcome** `undetermined` and it has no `fix.md` (never reproduced) →
@@ -99,7 +110,13 @@ the test and the verify commands always run a red suite again, so the one of the
 shows whether the failure still happens.
 
 Verdict `invalid` (expected behavior, misuse, duplicate): stop. Write no `- Debug:` line and no
-new `- Bug` line, report the reason and suggest `{{CMD:redevkit-status}}`; no handoff.
+new `- Bug` line and report the reason; `--auto` stops here. Outside a loop (Failing scope `none`,
+another feature or no line) suggest `{{CMD:redevkit-status}}`. Inside one (Failing scope `spec` or
+`global`) the failure that sent this run is still red, and this command is not its way out: read
+`loops.md` § Verdict `invalid` and follow the row of the reason (debug rounds, next command, the
+question for expected behavior). Answer 3 given in this run makes this assessment Verdict `valid`,
+Outcome `code-defect`, with the answer as evidence, and the run goes on at step 3; given to a
+later run, it opens a new bug linked to this one (**Related bug**).
 
 An audit finding that is no defect (a value that is no credential, a line the rule misreads, a file the
 project does not own) is a bug to fix all the same, Outcome `code-defect`: choose the way out in
@@ -122,9 +139,11 @@ and no new `- Bug` line):
   counts as a debug round of that loop (Test cycle or Correction cycle, `loops.md`), so a
   repeated disagreement reaches the question or G5.
 - **The behavior was never built** (it belongs to an open `[ ]` or blocked `[!]` task of
-  `tasks.md`): stop and hand off to `{{CMD:redevkit-create}}`. With Failing scope `spec` or
-  `global` this handoff counts as a debug round of that loop too, so a failure that keeps
-  coming back through the create command still reaches G5.
+  `tasks.md`): when open `[ ]` tasks cover it, stop and hand off to `{{CMD:redevkit-create}}`.
+  With Failing scope `spec` or `global` this handoff counts as a debug round of that loop too,
+  so a failure that keeps coming back through the create command still reaches G5; when only
+  blocked `[!]` tasks cover it, name them and what each needs, and stop (do not hand off to
+  `redevkit-create`, even in `--auto`).
 - **The suite cannot run** (missing dependency or tool, timeout, port in use), or the failure
   comes from the environment (an ignored `.env`, an external service): stop and name what must be
   fixed there; then run the command of the Failing scope again, which runs the suite anew.
@@ -175,9 +194,10 @@ Save per `{{SKILL:redevkit-memanager}}`: `active.md` › phase `debug` (only whe
 active and this run wrote a fix), Last results › Debug (active feature, bug
 slug, date and time read from the system clock, `test.md` result, link to the bug folder),
 +1 debug round of the loop of the Failing scope on every handoff this run makes inside it, to
-the test, verify or create command, whatever it changed (Test cycle for `spec`, Correction
-cycle for `global`; rules in `loops.md`; delete
-an obsolete `- Verify pending:` line) and Known issues (`- Bug <slug>: open — .redevkit/bugs/<slug>/`; besides the
+the test, verify or create command, whatever it changed, and when it ends `invalid` inside it
+(Test cycle for `spec`, Correction cycle for `global`; never 2 for one run; rules in `loops.md`,
+with the runs that add none in its § Verdict `invalid`; delete an obsolete `- Verify pending:`
+line) and Known issues (`- Bug <slug>: open — .redevkit/bugs/<slug>/`; besides the
 assessment that closes a bug in step 2, only a `converged+verified`
 verify of that feature that proves the fix closes it, by the rule of
 `{{SKILLDIR:redevkit-verify}}/references/execution.md` § Open bugs; a bug no verify can prove
@@ -195,12 +215,14 @@ cause without a test that confirms it.
 
 ## Handoff
 
-- Cannot reproduce or `invalid` (step 2) → no handoff; the run ends with the question or the
-  reason.
+- Cannot reproduce (step 2) → no handoff; the run ends with the question.
+- `invalid` (step 2) → `{{CMD:redevkit-status}}` outside a loop; inside one, the next command of
+  its row in `loops.md` § Verdict `invalid`. `--auto` stops.
 - Not a bug in the code (step 2) → for a wrong test, the command of the Failing scope as
   below (`spec` → `{{CMD:redevkit-test}}`, `global` → `{{CMD:redevkit-verify}}`, otherwise
-  ask); `{{CMD:redevkit-create}}` for behavior never built; no command for an environment
-  problem. `--auto` continues to those commands and stops on the environment problem.
+  ask); `{{CMD:redevkit-create}}` for behavior never built with open `[ ]` tasks (only blocked `[!]`
+  tasks → stop and name what each needs); no command for an environment problem. `--auto`
+  continues to those commands and stops on the environment problem or blocked-only tasks.
 - Otherwise, by the Failing scope of the active feature (whatever `test.md` says):
   - `spec` → `{{CMD:redevkit-test}}`: it runs the spec tests on the fixed code; its `PASS`
     leads to the verify.

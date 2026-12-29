@@ -1,6 +1,6 @@
 ---
 name: web-design-guidelines
-description: Audit UI code against the Web Interface Guidelines (accessibility, UX, performance); use when reviewing a web UI.
+description: Audit web UI against Web Interface Guidelines (a11y, UX, perf).
 ---
 
 # Web Interface Guidelines

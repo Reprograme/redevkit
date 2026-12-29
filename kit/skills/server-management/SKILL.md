@@ -1,6 +1,6 @@
 ---
 name: server-management
-description: Server operations - process managers, monitoring, logs, scaling, hardening. Use for running servers.
+description: Server ops - process managers, monitoring, logs, scaling, hardening.
 ---
 
 # Server Management

@@ -391,6 +391,14 @@ def iter_code_files(root: Path, path_filter: Optional[PathFilter] = None):
             yield path
 
 
+def read_source(path: Path) -> str:
+    """The text of a source file: UTF-8, or UTF-16 by its byte order mark. A byte that does not decode (Latin-1) is
+    dropped, as it always was: a U+FFFD in its place is no letter, and the text around it would not be read as text."""
+    data = path.read_bytes()  # one read: as ``audit_common.read_text``, but for the byte that does not decode
+    encoding = "utf-16" if data[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig"
+    return data.decode(encoding, errors="ignore").replace("\r\n", "\n").replace("\r", "\n")
+
+
 def project_uses_i18n(root: Path, code_files: list[Path], locale_files: list[Path]) -> bool:
     if locale_files:
         return True
@@ -404,7 +412,7 @@ def project_uses_i18n(root: Path, code_files: list[Path], locale_files: list[Pat
             pass
     for path in code_files[:200]:
         try:
-            content = path.read_text("utf-8", errors="ignore")
+            content = read_source(path)
         except OSError:
             continue
         if any(pattern.search(content) for pattern in I18N_PATTERNS):
@@ -434,7 +442,7 @@ def check_hardcoded_strings(root: Path, code_files: list[Path], enforce: bool) -
     checked = 0
     for path in code_files[:MAX_CODE_FILES]:
         try:
-            content = path.read_text("utf-8", errors="ignore")
+            content = read_source(path)
         except OSError:
             continue
         checked += 1

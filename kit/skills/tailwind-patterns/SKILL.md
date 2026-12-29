@@ -1,6 +1,6 @@
 ---
 name: tailwind-patterns
-description: Tailwind CSS v4 patterns - theme tokens, container queries, dark mode, layout. Use when styling with Tailwind.
+description: Tailwind CSS v4 - theme tokens, container queries, dark mode, layout.
 ---
 
 # Tailwind CSS Patterns (v4)

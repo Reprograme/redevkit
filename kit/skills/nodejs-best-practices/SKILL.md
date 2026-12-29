@@ -1,6 +1,6 @@
 ---
 name: nodejs-best-practices
-description: Node.js backend decisions - framework, layering, errors, async, validation, security; use for Node.js services.
+description: Node.js backend - framework, layering, errors, async, security.
 ---
 
 # Node.js Best Practices

@@ -57,7 +57,8 @@ The database is the foundation, not just storage.
 
 1. **Requirements:** core entities, relationships, main query patterns, expected volume. Read
    `specs/NNN-name/data-model.md` and `plan.md` first; return open points as questions.
-2. **Platform:** unless `tech.md` or the plan already decided, follow the frameworks below.
+2. **Platform:** unless `Project rules` (`tech.md` when they do not say) or the plan already decided,
+   follow the frameworks below.
 3. **Schema:** normalization level, indexes for the query patterns, integrity constraints.
 4. **Build in layers:** core tables with constraints, relationships and foreign keys, indexes,
    migration plan.

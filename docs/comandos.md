@@ -49,9 +49,11 @@ Os gates G1–G7 estão descritos em [metodo.md](metodo.md#gates).
   4. Cria os arquivos de núcleo da memória a partir dos templates do idioma.
   5. Memória legada (`memory-bank/`, `.agents/memory/`, `.specify/memory/`): mostra o mapa
      e pergunta entre importar e arquivar, importar e manter os originais, ou não importar.
-  6. Projeto existente: descoberta com `explorer-agent` e `code-archaeologist`, gravando só
-     fatos explícitos e citando a fonte; o resto recebe `<PENDENTE DE ENTREVISTA — motivo>`.
-     Projeto novo: entrevista curta de até 5 perguntas.
+  6. Projeto existente: descoberta que grava só fatos explícitos e cita a fonte; o resto recebe
+     `<PENDENTE DE ENTREVISTA — motivo>`. Com até 15 arquivos de código e de teste (sem contar os
+     de terceiros e os gerados), a sessão principal faz a descoberta ela mesma, lendo os arquivos
+     numa só mensagem e pelas mesmas regras; acima disso, delega em paralelo a `explorer-agent` e
+     `code-archaeologist`. Projeto novo: entrevista curta de até 5 perguntas.
   7. Detecta o domínio pelo roteador e usa as skills de domínio só para propor princípios e
      restrições técnicas.
   8. Constituição v1.0.0 com Test-First por padrão.
@@ -165,8 +167,10 @@ Os gates G1–G7 estão descritos em [metodo.md](metodo.md#gates).
 - **Pré-condições:** memória inicializada; existe código para mudar (num projeto vazio,
   sugere o plan).
 - **Passos principais:**
-  1. `code-archaeologist` analisa a área afetada junto com a memória e aponta conflitos com
-     a stack ou com invariantes.
+  1. Analisa a área afetada junto com a memória e aponta conflitos com a stack ou com
+     invariantes. Com até 15 arquivos de código e de teste na área, a sessão principal faz a
+     análise ela mesma, pelas listas de dependências e de riscos do `code-archaeologist`; acima
+     disso, delega a ele.
   2. Localiza a feature em `specs/`. Se existe: subseção datada em `## Melhorias`
      (Enhancements) na spec e uma fase nova `## Fase N: Melhoria AAAA-MM-DD` no `tasks.md`; se
      ela não é a ativa, vira a ativa com `- Plan approved: no` até o passo 4. Se não existe:
@@ -208,10 +212,15 @@ Os gates G1–G7 estão descritos em [metodo.md](metodo.md#gates).
   roda só a suíte e sugere o plan. Quando nada da feature foi aprovado, para sem rodar e indica o
   comando que aprova. G5 do laço da spec atingido e sem resposta → apresenta a
   pergunta de novo.
-- **Personas e skills:** `test-engineer` (unidade e integração), `qa-automation-engineer` com
-  `webapp-testing` (fluxos end-to-end); `testing-patterns` e `tdd-workflow` para gerar
-  testes.
-- **Passos principais:** tabela cenário → teste (`covered` ou `missing`), que começa pela busca do
+- **Personas e skills:** `test-engineer` (testes de unidade, de integração e de navegador de cada
+  história), `qa-automation-engineer` com `webapp-testing` (fluxos que cruzam histórias);
+  `testing-patterns` e `tdd-workflow` para gerar testes. Com até 15 arquivos de código e de teste
+  para ler, a sessão principal faz o mapeamento ela mesma; escrever testes é sempre das personas.
+  Quem escreve um teste de navegador só o lista (`playwright test --list`, ou o equivalente da
+  ferramenta): a execução do comando é a única.
+- **Passos principais:** tabela cenário → teste (`covered` ou `missing`), que parte da tabela da
+  última execução desta feature (ficam as linhas do mesmo cenário e do mesmo teste; só o resto é
+  mapeado de novo, e sem nada a mapear ninguém é delegado), segue pela busca do
   ID do cenário no nome dos testes (`US1.2` ou `us1_2`) e continua com a leitura das asserções, já
   que o ID é uma alegação, não uma prova; gera os testes
   faltantes sem enfraquecer testes existentes; monta o **conjunto de testes da spec** (testes
@@ -227,7 +236,8 @@ Os gates G1–G7 estão descritos em [metodo.md](metodo.md#gates).
   que é do ambiente ou do próprio teste (um cenário automatizável que continua `MISSING`
   depois da geração também é `test-defect`: mais uma tentativa de gerar e, persistindo, uma
   pergunta a você); grava o estado do código com o `code_state.py` (HEAD,
-  branch, árvore, Tree fingerprint).
+  branch, árvore, Tree fingerprint), ou com o Tree fingerprint que o `test_runner.py` imprime ao
+  fim da suíte, quando nenhum arquivo mudou depois dela.
 - **Grava:** novos testes e `specs/NNN-nome/test-report.md` (somente acréscimo, com o
   escopo); as linhas Failing scope e Test cycle de `active.md` › Últimos resultados; num
   `FAIL`, marca a linha Verify `converged+verified` como `invalidated by test FAIL` (o deploy
@@ -298,7 +308,13 @@ Os gates G1–G7 estão descritos em [metodo.md](metodo.md#gates).
   código, o debug para antes de corrigir: teste errado → devolve ao laço que mandou a falha
   (`spec` → `redevkit-test`; `global` → `redevkit-verify`, que roda a suíte inteira de novo),
   contando uma rodada de debug; comportamento nunca construído → `redevkit-create`; ambiente →
-  você. Nunca aponta para o deploy.
+  você. Quando o debug julga a falha de um laço como comportamento esperado (veredito `invalid`), ele
+  não é a saída e conta uma rodada: pergunta a você se a spec muda (`redevkit-enhance`), se só o
+  fluxo do `quickstart.md` está errado (ele corrige o arquivo e devolve ao comando do laço) ou se o
+  código está errado (você diz o que ele deve fazer, e o debug segue para a correção). Sem
+  resposta, o `--auto` para e o status aponta a pergunta; a resposta também pode vir depois, como
+  entrada do debug. A pergunta fica aberta até você responder: enquanto isso, o test e o verify
+  mantêm a falha com você e ninguém a manda de novo ao debug. Nunca aponta para o deploy.
 
 ## redevkit-verify
 
@@ -322,15 +338,20 @@ Os gates G1–G7 estão descritos em [metodo.md](metodo.md#gates).
 - **Passos principais:**
   1. Suíte inteira: compara o Tree fingerprint do código atual com o da última execução da
      suíte inteira do `test-report.md` (escopo `global`, ou um `PASS` em `spec (full
-     suite)`). Sobre o mesmo código: `PASS` global, ou `PASS` em `spec (full suite)` sem falha
+     suite)`). Sobre o mesmo código e os mesmos cenários (a tabela de cobertura daquela execução
+     ainda descreve a spec: todo ID de cenário de `spec.md` e `quickstart.md` tem linha, nenhuma
+     com texto mais novo): `PASS` global, ou `PASS` em `spec (full suite)` sem falha
      em "Fora da spec" → reaproveita, sem rodar de novo (esse `PASS` em `spec (full suite)`
      também conta como a primeira execução da suíte inteira toda verde para a classe
      `baseline`). Qualquer outro caso, inclusive todo `FAIL`, mesmo sobre o mesmo código, um
-     `PASS` seguido de uma execução `FAIL` e um `PASS` que pulou conteúdo já aprovado depois →
+     `PASS` seguido de uma execução `FAIL`, um `PASS` cuja tabela já não descreve a spec e um
+     `PASS` que pulou conteúdo já aprovado depois →
      executa o procedimento do `redevkit-test` no escopo `global` (testes da spec ativa
-     mapeados e gerados, suíte inteira rodada, classe `baseline` para o que já falhava antes da
+     mapeados a partir da tabela da última execução e gerados, suíte inteira rodada, classe
+     `baseline` para o que já falhava antes da
      primeira execução da suíte inteira toda verde) e grava a execução no `test-report.md`; um `FAIL` encerra a
-     verificação com `failed`.
+     verificação com `failed`. Depois de um `PASS` do test sobre este código e os mesmos cenários,
+     o procedimento não mapeia nem delega nada: vai direto à suíte inteira.
   2. `redevkit-converge` para cada feature no escopo, com a rodada de convergência (primeira
      ou seguinte) decidida uma vez por execução, antes da primeira feature: cada lacuna vira
      uma tarefa anexada na fase de Convergência do `tasks.md` da feature ativa (uma seção só

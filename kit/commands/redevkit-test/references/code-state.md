@@ -18,8 +18,9 @@ another fingerprint, which reads as different code.
 The fingerprint covers the project's code. It never covers `.redevkit/`, `specs/` or the agent
 folders (`.claude/`, `.agents/`, `.codex/`) at the project root: reports and memory are written
 after a run and must not make the code look changed. Dependencies, build output and generated
-reports are left out too (what git ignores, plus the shared defaults in
-`.redevkit/audits/README.md`), unless git tracks them. In a git repository a tracked file always
+reports are left out too (what git ignores, plus the shared defaults of
+`.redevkit/audits/README.md` › Excluding paths: search that heading and read only that section),
+unless git tracks them. In a git repository a tracked file always
 counts, even when `.gitignore` matches it; an ignored file that is not tracked (`.env`) never does.
 
 - **Case of the reserved folders.** When the file system of the project folder ignores case
@@ -52,11 +53,21 @@ counts, even when `.gitignore` matches it; an ignored file that is not tracked (
 
 Run from the project root, right after the suite (the verify command: when it writes its
 report, with `--expect <Tree fingerprint of the test run it used>`). `<PY>` is the interpreter found as
-`.redevkit/audits/README.md` describes. The script is read-only.
+`.redevkit/audits/interpreter.md` describes. The script is read-only.
 
 ```bash
 <PY> .redevkit/audits/code_state.py .
 ```
+
+**The runner already hashed the tree.** After the suite, `test_runner.py` prints a
+`Tree fingerprint: sha256:…` line (the last one before its JSON), the same that `code_state.py .`
+gives for the code as the run left it. When the last test run of this command printed it and no file
+changed since (no test generated or corrected after it, no command that writes), that is the
+fingerprint of this run: do not run `code_state.py` for it. Fill the other rows from
+`git rev-parse HEAD`, `git branch --show-current` and
+`git status --porcelain --untracked-files=normal`, sent in one message. Without that line (a run
+without the runner, a subfolder given as the project, a tree that takes too long to hash in passing,
+a code state that is unavailable), and whenever a file may have changed, run the script as above.
 
 The verify command edits no code after step 1, but a build or a lint script may. When both
 fingerprints are `sha256:…` and they are `DIFFERENT`, the tests ran on other code: say which files changed
@@ -87,6 +98,36 @@ Give the recorded fingerprint to the script; it prints `Compare: SAME` (exit 0) 
   recorded without a Tree fingerprint (reports written by an older kit version).
 - Commit (HEAD), Branch and Working tree are context for the reader: they never decide the
   comparison.
+
+## Scenario table of an earlier run
+
+The single definition; step 1 of `redevkit-test` (both scopes) and step 1 of `redevkit-verify` refer
+here. The fingerprint does not cover `specs/`, and a test that still exists may no longer be the one
+that was judged. A row of the **Acceptance-scenario coverage** table of the latest run of this
+feature's `test-report.md` is **kept** only when both hold; a row you cannot prove is mapped again:
+
+- **Same scenario.** Its ID is still in `spec.md` or `quickstart.md`, and its text is not newer than
+  the run: no `### Session` under Clarifications, no subsection under Enhancements and no
+  `Enhancement` phase of `tasks.md` dated after the day of the run touches it. With one dated on that
+  same day (the date has no time), or a text with no date at all, compare the wording of the row with
+  the scenario as it reads now. Content that waited for approval and was approved since is new.
+- **Same test.** The row is `PASS`, or `FAIL` by a `product-defect`; the test file and the test name
+  still exist; and the file did not change since the run. It did not when the Tree fingerprint of the
+  run is the current one (§ Compare prints `SAME`: no file changed at all). Otherwise it did not when
+  no `fix.md` of a bug of this feature written after the run (**Fixed**, or **Corrigido em** in
+  pt-BR, on the day of the run or later) and no later run (`test-report.md`, or the tasks a
+  `verification.md` run appended) names it as changed, and its modification time is earlier than the
+  date and time of the run (`ls -l`, or `Get-ChildItem` in PowerShell: one call for all the files; a
+  time you cannot read counts as changed). A file that also holds the test of a row to map again is
+  read whole: all its rows are judged again.
+
+A `SKIPPED (needs a person)` row is kept while its scenario is the same; `SKIPPED (tool missing: …)`
+needs its evidence of absence again; `SKIPPED (waiting for approval)` is kept only while all of it
+still waits. `MISSING`, the other failure classes and every scenario ID with no row are mapped. The
+assertions of a new or changed test are always judged: a kept row saves the reading, never the run.
+
+The table **still describes the spec** when every scenario ID of `spec.md` and `quickstart.md` has a
+row and every row is the same scenario. The verify command reuses a whole run only then.
 
 ## Deploy reference run
 

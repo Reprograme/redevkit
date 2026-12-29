@@ -169,9 +169,11 @@ test("PIP-16: the Claude allowlist has no entry for a command the kit no longer 
   assert.ok(!raw("runtime/claude-allow.json").includes("hash-object"));
   // Every git entry, so that a new one is a decision and not a slip.
   assert.deepEqual(loadRuntimeEntries(KIT_ROOT).claudeAllow.filter((e) => /^\w+\(git\b/.test(e)), [
-    "Bash(git status *)", "Bash(git rev-parse *)", "Bash(git branch --show-current)",
-    "PowerShell(git status *)", "PowerShell(git rev-parse *)", "PowerShell(git branch --show-current)", // since 2.1.1
+    "Bash(git status *)", "Bash(git rev-parse *)", "Bash(git branch --show-current)", "Bash(git check-ignore *)",
+    "PowerShell(git status *)", "PowerShell(git rev-parse *)", "PowerShell(git branch --show-current)", "PowerShell(git check-ignore *)", // since 2.1.1
   ]);
+  // Since 2.4.0 `git check-ignore`: read-only (it has no option that writes), and a command the kit gives (implement, step 3).
+  assert.match(phase("implement"), /`git check-ignore --no-index \.env \.env\.example` prints only `\.env`/);
 });
 
 test("PIP-17: delegation depth one is a policy of the kit, not a claim about the runtime", () => {
@@ -373,7 +375,7 @@ test("F11: state lines, routes and stops that no test held", () => {
   assert.match(read("memory/redevkit-memanager/references/bootstrap.md"), /when a `constitution\.md` that exists needs no new G1/);
   assert.match(cmd("debug"), /phase `debug` \(only when a feature is active and this run wrote a fix\)/);
   assert.match(cmd("post-quantum"), /Re-audit of an unplanned feature → `\{\{CMD:redevkit-plan\}\}` with its folder/);
-  assert.match(cmd("test"), /`\{paths\}` inside another word .* run it again with `\{paths\}` alone; a command that needs a shell .* → run it as item 3 says/);
+  assert.match(read("commands/redevkit-test/references/runner.md"), /`\{paths\}` inside another word .* run it again with `\{paths\}` alone; a command that needs a shell .* → run it as item 3 says/);
   const l = read(LOOPS);
   assert.match(l, /a broken flow or a blocking audit \(defined in the `execution\.md` reference of `redevkit-verify`, § Fix policy\)/);
   assert.match(l, /A feature left unapproved \(never on the line\) is abandoned with the same entry/);

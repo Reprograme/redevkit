@@ -1,6 +1,6 @@
 ---
 name: rust-pro
-description: Modern Rust - ownership, async Tokio, traits, performance, unsafe, FFI. Use for Rust or Cargo work.
+description: Modern Rust - ownership, async Tokio, traits, perf, unsafe, FFI.
 ---
 
 # Rust Pro

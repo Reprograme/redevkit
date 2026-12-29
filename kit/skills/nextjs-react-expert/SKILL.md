@@ -1,6 +1,6 @@
 ---
 name: nextjs-react-expert
-description: React and Next.js performance rules by impact (waterfalls, bundles, re-renders, caching); use when writing React code.
+description: Performance rules for writing React/Next.js code - waterfalls, bundles, re-renders, caching.
 ---
 
 # Next.js & React Performance Expert
@@ -52,7 +52,7 @@ Next.js 16+ caching and PPR                  → section 9
 ## Automated Check
 
 In the verify command's audit step (not during implementation, unless the task's VERIFY names it), when its orchestrator did not already run it, run `.redevkit/audits/react_performance_checker.py <project_path>` with the Python interpreter
-detected per `.redevkit/audits/README.md` (`--fail-on-warnings` makes advisory warnings
+detected per `.redevkit/audits/interpreter.md` (`--fail-on-warnings` makes advisory warnings
 blocking). Without Python, record `SKIPPED (no Python)` and review sections 1-2 by hand plus
 the bundle sizes: up to Next.js 15 `next build` prints them per route; Next.js 16 does not, so
 use its Turbopack analyzer (`npx --no-install next analyze --output`; `next experimental-analyze` from 16.1 to

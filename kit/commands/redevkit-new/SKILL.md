@@ -31,8 +31,8 @@ code, never runs `git init` and never commits.
 ## Memory phase 1
 
 - If `.redevkit/memory/MEMORY.md` does not exist, skip recall: this run is the bootstrap.
-- Otherwise recall per `{{SKILL:redevkit-memanager}}` (`MEMORY.md`, `active.md`, the
-  invariants in `system.md`, `tech.md`) and read `.redevkit/memory/constitution.md`. Print
+- Otherwise recall per `{{SKILL:redevkit-memanager}}`: `MEMORY.md`, `active.md`, the
+  invariants in `system.md`, `tech.md`, `constitution.md`. Print
   `📖 Memory loaded. Last entry: YYYY-MM-DD.`
 
 ## Questions
@@ -129,12 +129,15 @@ and not ratified yet still goes to step 8, as item 5 says):
 
 ### 6. Fill project facts
 
-**Existing project — discovery.** Delegate in parallel (disjoint, read-only work):
+**Existing project — discovery.** Two read-only parts: (a) map structure, manifests, scripts, test,
+build and dev commands, dev port, CI and deploy files; (b) describe architecture, patterns in use,
+code conventions and invariants evident in the code.
 
-- Map structure, manifests, scripts, test, build and dev commands, dev port, CI and deploy
-  files: {{DELEGATE:explorer-agent}}.
-- Describe architecture, patterns in use, code conventions and invariants evident in the code:
-  {{DELEGATE:code-archaeologist}}.
+- At most 15 source and test files in the project (vendored and generated ones not counted): do
+  both parts yourself, reading the files in one message, by the Discovery flow and the Facts only
+  rule of `{{PERSONA:explorer-agent}}` (`{{SKILL:redevkit-route}}` § Small read-only work).
+- More: delegate in parallel, in one message (disjoint, read-only work): part (a),
+  {{DELEGATE:explorer-agent}}; part (b), {{DELEGATE:code-archaeologist}}.
 
 Write to `tech.md`, `system.md` and `project.md` **only facts stated explicitly** in code,
 manifests or docs, citing the source file, and the input description, as `Requested: <description>`

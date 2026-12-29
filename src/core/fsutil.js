@@ -167,9 +167,10 @@ export const writeInside = (root, rel, data, { mode = undefined } = {}) => {
  */
 export const assertWritable = (root, rel) => {
   const abs = resolveInside(root, rel);
-  if (crossesLink(root, abs)) throw new Error(t("writeThroughLink", { file: rel }));
-  // A3: a file where a parent directory must be, or a directory where the file must be, would make
-  // the write fail halfway through the operation (ENOTDIR, EISDIR): refuse it here instead.
+  // One walk for both checks. A link on the way is refused as crossesLink does (resolveInside already
+  // keeps the path inside the root). A3: a file where a parent directory must be, or a directory
+  // where the file must be, would make the write fail halfway through the operation (ENOTDIR,
+  // EISDIR): refuse it here instead.
   const rootAbs = path.resolve(root);
   let current = rootAbs;
   const segs = path.relative(rootAbs, abs).split(path.sep).filter(Boolean);
@@ -181,6 +182,7 @@ export const assertWritable = (root, rel) => {
     } catch {
       break; // does not exist yet: nothing below it can be in the way
     }
+    if (st.isSymbolicLink()) throw new Error(t("writeThroughLink", { file: rel }));
     const last = i === segs.length - 1;
     if (!last && !st.isDirectory()) throw new Error(t("fileInTheWay", { file: rel, dir: toPosix(path.relative(rootAbs, current)) }));
     if (last && st.isDirectory()) throw new Error(t("overwriteDirectory", { file: rel }));

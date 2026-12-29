@@ -229,6 +229,8 @@ export const createBackup = ({
   config = null,
 }) => {
   const safe = [...new Set(files)].filter((rel) => isSafeRelative(rel));
+  // Every file is read here, before the folder exists: one that cannot be read stops the backup
+  // with nothing made (hashFileIfExists also throws on any stat error but "not there", A4).
   const state = new Map(safe.map((rel) => [rel, hashFileIfExists(resolveInside(projectDir, rel))]));
   const existing = safe.filter((rel) => state.get(rel) && state.get(rel) !== "symlink" && state.get(rel) !== "not-a-file");
   if (existing.length === 0 && !allowEmpty) return null;

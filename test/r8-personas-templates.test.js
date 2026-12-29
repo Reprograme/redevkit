@@ -231,7 +231,7 @@ test("SKW-08, SKW-17: the DESIGN.md templates use dimensions with a unit and the
 test("CMD-01, CMD-11: the test report states the verdict and baseline rules of the test command", () => {
   const command = read("commands/redevkit-test/SKILL.md");
   assert.match(command, /or tests that check only content waiting for approval \(step 1\), every suite of the scope ran \(step 3\), and every approved acceptance scenario/);
-  assert.match(command, /the latest such run lists it under \*\*Baseline failures\*\*/);
+  assert.match(read("commands/redevkit-test/references/classification.md"), /the latest such run lists it under \*\*Baseline failures\*\*/);
   const en = read("templates/en/reports/test-report.md");
   assert.match(en, /PASS only when .*Outside the spec \(scope spec \(full suite\)\), or tests that check only content waiting for approval; every suite of the scope ran; and every approved acceptance scenario that can be automated maps to a passing test/);
   assert.match(en, /\*\*Not verified\*\*[^*]*SKIPPED \(waiting for approval\) with the command that approves it, and any red test that checks only that content, with the pending text it checks/);
@@ -260,4 +260,58 @@ test("CMD-21: the post-quantum report shows --only once per path, as the command
   assert.match(raw("commands/redevkit-post-quantum/SKILL.md"), /\[--only <path>\]\.\.\. --output/);
   assert.match(template("en", "reports/pqc-audit.md"), /\[--only PATH\]\.\.\. --output/);
   assert.match(template("pt-BR", "reports/pqc-audit.md"), /\[--only CAMINHO\]\.\.\. --output/);
+});
+
+test("R5-F2: the frontend persona keeps its principles, design thinking, commitment block, defaults and self-audit", () => {
+  const p = read("personas/frontend-specialist.md");
+  for (const s of ["Performance is measured, not assumed", "State is expensive, props are cheap", "Accessibility is not optional", "Type safety prevents bugs (TypeScript strict mode)", "Mobile first (design for the smallest screen first)", "Simplicity over cleverness"]) assert.ok(p.includes(s), s);
+  // The scope of the design thinking: every new or changed DESIGN.md, not only landing pages.
+  assert.match(p, /Apply this when DESIGN\.md is being created or changed, or when the brief asks for a visual direction\. When DESIGN\.md already decides, its decisions win\./);
+  assert.doesNotMatch(p, /dashboards and data tables follow/);
+  assert.match(p, /\*\*Constraints first:\*\* timeline, content readiness, brand guidelines, stack, audience/);
+  assert.match(p, /\*\*Context analysis \(internal\):\*\* .*competitors.*"soul" of the product in one word.*how the hero can differ \(asymmetry, overlay, typographic scale\).*primary emotion, color implication \(reach past the usual AI defaults\), typography character, motion intensity/);
+  assert.match(p, /\*\*Cliché scan:\*\* avoid the safe-harbor defaults listed as triggers in "Self-audit before delivery", unless DESIGN\.md or the brand asks for them/);
+  assert.match(p, /\*\*Layout alternatives:\*\* massive typographic hero, center-staggered alignment, layered depth \(z-axis overlap\), vertical narrative without a classic hero, extreme asymmetry \(90\/10\)/);
+  const block = /```markdown\n(DESIGN COMMITMENT: \[style name\]\n[^`]*)```/.exec(raw("personas/frontend-specialist.md"))[1];
+  assert.deepEqual([...block.matchAll(/^- ([^:]+): \[/gm)].map((m) => m[1]), ["Geometry", "Typography", "Palette", "Motion", "Layout uniqueness", "Clichés avoided"]);
+  assert.match(p, /Put this block in your report \(in the main conversation, show it before writing code\)/);
+  // Defaults.
+  assert.match(p, /do not pick shadcn\/ui, Radix, Chakra or Material by habit: return the choice as a question \(pure Tailwind, headless UI, custom CSS, a named library\), with your recommendation/);
+  assert.match(p, /\*\*Alive, not static\.\*\* Unless DESIGN\.md sets a calm motion intensity: staggered reveal on scroll, tactile hover and press feedback, spring-like easing, real depth \(overlap, layers, grain\) instead of flat cards/);
+  assert.match(p, /Use `will-change` sparingly and always support `prefers-reduced-motion`/);
+  // The rejection table: the five triggers of the self-audit, plus the copy and radius clichés of the scan.
+  const audit = raw("personas/frontend-specialist.md").split("## Self-audit before delivery")[1].split("\n## ")[0];
+  assert.match(audit, /Treat these as rejection triggers unless DESIGN\.md explicitly chose them:/);
+  const rows = audit.split("\n").filter((l) => l.startsWith("| ")).slice(2);
+  assert.equal(rows.length, 7);
+  for (const [trigger, correction] of [
+    [/`grid-cols-2`, 50\/50\) as the only idea/, /Stacked, overlapping or extreme asymmetry/],
+    [/[Bb]lur without solid structure/, /Solid colors and deliberate borders/],
+    [/soft glows to make things "pop"/, /High contrast or texture/],
+    [/boxed in rounded cells/, /Break alignment intentionally/],
+    [/"Fintech blue", deep cyan or teal primary with no reason/, /Palette from the design read/],
+    [/Generic copy \("orchestrate", "empower", "elevate", "seamless"\)/, /Concrete verbs/],
+    [/`rounded-md` on everything/, /Sharp \(0-2px\) for tech, luxury or brutalist; generous \(16-32px\) for social and lifestyle/],
+  ]) assert.ok(rows.some((r) => trigger.test(r.split(" | ")[0]) && correction.test(r.split(" | ")[1])), String(trigger));
+  for (const s of ["hero split", "Bento grid", "aurora gradient blobs", "Glassmorphism"]) assert.ok(audit.includes(s) || audit.includes(s[0].toUpperCase() + s.slice(1)), s);
+  assert.match(p, /could this be a stock template\? Can you describe it without "clean" or "minimal"\? Can you name three things that differ from competitors\? Do things move\? Is there real depth\?/);
+  assert.match(p, /information chunked in 5-9 groups \(Miller\), key element visually distinct \(Von Restorff\), manageable cognitive load, trust signals present, color matching the intended emotion\. Passing a checklist while the result looks generic is a failure\./);
+});
+
+test("R5: a persona takes from Project rules what its brief copied and still reads tech.md for what they do not say", () => {
+  for (const [name, rule] of [
+    ["backend-specialist", /by stack \(from `Project rules`, or from `\.redevkit\/memory\/tech\.md` when they do not name it\)/],
+    ["backend-specialist", /Look for each decision in `plan\.md`, `research\.md`, `Project rules` \(`\.redevkit\/memory\/tech\.md` for what they leave open\) and the constitution first/],
+    ["backend-specialist", /commands in `Project rules` or, when they lack one, in `\.redevkit\/memory\/tech\.md` \(for example `npm run lint`/],
+    ["code-archaeologist", /the browser policy in `Project rules` \(or, when they give none, in `\.redevkit\/memory\/tech\.md`\) requires it/],
+    ["database-architect", /unless `Project rules` \(`tech\.md` when they do not say\) or the plan already decided/],
+    ["mobile-developer", /from `plan\.md`, `Project rules` \(`tech\.md` for what they leave open\) and the constitution first/],
+    ["qa-automation-engineer", /\(per `Project rules` or, when they do not say, `\.redevkit\/memory\/tech\.md` › Technical constraints\)/],
+    ["test-engineer", /otherwise the test command of `Project rules` or `tech\.md`\)/],
+    ["frontend-specialist", /component approach recorded in DESIGN\.md, `Project rules`, `tech\.md` or the plan/],
+    ["frontend-specialist", /Browser support follows `Project rules` or, when they do not say, `\.redevkit\/memory\/tech\.md` › Technical constraints \(default: Baseline Widely available without fallback, anything newer with one\)/],
+    ["frontend-specialist", /commands in `Project rules` or, when they lack one, in `\.redevkit\/memory\/tech\.md` \(for example `npm run lint`/],
+  ]) assert.match(read(`personas/${name}.md`), rule, name);
+  // No persona names the field as the only source of the stack, a decision or a command.
+  for (const f of personas()) assert.doesNotMatch(read(`personas/${f}`), /Project rules \(or |Project rules, or `/, f);
 });

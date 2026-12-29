@@ -333,7 +333,8 @@ def _is_left_out(file_path: Path, root: Path) -> bool:
         return False
 
 
-def _scan(project_path: Path, path_filter: Optional[PathFilter] = None) -> Dict[str, List[Path]]:
+def _scan(project_path: Path, path_filter: Optional[PathFilter] = None,
+          paths: Optional[Sequence[Path]] = None) -> Dict[str, List[Path]]:
     """The files of the project that are or may be pages, by kind, each in a deterministic order (no cap).
 
     ``page``, the kinds of _html_kind, ``left out`` (_is_left_out), ``asset`` (in a public/ that is no site) and one kind
@@ -342,7 +343,7 @@ def _scan(project_path: Path, path_filter: Optional[PathFilter] = None) -> Dict[
     path_filter = path_filter if path_filter is not None else geo_filter(project_path)
     found: Dict[str, set] = {}
     sites: Dict[Path, bool] = {}  # each public/ -> _is_static_site
-    for file_path in path_filter.walk(project_path):
+    for file_path in (paths if paths is not None else path_filter.walk(project_path)):
         if not is_page_file(file_path, project_path):
             unread = _unread_format(file_path, project_path)
             if unread:
@@ -436,11 +437,20 @@ def _names(clause: str) -> set:
     return set(re.findall(r"[A-Za-z_$][\w$]*", clause)) - {"as", "type"}
 
 
-def _behind_barrel(module: Path, names: set, root: Path, depth: int = 3) -> List[Path]:
+def _behind_barrel(module: Path, names: set, root: Path, depth: int = 3,
+                   visited: Optional[set] = None) -> List[Path]:
     """The modules that define ``names`` behind an ``index.ts`` that re-exports them; the module itself when it is none."""
     if module.suffix.lower() in {".md", ".mdx"} or not depth or not names:
         return [module]
-    source = strip_comments(read_text(module))
+    seen = set() if visited is None else visited
+    if module in seen:
+        return []
+    next_seen = seen | {module}
+    try:
+        raw = read_text(module)
+    except OSError:
+        return []
+    source = strip_comments(raw)
     found = []
     for clause, specifier in _REEXPORT.findall(source):
         if clause != "*" and not names & _names(clause):
@@ -448,10 +458,15 @@ def _behind_barrel(module: Path, names: set, root: Path, depth: int = 3) -> List
         target = _resolve(specifier, module, root)
         if target is None:
             continue
-        inner = _behind_barrel(target, names if clause == "*" else _names(clause) | {"default"}, root, depth - 1)
-        if clause == "*" and inner == [target] and not re.search(
-                r"\bexport\b[^\n=({]*\b(?:" + "|".join(map(re.escape, names)) + r")\b|\bexport\s*\{[^{}]*\b(?:" + "|".join(map(re.escape, names)) + r")\b", read_text(target)):
-            continue  # defines none of them
+        inner = _behind_barrel(target, names if clause == "*" else _names(clause) | {"default"}, root, depth - 1, next_seen)
+        if clause == "*" and inner == [target]:
+            try:
+                ttext = read_text(target)
+            except OSError:
+                continue
+            if not re.search(
+                    r"\bexport\b[^\n=({]*\b(?:" + "|".join(map(re.escape, names)) + r")\b|\bexport\s*\{[^{}]*\b(?:" + "|".join(map(re.escape, names)) + r")\b", ttext):
+                continue  # defines none of them
         found += inner
     return found or [module]
 
@@ -662,9 +677,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     print("-" * 60)
 
     # Find web pages only
-    found = _scan(target_path, path_filter)
+    all_paths = list(path_filter.walk(target_path))
+    found = _scan(target_path, path_filter, paths=all_paths)
     all_pages, left_out, not_read = found.get("page", []), found.get("left out", []), _not_read(found)
-    views = views_not_read(target_path, path_filter)
+    views = views_not_read(target_path, path_filter, paths=all_paths)
     pages = all_pages[:MAX_PAGES]
     shell_names, server_names = (
         ", ".join(path.relative_to(target_path).as_posix() for path in found.get(kind, [])) for kind in ("shell", "server"))
@@ -674,8 +690,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if server_names:
         print(f"Not scored: {server_names} (the template that the server of the framework fills; this audit does not read its pages)")
 
-    no_heading = [path.relative_to(target_path).as_posix() for path in found.get("template", []) if _TEMPLATE_CODE.search(read_text(path))
-                  and path.stem.lower() != "base" and not _NOT_A_VIEW.search(path.stem.lower())]
+    no_heading = []
+    for path in found.get("template", []):
+        if path.stem.lower() != "base" and not _NOT_A_VIEW.search(path.stem.lower()):
+            try:
+                if _TEMPLATE_CODE.search(read_text(path)):
+                    no_heading.append(path.relative_to(target_path).as_posix())
+            except OSError:
+                continue
     if no_heading:
         print(f"SKIPPED ({len(no_heading)} HTML template(s) without an <h1> of their own were not scored: {', '.join(no_heading[:5])})")
 

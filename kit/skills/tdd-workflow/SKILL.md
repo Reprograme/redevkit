@@ -1,6 +1,6 @@
 ---
 name: tdd-workflow
-description: Test-driven development (RED-GREEN-REFACTOR), the REDEVKIT default; use when implementing features or fixes test first.
+description: Test-driven development (RED-GREEN-REFACTOR), the default when implementing features or fixes.
 ---
 
 # TDD Workflow

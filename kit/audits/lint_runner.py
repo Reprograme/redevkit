@@ -49,6 +49,8 @@ EXIT_PASS, EXIT_FAIL, EXIT_USAGE, EXIT_SKIPPED = 0, 1, 2, 3
 TIMEOUT_SECONDS = 120  # per linter
 OUTPUT_CHARS = 4000  # end of a linter's output kept in the JSON
 OUTPUT_LINES = 30  # last lines of a failed linter shown on the console
+WARNING_LINES = 200  # last lines of a linter that passed with warnings shown on the console
+WARNING_CHARS = 1000  # of each of those lines (a JSON formatter prints one line): tools that read a file cut a long line
 KIT_DIRS = (".redevkit", ".claude", ".agents", ".codex")  # installed by the kit: never the project's code (mypy skips dot folders by itself)
 MAX_LINTERS = 4  # npm lint or eslint, tsc, ruff, mypy: the orchestrators allow MAX_LINTERS * TIMEOUT_SECONDS
 
@@ -107,6 +109,27 @@ _PROBLEM = re.compile(r"^\s*\d+:\d+\s+(error|warning)\b(.*)$", re.MULTILINE | re
 _LINE_ENDING = re.compile(r"Delete `\u240d`|Expected linebreaks to be 'LF' but found 'CRLF'")
 
 
+# A warning in a line that a linter printed: the word, when it is not part of the name of an option, a rule or a
+# file (--max-warnings, no-warning-comments, src/warnings.ts), the sign, "[Warning/rule]" (ESLint, unix format) or
+# a count in JSON ("warningCount":2; "severity":1 alone is not one). Not what says that there is none:
+# "0 warnings", "No ESLint warnings or errors", "warnings: 0", "warnings":[].
+_WARNING = re.compile(r"(?<![-\w/\\.])warn(?:ing)?s?(?![-\w/\\]|\.\w)|\u26a0|\[warn(?:ing)?/|\"warningCount\"\s*:\s*[1-9]", re.IGNORECASE)
+_NO_WARNING = re.compile(r"\b(?:0|no|zero|without)\s+(?:[\w-]+\s+){0,2}?warn(?:ing)?s?\b"
+                         r"|\bwarn(?:ing)?s?\"?\s*[:=]\s*(?:0\b|\[\s*\])", re.IGNORECASE)
+# Not the linter's: a notice of Node.js, and the command that a package manager repeats before running a script.
+_NOT_THE_LINTER = re.compile(r"\(node:\d+\)|\(Use `node|\s*[>$] ")
+# What the commands of the linter that main() is running printed when they passed, whole: the JSON keeps the end.
+_PASSED_OUTPUT: List[str] = []
+
+
+def warning_lines(text: str) -> List[str]:
+    """The lines with text of what a linter that passed printed, when one of them is a warning; none when it
+    printed no warning. In doubt they are warnings: the reader of the audit has no other way to see them."""
+    lines = [line.rstrip() for line in strip_ansi(text).splitlines() if line.strip()]
+    said = (_NO_WARNING.sub("", line) for line in lines if not _NOT_THE_LINTER.match(line))
+    return lines if any(_WARNING.search(line) for line in said) else []
+
+
 def _program(word: str) -> str:
     """The tool that a word names: ``eslint``, ``eslint@9``, ``@biomejs/biome``, ``node_modules/eslint/bin/eslint.js``;
     nothing for a folder with the name of a tool (``tsc -p apps/next``)."""
@@ -115,7 +138,8 @@ def _program(word: str) -> str:
     return Path(word).stem if len(parts) == 1 or word.startswith("@") or {"node_modules", ".bin", "bin"} & set(parts) else ""
 
 
-def _only_line_endings(command: Sequence[str], folder: Path, env: Dict[str, str]) -> bool:
+def _only_line_endings(command: Sequence[str], folder: Path, env: Dict[str, str],
+                       deadline: Optional[float] = None) -> bool:
     """True when Biome accepts each file with CRLF or with LF: a checkout has the first, a file just written may have
     the second, and ``--write`` accepts both."""
     options = r"--(?:max-diagnostics|diagnostic-level)"  # given twice, Biome refuses them
@@ -125,9 +149,12 @@ def _only_line_endings(command: Sequence[str], folder: Path, env: Dict[str, str]
     for ending in ("crlf", "lf"):
         titles: set = set()
         for limit in ("none", "200"):  # Biome before 1.9 knows no "none"
+            remaining = TIMEOUT_SECONDS if deadline is None else (deadline - time.monotonic())
+            if remaining < 1:
+                return False
             try:
                 ran = run_external([*words, f"--line-ending={ending}", f"--max-diagnostics={limit}", *level], cwd=folder,
-                                   timeout=TIMEOUT_SECONDS, merge_stderr=True, env=env)
+                                   timeout=min(TIMEOUT_SECONDS, remaining), merge_stderr=True, env=env)
             except OSError:
                 return False
             if ran.returncode == 0:
@@ -170,8 +197,18 @@ def _checking(step: Sequence[str]) -> Tuple[Optional[List[str]], bool]:
         writes = any(_WRITES.match(word) for word in step)
         return (None if writes else list(step)), writes
     tool, words = _program(step[index]), list(step[index + 1:])
-    if "--fix-type" in words:  # its value is a word of its own
-        del words[words.index("--fix-type") + 1:words.index("--fix-type") + 2]
+    # Remove every "--fix-type" option along with its following value word.
+    cleaned: List[str] = []
+    skip_next = False
+    for word in words:
+        if skip_next:
+            skip_next = False
+            continue
+        if word == "--fix-type":
+            skip_next = True
+            continue
+        cleaned.append(word)
+    words = cleaned
     if "--" in words and Path(step[0]).stem == "npm":  # "npm exec eslint -- .": npm keeps it for itself
         words.remove("--")
     kept = [word for word in words if not _WRITES.match(word) and (tool, word) != ("prettier", "-w")]
@@ -333,26 +370,27 @@ def _read(path: Path) -> str:
         return ""
 
 
-def uses_python_tool(project_path: Path, name: str) -> bool:
+def uses_python_tool(project_path: Path, name: str, _cache: Optional[Dict[Path, str]] = None) -> bool:
     """True when the project configures ruff or mypy, or declares it as a requirement or a pre-commit hook.
 
     A tool that merely exists on this machine would judge the project by rules it never chose,
     and the verdict would change from one machine to the next.
     """
+    read = (lambda p: _cache[p] if p in _cache else _cache.setdefault(p, _read(p))) if _cache is not None else _read
     configs = {"ruff": ("ruff.toml", ".ruff.toml"), "mypy": ("mypy.ini", ".mypy.ini")}[name]
     if any((project_path / config).is_file() for config in configs):
         return True
-    pyproject = _read(project_path / "pyproject.toml")
+    pyproject = read(project_path / "pyproject.toml")
     if re.search(rf"^\s*\[\[?\s*tool\.{name}\s*[\].]", pyproject, re.MULTILINE):
         return True
-    if name == "mypy" and re.search(r"^\[mypy[\]-]", _read(project_path / "setup.cfg"), re.MULTILINE):
+    if name == "mypy" and re.search(r"^\[mypy[\]-]", read(project_path / "setup.cfg"), re.MULTILINE):
         return True
     hook = {"ruff": "ruff-pre-commit", "mypy": "mirrors-mypy"}[name]
-    if re.search(rf"^[^#\n]*{hook}", _read(project_path / ".pre-commit-config.yaml"), re.MULTILINE):
+    if re.search(rf"^[^#\n]*{hook}", read(project_path / ".pre-commit-config.yaml"), re.MULTILINE):
         return True
-    declared = [pyproject] + [_read(project_path / other) for other in
+    declared = [pyproject] + [read(project_path / other) for other in
                               ("setup.cfg", "setup.py", "tox.ini", "Pipfile", "noxfile.py", "requirements.in")]
-    declared += [_read(path) for pattern in ("*.txt", "requirements/*.txt")
+    declared += [read(path) for pattern in ("*.txt", "requirements/*.txt")
                  for path in sorted(project_path.glob(pattern)) if is_requirements_file(path)]
     # A requirement line (ruff==0.9), a quoted requirement ("mypy>=1.8") or a key (ruff = "*").
     requirement = re.compile(rf"(?:^|[\"'])[ \t]*{name}[ \t]*(?:\[[^\]\n]*\])?[ \t]*(?:$|[\"'<>=!~;,@])", re.MULTILINE)
@@ -374,8 +412,13 @@ def mypy_names_its_files(project_path: Path) -> bool:
     return False
 
 
-def _python_linter(project_path: Path, name: str, args: List[str]) -> Dict[str, Any]:
-    if not venv_tool(project_path, name, own=True) and not uses_python_tool(project_path, name):
+def _python_linter(project_path: Path, name: str, args: List[str],
+                   _cache: Optional[Dict[Path, str]] = None,
+                   _own_cache: Optional[Dict[str, Optional[str]]] = None) -> Dict[str, Any]:
+    own = _own_cache.get(name) if (_own_cache is not None and name in _own_cache) else venv_tool(project_path, name, own=True)
+    if _own_cache is not None:
+        _own_cache[name] = own
+    if not own and not uses_python_tool(project_path, name, _cache=_cache):
         return _linter(name, None, args, f"{name} is not configured or declared by the project")
     return _linter(name, venv_tool(project_path, name) or python_tool(name), args, f"{name} is not installed")
 
@@ -437,14 +480,23 @@ def detect_project_type(project_path: Path) -> Dict[str, Any]:
                 result["linters"].append(linter)
 
     python_markers = ("pyproject.toml", "requirements.txt", "setup.py", "setup.cfg")
-    if any((project_path / name).exists() for name in python_markers) or any(
-            venv_tool(project_path, name, own=True) or uses_python_tool(project_path, name) for name in ("ruff", "mypy")):
+    py_cache: Dict[Path, str] = {}
+    own_cache: Dict[str, Optional[str]] = {}
+    has_py_tool = False
+    has_marker = any((project_path / name).exists() for name in python_markers)
+    if not has_marker:
+        for name in ("ruff", "mypy"):
+            own_cache[name] = venv_tool(project_path, name, own=True)
+            if own_cache[name] or uses_python_tool(project_path, name, _cache=py_cache):
+                has_py_tool = True
+                break
+    if has_marker or has_py_tool:
         result["type"] = "python" if result["type"] == "unknown" else f"{result['type']}+python"
-        result["linters"].append(_python_linter(project_path, "ruff", ["check", "--no-cache", "--no-fix", "--extend-exclude", ",".join(KIT_DIRS), "."]))
+        result["linters"].append(_python_linter(project_path, "ruff", ["check", "--no-cache", "--no-fix", "--extend-exclude", ",".join(KIT_DIRS), "."], _cache=py_cache, _own_cache=own_cache))
         # An existing cache is used, none is created: the audit writes nothing in the project.
         no_cache = [] if (project_path / ".mypy_cache").is_dir() else [f"--cache-dir={os.devnull}"]
         target = [] if mypy_names_its_files(project_path) else ["."]
-        result["linters"].append(_python_linter(project_path, "mypy", [*no_cache, *target]))
+        result["linters"].append(_python_linter(project_path, "mypy", [*no_cache, *target], _cache=py_cache, _own_cache=own_cache))
 
     return result
 
@@ -531,7 +583,9 @@ def run_linter(linter: Dict[str, Any], cwd: Path) -> Dict[str, Any]:
         for command, folder, env in linter["commands"]:
             left = TIMEOUT_SECONDS if not runs else stop - time.monotonic()
             tools = [str(parent / "node_modules" / ".bin") for parent in (folder, *folder.parents) if (parent / "node_modules" / ".bin").is_dir()]
-            env = {"PATH": os.pathsep.join([*tools, os.environ.get("PATH", "")]), **env}  # as "npm run" does
+            path_key = next((k for k in env if k.upper() == "PATH"), "PATH")
+            base_path = env.get(path_key, os.environ.get("PATH", ""))
+            env = {**env, path_key: os.pathsep.join([*tools, base_path])}  # as "npm run" does
             if left > 1:
                 runs.append(run_linter({"name": linter["name"], "cmd": command, "env": env, "only_checks": True, "timeout": left}, folder))
             if left <= 1 or len(runs) > 1 and runs[-1]["timed_out"]:  # a script that runs them side by side may be in time
@@ -541,7 +595,7 @@ def run_linter(linter: Dict[str, Any], cwd: Path) -> Dict[str, Any]:
                 break
             if runs[-1]["status"] == "failed" and CRLF_CHECKOUT and Path(command[0]).stem == "biome" \
                     and {"check", "format"} & set(command) and "line-ending" not in " ".join(command) \
-                    and not runs[-1]["timed_out"] and _only_line_endings(command, folder, env):
+                    and not runs[-1]["timed_out"] and _only_line_endings(command, folder, env, deadline=stop):
                 runs[-1].update(status="passed", error="", line_endings=True)
         note = "the lint script rewrites files: its commands only checked (without --fix)"
         if any(run.get("line_endings") for run in runs):
@@ -549,8 +603,9 @@ def run_linter(linter: Dict[str, Any], cwd: Path) -> Dict[str, Any]:
         worst = min(runs, key=lambda run: 0 if run["timed_out"] else ("failed", "skipped", "passed").index(run["status"]) + 1)
         return {**{name: value for name, value in worst.items() if name != "line_endings"}, "runs": runs, "output": "\n".join(run["output"] for run in runs if run["status"] != "passed")[-OUTPUT_CHARS:],
                 "note": note}
+    limit_seconds = linter.get("timeout", TIMEOUT_SECONDS)
     try:
-        proc = run_external(linter["cmd"], cwd=cwd, timeout=linter.get("timeout", TIMEOUT_SECONDS), merge_stderr=True, env=linter.get("env"))
+        proc = run_external(linter["cmd"], cwd=cwd, timeout=limit_seconds, merge_stderr=True, env=linter.get("env"))
     except FileNotFoundError:
         result["error"] = f"command not found: {linter['cmd'][0]}"
         return result
@@ -562,7 +617,7 @@ def run_linter(linter: Dict[str, Any], cwd: Path) -> Dict[str, Any]:
     if proc.timed_out:
         result["status"] = "failed"
         result["timed_out"] = True
-        result["error"] = f"timeout after {TIMEOUT_SECONDS}s (the process tree was killed)"
+        result["error"] = f"timeout after {limit_seconds:g}s (the process tree was killed)"
         return result
     result["status"] = "passed" if proc.returncode == 0 else "failed"
     text = strip_ansi(proc.stdout or "") if CRLF_CHECKOUT and result["status"] == "failed" and linter.get("only_checks") else ""
@@ -573,6 +628,9 @@ def run_linter(linter: Dict[str, Any], cwd: Path) -> Dict[str, Any]:
         result.update(status="passed", line_endings=True)  # the script of the project passes: it rewrites them
     if result["status"] == "failed":
         result["error"] = f"exit code {proc.returncode}"
+    else:  # without the line endings that are not counted
+        _PASSED_OUTPUT.append("\n".join(line for line in strip_ansi(proc.stdout or "").splitlines()
+                                        if not (result.get("line_endings") and _PROBLEM.match(line) and _LINE_ENDING.search(line))))
     return result
 
 
@@ -611,6 +669,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     results = []
     for linter in info["linters"]:
         print(f"\nRunning: {linter['name']}...")
+        del _PASSED_OUTPUT[:]
         result = (run_script if linter["name"] == "npm lint" and linter["cmd"] else run_linter)(linter, project_path)
         results.append(result)
         if result["status"] == "passed":
@@ -619,6 +678,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 print(f"  Note: {result['note']}")
             for note in result.get("skipped_checks", []):
                 print(f"  SKIPPED ({note})")
+            warned = warning_lines("\n".join(_PASSED_OUTPUT))  # it passed with warnings: they are nowhere else
+            if len(warned) > WARNING_LINES:
+                print(f"  ... ({len(warned) - WARNING_LINES} earlier lines omitted; run the linter itself for all of them)")
+            for line in warned[-WARNING_LINES:]:
+                cut = f" ... ({len(line) - WARNING_CHARS} more characters cut)" if len(line) > WARNING_CHARS else ""
+                print(f"  | {line[:WARNING_CHARS]}{cut}")
         elif result["status"] == "skipped":
             print(f"  [SKIP] {linter['name']}: SKIPPED ({result['error']})")
         elif result["timed_out"]:

@@ -1,6 +1,6 @@
 ---
 name: geo-fundamentals
-description: Generative Engine Optimization - make public content citable by AI answer engines. Use when optimizing for AI search.
+description: GEO - optimize public content for AI answer-engine citations.
 ---
 
 # GEO Fundamentals
@@ -172,6 +172,6 @@ Do not invent subheadings to raise the score: a login or a contact page needs no
 [no ideal number of headings](https://developers.google.com/search/docs/fundamentals/seo-starter-guide).
 
 In the verify command's audit step (not during implementation, unless the task's VERIFY names it), when its orchestrator did not already run it, run `.redevkit/audits/geo_checker.py <project_path>` with the Python interpreter detected per
-`.redevkit/audits/README.md`. If no Python is available, the audit is `SKIPPED (no Python)`:
+`.redevkit/audits/interpreter.md`. If no Python is available, the audit is `SKIPPED (no Python)`:
 say so and fall back to manual checks (validate structured data with the project's tooling,
 review the checklist above page by page). Never report a skipped audit as PASS.

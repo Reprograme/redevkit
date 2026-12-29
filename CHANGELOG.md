@@ -5,11 +5,12 @@ All notable changes to REDEVKIT are documented in this file. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A patch release may still change what an
 audit reports, its JSON keys and the kit text; those changes are listed under Changed.
 
-## [2.3.1] - 2026-12-28
+## [2.4.0] - 2026-12-29
 
 **Security release: update to it.** 2.3.0 is affected, and older versions call `npm audit` in the same way.
 It also has the fixes of an audit of 2.3.0 that ran every command, phase, persona, knowledge skill, audit
-and gate with real agents, on Claude Haiku 5.5 and Claude Sonnet 5.6 (`docs/aceite.md`, section 22).
+and gate with real agents (`docs/aceite.md`, section 22), and a pass that makes the pipeline faster and
+cheaper with the same checks and gates (section 23). 2.3.1 was prepared and never published: it is all here.
 
 ### Security
 
@@ -22,8 +23,33 @@ and gate with real agents, on Claude Haiku 5.5 and Claude Sonnet 5.6 (`docs/acei
   that the project names is asked without your credentials (empty home folder, no token variables), unless
   it is the public one or your own configuration names it: that one works as before.
 
+### Added
+
+- `--log FILE` in `checklist.py` and `verify_all.py`: the complete output of every audit, also of those that passed, in
+  plain text. `redevkit-verify` reads the warnings there and no longer runs an audit again to see them.
+- `test_runner.py` prints the Tree fingerprint of the code it tested (also `tree_fingerprint` in its JSON) when the
+  project has the kit installed: one call less for each test run.
+- `.redevkit/audits/interpreter.md`, a short file on how to find Python. Agents opened the README of the audits (96 KB)
+  to learn it.
+- 12 entries of allowed commands: `git check-ignore`, `pnpm run test`, `yarn run test`, `bun test`, `bun run test` and
+  `python -m unittest`, for Bash and PowerShell.
+- `REDEVKIT_JOBS` sets how many audits run at the same time.
+
 ### Changed
 
+- `checklist.py` and `verify_all.py` run side by side the audits that only read files. The order of the output, the
+  verdicts and the exit codes are the same.
+- `redevkit-test`, `redevkit-create` and `redevkit-enhance` do small read-only work (up to 15 files) in the session
+  and start no subagent for it. A test run starts from the scenario table of the last one, and a browser test has
+  one red run instead of two.
+- `redevkit-test` and `redevkit-verify` fit in the size that Claude Code keeps of a skill after it compacts the
+  context; the cases that are rare moved to `references/`, read only when they happen.
+- The shell rule of `AGENTS.md` asks for one plain command per call: a loop such as `for f in *.md; do cat "$f"; done`
+  stopped at a permission prompt.
+- `lint_runner.py` prints the warnings of a linter that passed.
+- `seo_checker.py` reads HTML tags in capital letters, and `i18n_checker.py` and `schema_validator.py` read files in UTF-16
+  or with a byte order mark.
+- `ux_audit.py` no longer judges CSS and JavaScript that is commented out: its result can change both ways.
 - `type_coverage.py` is SKIPPED (exit 3) when the project has a `tsconfig.json` and no compiler read
   any: it said `[OK] TYPE SAFETY: ACCEPTABLE`.
 - `security_scan.py` asks the package manager of the lock file for known vulnerabilities (npm, pnpm,
@@ -63,6 +89,13 @@ and gate with real agents, on Claude Haiku 5.5 and Claude Sonnet 5.6 (`docs/acei
 
 ### Fixed
 
+- When `redevkit-debug` judged a failure expected behavior, the commands sent the user from one to the other. Now the
+  user answers one question (change the spec, correct the flow, or the code is wrong) and each answer has its next
+  command; until then no command sends that failure to the debug again.
+- `redevkit-status` names the blocked tasks for a failure that the debug judged not implemented yet.
+- `lighthouse_audit.py` reports a report that it cannot read as an error.
+- `react_performance_checker.py` and `mobile_audit.py` took from 27 seconds to minutes on a file with one very long line.
+- `--report` no longer leaves the file of an earlier run when the new one is stopped.
 - `security_scan.py` said `SECURE` for an npm or pnpm workspace whose root declares no dependency. When a
   part of it did not run, such as `npm audit` without network, the status now says
   `SECURE in what was checked: see SKIPPED`; the exit code is the same.
@@ -1920,7 +1953,7 @@ Code and OpenAI Codex.
 - No hooks and no deny-list: safety relies on the runtime's permissions and sandbox, the
   rules in `AGENTS.md`, the pipeline gates and user-only deploy.
 
-[2.3.1]: https://github.com/Reprograme/redevkit/compare/v2.3.0...v2.3.1
+[2.4.0]: https://github.com/Reprograme/redevkit/compare/v2.3.0...v2.4.0
 [2.3.0]: https://github.com/Reprograme/redevkit/compare/v2.2.1...v2.3.0
 [2.2.1]: https://github.com/Reprograme/redevkit/compare/v2.2.0...v2.2.1
 [2.2.0]: https://github.com/Reprograme/redevkit/compare/v2.1.1...v2.2.0

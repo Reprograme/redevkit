@@ -1,6 +1,6 @@
 ---
 name: powershell-windows
-description: PowerShell pitfalls on Windows - operators, quoting, encoding, paths, errors; use when writing or running PowerShell.
+description: PowerShell pitfalls on Windows - operators, quoting, encoding, paths.
 ---
 
 # PowerShell Windows Patterns
