@@ -1807,12 +1807,12 @@ Com Node 26.15.1 no Windows. As auditorias não mudaram, e os testes delas não 
 | `npm run lint:md` | 0 problemas em 291 arquivos | 0 problemas em 294 arquivos |
 | `npm run pack-check` | 340 arquivos | 343 arquivos |
 
-## 22. Auditoria da 2.3.0 com agentes reais (2.3.1, 2026-12-28)
+## 22. Auditoria da 2.3.0 com agentes reais (preparada como 2.3.1, publicada na 2.4.0, 2026-12-28)
 
 Uma auditoria rodou os comandos, as fases, as personas, as skills de conhecimento, as auditorias e os gates da 2.3.0 com
 Claude Haiku 5.5: 16 cenários do E2E. Ela achou 31 itens, todos verdadeiros e resolvidos aqui. Depois vieram 79 rodadas de revisão (36
 a 114) sobre as próprias correções. O `CHANGELOG.md` descreve cada efeito; esta seção guarda as decisões, os números e os limites. Os
-testes novos estão em `test/r16-audit.test.js` e `test-audits/test_r35_audit_fixes.py`.
+testes novos estão em `test/r16-audit.test.js` e `test-audits/test_r35_audit_fixes_a.py` a `_d.py`.
 
 ### Segurança
 
@@ -1896,3 +1896,100 @@ Com Node 26.15.1 e Python 3.14 no Windows. A CI roda as mesmas suítes no Linux 
 | `npm run validate` | "Kit valid.", bloco com 8187 bytes | "Kit valid.", bloco com 8192 bytes, o máximo |
 | `npm run lint:md` | 0 problemas em 294 arquivos | 0 problemas em 294 arquivos |
 | `npm run pack-check` | 343 arquivos | 343 arquivos |
+
+## 23. Pipeline mais rápido e mais barato (2.4.0, 2026-12-29)
+
+A 2.4.0 junta as correções da seção 22, preparadas como 2.3.1 e nunca publicadas, com um trabalho de desempenho. A regra foi uma só:
+entregar o mesmo, com as mesmas checagens e os mesmos gates. Houve três rodadas de procurar erros, corrigir e testar. Subagentes com o Claude Sonnet
+5.6 procuraram, e cada achado foi conferido antes de virar correção.
+
+### O que gastava
+
+Nos transcripts dos 16 cenários da seção 22, com Sonnet, as auditorias somavam uns 3 minutos em cerca de 4 horas. O que pesa são as idas e
+voltas do agente: cada chamada relê o contexto inteiro. Por isso as mudanças que contam são as que tiram chamadas, subagentes e leituras.
+
+| Mudança | Efeito |
+| --- | --- |
+| Trabalho pequeno de leitura (até 15 arquivos) fica na sessão | Um subagente relê o kit do zero para mapear dois testes |
+| `test_runner.py` imprime o Tree fingerprint do que testou | Uma chamada a menos por execução de testes |
+| `--log` no `checklist.py` e no `verify_all.py` | O agente lê os avisos de todas as auditorias num texto, sem rodar nenhuma de novo |
+| `.redevkit/audits/interpreter.md` | 1,5 KB no lugar do README das auditorias, que duas sessões do cenário P leram inteiro (96 KB cada) |
+| Regra de shell no bloco do `AGENTS.md` | Laços como `for f in …; cat "$f"` paravam num pedido de permissão |
+| Casos raros de `redevkit-test` e `redevkit-verify` em `references/` | Os dois arquivos cabem no que o Claude Code guarda de uma skill depois de compactar |
+| Auditorias que só leem arquivos rodam lado a lado | A ordem da saída, os vereditos e os códigos de saída não mudam |
+
+### O que foi recusado
+
+- **Guardar o veredito de uma auditoria entre execuções.** Uma primeira versão fazia isso e deu um `PASS` falso (um arquivo que o veredito usa mudou, e o
+  cache não viu). No projeto medido, também não economizava nada. Saiu inteiro.
+- **Cortar a saída de um comando em 64 MiB.** O corte guardava o começo, e o resumo dos testes fica no fim: uma suíte reprovada saía aprovada.
+- **Ampliar as permissões** para subir o aplicativo ou rodar o `test_runner.py` sem perguntar. Continuam pedindo, como antes.
+
+### Decisões
+
+| Tema | O que ficou |
+| --- | --- |
+| Falha que o debug julga comportamento esperado | Uma definição só, em `loops.md` § Verdict `invalid`. O usuário responde uma pergunta com três respostas, e cada uma tem o próximo comando. Até lá nenhum comando devolve essa falha ao debug |
+| Auditorias a partir da segunda rodada | Rodam como na 2.3.0. Um atalho que as pulava deixava o deploy abrir com uma auditoria reprovada |
+| Teste de navegador escrito agora | Quem escreve só lista; a sessão principal faz a única execução vermelha |
+| Relatório JSON (`--report`) | Igual ao da 2.3.0. O texto de `--log` é um arquivo à parte |
+
+### Cenários no código final
+
+Os 16 cenários rodaram no código final do kit, com o Claude Sonnet 5.6 (`r115-sonnet` em `e2e/RESULTS.md`), e os 16 passaram. A coluna "antes" é a
+mesma lista, com o mesmo modelo, no kit da seção 22.
+
+| Cenário | Checagens | US$ antes | US$ agora | Diferença | Minutos antes | Minutos agora |
+| --- | --- | --- | --- | --- | --- | --- |
+| A | 15/15 | 10,84 | 9,43 | −13% | 60,0 | 43,3 |
+| B | 26/26 | 3,84 | 3,23 | −16% | 12,1 | 8,8 |
+| C | 26/26 | 3,80 | 3,16 | −17% | 11,8 | 8,6 |
+| D | 24/24 | 3,60 | 2,90 | −19% | 10,7 | 8,5 |
+| E | 27/27 | 2,88 | 2,75 | −5% | 8,7 | 7,8 |
+| F | 27/27 | 3,55 | 2,87 | −19% | 11,1 | 8,1 |
+| G | 47/47 | 16,33 | 19,17 | +17% | 65,7 | 73,7 |
+| H | 27/27 | 3,57 | 2,59 | −27% | 11,5 | 7,2 |
+| L | 21/21 | 2,70 | 1,93 | −29% | 9,4 | 5,5 |
+| M | 17/17 | 2,66 | 2,58 | −3% | 7,5 | 7,1 |
+| N | 15/15 | 2,00 | 1,89 | −5% | 6,1 | 5,6 |
+| P | 25/25 | 1,64 | 1,53 | −6% | 5,5 | 5,0 |
+| R | 16/16 | 2,12 | 2,90 | +36% | 4,5 | 7,2 |
+| S | 11/11 | 0,10 | 0,12 | +12% | 0,3 | 0,3 |
+| V | 14/14 | 0,51 | 0,38 | −27% | 1,8 | 1,0 |
+| Z | 21/21 | 7,59 | 6,48 | −15% | 21,0 | 16,0 |
+| **Soma** | | **67,75** | **63,90** | **−6%** | **247,6** | **213,8** (−14%) |
+
+Como ler os números:
+
+- **Treze cenários ficaram mais baratos e três mais caros (G, R e S).** Sem o G, a soma cai 13% em custo e 23% em tempo.
+- **G, +17%:** com quase o mesmo número de tarefas (24 contra 25), o `create` abriu 17 subagentes, contra 9 antes, e cada um relê a spec e o
+  código. O texto que manda continuar o mesmo subagente é igual nas duas versões, e desta vez o agente não o seguiu. É uma execução só: não dá para separar a variação do agente do efeito do kit.
+- **R, +36%:** o roteiro abre todas as skills de uma vez, o que nenhum comando faz. Antes o agente as abriu juntas; agora, uma a uma.
+- **S, +12%:** um centavo de dólar.
+- **Os dólares das duas colunas usam o mesmo preço.** O CLI cobrava o dobro por token quando a coluna "antes" rodou, então os valores que ele imprimiu nas
+  duas datas não se comparam. Os valores foram recalculados pelos tokens dos transcripts.
+- **Oito cenários foram repetidos** porque o limite de uso da conta os cortou no meio (cinco) ou antes de começar (três). Os cortados não contam.
+- **O G saiu reprovado numa checagem do harness, e ela estava errada.** O relatório dizia que a auditoria opcional "smoke test do Playwright para Python" foi
+  pulada, e a checagem leu isso como fluxo do projeto sem Playwright. Os 105 testes de navegador do projeto passaram, sem nenhum pulado. A checagem foi corrigida, com teste, e a mesma
+  execução foi julgada de novo: 47/47. Os arquivos do kit não mudaram.
+
+### O que ficou em aberto nesta rodada
+
+- O agente nem sempre continua o mesmo subagente no `create`, e isso pesa no custo de um projeto grande (o G acima).
+- Cada cenário rodou uma vez no código final. Execuções do mesmo cenário variam entre si; a soma dos 16 é mais confiável do que cada linha.
+- Os cenários não rodaram no Codex nem no Linux. No Linux, só as suítes automáticas, na CI.
+- Numa execução sem usuário, subir o aplicativo para testar uma API custa algumas tentativas recusadas, porque o comando pede permissão de propósito.
+- A busca de injeção, os linters de PHP e os outros limites da seção 22 continuam iguais.
+- Os comentários dos templates pt-BR e os guias seguem em português, à espera de uma decisão.
+
+### Verificações
+
+Com Node 26 e Python 3.14 no Windows. A CI roda as suítes no Linux e no Windows com Node 26, e as auditorias também com Python 3.9.
+
+| Comando | 2.3.0 | 2.4.0 |
+| --- | --- | --- |
+| `npm test` | 922 testes | 987 testes: 986 passam e 1 é pulado |
+| `npm run test:audits` | 1434 testes | 1620 testes, todos passam ou são pulados com motivo |
+| `npm run validate` | "Kit valid.", bloco com 8187 bytes | "Kit valid.", bloco com 8139 bytes |
+| `npm run lint:md` | 0 problemas em 294 arquivos | 0 problemas em 298 arquivos |
+| `npm run pack-check` | 343 arquivos | 347 arquivos |
