@@ -498,7 +498,7 @@ The guides are in Brazilian Portuguese, except the audits guide and the kit auth
 | [Runtime notes](docs/notas-runtime.md) | Dated compatibility notes for each agent |
 | [Kit authoring](docs/kit-authoring.md) | Contract for editing `kit/` (English) |
 | [Acceptance](docs/aceite.md) | Decisions mapped to implementation and checks |
-| [E2E](e2e/README.md), [results](e2e/RESULTS.md) | Real-agent scenarios and their recorded runs, all on Windows: 12 of 12 passed on 2.0.0, and two repeats of the web app failed; on 2.1.0 only the game and the web app ran, before one change was reverted; on 2.1.1, only the preview; on 2.2.0, the game and the web app passed; on 2.4.0, 16 of 16 passed with Claude Sonnet 5.6. Codex ran end to end up to 1.3.x, and once again on 2.2.0, on an existing project |
+| [E2E](e2e/README.md), [results](e2e/RESULTS.md) | Real-agent scenarios and their recorded runs, all on Windows: 12 of 12 passed on 2.0.0, and two repeats of the web app failed; on 2.1.0 only the game and the web app ran, before one change was reverted; on 2.1.1, only the preview; on 2.2.0, the game and the web app passed; on 2.4.0, 16 of 16 passed with Claude Sonnet 5.6; on 2.5.0 only `redevkit-create` ran, three times, to measure the subagent limit. Codex ran end to end up to 1.3.x, and once again on 2.2.0, on an existing project |
 | [Changelog](CHANGELOG.md) | Release history |
 
 ## Development

@@ -21,6 +21,9 @@ export const parseTargets = (value) => {
   return undefined;
 };
 
+/** The kit's name of a language typed in any case (`pt-br`); any other value comes back as it was given. */
+const langName = (value) => LANGS.find((l) => l.toLowerCase() === String(value).trim().toLowerCase()) ?? value;
+
 export class CliError extends Error {
   constructor(message, code = 1) {
     super(message);
@@ -69,7 +72,8 @@ export const isHomeDir = (dir, homedir = os.homedir) => {
   }
 };
 
-export const runInit = async (dir, opts, { log = console.log } = {}) => {
+export const runInit = async (dir, given, { log = console.log } = {}) => {
+  const opts = { ...given, lang: langName(given.lang) };
   // The refusals and the lock messages below come before the manifest is read.
   const lang = LANGS.includes(opts.lang) ? opts.lang : null;
   if (lang) setLang(lang);
@@ -119,7 +123,7 @@ const initProject = async (projectDir, opts, log, locked) => {
     if (previous) lang = previous.lang;
     else if (interactive && !opts.yes) {
       const answer = await ask(t("askLang"));
-      lang = answer || "pt-BR";
+      lang = langName(answer || "pt-BR");
       if (!LANGS.includes(lang)) throw new CliError(t("invalidLang", { v: answer }), 2);
     } else lang = "pt-BR";
   }
