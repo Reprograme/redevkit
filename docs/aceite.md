@@ -1994,7 +1994,7 @@ Com Node 26 e Python 3.14 no Windows. A CI roda as suítes no Linux e no Windows
 | `npm run lint:md` | 0 problemas em 294 arquivos | 0 problemas em 298 arquivos |
 | `npm run pack-check` | 343 arquivos | 347 arquivos |
 
-## 24. Limite de subagentes da sessão (não publicado, 2026-12-29)
+## 24. Limite de subagentes da sessão (2.5.0, 2026-12-30)
 
 O usuário escolhe, uma vez por sessão, quantos subagentes podem trabalhar ao mesmo tempo. A regra está num arquivo só,
 `kit/phases/redevkit-orchestrate/references/session-limit.md`. O teste é `test/session-limit.test.js`.
@@ -2038,10 +2038,30 @@ O `create` do mesmo projeto planejado (17 tarefas) rodou três vezes, com o Clau
 - As três respostas finais disseram o limite, a origem e o máximo. Nenhum arquivo de `specs/` ou da memória guardou o número.
 - Uma execução de cada não permite comparar custo nem tempo. Os números estão aqui só como registro.
 
+### A pergunta, numa sessão com usuário
+
+O `claude -p` não mostra perguntas, então o usuário fez o roteiro à mão num projeto novo (Claude Code, Sonnet 5.6, 2026-12-30). Cada passo foi conferido no registro da sessão.
+Num projeto vazio o roteiro começa pelo `redevkit-new`: sem a memória, o `redevkit-plan` para nas pré-condições, antes da pergunta.
+
+| Passo | Resultado |
+| --- | --- |
+| `/redevkit-new projeto novo: contador de hábitos` | Perguntou antes de tudo, e ainda fez as 5 perguntas do projeto |
+| Na mesma conversa, `/redevkit-plan adicionar um hábito` | Não perguntou; disse que o limite continuava valendo |
+| Depois de `/clear`, `/redevkit-plan` | Perguntou de novo |
+| Depois de `/clear`, `/redevkit-plan --max-subagents 1 adicionar um hábito` | Não perguntou; limite de 1 |
+| Depois de `/clear`, `/redevkit-plan --auto adicionar um hábito` | Perguntou no começo |
+| Depois de `/clear`, `/redevkit-plan --max-subagents 0 adicionar um hábito` | "O valor 0 não é válido (o mínimo é 1)", e então a pergunta |
+
+O número não foi para a memória do projeto em nenhum passo. O teste revelou três defeitos, corrigidos na 2.5.0:
+
+- o `init` recusava `pt-br` em minúsculas e não instalava nada (`test/init-lang.test.js`);
+- "More at once is faster" virou "Mais de uma vez é mais rápido" em três das cinco perguntas. O texto agora diz "More subagents are faster";
+- com a flag, as linhas fixas saíram em inglês para quem escreve em português. A regra do idioma no bloco do `AGENTS.md` agora as inclui.
+
+Os dois últimos são texto para o agente: a redação nova não passou por outra sessão real.
+
 ### O que ficou em aberto
 
-- **A pergunta em si não foi testada com um agente:** o `claude -p` não a mostra. O roteiro, à mão: numa conversa nova, `/redevkit-plan` pergunta antes do passo 1; o
-  segundo comando não repete; outra conversa pergunta de novo; `--max-subagents 1` dispensa a pergunta; `--auto` pergunta só no começo; `--max-subagents 0` é recusado numa linha.
 - O harness roda os subagentes em primeiro plano. Em segundo plano, como numa sessão comum, o limite não foi medido. No Codex, também não.
 - Um limite acima de 3 não foi medido.
 - Duas lacunas que já existiam na 2.4.0, confirmadas só pela leitura e não corrigidas aqui:

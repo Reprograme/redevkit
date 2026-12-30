@@ -24,7 +24,7 @@ it replaces the options above it, and when it is 1 ask nothing.
 It is about the session: it does not count toward the 5 questions of the command.
 Ask it alone, in the user's language:
 
-> How many subagents may work at the same time in this session? More at once is faster and uses your
+> How many subagents may work at the same time in this session? More subagents are faster and use your
 > usage limit faster. It is a ceiling: the work often needs fewer.
 
 - **Up to 3 (Recommended):** the balance the kit uses by default.

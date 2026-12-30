@@ -21,7 +21,8 @@ changing it, edit it in place, never write it whole.
 ## Language
 
 Kit files are in English. Write artifacts (spec, plan, tasks, memory, reports) in the project
-language `{{LANG}}` (recorded in `.redevkit/manifest.json`). Answer the user in their language.
+language `{{LANG}}` (recorded in `.redevkit/manifest.json`). Answer the user, fixed lines (`📖 …`) included, in their
+language.
 
 ## Commands
 

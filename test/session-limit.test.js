@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { parseFrontmatter } from "../src/core/frontmatter.js";
-import { KIT_ROOT, renderAll } from "../src/core/render.js";
+import { KIT_ROOT, LANGS, renderAgentsBlock, renderAll } from "../src/core/render.js";
 import { NAMES, unsafeYamlValues } from "../src/core/validate.js";
 
 const raw = (rel) => fs.readFileSync(path.join(KIT_ROOT, rel), "utf8").replace(/\r\n/g, "\n");
@@ -55,6 +55,9 @@ test("session-limit.md: who decides, in order; the question; how the limit appli
 
   const question = text.split("## The question")[1].split("## Apply it")[0];
   assert.deepEqual([...question.matchAll(/^- \*\*(.+?):\*\*/gm)].map((m) => m[1]), ["Up to 3 (Recommended)", "1 at a time", "Up to 6"]);
+  // "More at once" came out as "Mais de uma vez" ("more than one time") in three of five sessions.
+  assert.match(question, /^> How many subagents may work at the same time in this session\? More subagents are faster and use your$/m);
+  assert.doesNotMatch(question, /more at once/i);
   assert.match(flatten(question), /it does not count toward the 5 questions of the command/);
   assert.match(flatten(question), /Never promise a cost, a time or that the usage limit will be enough: you cannot read it\./);
   assert.match(question, /`🤖 Subagents: up to N at once in this session\.`/);
@@ -95,5 +98,11 @@ test("both targets render the rule whole, and only Claude Code names its usage c
     for (const name of ASKING) {
       assert.ok(perTarget[target].get(`${dir}/${name}/SKILL.md`).includes(`\`${dir}/redevkit-orchestrate/references/session-limit.md\``), `${target}: ${name}`);
     }
+  }
+});
+
+test("the block that every session loads says that the fixed lines of the kit follow the user's language", () => {
+  for (const lang of LANGS) for (const targets of [["claude"], ["codex"], ["claude", "codex"]]) {
+    assert.match(flatten(renderAgentsBlock({ targets, lang })), /Answer the user, fixed lines \(`📖 …`\) included, in their language\./);
   }
 });

@@ -502,7 +502,7 @@ a saída antes de compartilhá-la.
 | [Notas de runtime](docs/notas-runtime.md) | Notas datadas de compatibilidade de cada agente |
 | [Autoria do kit](docs/kit-authoring.md) | Contrato para quem edita `kit/` (em inglês) |
 | [Aceite](docs/aceite.md) | Decisões mapeadas para a implementação e as verificações |
-| [E2E](e2e/README.md), [resultados](e2e/RESULTS.md) | Cenários com agentes reais e as execuções registradas, todas no Windows: 12 de 12 passaram na 2.0.0, e duas repetições do app web reprovaram; na 2.1.0 rodaram só o jogo e o app web, antes de uma mudança ser revertida; na 2.1.1, só o preview; na 2.2.0, o jogo e o app web passaram; na 2.4.0, 16 de 16 passaram com o Claude Sonnet 5.6. O Codex rodou de ponta a ponta até a 1.3.x, e de novo uma vez na 2.2.0, num projeto existente |
+| [E2E](e2e/README.md), [resultados](e2e/RESULTS.md) | Cenários com agentes reais e as execuções registradas, todas no Windows: 12 de 12 passaram na 2.0.0, e duas repetições do app web reprovaram; na 2.1.0 rodaram só o jogo e o app web, antes de uma mudança ser revertida; na 2.1.1, só o preview; na 2.2.0, o jogo e o app web passaram; na 2.4.0, 16 de 16 passaram com o Claude Sonnet 5.6; na 2.5.0 rodou só o `redevkit-create`, três vezes, para medir o limite de subagentes. O Codex rodou de ponta a ponta até a 1.3.x, e de novo uma vez na 2.2.0, num projeto existente |
 | [Changelog](CHANGELOG.md) | Histórico de versões (em inglês) |
 
 ## Desenvolvimento

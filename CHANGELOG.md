@@ -5,7 +5,10 @@ All notable changes to REDEVKIT are documented in this file. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A patch release may still change what an
 audit reports, its JSON keys and the kit text; those changes are listed under Changed.
 
-## [Unreleased]
+## [2.5.0] - 2026-12-30
+
+The user chooses how many subagents may work at the same time. Decisions, numbers and what was not tested are in
+`docs/aceite.md`, section 24 (Portuguese).
 
 ### Added
 
@@ -24,6 +27,13 @@ audit reports, its JSON keys and the kit text; those changes are listed under Ch
 - `redevkit-brainstorm` and `redevkit-post-quantum` do not ask, but obey a limit that the session already has.
 - `redevkit-plan`: one brief for the planner when the limit is 1.
 - `reports/pqc-audit.md` has a value for lanes that ran one after the other.
+- The rules every session loads say that the fixed lines of the kit (`📖 Memory loaded…`) follow the user's language: one of the
+  test sessions printed them in English to a user who writes in Portuguese.
+
+### Fixed
+
+- `redevkit init` takes the language in any case. It refused `pt-br`, typed at its question or in `--lang`, and
+  installed nothing.
 
 ## [2.4.0] - 2026-12-29
 
@@ -1977,7 +1987,7 @@ Code and OpenAI Codex.
 - No hooks and no deny-list: safety relies on the runtime's permissions and sandbox, the
   rules in `AGENTS.md`, the pipeline gates and user-only deploy.
 
-[Unreleased]: https://github.com/Reprograme/redevkit/compare/v2.4.0...HEAD
+[2.5.0]: https://github.com/Reprograme/redevkit/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/Reprograme/redevkit/compare/v2.3.0...v2.4.0
 [2.3.0]: https://github.com/Reprograme/redevkit/compare/v2.2.1...v2.3.0
 [2.2.1]: https://github.com/Reprograme/redevkit/compare/v2.2.0...v2.2.1
