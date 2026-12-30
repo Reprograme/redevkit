@@ -2,7 +2,7 @@
 name: redevkit-verify
 description: Full verification - whole suite, convergence with spec, build and flows, audits, verdict.
 short-description: Verify code against spec with real execution
-argument-hint: "[project] [--auto]"
+argument-hint: "[project] [--auto] [--max-subagents <n>]"
 ---
 
 # redevkit-verify
@@ -13,7 +13,7 @@ Flags: `--auto` follows the handoff on its own: to the create command on `gaps` 
 `failed`, to the command the failure names. The verification covers the active feature and every
 feature of the Unverified list; `project` verifies the code as it is, without a feature
 (Preconditions), only while no feature was built or verified: otherwise say so and verify the
-feature. There is no other argument. Write artifacts in
+feature. Write artifacts in
 {{LANG}}; answer the user in the user's language.
 
 After a context compaction only the start of this file may remain: when no `## Handoff` section
@@ -52,6 +52,10 @@ verify, debug, Failing scope, Correction cycle, Unverified; Known issues), the i
 same message read, each once: [execution](references/execution.md) and, in
 `{{SKILLDIR:redevkit-test}}/references/`, `loops.md` and `code-state.md` (skip one this session
 already read, unless compacted since). Print `📖 Memory loaded. Last entry: YYYY-MM-DD.`
+
+No session subagent limit yet, or a new one in the input: in that same message read
+`{{SKILLDIR:redevkit-orchestrate}}/references/session-limit.md` and settle it before step 1,
+also in `--auto`.
 
 ## Questions
 
@@ -195,11 +199,8 @@ reached, stop even in `--auto` (`loops.md` § G5).
 
 ## Artifacts
 
-- `specs/NNN-short-name/verification.md` of the active feature (appended dated run with code
-  state and verdict).
-- `specs/NNN-short-name/test-report.md` and new test files, when step 1 ran the test
-  procedure.
-- The active feature's `tasks.md` with the appended `Phase N: Convergence` (with gaps).
+- The active feature's `verification.md` and, with gaps, `tasks.md` (appended Convergence phase).
+- `test-report.md` and new test files, when step 1 ran the test procedure.
 
 ## Memory phase 3
 
@@ -214,8 +215,7 @@ or changed, `MEMORY.md`. Print `💾 Memory updated (files).`
 ## Evidence rule
 
 Every line of the report comes from a command that ran and its observed output, or from the
-reused `test-report.md` run it names. A skipped audit or flow is `SKIPPED (reason)`, never
-`PASS`. `converged+verified` is allowed only when the test run is `PASS`, convergence found no
+reused `test-report.md` run it names. `converged+verified` is allowed only when the test run is `PASS`, convergence found no
 gaps in any feature in scope (a Polish list is not a gap), every executed step passed and no
 in-scope audit finding appended or cited a task in this run (`execution.md`
 § Fix policy: from the second round on, an advisory finding is polish). A

@@ -2,7 +2,7 @@
 name: redevkit-plan
 description: Plan a feature - spec, domain routing, plan, DESIGN.md gate, TDD tasks, analysis and approval.
 short-description: Plan a feature (spec to tasks)
-argument-hint: "[--auto] <feature description>"
+argument-hint: "[--auto] [--max-subagents <n>] <feature description>"
 ---
 
 # redevkit-plan
@@ -36,6 +36,10 @@ is written.
 Recall per `{{SKILL:redevkit-memanager}}`: `MEMORY.md`, `active.md`, the invariants in
 `system.md`, `tech.md` (stack and setup), `project.md` (scope, out of scope),
 `constitution.md` (before planning). Print `📖 Memory loaded. Last entry: YYYY-MM-DD.`
+
+No session subagent limit yet, or a new one in the input: in that same message read
+`{{SKILLDIR:redevkit-orchestrate}}/references/session-limit.md` and settle it before step 1,
+also in `--auto`.
 
 ## Questions
 

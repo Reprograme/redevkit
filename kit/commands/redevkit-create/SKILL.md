@@ -2,7 +2,7 @@
 name: redevkit-create
 description: Implement the approved tasks of the active feature, one persona per task, tests first.
 short-description: Implement the approved feature tasks
-argument-hint: "[specs/NNN-name] [--auto] [--retry-blocked] [task range, e.g. T001-T020]"
+argument-hint: "[specs/NNN-name] [--auto] [--max-subagents <n>] [--retry-blocked] [task range, e.g. T001-T020]"
 ---
 
 # redevkit-create
@@ -47,6 +47,10 @@ Recall per `{{SKILL:redevkit-memanager}}`: `MEMORY.md`, `active.md`, the invaria
 message `spec.md`, `tasks.md` and `plan.md` when present. Print
 `📖 Memory loaded. Last entry: YYYY-MM-DD.` The other files of the feature wait for step 3: they
 are loaded once, in one wave, when step 1 has shown that there are tasks to run.
+
+No session subagent limit yet, or a new one in the input: in that same message read
+`{{SKILLDIR:redevkit-orchestrate}}/references/session-limit.md` and settle it before step 1,
+also in `--auto`.
 
 ## Questions
 

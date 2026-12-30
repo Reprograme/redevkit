@@ -76,14 +76,15 @@ ask per step 6). A task without `@persona` is routed per `{{SKILL:redevkit-route
 
 | Limit | Default |
 | --- | --- |
-| Subagents running at once | 3 |
+| Subagents running at once | The limit of this session ([session-limit](references/session-limit.md)); 3 when it has none |
 | Attempts per task | 2 (the first try plus one corrected brief) |
 | Delegation depth | 1 (personas never delegate) |
 | No progress | Stop a task when an attempt produces no new change and no new evidence, or repeats the same failure |
 | Blocked tasks | Mark `[!]` with a `BLOCKED` note, skip its dependents in any phase, continue independent work (step 7) |
 
-The constitution or the caller may set other limits; theirs win. Never allow open-ended retry or
-self-delegation loops.
+The constitution or the caller may set other limits; theirs win, but never above the session's
+number of subagents at once. A session limit you no longer know after a compaction is not "none":
+read that file again. Never allow open-ended retry or self-delegation loops.
 
 ## 4. Build the batches for each phase
 
@@ -134,7 +135,7 @@ Convergence phases). Inside a phase, keep the listed task order and:
   finished here: run them then.
 - **Read-only work** (discovery, review) writes nothing and may run alongside other read-only
   work.
-- At most the budgeted number of subagents per batch; split larger batches.
+- At most the budgeted number of subagents at once, the tests written ahead included; split larger batches.
 
 ## 5. Brief and delegate
 

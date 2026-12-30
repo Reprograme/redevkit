@@ -110,8 +110,8 @@ code is reported by `security_scan.py` only.
 ### 3. Audit lanes (read-only, in parallel)
 
 Coordinate as `{{SKILL:redevkit-orchestrate}}` does for read-only work: its delegation
-mechanism, its budget (at most 3 subagents at once, depth 1) and honest reporting. Every lane
-is read-only, so the three run together. The briefs, the evidence each lane collects and the
+mechanism, its budget (at most 3 subagents at once, depth 1, or the lower limit of the session) and honest
+reporting. Every lane is read-only, so they run together, up to that budget. The briefs, the evidence each lane collects and the
 JSON every lane returns are in [lanes](references/lanes.md).
 
 | Lane | Persona | NSA actions |

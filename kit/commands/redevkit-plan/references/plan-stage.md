@@ -37,7 +37,8 @@ A subagent never delegates, so the parallel work belongs to the plan command (th
    the only one that edits them from then on.
 
 One brief for everything when the feature is small (a single story without data model or
-interfaces), when `plan.md` is being updated, or when no delegation is available.
+interfaces), when `plan.md` is being updated, when the subagent limit of the session is 1, or when no
+delegation is available.
 
 ## 1. Technical Context
 

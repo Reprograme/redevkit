@@ -25,6 +25,16 @@ Regras comuns a todos os comandos:
   em execução não interativa, a recomendação é adotada e registrada como suposição, exceto nos
   gates e nas perguntas que o comando guarda para o usuário (por exemplo, se um teste está
   errado, no `redevkit-test`, ou reduzir o comando de teste do `tech.md`).
+- **Subagentes ao mesmo tempo:** na primeira chamada da sessão, `redevkit-new`, `redevkit-plan`,
+  `redevkit-create`, `redevkit-enhance`, `redevkit-test`, `redevkit-debug` e `redevkit-verify` perguntam
+  quantos subagentes podem trabalhar juntos: até 3 (recomendado), 1 por vez ou até 6. Qualquer inteiro
+  a partir de 1 vale; `0` não. A pergunta vem depois das pré-condições e antes do passo 1, também no
+  `--auto`, não conta nas 5 do comando e não se repete na sessão. `--max-subagents <n>`, ou o número dito
+  em palavras, responde sem perguntar e troca o limite no meio da sessão. Sem ninguém para responder
+  (`claude -p`, `codex exec`) e sem número, vale 3. Um limite menor na constituição prevalece, e o
+  número vale acima de todo "em paralelo" deste documento. O
+  `redevkit-brainstorm` e o `redevkit-post-quantum` não perguntam, mas obedecem a um limite que a sessão já
+  tenha. O número muda o ritmo, não o trabalho ([o que muda com cada limite](metodo.md#subagentes-ao-mesmo-tempo)).
 - **Evidência:** nada é declarado pronto, corrigido ou passando sem o comando executado e o
   resultado observado.
 - **Templates:** `.redevkit/templates/overrides/<nome>` quando existe; senão
@@ -39,7 +49,7 @@ Os gates G1–G7 estão descritos em [metodo.md](metodo.md#gates).
 - **Propósito:** inicializar o projeto uma vez: decidir se é novo ou existente, criar ou
   carregar a memória, importar memória legada se você quiser, detectar o domínio e ratificar
   a constituição. Não escreve spec nem código, não roda `git init` e não faz commit.
-- **Entrada:** `[--auto] [new|existing] [descrição do projeto]`.
+- **Entrada:** `[--auto] [--max-subagents <n>] [new|existing] [descrição do projeto]`.
 - **Pré-condições:** `.redevkit/manifest.json` existe (gravado pelo `redevkit init`).
 - **Passos principais:**
   1. Detecta código, manifestos, memória do REDEVKIT, memória legada e git (só leitura).
@@ -101,7 +111,7 @@ Os gates G1–G7 estão descritos em [metodo.md](metodo.md#gates).
 
 - **Propósito:** responder O QUE (spec), EM QUE ORDEM (plan, tasks) e QUEM (persona por
   tarefa) para uma feature. A spec nasce aqui. Nenhum código de aplicação é escrito.
-- **Entrada:** `[--auto] <descrição da feature>` (ou o brief de um `decision.md`).
+- **Entrada:** `[--auto] [--max-subagents <n>] <descrição da feature>` (ou o brief de um `decision.md`).
 - **Pré-condições:** `.redevkit/memory/constitution.md` existe; senão, sugere o
   `redevkit-new`.
 - **Passos principais:**
@@ -134,7 +144,7 @@ Os gates G1–G7 estão descritos em [metodo.md](metodo.md#gates).
 - **Propósito:** construir uma feature nova, inclusive o scaffolding, a partir do
   `tasks.md` aprovado. O orquestrador entrega cada tarefa à persona indicada nela, história
   por história, testes primeiro.
-- **Entrada:** `[specs/NNN-nome] [--auto] [--retry-blocked] [faixa de tarefas, por exemplo T001-T020]`.
+- **Entrada:** `[specs/NNN-nome] [--auto] [--max-subagents <n>] [--retry-blocked] [faixa de tarefas, por exemplo T001-T020]`.
   Com o nome de uma feature aprovada que não é a ativa, ela volta a ser a ativa. Sem
   faixa, todas as tarefas abertas; as bloqueadas (`[!]`) só rodam de novo com
   `--retry-blocked` ou quando você as nomeia.
@@ -163,7 +173,7 @@ Os gates G1–G7 estão descritos em [metodo.md](metodo.md#gates).
 
 - **Propósito:** mudar algo que já existe. Registra a mudança como delta datado na spec,
   anexa tarefas e as implementa com o mesmo motor do create.
-- **Entrada:** `[--auto] <descrição da mudança>`.
+- **Entrada:** `[--auto] [--max-subagents <n>] <descrição da mudança>`.
 - **Pré-condições:** memória inicializada; existe código para mudar (num projeto vazio,
   sugere o plan).
 - **Passos principais:**
@@ -207,7 +217,7 @@ Os gates G1–G7 estão descritos em [metodo.md](metodo.md#gates).
   cenário de aceite para um teste, gera os que faltam, roda só os testes desta feature,
   classifica as falhas e anexa uma execução datada ao relatório. Não muda código da
   aplicação. A suíte inteira, a convergência e as auditorias são do `redevkit-verify`.
-- **Entrada:** `[--auto]`. Sempre a feature ativa (normalmente a spec mais recente).
+- **Entrada:** `[--auto] [--max-subagents <n>]`. Sempre a feature ativa (normalmente a spec mais recente).
 - **Pré-condições:** memória inicializada; feature ativa com `spec.md`. Sem nenhuma feature,
   roda só a suíte e sugere o plan. Quando nada da feature foi aprovado, para sem rodar e indica o
   comando que aprova. G5 do laço da spec atingido e sem resposta → apresenta a
@@ -273,7 +283,7 @@ Os gates G1–G7 estão descritos em [metodo.md](metodo.md#gates).
 
 - **Propósito:** investigar e corrigir um problema com evidência: reproduzir, achar a causa
   raiz, escrever o teste de regressão que falha, corrigir e confirmar.
-- **Entrada:** `[--auto] <sintoma, erro ou teste que falha>`. Sem entrada, usa as falhas da
+- **Entrada:** `[--auto] [--max-subagents <n>] <sintoma, erro ou teste que falha>`. Sem entrada, usa as falhas da
   última execução `FAIL` da feature ativa (`test-report.md`, ou `verification.md` quando a
   falha veio do verify).
 - **Pré-condições:** memória inicializada; um sintoma (a entrada ou uma execução `FAIL`). Se
@@ -321,7 +331,7 @@ Os gates G1–G7 estão descritos em [metodo.md](metodo.md#gates).
 - **Propósito:** a verificação completa, no **escopo global**: a suíte inteira sobre o código
   atual, convergência do código com spec, plano e tarefas, execução real e auditorias, com um
   veredito ligado ao estado do código. É o único caminho para o deploy.
-- **Entrada:** `[project] [--auto]`. Cobre a feature ativa e todas as da lista
+- **Entrada:** `[project] [--auto] [--max-subagents <n>]`. Cobre a feature ativa e todas as da lista
   [Unverified](metodo.md#features-não-verificadas). `project` verifica o código como ele está, sem
   feature, só enquanto nenhuma foi implementada ou verificada.
 - **Pré-condições:** memória inicializada; feature com `spec.md`, `plan.md` e `tasks.md` (uma
@@ -520,7 +530,7 @@ Os gates G1–G7 estão descritos em [metodo.md](metodo.md#gates).
      Arquivo de chave privada não ignorado pelo git é achado `critical` dele; chave colada no
      código continua com o `security_scan.py` do verify.
   3. Três frentes somente leitura em paralelo pelo `redevkit-orchestrate` (no máximo 3
-     subagentes): L1 inventário e legado (`security-auditor`, ações 1 e 6), L2 transporte e
+     subagentes, ou o limite menor da sessão): L1 inventário e legado (`security-auditor`, ações 1 e 6), L2 transporte e
      plataforma (`devops-engineer`, ações 2 e 5), L3 confiança e assinatura
      (`security-auditor`, ações 3 e 4). Projeto pequeno ou sem delegação: inline.
   4. Consolidação: risco (`critical` a `info`) e um destino por achado (`FIX`,

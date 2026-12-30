@@ -1993,3 +1993,57 @@ Com Node 26 e Python 3.14 no Windows. A CI roda as suítes no Linux e no Windows
 | `npm run validate` | "Kit valid.", bloco com 8187 bytes | "Kit valid.", bloco com 8139 bytes |
 | `npm run lint:md` | 0 problemas em 294 arquivos | 0 problemas em 298 arquivos |
 | `npm run pack-check` | 343 arquivos | 347 arquivos |
+
+## 24. Limite de subagentes da sessão (não publicado, 2026-12-29)
+
+O usuário escolhe, uma vez por sessão, quantos subagentes podem trabalhar ao mesmo tempo. A regra está num arquivo só,
+`kit/phases/redevkit-orchestrate/references/session-limit.md`. O teste é `test/session-limit.test.js`.
+
+### Decisões
+
+| Tema | O que ficou |
+| --- | --- |
+| O que o número conta | Subagentes ao mesmo tempo, em segundo plano e retomados inclusive. Não é um total: um total poderia parar a tarefa no meio |
+| Quando pergunta | Uma vez por sessão, depois das pré-condições e antes do passo 1, também no `--auto`. Uma primeira tarefa pequena também pergunta: esse é o custo aceito |
+| Quem pergunta | `new`, `plan`, `create`, `enhance`, `test`, `debug` e `verify`. `brainstorm` e `post-quantum` só obedecem a um limite que já exista |
+| Sem ninguém para responder | 3, como antes |
+| `0` | Recusado: a sessão principal faria o trabalho das personas, e a revisão independente se perderia |
+| Constituição | Um limite menor nela prevalece |
+| Onde fica o número | Só na conversa e na flag. A memória e os relatórios são versionados, e o limite de uso é de cada pessoa |
+| Depois de uma compactação que o perca | Pergunta de novo; no `--auto` ou sem usuário, usa 1 |
+| Trava no runtime | O kit não grava nenhuma (D51). O teto próprio de cada runtime está nas [notas](notas-runtime.md) |
+
+### Revisão
+
+Duas revisões independentes (Claude Sonnet 5.6) leram a mudança. Cada achado foi conferido antes de virar correção. Os que mais importaram:
+
+- depois de uma compactação, duas linhas da regra davam respostas diferentes (perguntar ou usar 1);
+- "espere um voltar" não tinha saída quando o runtime recusa um subagente sem nenhum rodando;
+- o template do relatório pós-quântico não tinha valor para frentes que rodam uma depois da outra;
+- o teste não acusava dez alterações que quebravam a regra.
+
+### Com agentes reais
+
+O `create` do mesmo projeto planejado (17 tarefas) rodou três vezes, com o Claude Sonnet 5.6, pelo `e2e/bench.mjs`. A flag entrou no texto do passo, numa cópia descartável.
+
+| Limite | Máximo ao mesmo tempo | Subagentes abertos | Continuados | Tarefas | Testes de unidade | Testes de navegador | US$ | Minutos |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 1 | 6 | 5 | 16/17 | 52 passam | 34 passam | 4,23 | 19,8 |
+| 2 | 2 | 7 | 3 | 16/17 | 68 passam | 35 passam | 4,20 | 17,9 |
+| sem número (3) | 2 | 7 | 4 | 16/17 | 67 passam | 33 passam | 4,06 | 17,2 |
+
+- **O limite 1 mudou o comportamento:** nenhum subagente começou antes de o anterior voltar, e não houve testes adiantados.
+- **O limite 2 não prova que o agente segura um lote maior:** sem número, ele também só chegou a 2 neste projeto.
+- **A tarefa que falta é a mesma nas três, com e sem a flag:** a T017 pede um comando no canal do Edge que precisa de permissão, e no `claude -p` ninguém pode dar.
+- As três respostas finais disseram o limite, a origem e o máximo. Nenhum arquivo de `specs/` ou da memória guardou o número.
+- Uma execução de cada não permite comparar custo nem tempo. Os números estão aqui só como registro.
+
+### O que ficou em aberto
+
+- **A pergunta em si não foi testada com um agente:** o `claude -p` não a mostra. O roteiro, à mão: numa conversa nova, `/redevkit-plan` pergunta antes do passo 1; o
+  segundo comando não repete; outra conversa pergunta de novo; `--max-subagents 1` dispensa a pergunta; `--auto` pergunta só no começo; `--max-subagents 0` é recusado numa linha.
+- O harness roda os subagentes em primeiro plano. Em segundo plano, como numa sessão comum, o limite não foi medido. No Codex, também não.
+- Um limite acima de 3 não foi medido.
+- Duas lacunas que já existiam na 2.4.0, confirmadas só pela leitura e não corrigidas aqui:
+  - num `create` retomado com parte do código já escrita, os testes da história podem passar na execução que deveria falhar, e o `redevkit-implement` (§ 5) manda então corrigir o teste. O `redevkit-bug-fix` já trata esse caso;
+  - a linha `- Bug <slug>: open` só é gravada no fim do `debug`. Se o corte vem antes, o comando não reconhece a pasta como bug aberto; só o `redevkit-status` a lista.

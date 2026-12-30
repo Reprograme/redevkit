@@ -308,6 +308,32 @@ mesmo motor:
   só roda outra vez com `redevkit-create --retry-blocked` (ou quando você a nomeia), e a
   cadeia `--auto` para enquanto houver tarefa bloqueada.
 
+### Subagentes ao mesmo tempo
+
+Quantos subagentes podem trabalhar juntos é escolha sua, feita uma vez por sessão
+([a pergunta e a flag](comandos.md)). A regra está em
+`kit/phases/redevkit-orchestrate/references/session-limit.md`.
+
+| Limite | O que muda |
+| --- | --- |
+| `1` | Um subagente por vez, inclusive em segundo plano: sem lote `[P]`, sem testes adiantados e com um só brief no plano. É o mais lento e o de consumo mais regular. Como cada grupo roda sozinho, o mesmo subagente pode continuar com o próximo grupo da persona enquanto o cache dele está quente |
+| `3` | O padrão: lotes `[P]` e testes das próximas histórias rodam juntos, até três subagentes na soma |
+| Mais de `3` | Só acelera quando há bastante trabalho independente. É um teto: o agente nunca abre um subagente para completar o número |
+
+As tarefas, as personas, os testes, as auditorias e os gates são os mesmos com qualquer número, e uma
+tarefa com `@persona` nunca passa para a sessão principal por causa do limite.
+
+O limite controla o **ritmo** do consumo. Não é um modo de economia: o total também pode mudar com o número,
+e o kit não promete quanto nem para que lado. Se o trabalho não cabe na janela de uso do seu
+plano, o que ajuda é dividir a entrega: um plano menor, ou o `redevkit-create` por faixa de tarefas. O kit não
+lê quanto resta da janela. E o limite é uma instrução ao agente, não uma trava: cada runtime tem um teto
+próprio, opcional ([notas de runtime](notas-runtime.md)).
+
+O número não é gravado na memória nem nos relatórios, que são versionados: ele é de quem está na sessão.
+Se uma compactação o perder, o comando pergunta de novo; no `--auto` ou sem usuário, usa `1`.
+
+### Mudança no que já existe
+
 O enhance registra a mudança como delta datado na spec (`## Melhorias` (Enhancements) ›
 `### AAAA-MM-DD — título`) e anexa as tarefas numa fase nova
 (`## Fase N: Melhoria AAAA-MM-DD`); se não houver feature correspondente, cria uma
@@ -581,7 +607,10 @@ No `--auto`, a descrição dada ao `redevkit-new` vira a primeira feature (MVP) 
 perguntas fora dos gates são respondidas com a recomendação e registradas como suposições
 (na seção Suposições da spec ou no relatório), exceto as duas que o comando guarda para você: a
 de um `test-defect`, que para a cadeia, e a redução do comando de teste do `tech.md` (o agente
-mantém o comando atual). A cadeia para em todos os gates: o plano precisa da sua aprovação (G2)
+mantém o comando atual). Mais uma pergunta continua sua: quantos subagentes podem trabalhar ao mesmo
+tempo, feita uma vez, pelo primeiro comando da cadeia que pergunta (se ela começa no `redevkit-brainstorm`, é o plan ou
+o enhance), que passa a resposta adiante com `--max-subagents`.
+A cadeia para em todos os gates: o plano precisa da sua aprovação (G2)
 mesmo no `--auto`. O deploy nunca faz parte da cadeia.
 
 ## Handoff
