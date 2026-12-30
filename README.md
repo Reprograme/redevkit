@@ -236,6 +236,13 @@ Invoke them as `/redevkit-<name>` in Claude Code and `$redevkit-<name>` in Codex
 | `redevkit-status` | Facts only: active feature, progress, last test and verify, bugs, git |
 | `redevkit-post-quantum` | User-invoked only: audits cryptography against the six actions of NSA advisory PP-26-4956 (`commercial` or `cnsa2` profile) with read-only lanes in parallel, writes `pqc-audit.md` and opens a fix spec for `redevkit-plan` (or parks it while another feature is in progress); never edits code or opens pull requests |
 
+**How many subagents at the same time?** `redevkit-new`, `redevkit-plan`, `redevkit-create`, `redevkit-enhance`,
+`redevkit-test`, `redevkit-debug` and `redevkit-verify` ask it once per session: up to 3 (recommended), 1 at a time or
+up to 6. The other commands do not ask, but obey the answer. To answer beforehand, also with `--auto`, use the flag:
+`/redevkit-create --max-subagents 1`. The number changes the pace of the usage, not what is delivered, and it is not a
+way to spend less: more subagents at once can finish sooner and use the limit of your plan faster. It is an instruction
+to the agent, not a hard stop. Details: [docs/metodo.md](docs/metodo.md#subagentes-ao-mesmo-tempo) (Portuguese).
+
 The memory skill `redevkit-memanager` can also be invoked directly and answers requests such as
 "remember this" or "update the memory". Full reference: [docs/comandos.md](docs/comandos.md)
 (Portuguese).
@@ -469,6 +476,7 @@ gives a warning.
 | Codex ignores the config or the personas | Trust the project and run `redevkit doctor`. Untrusted, the personas still run inline. |
 | Claude Code refuses an audit or the test runner in `claude -p` | Nobody can answer the permission prompt there. Allow the scripts you want for that run or in your own `permissions.allow`; a rule for `test_runner.py` approves any program it is given. |
 | `claude -p` ends with work unfinished, sometimes with exit code 0 | Claude Code stops the subagents still running in the background 10 minutes after the last turn. Set `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` for that run, so that they run in the foreground, or raise the limit with `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS` (`0` waits without a limit). |
+| The usage limit of your plan runs out in the middle of the work | The agent can be cut off without notice, and what counts is what is already saved in `specs/`, the code and the memory. When the limit is back, run `redevkit-status` and repeat the command: create goes on from the next open task. To spend more slowly, use `--max-subagents 1`; to spend less in one go, implement a range of tasks (`redevkit-create T001-T010`). For a ceiling in the runtime as well (it does not cover every case: [runtime notes](docs/notas-runtime.md), in Portuguese): `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` in Claude Code, or `max_concurrent_threads_per_session` under `[agents]` in the Codex `config.toml`. |
 | Audits show `SKIPPED` | Read the reason: Python, an external tool, the app URL or applicability may be missing. |
 | `update` reported conflicts | Compare your file with the new version in `.redevkit/conflicts/` and merge by hand; the next `update` takes the edited file as settled. |
 | The project has a `CLAUDE.md`, `memory-bank/` or another kit | Read the [migration guide](docs/migracao.md) and run `init --dry-run` first. |

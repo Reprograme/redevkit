@@ -2,7 +2,7 @@
 name: redevkit-debug
 description: Fix a failure - reproduce, root cause, regression test first, fix, bug record; then retest.
 short-description: Fix a bug with a regression test
-argument-hint: "[--auto] <symptom, error or failing test>"
+argument-hint: "[--auto] [--max-subagents <n>] <symptom, error or failing test>"
 ---
 
 # redevkit-debug
@@ -51,6 +51,10 @@ outside a loop it asks. The loops and their limits are defined in
 Recall per `{{SKILL:redevkit-memanager}}`: `MEMORY.md`, `active.md` (Known issues, Last
 results: Failing scope, Test cycle, Correction cycle), the invariants in `system.md`, `tech.md`
 (build and test commands), `constitution.md`. Print `📖 Memory loaded. Last entry: YYYY-MM-DD.`
+
+No session subagent limit yet, or a new one in the input: in that same message read
+`{{SKILLDIR:redevkit-orchestrate}}/references/session-limit.md` and settle it before step 1,
+also in `--auto`.
 
 ## Questions
 

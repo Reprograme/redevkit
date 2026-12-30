@@ -228,6 +228,13 @@ Knowledge (39): `api-patterns`, `app-builder`, `architecture`, `bash-linux`,
   question and a change that narrows the recorded test command; `redevkit-test` and
   `redevkit-verify` list them in their `## Questions`); those are never answered by a recommendation, and the skill says
   what the run does instead. Put `{{ASK}}` where the skill first asks.
+- **Subagent limit of the session**: how many subagents may run at once is the user's choice, made once
+  per session and defined only in `redevkit-orchestrate/references/session-limit.md`. The commands `new`,
+  `plan`, `create`, `enhance`, `test`, `debug` and `verify` point to it at the end of `## Memory phase 1`
+  and take `--max-subagents <n>`; any other command that delegates only obeys a limit the session
+  already has. The question is about the session, so it does not count toward the 5 of the command,
+  and it is asked in `--auto` too, by the first of those seven commands in the chain. The number never goes to memory or to
+  an artifact (`test/session-limit.test.js`).
 - **Gates** (D29): G1 constitution creation or amendment; G2 plan approval; G3
   constitution violation; G4 destructive or irreversible action; G5 loop limit (5 debug rounds in
   the spec loop of `redevkit-test`, 3 debug rounds or 3 rounds without convergence in the

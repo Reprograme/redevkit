@@ -42,9 +42,9 @@ nunca pelo valor.
 | Etapa | Como rodou | Resultado |
 | --- | --- | --- |
 | Scanner | `pqc_audit.py . --profile [PERFIL] [--only CAMINHO]... --output summary --report .redevkit/tmp/pqc-scan.json` | saída [CÓDIGO]: [TOTAIS], ou `SKIPPED (motivo)` |
-| L1 inventário e legado | paralelo / inline ([MOTIVO]) | complete / partial / blocked |
-| L2 transporte e plataforma | paralelo / inline ([MOTIVO]) | complete / partial / blocked |
-| L3 confiança e assinatura | paralelo / inline ([MOTIVO]) | complete / partial / blocked |
+| L1 inventário e legado | paralelo / em sequência / inline ([MOTIVO]) | complete / partial / blocked |
+| L2 transporte e plataforma | paralelo / em sequência / inline ([MOTIVO]) | complete / partial / blocked |
+| L3 confiança e assinatura | paralelo / em sequência / inline ([MOTIVO]) | complete / partial / blocked |
 
 ### Cobertura por ação da NSA
 

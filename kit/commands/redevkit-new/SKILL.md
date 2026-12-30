@@ -2,7 +2,7 @@
 name: redevkit-new
 description: Initialize a new or existing project - memory, legacy import, domain and constitution. Run once.
 short-description: Initialize project memory and constitution
-argument-hint: "[--auto] [new|existing] [project description]"
+argument-hint: "[--auto] [--max-subagents <n>] [new|existing] [project description]"
 ---
 
 # redevkit-new
@@ -34,6 +34,10 @@ code, never runs `git init` and never commits.
 - Otherwise recall per `{{SKILL:redevkit-memanager}}`: `MEMORY.md`, `active.md`, the
   invariants in `system.md`, `tech.md`, `constitution.md`. Print
   `📖 Memory loaded. Last entry: YYYY-MM-DD.`
+
+No session subagent limit yet, or a new one in the input: read
+`{{SKILLDIR:redevkit-orchestrate}}/references/session-limit.md` and settle it before step 1,
+also in `--auto`.
 
 ## Questions
 

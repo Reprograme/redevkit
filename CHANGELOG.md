@@ -5,6 +5,26 @@ All notable changes to REDEVKIT are documented in this file. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A patch release may still change what an
 audit reports, its JSON keys and the kit text; those changes are listed under Changed.
 
+## [Unreleased]
+
+### Added
+
+- **Subagent limit of the session.** The first call of `redevkit-new`, `redevkit-plan`, `redevkit-create`,
+  `redevkit-enhance`, `redevkit-test`, `redevkit-debug` or `redevkit-verify` in a session asks how many subagents
+  may work at the same time: up to 3 (recommended), 1 at a time or up to 6. The next commands of the session keep
+  the answer, also in an `--auto` chain. `--max-subagents <n>` answers without the question and changes the limit
+  later. Without a user to answer (`claude -p`, `codex exec`) and without a number, it is 3, as before. A lower
+  limit in the constitution wins. It sets the pace of the usage and is not a way to spend less: tasks, personas, tests and gates are the same with any number. It is an instruction to the agent, not a
+  hard stop of the runtime.
+
+### Changed
+
+- `redevkit-orchestrate`: the budget of subagents at once is the limit of the session (3 when it has none), and it counts the
+  tests written ahead and the subagents in the background.
+- `redevkit-brainstorm` and `redevkit-post-quantum` do not ask, but obey a limit that the session already has.
+- `redevkit-plan`: one brief for the planner when the limit is 1.
+- `reports/pqc-audit.md` has a value for lanes that ran one after the other.
+
 ## [2.4.0] - 2026-12-29
 
 **Security release: update to it.** 2.3.0 is affected, and older versions call `npm audit` in the same way.
@@ -1957,6 +1977,7 @@ Code and OpenAI Codex.
 - No hooks and no deny-list: safety relies on the runtime's permissions and sandbox, the
   rules in `AGENTS.md`, the pipeline gates and user-only deploy.
 
+[Unreleased]: https://github.com/Reprograme/redevkit/compare/v2.4.0...HEAD
 [2.4.0]: https://github.com/Reprograme/redevkit/compare/v2.3.0...v2.4.0
 [2.3.0]: https://github.com/Reprograme/redevkit/compare/v2.2.1...v2.3.0
 [2.2.1]: https://github.com/Reprograme/redevkit/compare/v2.2.0...v2.2.1

@@ -236,6 +236,13 @@ Chame como `/redevkit-<nome>` no Claude Code e `$redevkit-<nome>` no Codex.
 | `redevkit-status` | Só fatos: feature ativa, progresso, último test e verify, bugs, git |
 | `redevkit-post-quantum` | Só por invocação sua: audita a criptografia pelas seis ações do advisory PP-26-4956 da NSA (perfil `commercial` ou `cnsa2`) com frentes somente leitura em paralelo, grava o `pqc-audit.md` e abre uma spec de correção para o `redevkit-plan` (ou a estaciona enquanto outra feature está em andamento); nunca edita código nem abre pull requests |
 
+**Quantos subagentes ao mesmo tempo?** `redevkit-new`, `redevkit-plan`, `redevkit-create`, `redevkit-enhance`,
+`redevkit-test`, `redevkit-debug` e `redevkit-verify` perguntam uma vez por sessão: até 3 (recomendado), 1 por vez ou
+até 6. Os outros comandos não perguntam, mas obedecem à resposta. Para responder de antemão, inclusive no `--auto`, use
+a flag: `/redevkit-create --max-subagents 1`. O número muda o ritmo do consumo, não o que é entregue, e não é um modo de
+gastar menos: mais subagentes juntos podem terminar antes e gastam mais rápido o limite de uso do seu plano. É uma
+instrução ao agente, não uma trava. Detalhes: [docs/metodo.md](docs/metodo.md#subagentes-ao-mesmo-tempo).
+
 A skill de memória `redevkit-memanager` também pode ser chamada diretamente e responde a pedidos
 como "lembre disso" e "atualize a memória". Referência completa: [docs/comandos.md](docs/comandos.md).
 
@@ -475,6 +482,7 @@ precisam gravar só gera um aviso.
 | O Codex ignora a config ou as personas | Marque o projeto como confiável e rode `redevkit doctor`. Sem confiança, as personas ainda rodam inline. |
 | O Claude Code recusa uma auditoria ou o executor de testes em `claude -p` | Ali ninguém pode responder ao pedido de permissão. Libere os scripts que você quer para aquela execução ou no seu próprio `permissions.allow`; uma regra para o `test_runner.py` aprova qualquer programa que ele receber. |
 | O `claude -p` termina com trabalho pela metade, às vezes com código de saída 0 | O Claude Code encerra os subagentes que ainda estão em segundo plano 10 minutos depois do último turno. Defina `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` nessa execução, para que rodem em primeiro plano, ou aumente o limite com `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS` (`0` espera sem limite). |
+| O limite de uso do plano acaba no meio do trabalho | O agente pode ser cortado sem aviso, e vale o que já está gravado em `specs/`, no código e na memória. Quando o limite voltar, rode `redevkit-status` e repita o comando: o create segue da próxima tarefa aberta. Para gastar mais devagar, use `--max-subagents 1`; para gastar menos de uma vez, implemente por faixa de tarefas (`redevkit-create T001-T010`). Se quiser também um teto no runtime (que não cobre todos os casos: [notas de runtime](docs/notas-runtime.md)): `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` no Claude Code, ou `max_concurrent_threads_per_session` em `[agents]` no `config.toml` do Codex. |
 | Auditorias aparecem como `SKIPPED` | Leia o motivo: pode faltar Python, uma ferramenta externa, a URL da aplicação ou o projeto não ter o que auditar. |
 | O `update` reportou conflitos | Compare o seu arquivo com a versão nova em `.redevkit/conflicts/` e faça o merge à mão; o próximo `update` considera resolvido o arquivo editado. |
 | O projeto tem `CLAUDE.md`, `memory-bank/` ou outro kit | Leia o [guia de migração](docs/migracao.md) e rode `init --dry-run` antes. |

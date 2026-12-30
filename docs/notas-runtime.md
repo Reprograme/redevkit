@@ -27,3 +27,23 @@ Outros fatos confirmados na mesma verificação (documentação do Claude Code):
 - `@imports` dentro do `AGENTS.md` importado pelo `CLAUDE.md` são expandidos (até 4 saltos).
 - Comentários HTML de bloco são removidos antes de o conteúdo entrar no contexto, então os
   marcadores `<!-- REDEVKIT:BEGIN/END -->` não custam contexto.
+
+## Subagentes ao mesmo tempo (2026-12-29)
+
+Lido na documentação de cada runtime em 2026-12-29, para o limite de subagentes da sessão
+([metodo.md](metodo.md#subagentes-ao-mesmo-tempo)). O kit não grava nenhuma destas chaves: a D51 restringe o que a CLI escreve.
+
+- **Claude Code, teto próprio:** `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` (v2.1.217 ou mais nova) aceita um inteiro positivo.
+  O padrão é 64, ou 32 com até 4 GB de memória; antes da v2.1.349 podia ser de só 20. No teto, a ferramenta
+  Agent recusa outro subagente até um terminar. Um subagente retomado e um fork do `/subtask` contam, mas não
+  são barrados: a trava não é completa.
+- **Claude Code, total da sessão:** `CLAUDE_CODE_MAX_SUBAGENTS_PER_SESSION` saiu na v2.1.224 e não faz mais nada.
+- **Claude Code, segundo plano:** por padrão, o subagente aberto pela sessão principal roda em segundo plano. Mandar uma
+  chamada por mensagem não garante um por vez: por isso a regra do kit conta os que ainda não voltaram.
+- **Claude Code, `--agents`:** já é uma opção da CLI, que define subagentes por JSON. Por isso a flag do kit é `--max-subagents`.
+- **Codex:** `max_concurrent_threads_per_session`, em `[agents]`, limita as threads de agentes abertas ao mesmo tempo, sem contar a
+  principal. Sem ela, o Codex escolhe o padrão. `max_threads` é o nome antigo.
+- **Janela de uso do plano:** no Claude Code, `/usage` a mostra ao usuário. O modelo não a lê, e nenhum texto do kit diz que lê.
+
+Fontes: `code.claude.com/docs/en/sub-agents`, `code.claude.com/docs/en/env-vars`,
+`learn.chatgpt.com/docs/config-file/config-reference`.

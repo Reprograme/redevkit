@@ -2,7 +2,7 @@
 name: redevkit-test
 description: Map spec scenarios to tests, generate missing ones, run the spec tests and append a test report.
 short-description: Test the active spec (generate and run)
-argument-hint: "[--auto]"
+argument-hint: "[--auto] [--max-subagents <n>]"
 ---
 
 # redevkit-test
@@ -10,9 +10,8 @@ argument-hint: "[--auto]"
 **Input:** {{ARGS}}
 
 Flags: `--auto` follows the handoff on its own: to the verify command on `PASS`, and on `FAIL`
-to the command its failure class names. There is no other argument: this command always
-tests the active feature (`active.md` › Active feature). Write
-artifacts in {{LANG}}; answer the user in the user's language.
+to the command its failure class names. It always tests the active feature
+(`active.md`). Write artifacts in {{LANG}}; answer the user in the user's language.
 
 After a context compaction only the start of this file may remain: when no `## Handoff` section
 follows below, open `{{SKILLDIR:redevkit-test}}/SKILL.md` again before the next step.
@@ -54,6 +53,10 @@ run needs: [runner](references/runner.md), [code-state](references/code-state.md
 and [loops](references/loops.md); [classification](references/classification.md) only when step 4
 asks for it. Skip one this session already read, unless compacted since. Print
 `📖 Memory loaded. Last entry: YYYY-MM-DD.`
+
+No session subagent limit yet, or a new one in the input: in that same message read
+`{{SKILLDIR:redevkit-orchestrate}}/references/session-limit.md` and settle it before step 1,
+also in `--auto`.
 
 ## Questions
 
@@ -202,8 +205,7 @@ failure.
 
 ## Artifacts
 
-- New and corrected test files.
-- `specs/NNN-short-name/test-report.md` (appended dated run with the scope and the code state).
+- New and corrected test files; `test-report.md`.
 
 ## Memory phase 3
 
@@ -219,7 +221,7 @@ deploy no longer accepts that verify, even on the same code, until a new verify 
 ## Evidence rule
 
 The verdict comes only from commands that ran and their exit codes and counts, copied into the
-report. A step that did not run is `SKIPPED (reason)`, never `PASS`. Never write `PASS` when
+report. Never write `PASS` when
 a test of this run's scope (not `baseline`, not listed under **Outside the spec**, not waiting for approval) failed,
 errored or was not executed because the runner crashed, or when a suite of the scope did not run.
 
