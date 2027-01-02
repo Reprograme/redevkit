@@ -21,6 +21,10 @@ The value lives in the Markdown. The `redevkit` CLI only installs and maintains 
 the kit into your project, renders the same content for each agent, writes a managed block in
 `AGENTS.md` and updates with a three-way merge. It works for new and existing projects.
 
+Prefer to read a PDF? There is a [course for non-programmers](docs/pdf/RDK4DUMMIES.pdf), a
+[full manual](docs/pdf/RDKMANUAL.pdf) and an [agent catalog](docs/pdf/RDKAGENTS.pdf), all in
+Brazilian Portuguese.
+
 ## Contents
 
 - [Features](#features)
@@ -487,6 +491,18 @@ their output before sharing it.
 ## Documentation
 
 The guides are in Brazilian Portuguese, except the audits guide and the kit authoring contract.
+
+### PDF guides
+
+| Guide | For whom |
+| --- | --- |
+| [RDK4DUMMIES.pdf](docs/pdf/RDK4DUMMIES.pdf) | People who do not program: a course in 14 lessons |
+| [RDKMANUAL.pdf](docs/pdf/RDKMANUAL.pdf) | People who use the kit: the full manual |
+| [RDKAGENTS.pdf](docs/pdf/RDKAGENTS.pdf) | People who want to choose or adjust an agent: the catalog of the 19 personas |
+
+The PDFs are generated from sources in this repository: see [docs/pdf](docs/pdf/README.md).
+
+### Technical documents
 
 | Document | Content |
 | --- | --- |
