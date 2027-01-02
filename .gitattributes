@@ -4,3 +4,4 @@
 *.js text eol=lf
 # Fixture that must keep CRLF line endings (tests lesson H5)
 test/fixtures/kit/commands/redevkit-demo/SKILL.md -text
+*.pdf binary

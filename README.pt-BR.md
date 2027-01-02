@@ -21,6 +21,9 @@ O valor está no Markdown. A CLI `redevkit` só instala e mantém o kit: copia o
 projeto, renderiza o mesmo conteúdo para cada agente, grava um bloco gerenciado no `AGENTS.md`
 e atualiza com merge em 3 vias. Serve para projeto novo e para projeto existente.
 
+Prefere ler em PDF? Há um [curso para quem não programa](docs/pdf/RDK4DUMMIES.pdf), um
+[manual completo](docs/pdf/RDKMANUAL.pdf) e um [catálogo dos agentes](docs/pdf/RDKAGENTS.pdf).
+
 ## Sumário
 
 - [Recursos](#recursos)
@@ -491,6 +494,18 @@ precisam gravar só gera um aviso.
 a saída antes de compartilhá-la.
 
 ## Documentação
+
+### Guias em PDF
+
+| Guia | Para quem |
+| --- | --- |
+| [RDK4DUMMIES.pdf](docs/pdf/RDK4DUMMIES.pdf) | Quem não programa: curso em 14 aulas |
+| [RDKMANUAL.pdf](docs/pdf/RDKMANUAL.pdf) | Quem usa o kit: manual completo |
+| [RDKAGENTS.pdf](docs/pdf/RDKAGENTS.pdf) | Quem quer escolher ou ajustar um agente: catálogo das 19 personas |
+
+Os PDFs são gerados a partir de fontes deste repositório: veja [docs/pdf](docs/pdf/README.md).
+
+### Documentos técnicos
 
 | Documento | Conteúdo |
 | --- | --- |
