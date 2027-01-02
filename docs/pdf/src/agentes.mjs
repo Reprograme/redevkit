@@ -29,16 +29,16 @@ const miss = Object.keys(K.personas).filter((n) => !WHEN[n] || !DOES[n]); if (mi
 const sheet = (n) => { const a = access(n), c = a === "Somente leitura" ? "ro" : a === "Coordenação" ? "co" : ""; return `<div class="ag"><div><h3>${n}</h3><p>${md(DOES[n])}</p><span class="acc ${c}">${a}</span></div><div>${ul(WHEN[n])}</div><div><span class="l">Skills que já carrega</span><span class="v mono">${K.personas[n].skills.join("<br>")}</span><span class="l">Ferramentas</span><span class="v">${K.personas[n].tools.join(", ")}</span></div></div>`; };
 
 export default {
-  title: `REDEVKIT ${V}: catálogo dos agentes`, foot: `REDEVKIT ${V} · Agentes`, unit: "Capítulo", subject: `Os 19 agentes do REDEVKIT ${V}: especialidade, quando usar, ferramentas e skills`, keywords: "REDEVKIT, Reprograme, agentes, subagentes, Claude Code, Codex",
+  title: `REDEVKIT ${V}: catálogo dos agentes`, foot: `REDEVKIT ${V} · Agentes`, unit: "Capítulo", subject: `Os 19 agentes do REDEVKIT ${V}: especialidade, quando usar, ferramentas e skills`, keywords: "REDEVKIT, Reprograme, agentes, subagentes, Claude Code, Codex, Antigravity",
   css: ".ag .mono { font-size: 8pt; line-height: 1.5; }",
   body: [
-    cover({ art: F.capaAgentes(), title: "AGENTES", sub: "Os 19 especialistas do <i>REDEVKIT</i>", lead: "O que cada um faz, quando chamar e com o que trabalha, no Claude Code e no OpenAI Codex.", meta: [["Versão", V], ["Agentes", "19, em 5 grupos"], ["Com escrita", "17"], ["Somente leitura", "2"], ["Edição", "Janeiro de 2027"]] }),
+    cover({ art: F.capaAgentes(), title: "AGENTES", sub: "Os 19 especialistas do <i>REDEVKIT</i>", lead: "O que cada um faz, quando chamar e com o que trabalha, no Claude Code, no OpenAI Codex e no Antigravity.", meta: [["Versão", V], ["Agentes", "19, em 5 grupos"], ["Com escrita", "17"], ["Somente leitura", "2"], ["Edição", "Janeiro de 2027"]] }),
     `<h2 data-keep data-break style="margin-top:0">Sumário</h2>`, toc(),
     h3("Atalhos"),
     table(["Você quer", "Vá para"], [["Saber qual agente atende um pedido", "[Capítulo 3](#c3)"], ["Ver a ficha de um agente", "[Capítulo 2](#c2)"], ["Entender o que um agente pode fazer sozinho", "[Capítulo 1](#c1)"], ["Mudar um agente", "[Capítulo 4](#c4)"]], [56, 44]),
     h3("Os 19 de relance"), 
     table(["Grupo", "Agentes"], F.GROUPS.map((g) => [g[0], g[3].map((n) => `\`${n}\``).join(" ")]), [32, 68]),
-    p("Comandos aparecem com `/`, a forma do Claude Code. No Codex, troque `/` por `$`."),
+    p("Comandos aparecem com `/`, a forma do Claude Code e do Antigravity. No Codex, troque `/` por `$`."),
 
     opener(1, "Como trabalham", "As regras que valem para todos, antes de olhar cada um."),
     fig(F.elenco(), "Figura 1. Os 19 agentes em cinco grupos."),
@@ -46,7 +46,7 @@ export default {
     cols("c2",
       [term("Pelo nome: sempre vence", "@security-auditor revise o login")],
       [term("Pelo assunto: o roteador escolhe", "Routing: @debugger · reason: bug")]),
-    p("Cada agente é instalado como subagente do Claude Code e do Codex. No Codex, isso exige o projeto marcado como confiável; sem confiança, a sessão principal aplica as instruções do agente."),
+    p("Cada agente é instalado como subagente do Claude Code, do Codex e do Antigravity; o `orchestrator` não, no Antigravity, porque é o papel da sessão principal. No Codex, isso exige o projeto marcado como confiável; sem confiança, a sessão principal aplica as instruções do agente."),
     h2("O que esperar de todos"),
     table(["Regra", "Na prática"], [
       ["Poucos por vez", "Entra o menor número de agentes que resolve. Trabalho de vários domínios vira uma tarefa por responsável."],
@@ -86,7 +86,8 @@ export default {
 
     opener(4, "Onde ficam e como mudar", "Para quem quer ajustar um agente sem perder a mudança na próxima atualização."),
     h2("Arquivos"),
-    table(["O quê", "Onde"], [["Agente no Claude Code", "`.claude/agents/<agente>.md`"], ["Agente no Codex", "`.codex/agents/<agente>.toml`"], ["Fonte, no repositório do kit", "`kit/personas/<agente>.md`"], ["Skills de conhecimento", "`kit/skills/<skill>/SKILL.md`"], ["Roteador", "`kit/phases/redevkit-route/SKILL.md`"], ["Coordenação", "`kit/phases/redevkit-orchestrate/SKILL.md`"]], [36, 64]),
+    table(["O quê", "Onde"], [["Agente no Claude Code", "`.claude/agents/<agente>.md`"], ["Agente no Codex", "`.codex/agents/<agente>.toml`"], ["Agente no Antigravity", "`.agents/agents/<agente>.md`"], ["Fonte, no repositório do kit", "`kit/personas/<agente>.md`"], ["Skills de conhecimento", "`kit/skills/<skill>/SKILL.md`"], ["Roteador", "`kit/phases/redevkit-route/SKILL.md`"], ["Coordenação", "`kit/phases/redevkit-orchestrate/SKILL.md`"]], [36, 64]),
+    p("As fichas usam os nomes de ferramentas do Claude Code. Para o Antigravity, a CLI os converte."),
     h2("Duas formas de mudar"),
     cols("c2",
       box("", h3("Só neste projeto"), p("Edite o arquivo instalado. O próximo `redevkit update` mantém a sua versão e põe a do kit em `.redevkit/conflicts/`.")),

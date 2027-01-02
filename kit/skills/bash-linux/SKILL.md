@@ -1,11 +1,11 @@
 ---
 name: bash-linux
-description: Bash/Linux shell - operators, files, processes, text tools, scripts.
+description: Bash/Linux/macOS - operators, files, processes, text tools, scripts.
 ---
 
 # Bash Linux Patterns
 
-> Essential patterns for Bash on Linux.
+> Essential patterns for Bash on Linux and macOS.
 
 ---
 
@@ -62,7 +62,7 @@ description: Bash/Linux shell - operators, files, processes, text tools, scripts
 | Tool | Purpose | Example |
 |------|---------|---------|
 | `grep` | Search | `grep -rn "TODO" src/` |
-| `sed` | Replace | `sed -i 's/old/new/g' file.txt` (Git Bash: `sed -i -b ...`, or a CRLF file becomes LF) |
+| `sed` | Replace | `sed -i 's/old/new/g' file.txt` (macOS: `sed -i '' 's/old/new/g' file.txt`; Git Bash: `sed -i -b ...`, or a CRLF file becomes LF) |
 | `awk` | Extract columns | `awk '{print $1}' file.txt` |
 | `cut` | Cut fields | `cut -d',' -f1 data.csv` |
 | `sort` | Sort lines | `sort -u file.txt` |

@@ -34,11 +34,15 @@ stay with the caller.
 
 - Delegation to a persona:
   {{#claude}}the Agent tool with `subagent_type` set to the persona name; several Agent calls in
-  one message run in parallel.{{/claude}}{{#codex}}`spawn_agent` with `agent_type` set to the persona name; spawn
+  one message run in parallel.{{/claude}}{{#both}}on Codex, {{/both}}{{#codex}}`spawn_agent` with `agent_type` set to the persona name; spawn
   several before waiting to run them in parallel. Custom agents require a trusted project. When
   they are unavailable, read `.codex/agents/<persona>.toml`, apply its
   `developer_instructions` and read the reference paths the plan's Domain Routing gives the
-  task's part, inline, one task at a time.{{/codex}}
+  task's part, inline, one task at a time.{{/codex}}{{#both}}
+  On Antigravity, {{/both}}{{#antigravity}}`invoke_subagent` with `TypeName` set to the persona name;
+  subagents run in the background, and several calls in one message run in parallel. When a persona
+  is unavailable, read `.agents/agents/<persona>.md`, apply it and read the reference paths the plan's
+  Domain Routing gives the task's part, inline, one task at a time.{{/antigravity}}
 - With delegation available, every task with an `@persona` is delegated. Doing it yourself "in
   the persona's role" is not delegation: it skips the persona file and the references its brief
   carries. Speed, keeping red and green under one hand, or a small task are no reason to stay
@@ -170,8 +174,8 @@ the next group of a persona to the one that already worked on this feature: it h
 references and the code in context. Work that runs in parallel (a `[P]` batch, the next story's
 tests beside an implementation) always uses new delegations, all in one message:
 {{#claude}}with subagents in the foreground, SendMessage calls run one at a time and hold back the
-calls beside them, so a continued subagent would undo the parallelism.{{/claude}}{{#codex}}a continued subagent may have to wait for its
-turn.{{/codex}} The follow-up message still carries what changes: task lines,
+calls beside them, so a continued subagent would undo the parallelism.{{/claude}}{{#agents}}a continued subagent may have to wait for its
+turn.{{/agents}} The follow-up message still carries what changes: task lines,
 context, allowed paths, VERIFY, the project rules that the new tasks could break and no earlier brief
 copied, and the reference paths of its part (say which ones it already read). Start a new one
 for an independent check, or when a failure needs a different approach

@@ -5,6 +5,47 @@ All notable changes to REDEVKIT are documented in this file. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A patch release may still change what an
 audit reports, its JSON keys and the kit text; those changes are listed under Changed.
 
+## [3.0.0] - Unreleased
+
+Google Antigravity becomes a third target, and macOS is a supported system again. It is a major release
+because the decision to install no Antigravity file (D06) no longer holds and the list of systems changes.
+Decisions and what is not proven yet are in `docs/aceite.md`, section 25 (Portuguese).
+
+### Added
+
+- **Antigravity target** (its own agent: App, IDE and the `agy` CLI): skills in `.agents/skills/`, personas as
+  subagents in `.agents/agents/`, commands as `/redevkit-<name>`. With Codex installed too, each file of
+  `.agents/skills/` holds the two forms. Only `agy` on Windows was probed (`docs/notas-runtime.md`).
+- `init`, `target add antigravity` and `doctor` show the permission rules of Antigravity for the system they
+  run on, to paste into your own settings. Nothing is written outside the project.
+- `doctor`, for Antigravity: the version of `agy`, the frontmatter of the agents, `redevkit-*` skills also in
+  `.agent/`, `_agents/` or `_agent/`, an `AGENTS.md` over 24,000 bytes, a `GEMINI.md`, and the size of the
+  catalog in tokens.
+- **macOS:** the CLI runs there, CI has a `macos-latest` job, and the kit gives the terminal commands for it
+  (preview, `sed` of BSD, Android SDK path). No agent has run the kit on a Mac.
+- E2E runner: `--runtime antigravity`.
+- Kit authoring: the blocks `{{#antigravity}}`, `{{#agents}}` and `{{#both}}` (`docs/kit-authoring.md`).
+
+### Changed
+
+- `--target` takes `claude`, `codex`, `antigravity`, a comma-separated list, `both` (Claude Code and Codex,
+  still the default) or `all`. `all` now means the three targets; before, it meant Claude Code and Codex. A
+  repeated name is now an error, as an unknown one already was.
+- `update` adds no target by itself: use `redevkit target add antigravity`. A 2.x CLI refuses a manifest
+  that names `antigravity`.
+- `AGENTS.md` block: one sentence cut ("Kit files are in English.") to fit the third target, and a line on
+  how Antigravity invokes the commands.
+- On Antigravity, `redevkit-deploy` and `redevkit-post-quantum` start by telling the agent to stop unless
+  the user wrote the command: no setting there stops the model from activating a skill.
+- The words `antigravity`, `gemini` and `run_command`, forbidden in the kit until now, are allowed in what
+  Antigravity reads.
+
+### Fixed
+
+- Audits: an external tool inside the project is recognized when its path is spelled in another case or
+  Unicode normalization (`external_tools.inside`), so it is not taken for one installed outside.
+- Audits: accented names are compared in NFC.
+
 ## [2.5.0] - 2026-12-30
 
 The user chooses how many subagents may work at the same time. Decisions, numbers and what was not tested are in
@@ -1987,6 +2028,7 @@ Code and OpenAI Codex.
 - No hooks and no deny-list: safety relies on the runtime's permissions and sandbox, the
   rules in `AGENTS.md`, the pipeline gates and user-only deploy.
 
+[3.0.0]: https://github.com/Reprograme/redevkit/compare/v2.5.0...v3.0.0
 [2.5.0]: https://github.com/Reprograme/redevkit/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/Reprograme/redevkit/compare/v2.3.0...v2.4.0
 [2.3.0]: https://github.com/Reprograme/redevkit/compare/v2.2.1...v2.3.0

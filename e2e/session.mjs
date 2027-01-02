@@ -8,6 +8,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { copiedSubagents, fromAntigravity, isAntigravity } from "./antigravity.mjs";
 
 /** Without the user's settings the user's model and effort are gone too: a run states both. */
 export const DEFAULT_MODEL = "opus";
@@ -45,9 +46,12 @@ export const childEnv = (env) => Object.fromEntries(Object.entries(env).filter((
 /** The text of a file, "" when there is none (or a folder has that name). */
 export const readIf = (p) => (fs.statSync(p, { throwIfNoEntry: false })?.isFile() ? fs.readFileSync(p, "utf8") : "");
 
-/** The events of a JSON Lines transcript; a line that is not JSON (the prompt, stderr) is left out. */
-export const jsonLines = (file) =>
-  readIf(file)
+/**
+ * The events of a JSON Lines transcript; a line that is not JSON (the prompt, stderr) is left out. Those
+ * of Antigravity come as the events of a Claude transcript (antigravity.mjs), so one reader serves both.
+ */
+export const jsonLines = (file) => {
+  const events = readIf(file)
     .split("\n")
     .filter((l) => l.startsWith("{"))
     .map((l) => {
@@ -58,6 +62,9 @@ export const jsonLines = (file) =>
       }
     })
     .filter(Boolean);
+  // The calls of the subagents of agy are not in its stream: they were copied beside the log.
+  return isAntigravity(events) ? fromAntigravity(events, copiedSubagents(file)) : events;
+};
 
 // ---------------------------------------------------------------- trust
 

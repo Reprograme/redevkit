@@ -32,7 +32,7 @@ export const buildProgram = () => {
   const program = new Command();
   program
     .name("redevkit")
-    .description("REDEVKIT: Markdown-first kit for Claude Code and Codex (spec-driven process, personas, quality, memory).")
+    .description("REDEVKIT: Markdown-first kit for Claude Code, Codex and Antigravity (spec-driven process, personas, quality, memory).")
     .version(packageVersion(), "-v, --version")
     .showHelpAfterError()
     // Parse errors throw instead of exiting with commander's code 1, so main() can map them to
@@ -43,7 +43,7 @@ export const buildProgram = () => {
     .command("init [dir]")
     .description("install REDEVKIT in a project (new or existing)")
     .option("--here", "install in the current directory")
-    .option("--target <target>", "claude | codex | both; in an installed project it replaces the targets and removes the files of the one left out (to add one: target add)")
+    .option("--target <target>", "claude | codex | antigravity, a comma-separated list, both (claude and codex) or all; in an installed project it replaces the targets and removes the files of each one left out (to add one: target add)")
     .option("--lang <lang>", "artifact language: pt-BR | en")
     .option("--dry-run", "show what would change, write nothing")
     .option("-y, --yes", "accept defaults and confirmations (required without a TTY, except with --dry-run)")
@@ -92,7 +92,7 @@ export const buildProgram = () => {
   for (const action of ["add", "remove"]) {
     const sub = target
       .command(`${action} <target>`)
-      .description(`${action} claude or codex`)
+      .description(`${action} claude, codex or antigravity`)
       .option("--dry-run", "show what would change, write nothing")
       .option("--verbose", "list every file action")
       .option("--allow-downgrade", "allow rewriting an installation made by a newer CLI version");

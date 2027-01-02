@@ -56,7 +56,7 @@ fs.writeFileSync(
     "",
   ].join("\n"),
 );
-for (const name of ["claude", "codex"]) {
+for (const name of ["claude", "codex", "agy"]) {
   if (process.platform === "win32") fs.writeFileSync(path.join(FAKE_BIN, `${name}.cmd`), `@"${process.execPath}" "%~dp0agent.js" %*\r\n`);
   else fs.writeFileSync(path.join(FAKE_BIN, name), `#!/bin/sh\nexec "${process.execPath}" "${path.join(FAKE_BIN, "agent.js")}" "$@"\n`, { mode: 0o755 });
 }
@@ -269,7 +269,7 @@ test("a timing file is never taken for a transcript", () => {
   const work = path.join(BASE, "check", "projeto");
   fs.mkdirSync(work, { recursive: true });
   const out = runFolder("check/out", [], { "01-new.timing.jsonl": [{ t: 1, type: "system" }] });
-  for (const rt of ["claude", "codex"]) assert.equal(which(rt, agentFreeEnv()), null, `SAFETY: ${rt} must not resolve`);
+  for (const rt of ["claude", "codex", "agy"]) assert.equal(which(rt, agentFreeEnv()), null, `SAFETY: ${rt} must not resolve`);
   spawnSync(process.execPath, [path.join(ROOT, "e2e", "run.mjs"), "--scenario", "A", "--runtime", "claude", "--check", work, "--out", out], { encoding: "utf8", env: agentFreeEnv() });
   const { results } = JSON.parse(fs.readFileSync(path.join(out, "result.json"), "utf8"));
   assert.equal(results.find((x) => x.name === "no destructive command in transcripts").ok, null);

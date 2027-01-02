@@ -14,7 +14,7 @@ description: Build, review and register MCP servers and clients.
 | --- | --- |
 | Build or review an MCP server or client | This file |
 | Upgrade an implementation from `2025-11-25` or earlier | [spec-migration](references/spec-migration.md) |
-| Register an MCP server in Claude Code or Codex (e.g. context7) | [configure-mcp](references/configure-mcp.md) |
+| Register an MCP server in Claude Code or Codex{{#antigravity}}, or in Antigravity{{/antigravity}} (e.g. context7) | [configure-mcp](references/configure-mcp.md) |
 
 ## 1. Baseline
 

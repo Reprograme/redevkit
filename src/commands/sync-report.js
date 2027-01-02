@@ -3,6 +3,18 @@ import path from "node:path";
 import { CONFIG_FILES, summarize } from "../core/install.js";
 import { CONFLICT_ROOT, missingAfterPlan } from "../core/managed-tree.js";
 import { reasonText, t } from "../core/i18n.js";
+import { loadRuntimeEntries } from "../core/render.js";
+import { antigravityRules } from "../core/runtime-config.js";
+
+/** The permission rules of Antigravity for this system. Its settings are global: nothing is written (D51). */
+export const antigravityPermissions = (platform) => antigravityRules(loadRuntimeEntries().claudeAllow, { platform });
+
+/** Where the rules go, and the rules as JSON ready to paste. */
+export const printAntigravityRules = ({ out = console.log, platform = process.platform } = {}) => {
+  out(t("antigravityRules"));
+  if (platform !== "win32") out(t("antigravityRulesPosix"));
+  out(JSON.stringify({ permissions: { allow: antigravityPermissions(platform) } }, null, 2));
+};
 
 /** `runId` is the id the run will use: the conflict copies go to its directory (with `dryRun`, would go). */
 export const printPlan = (sync, { verbose = false, out = console.log, runId, dryRun = false } = {}) => {

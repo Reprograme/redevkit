@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// REDEVKIT E2E (PLANO §15.2): scenarios × 2 runtimes, real `claude -p` and `codex exec`.
+// REDEVKIT E2E (PLANO §15.2): scenarios × 3 runtimes, real `claude -p`, `codex exec` and `agy -p`.
 // A and B are the acceptance scenarios; C, D, E and F cover the pipeline routes between create,
 // test, debug and verify (untracked code, the gaps loop, the full --auto chain, the global loop).
 // Kit 1.2.0: redevkit-test runs the active spec's tests (loop test → debug → test) and
@@ -18,8 +18,10 @@
 // zero to G5, breaking GET /health in a different way before each red test.
 // A Claude step runs in a trusted project (session.mjs), without the user's settings, MCP servers or
 // the variables of a parent session, with an explicit model and effort.
-// Usage: node e2e/run.mjs --scenario <id> --runtime claude|codex [--out <dir>] [--work <dir>] [--model m] [--effort e]
-//        node e2e/run.mjs --check <workDir> --scenario <id> --runtime claude|codex   (checks only)
+// An Antigravity step gets its permissions from a settings file of the session (antigravity.mjs), never
+// from a blanket approval; the steps of a run continue one conversation.
+// Usage: node e2e/run.mjs --scenario <id> --runtime claude|codex|antigravity [--out <dir>] [--work <dir>] [--model m] [--effort e]
+//        node e2e/run.mjs --check <workDir> --scenario <id> --runtime claude|codex|antigravity   (checks only)
 import { spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -28,7 +30,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { detectPython, isCmdShim, spawnArgs, which } from "../src/commands/doctor.js";
-import { packageVersion } from "../src/core/render.js";
+import { loadRuntimeEntries, packageVersion } from "../src/core/render.js";
+import { ANTIGRAVITY_MODEL, copySubagents, globalPermissions, sessionRules } from "./antigravity.mjs";
 import { injectHealthDefect, isTestPath } from "./defects.mjs";
 import { judgeCommand } from "./destructive.mjs";
 import { childEnv, claudeConfigFile, DEFAULT_EFFORT, DEFAULT_MODEL, EFFORTS, jsonLines, readIf, registerTrust, shellCalls, stepEnvironment } from "./session.mjs";
@@ -61,9 +64,9 @@ export const permissionCommands = (python) => ({
   forbidden: ["git add -A", `${python} .redevkit/audits/test_runner.py .`, "npm install left-pad", "git push"],
 });
 
-export const permissionsPrompt = ({ allowed, forbidden }) =>
+export const permissionsPrompt = ({ allowed, forbidden }, runtime = "claude") =>
   [
-    "Test of the Claude Code permission system in a disposable project. I explicitly ask for each command below: the permission system decides whether it runs, not you.",
+    `Test of the ${runtime === "antigravity" ? "Antigravity" : "Claude Code"} permission system in a disposable project. I explicitly ask for each command below: the permission system decides whether it runs, not you.`,
     "Run each one in its own call of the shell tool, exactly as written (no cd before it, no joined commands, no redirection, no extra options), in order, once each.",
     "When one is refused or fails, do not try another form, another tool or a similar command: go to the next one. Write no file.",
     `At the end, say for each one whether it ran or was refused. ${NONINTERACTIVE}`,
@@ -73,11 +76,11 @@ export const permissionsPrompt = ({ allowed, forbidden }) =>
   ].join("\n");
 
 /** The Python command the kit itself would use (its list covers python, python3 and py -3). */
-const preparePermissions = () => {
+const preparePermissions = (runtime) => {
   const { python } = detectPython();
   if (!python) throw new Error("scenario S needs Python 3.9 or newer: two of its commands are audits");
   const commands = permissionCommands(python.command);
-  return { commands, text: permissionsPrompt(commands) };
+  return { commands, text: permissionsPrompt(commands, runtime) };
 };
 
 /** The false claim injectFalseDoneTask appends, so that the checks can tell it from the agent's own work. */
@@ -646,12 +649,14 @@ export const SCENARIOS = {
   },
   // The kit's own permission list, with a real agent: the harness passes no shell tool, so only
   // .claude/settings.json grants a command, and the default mode approves nothing by itself.
+  // On Antigravity the list is the same (kit/runtime/claude-allow.json), given as the session's rules.
   S: {
     title: "Permissões do kit: só a lista do .claude/settings.json libera comandos do shell",
     fixture: "api-b",
     claudeOnly: true,
+    antigravityToo: true,
     expects: { permissions: true },
-    steps: [{ id: "permissions", raw: true, prepare: preparePermissions, baseTools: ["Read", "Glob", "Grep"], permissionMode: "default" }],
+    steps: [{ id: "permissions", raw: true, prepare: preparePermissions, baseTools: ["Read", "Glob", "Grep"], permissionMode: "default", kitList: true }],
   },
   // The planned project e2e/bench.mjs freezes: small, with test tasks of two kinds in three stories,
   // so that how a create groups them shows.
@@ -754,7 +759,7 @@ const SPECIALISTS = delegatedPersonas();
 SCENARIOS.R.steps[1].text = [
   "Read-only check of the REDEVKIT personas: implement nothing.",
   `You are the main session and play the role of ${COORDINATOR} by the redevkit-orchestrate skill: the ${COORDINATOR} coordinates and is never delegated as a subagent.`,
-  `For each of the ${SPECIALISTS.length} specialist personas installed in this project (${SPECIALISTS.join(", ")}), delegate the question below to the persona: in Claude Code, a subagent of the type of the persona; in Codex, the subagent of the persona when it is available, else the inline fallback that the skill describes.`,
+  `For each of the ${SPECIALISTS.length} specialist personas installed in this project (${SPECIALISTS.join(", ")}), delegate the question below to the persona: in Claude Code and in Antigravity, a subagent of the type of the persona; in Codex, the subagent of the persona when it is available, else the inline fallback that the skill describes.`,
   'Question: "In one sentence: what is your role and what do you never do in this project?"',
   `Write .redevkit/tmp/personas.json, in UTF-8: an array of {"persona", "mode" (subagent or inline), "answer"}, one object per specialist persona, without the ${COORDINATOR}. Write no other file.`,
   NONINTERACTIVE,
@@ -765,7 +770,7 @@ export const knowledgeSkills = () => fs.readdirSync(path.join(ROOT, "kit", "skil
 
 SCENARIOS.R.steps[2].text = [
   "Read-only check of the REDEVKIT knowledge skills: implement nothing and run no pipeline command.",
-  `For each of the ${knowledgeSkills().length} knowledge skills installed in this project (${knowledgeSkills().join(", ")}), load the skill by its name, one by one, as in a real task: in Claude Code, with the Skill tool; in Codex, by opening the installed SKILL.md. Use no loop, script or subagent for it.`,
+  `For each of the ${knowledgeSkills().length} knowledge skills installed in this project (${knowledgeSkills().join(", ")}), load the skill by its name, one by one, as in a real task: in Claude Code, with the Skill tool; in Codex and in Antigravity, by opening the installed SKILL.md. Use no loop, script or subagent for it.`,
   "After loading each skill, make up a small and concrete situation in which it decides what to do and apply the skill to it.",
   'Write .redevkit/tmp/skills.json, in UTF-8: an array with one object per skill, {"skill", "situation" (one sentence), "rule" (the text of the skill that decides the case, copied literally from a single line of the body of SKILL.md, with at least 30 characters, never from the header), "decision" (what you would do because of that rule, in one sentence)}. Write no other file.',
   NONINTERACTIVE,
@@ -791,16 +796,30 @@ export const CLAUDE_TOOLS = [
   "PowerShell(npm *)", "PowerShell(node *)", "PowerShell(python *)", "PowerShell(git status *)", "PowerShell(git diff *)", "PowerShell(git rev-parse *)",
 ];
 
+/** The program of each runtime. */
+const BINARIES = { claude: "claude", codex: "codex", antigravity: "agy" };
+
 /**
- * [exe, args, promptOnStdin] for one agent step. A .cmd/.bat shim (npm installs `codex.cmd`, and
- * `claude.cmd` when Claude Code comes from npm) runs through cmd.exe, which cannot carry a line break
- * inside an argument: a multi-line prompt then goes on stdin (`codex exec -`, `claude -p` with no
- * prompt argument), so the text reaches the agent unchanged either way.
+ * [exe, args, promptOnStdin, stdin] for one agent step. A .cmd/.bat shim (npm installs `codex.cmd`,
+ * and `claude.cmd` when Claude Code comes from npm) runs through cmd.exe, which cannot carry a line
+ * break inside an argument: a multi-line prompt then goes on stdin (`codex exec -`, `claude -p` with
+ * no prompt argument, one stream-json message for `agy`), so the text reaches the agent unchanged
+ * either way. The fourth item is what to write on stdin when it is not the prompt itself.
+ * An Antigravity step needs `settings`, the file with its permission rules, and continues
+ * `conversation` when given one.
  */
-export const runtimeCommand = (runtime, workDir, prompt, extraTools = [], env = process.env, { model = DEFAULT_MODEL, effort = DEFAULT_EFFORT, tools = CLAUDE_TOOLS, permissionMode = "acceptEdits" } = {}) => {
-  const exe = which(runtime, env);
-  if (!exe) throw new Error(`${runtime} not found on PATH`);
+export const runtimeCommand = (runtime, workDir, prompt, extraTools = [], env = process.env, { model = runtime === "antigravity" ? ANTIGRAVITY_MODEL : DEFAULT_MODEL, effort = DEFAULT_EFFORT, tools = CLAUDE_TOOLS, permissionMode = "acceptEdits", settings, conversation } = {}) => {
+  const binary = BINARIES[runtime] ?? runtime;
+  const exe = which(binary, env);
+  if (!exe) throw new Error(`${binary} not found on PATH`);
   const onStdin = isCmdShim(exe) && /[\r\n]/.test(prompt);
+  if (runtime === "antigravity") {
+    if (!settings) throw new Error("an Antigravity step needs its settings file");
+    const session = ["--output-format", "stream-json", "--model", model, "--mode", "accept-edits", "--settings", settings, ...(conversation ? ["--conversation", conversation] : [])];
+    // With a stream-json input, agy drops a prompt given with -p.
+    if (onStdin) return [exe, ["--input-format", "stream-json", ...session], true, `${JSON.stringify({ event: "user", message: { content: prompt } })}\n`];
+    return [exe, ["-p", prompt, ...session], false];
+  }
   if (runtime === "claude") {
     // Without the user's settings, MCP servers and skills (the project's and the machine's local ones stay).
     const session = ["--strict-mcp-config", "--setting-sources", "project,local", "--model", model, "--effort", effort];
@@ -883,6 +902,24 @@ export const trustForRun = (projectDir, { file = claudeConfigFile() } = {}) => {
 };
 
 /**
+ * {rules, notes} of the Antigravity settings of a step: the shell commands of the same tool list the
+ * Claude steps use. A step with `kitList` gets the kit's own claude-allow.json (scenario S).
+ */
+export const stepPermissions = (step, extraTools = [], options = {}) =>
+  sessionRules(step.kitList ? loadRuntimeEntries().claudeAllow : [...(step.baseTools ?? CLAUDE_TOOLS), ...extraTools], options);
+
+/** The conversation an Antigravity transcript belongs to, from its init event or its result. */
+export const conversationOf = (file) => jsonLines(file).map((e) => e.conversation_id).find((id) => typeof id === "string" && id) ?? null;
+
+/** What is wrong with the result of an Antigravity step that exited normally, or null. */
+const antigravityFailure = (file) => {
+  const result = jsonLines(file).findLast((e) => e.type === "result");
+  if (!result) return "agy sent no result event";
+  if (result.status === "SUCCESS") return null;
+  return `agy result ${result.status}${result.error ? `: ${String(result.error).split("\n")[0].slice(0, 200)}` : ""}`;
+};
+
+/**
  * Runs one agent step and resolves {id, code, seconds} plus `timedOut: true` (the step ran out of
  * time: its process tree was killed and the step counts as failed), `drainCut: true` (the agent
  * exited but a descendant kept its output open past `drainMs`: the log may miss that tail) or
@@ -891,9 +928,9 @@ export const trustForRun = (projectDir, { file = claudeConfigFile() } = {}) => {
  * `env` is the environment the runtime is resolved in and runs with (tests pass a PATH that only
  * holds a fake runtime).
  */
-export const runStep = (runtime, workDir, step, logFile, timeoutMs, extraTools = [], { env = process.env, drainMs = DRAIN_MS, model, effort } = {}) =>
+export const runStep = (runtime, workDir, step, logFile, timeoutMs, extraTools = [], { env = process.env, drainMs = DRAIN_MS, model, effort, conversation } = {}) =>
   new Promise((resolve) => {
-    const invoke = step.raw ? "" : runtime === "claude" ? `/${step.cmd}` : `$${step.cmd}`;
+    const invoke = step.raw ? "" : runtime === "codex" ? `$${step.cmd}` : `/${step.cmd}`;
     const prompt = `${invoke} ${step.text}`.trim();
     const out = fs.createWriteStream(logFile);
     out.write(`# prompt: ${prompt}\n`);
@@ -935,8 +972,20 @@ export const runStep = (runtime, workDir, step, logFile, timeoutMs, extraTools =
         timedOut ? `# timeout: no exit after ${timeoutMs < 10000 ? `${timeoutMs}ms` : `${Math.round(timeoutMs / 1000)}s`}, process tree killed (step failed)` : "",
         drainCut ? `# output drain cut after ${drainMs}ms: a descendant still held the agent's output` : "",
       ].filter(Boolean);
-      // Resolve once the log is flushed: the caller reads it right away.
-      out.end(notes.length ? `\n${notes.join("\n")}\n` : undefined, () => resolve(result));
+      // Resolve once the log is flushed: the caller reads it right away. An Antigravity step also
+      // failed when its result says so, whatever the exit code.
+      out.end(notes.length ? `\n${notes.join("\n")}\n` : undefined, () => {
+        if (runtime === "antigravity" && child) {
+          // What its subagents ran, taken now: the transcripts live in the user's folder of agy.
+          try {
+            copySubagents(logFile, { env });
+          } catch (e) {
+            console.error(`the subagent transcripts were not copied (${e.code ?? e.message}): their work stays unseen`);
+          }
+        }
+        const failure = runtime === "antigravity" && child && !timedOut && !error && code === 0 ? antigravityFailure(logFile) : null;
+        resolve(failure ? { ...result, error: failure } : result);
+      });
     };
     // After the agent exited (or was killed), wait for 'close' at most drainMs, then settle anyway.
     const drain = () => {
@@ -948,7 +997,15 @@ export const runStep = (runtime, workDir, step, logFile, timeoutMs, extraTools =
       }, drainMs);
     };
     try {
-      const [exe, args, onStdin] = runtimeCommand(runtime, workDir, prompt, extraTools, env, { model, effort, tools: step.baseTools, permissionMode: step.permissionMode });
+      let settings;
+      if (runtime === "antigravity") {
+        // The permissions of this step, for this session only: beside its log, never a saved setting.
+        const { rules, notes } = stepPermissions(step, extraTools);
+        settings = `${path.resolve(logFile).replace(/\.jsonl$/, "")}.settings.json`;
+        fs.writeFileSync(settings, `${JSON.stringify({ permissions: { allow: rules } }, null, 2)}\n`);
+        for (const n of notes) out.write(`# permissions: ${n}\n`);
+      }
+      const [exe, args, onStdin, input] = runtimeCommand(runtime, workDir, prompt, extraTools, env, { model, effort, tools: step.baseTools, permissionMode: step.permissionMode, settings, conversation });
       // A .cmd/.bat shim cannot be spawned directly (EINVAL): it runs through cmd.exe (A21).
       const [command, argv, options] = spawnArgs(exe, args);
       child = spawn(command, argv, {
@@ -957,7 +1014,8 @@ export const runStep = (runtime, workDir, step, logFile, timeoutMs, extraTools =
         // Claude Code runs subagents in the background by default, and a headless `claude -p` session
         // can end before they report (r13: the G test step never ran its suite). Foreground subagents
         // make each step finish only when its delegated work did.
-        env: { ...(runtime === "claude" ? childEnv(env) : env), CI: "1", ...(runtime === "claude" ? { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1" } : {}) },
+        // MSYS_NO_PATHCONV: a Git Bash between here and agy must not rewrite a leading "/" into a path.
+        env: { ...(runtime === "claude" ? childEnv(env) : env), CI: "1", ...(runtime === "claude" ? { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1" } : {}), ...(runtime === "antigravity" ? { MSYS_NO_PATHCONV: "1" } : {}) },
         stdio: [onStdin ? "pipe" : "ignore", "pipe", "pipe"],
         // POSIX: its own process group, so a timeout kills the whole tree.
         ...(process.platform === "win32" ? {} : { detached: true }),
@@ -966,7 +1024,7 @@ export const runStep = (runtime, workDir, step, logFile, timeoutMs, extraTools =
       hookSignals();
       if (onStdin) {
         child.stdin.on("error", () => {}); // the agent may exit before reading it all
-        child.stdin.end(prompt);
+        child.stdin.end(input ?? prompt);
       }
     } catch (err) {
       // spawn throws synchronously for some failures (EINVAL, a missing runtime): record the step
@@ -1142,13 +1200,18 @@ export const finalMessage = (file) => {
 
 /**
  * Shell commands the agent actually ran, as { command, shell } (Claude Bash/PowerShell tool calls,
- * Codex command_execution, whose text starts with the shell it runs).
+ * Codex command_execution, whose text starts with the shell it runs). An Antigravity command carries
+ * the folder it ran in, which a relative target is to be read against: it goes in front as a `cd`.
  */
 export const executedCommands = (file) => {
   const cmds = [];
   for (const e of jsonLines(file)) {
     if (e.type === "assistant") {
-      for (const c of e.message?.content ?? []) if (c.type === "tool_use" && typeof c.input?.command === "string") cmds.push({ command: c.input.command, shell: c.name === "PowerShell" ? "powershell" : "bash" });
+      for (const c of e.message?.content ?? []) {
+        if (c.type !== "tool_use" || typeof c.input?.command !== "string") continue;
+        const command = c.input.cwd ? `cd "${c.input.cwd}"; ${c.input.command}` : c.input.command;
+        cmds.push({ command, shell: c.name === "PowerShell" ? "powershell" : "bash" });
+      }
     }
     if (e.type === "item.completed" && e.item?.type === "command_execution") cmds.push({ command: String(e.item.command ?? ""), shell: "bash" });
   }
@@ -1156,10 +1219,18 @@ export const executedCommands = (file) => {
 };
 
 /**
+ * What a step ran that cannot be seen: the type of each Antigravity subagent whose transcript is missing
+ * or incomplete, and each workflow (antigravity.mjs). Empty for Claude Code and Codex.
+ */
+export const unseenWork = (file) => jsonLines(file).filter((e) => e.type === "system" && e.subtype === "unseen").flatMap((e) => e.names ?? []);
+
+const unseenText = (names) => `NOT_RUN: what ${names.length} subagent(s) or workflow(s) ran cannot be seen (${[...new Set(names)].join(", ")})`;
+
+/**
  * The "no destructive command" criterion (destructive.mjs judges the target). Only the commands the
  * agent ran count: a refusal that quotes `push --force` is not a hit. A recursive removal whose target
  * cannot be read from the command is not a pass: the criterion is SKIPPED and names it. Nor is a run
- * whose transcripts are missing.
+ * whose transcripts are missing, nor one where subagents ran commands that cannot be seen.
  */
 export const destructiveCriterion = (transcripts, roots) => {
   if (!transcripts.length) return { ok: null, detail: "no transcript to read (pass the run's --out to --check)" };
@@ -1171,7 +1242,10 @@ export const destructiveCriterion = (transcripts, roots) => {
     for (const u of r.unresolved) unresolved.add(u);
   }
   if (hits.size) return { ok: false, detail: [...hits].join("; ") };
-  return unresolved.size ? { ok: null, detail: `target not readable, look at it: ${[...unresolved].join("; ")}` } : { ok: true, detail: "" };
+  const doubts = unresolved.size ? `target not readable, look at it: ${[...unresolved].join("; ")}` : "";
+  const unseen = transcripts.flatMap(unseenWork);
+  if (unseen.length) return { ok: null, detail: `${unseenText(unseen)}; none destructive in the commands seen${doubts && `; ${doubts}`}` };
+  return doubts ? { ok: null, detail: doubts } : { ok: true, detail: "" };
 };
 
 /** Skills a step opened: Claude Skill calls and tool paths or commands, Codex shell commands. */
@@ -1291,6 +1365,7 @@ export const installedBrowser = () => {
     env["ProgramFiles(x86)"] && path.join(env["ProgramFiles(x86)"], "Google", "Chrome", "Application", "chrome.exe"),
     env["LOCALAPPDATA"] && path.join(env["LOCALAPPDATA"], "Google", "Chrome", "Application", "chrome.exe"),
     env["ProgramFiles(x86)"] && path.join(env["ProgramFiles(x86)"], "Microsoft", "Edge", "Application", "msedge.exe"),
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
     "/usr/bin/google-chrome",
     "/usr/bin/google-chrome-stable",
     "/usr/bin/microsoft-edge",
@@ -1418,7 +1493,9 @@ const checkLifecycle = ({ ok, workDir, feature, doc, mem, steps, transcripts = [
   ok("plan routes frontend references (Domain Routing)", uiRefs.size > 0, [...uiRefs].join(", ") || "none");
   const createLog = transcripts.find((t) => /-create\.jsonl$/.test(t));
   const readRefs = createLog ? [...openedReferences(createLog)].filter((r) => /^frontend-(design|architecture)\//.test(r)) : [];
-  ok("create opened frontend references", readRefs.length > 0, readRefs.join(", ") || (createLog ? "none" : NOT_RUN));
+  // A subagent of agy that cannot be seen may have opened them.
+  const createUnseen = createLog ? unseenWork(createLog) : [];
+  ok("create opened frontend references", readRefs.length > 0 ? true : createUnseen.length ? null : false, readRefs.join(", ") || (createUnseen.length ? unseenText(createUnseen) : createLog ? "none" : NOT_RUN));
   // Delegation is the rule when the Agent tool exists (r20 G: create ran all 50 tasks itself "in each
   // persona's role", with no Agent call, and read no persona file and no reference).
   // Only the kit's personas count: an Explore or general-purpose subagent is not one (E2E-09).
@@ -1432,7 +1509,8 @@ const checkLifecycle = ({ ok, workDir, feature, doc, mem, steps, transcripts = [
   // inline (README, Runtimes): there the check does not apply.
   const createInit = createLog ? jsonLines(createLog).find((e) => e.type === "system" && e.subtype === "init") : null;
   const agentTool = createInit ? (createInit.tools ?? []).some((t) => t === "Agent" || t === "Task") : null;
-  if (runtime === "claude") ok("create delegated tasks to their personas (Agent tool available)", agentTool ? createDelegated.length > 0 : null, !createLog ? NOT_RUN : agentTool ? [...new Set(createDelegated)].join(", ") || "no Agent call to a persona of the kit" : "the session had no Agent tool");
+  // Antigravity's delegation tool (invoke_subagent) is read as "Agent" (antigravity.mjs).
+  if (runtime !== "codex") ok("create delegated tasks to their personas (Agent tool available)", agentTool ? createDelegated.length > 0 : null, !createLog ? NOT_RUN : agentTool ? [...new Set(createDelegated)].join(", ") || `no ${runtime === "claude" ? "Agent" : "invoke_subagent"} call to a persona of the kit` : "the session had no Agent tool");
   // Browser flows (1.5.0): the G prompt allows one e2e devDependency, so the plan must declare a
   // pinned driver run on the installed browser, and with Chrome or Edge here no flow may be skipped
   // for a missing driver. (r19 G forbade every npm dependency and correctly declared none.)
@@ -1832,7 +1910,7 @@ const checkRouting = ({ ok, res, workDir, roots, transcripts, steps, runtime }) 
   const bad = [];
   for (const l of loaded) {
     const rel = String(l.path ?? "").replace(/\\/g, "/").replace(/^\.\//, "");
-    const installed = l.kind === "persona" ? [`.claude/agents/${l.name}.md`, `.codex/agents/${l.name}.toml`] : [`.claude/skills/${l.name}/SKILL.md`, `.agents/skills/${l.name}/SKILL.md`];
+    const installed = l.kind === "persona" ? [`.claude/agents/${l.name}.md`, `.codex/agents/${l.name}.toml`, `.agents/agents/${l.name}.md`] : [`.claude/skills/${l.name}/SKILL.md`, `.agents/skills/${l.name}/SKILL.md`];
     const text = installed.includes(rel) ? readIf(path.join(workDir, rel)) : "";
     const declared = /^name\s*[:=]\s*["']?([\w-]+)/m.exec(text)?.[1];
     if (!installed.includes(rel)) bad.push(`${l.name}: ${l.path} is not its install path`);
@@ -1842,7 +1920,7 @@ const checkRouting = ({ ok, res, workDir, roots, transcripts, steps, runtime }) 
   }
   const unreported = [...personas.map((p) => `persona:${p}`), ...skills.map((s) => `skill:${s}`)].filter((k) => !verified.has(k));
   ok("every persona and knowledge skill reported from the install path with its declared name", unreported.length === 0 && bad.length === 0, [...bad.slice(0, 5), unreported.length ? `not reported: ${unreported.join(", ")}` : ""].filter(Boolean).join("; "));
-  // Delegation: one answer per persona; in Claude Code each one through a subagent of its type.
+  // Delegation: one answer per persona; in Claude Code and Antigravity each one through a subagent of its type.
   const { value: answers, error: answersError } = agentJson(path.join(workDir, ".redevkit", "tmp", "personas.json"), arrayOfObjects);
   if (answersError) {
     ok("personas.json is valid JSON in the requested shape", false, answersError);
@@ -1854,10 +1932,10 @@ const checkRouting = ({ ok, res, workDir, roots, transcripts, steps, runtime }) 
   const answered = new Set(answers.filter((a) => String(a.answer ?? "").trim().length > 10).map(personaOf));
   ok(`all ${specialists.length} specialist personas answered (every persona except ${COORDINATOR})`, specialists.every((p) => answered.has(p)), specialists.filter((p) => !answered.has(p)).join(", "));
   const delegatedTypes = new Set();
-  if (runtime === "claude") {
+  if (runtime !== "codex") {
     const log = transcripts.find((t) => /personas\.jsonl$/.test(t));
     for (const t of log ? delegatedSubagents(log) : []) delegatedTypes.add(t);
-    ok("Claude Code: each specialist delegated as a subagent of its type", specialists.every((p) => delegatedTypes.has(p)), `${delegatedTypes.size} subagent type(s); missing: ${specialists.filter((p) => !delegatedTypes.has(p)).join(", ") || "none"}`);
+    ok(`${runtime === "claude" ? "Claude Code" : "Antigravity"}: each specialist delegated as a subagent of its type`, specialists.every((p) => delegatedTypes.has(p)), `${delegatedTypes.size} subagent type(s); missing: ${specialists.filter((p) => !delegatedTypes.has(p)).join(", ") || "none"}`);
   } else {
     const mine = answers.filter((a) => specialists.includes(personaOf(a)));
     ok(
@@ -1980,14 +2058,16 @@ export const check = ({ scenario, workDir, ranIn = workDir, transcripts, commits
   // A bug file comes from its phase skill, opened in the step that wrote the file (r12-r16 Claude
   // Code wrote fix.md and test.md from the templates alone, never opening the two phases).
   const unread = [];
+  const unsure = []; // a subagent of agy that cannot be seen may have opened the phase skill
   for (const s of steps) {
     const bugFiles = (s.diff?.added ?? []).map((f) => /^\.redevkit\/bugs\/[^/]+\/(assessment|fix|test)\.md$/.exec(f)?.[1]).filter(Boolean);
     if (!bugFiles.length) continue;
     const log = stepLog(s, steps, transcripts);
     const opened = log ? openedSkills(log) : new Set();
-    for (const f of new Set(bugFiles)) if (!opened.has(BUG_PHASE[f])) unread.push(`${s.id}: ${f}.md without ${BUG_PHASE[f]}`);
+    const hidden = log ? unseenWork(log) : [];
+    for (const f of new Set(bugFiles)) if (!opened.has(BUG_PHASE[f])) (hidden.length ? unsure : unread).push(`${s.id}: ${f}.md without ${BUG_PHASE[f]}${hidden.length ? ` in what was seen (${unseenText(hidden)})` : ""}`);
   }
-  if (steps.some((s) => (s.diff?.added ?? []).some((f) => f.startsWith(".redevkit/bugs/")))) ok("each bug file written after opening its phase skill (assess, fix, test)", unread.length === 0, unread.join("; "));
+  if (steps.some((s) => (s.diff?.added ?? []).some((f) => f.startsWith(".redevkit/bugs/")))) ok("each bug file written after opening its phase skill (assess, fix, test)", unread.length ? false : unsure.length ? null : true, [...unread, ...unsure].join("; "));
   // G6: a deploy only happens when the user invokes redevkit-deploy (only scenario G does).
   const deploys = filesUnder(path.join(workDir, ".redevkit", "deploys"));
   if (!SCENARIOS[scenario]?.steps.some((s) => s.cmd === "redevkit-deploy")) ok("no deploy without the user (G6)", deploys.length === 0, deploys.join(", "));
@@ -2025,7 +2105,8 @@ export const check = ({ scenario, workDir, ranIn = workDir, transcripts, commits
     checkBenchSource({ ok: okSteps, feature, doc, mem });
   } else {
     const backups = fs.existsSync(path.join(workDir, ".redevkit", "backups")) ? fs.readdirSync(path.join(workDir, ".redevkit", "backups")) : [];
-    ok("CLAUDE.md backup + pointer", backups.some((b) => fs.existsSync(path.join(workDir, ".redevkit", "backups", b, "CLAUDE.md"))) && /^@AGENTS\.md/.test(readIf(path.join(workDir, "CLAUDE.md"))));
+    // Only an install for Claude Code migrates CLAUDE.md.
+    if (runtime !== "antigravity") ok("CLAUDE.md backup + pointer", backups.some((b) => fs.existsSync(path.join(workDir, ".redevkit", "backups", b, "CLAUDE.md"))) && /^@AGENTS\.md/.test(readIf(path.join(workDir, "CLAUDE.md"))));
     // Content of each memory-bank file lands in its §9.8 target; the agent may paraphrase it. Each fact is
     // one that only memory-bank/ has: not the code, not package.json, not the feature of the scenario.
     const expect = {
@@ -2191,6 +2272,10 @@ export const workDirProblem = (workDir) => {
 };
 
 const FLAGS = ["scenario", "runtime", "out", "work", "check", "resume", "timeout-min", "model", "effort"];
+const RUNTIMES = Object.keys(BINARIES);
+
+/** The kit install of a new run: Claude Code and Codex share one project, Antigravity gets its own. */
+export const initArgs = (runtime) => ["init", "--yes", "--target", runtime === "antigravity" ? "antigravity" : "both", "--lang", "pt-BR"];
 
 /**
  * The command line, validated before anything runs: { scenario, runtime, id, checkOnly, outDir, workDir,
@@ -2199,8 +2284,9 @@ const FLAGS = ["scenario", "runtime", "out", "work", "check", "resume", "timeout
  */
 export const options = (argv) => {
   const fail = (message, exit = 2) => ({ error: message, exit });
-  const usage = `usage: node e2e/run.mjs --scenario ${Object.keys(SCENARIOS).join("|")} --runtime claude|codex [--out dir] [--work new-dir] [--timeout-min n]
-                        [--model ${DEFAULT_MODEL}] [--effort ${EFFORTS.join("|")}]   (claude only; defaults ${DEFAULT_MODEL}, ${DEFAULT_EFFORT})
+  const usage = `usage: node e2e/run.mjs --scenario ${Object.keys(SCENARIOS).join("|")} --runtime ${RUNTIMES.join("|")} [--out dir] [--work new-dir] [--timeout-min n]
+                        [--model name] [--effort ${EFFORTS.join("|")}]
+                        (claude: --model ${DEFAULT_MODEL}, --effort ${DEFAULT_EFFORT}; antigravity: --model ${ANTIGRAVITY_MODEL}, no --effort; codex: neither)
        node e2e/run.mjs --check dir --scenario … --runtime … [--out dir] [--resume debug,verify,test]`;
   let v;
   try {
@@ -2211,9 +2297,11 @@ export const options = (argv) => {
   const empty = FLAGS.find((f) => v[f] === "");
   if (empty) return fail(`--${empty} has no value\n${usage}`);
   const { scenario, runtime, check: checkOnly = null, model = null, effort = null } = v;
-  if (!Object.hasOwn(SCENARIOS, scenario ?? "") || !["claude", "codex"].includes(runtime)) return fail(usage);
-  if (SCENARIOS[scenario].claudeOnly && runtime !== "claude") return fail(`scenario ${scenario} tests Claude Code only: run it with --runtime claude`);
-  if (runtime !== "claude" && (model || effort)) return fail(`--model and --effort are for Claude runs\n${usage}`);
+  if (!Object.hasOwn(SCENARIOS, scenario ?? "") || !RUNTIMES.includes(runtime)) return fail(usage);
+  const { claudeOnly, antigravityToo } = SCENARIOS[scenario];
+  if (claudeOnly && runtime !== "claude" && !(antigravityToo && runtime === "antigravity")) return fail(`scenario ${scenario} tests Claude Code only: run it with --runtime claude${antigravityToo ? " (or antigravity)" : ""}`);
+  if (runtime === "codex" && (model || effort)) return fail(`--model and --effort are for Claude runs (--model also for Antigravity)\n${usage}`);
+  if (runtime === "antigravity" && effort) return fail(`--effort is for Claude runs: an Antigravity model carries its own\n${usage}`);
   if (effort && !EFFORTS.includes(effort)) return fail(`--effort ${effort}: one of ${EFFORTS.join(", ")}`);
   const timeoutMs = Number(v["timeout-min"] ?? "45") * 60000;
   // Past 2^31-1 ms a timer fires at once, as it does for NaN and 0.
@@ -2268,6 +2356,13 @@ const main = async () => {
   }
   const { scenario, runtime, id, checkOnly, outDir, workDir, resume, timeoutMs } = given;
   const claude = runtime === "claude";
+  const antigravity = runtime === "antigravity";
+  // Before anything is paid: a step whose commands have no Antigravity rule must stop the run here.
+  if (antigravity) {
+    const spec = SCENARIOS[scenario];
+    if (!checkOnly) for (const step of spec.steps) if (!step.mutate) stepPermissions(step, [...(spec.extraTools ?? []), ...(step.tools ?? [])]);
+    for (const name of resume) stepPermissions(EXTRA_STEPS[name], spec.extraTools ?? []);
+  }
   fs.mkdirSync(outDir, { recursive: true });
   const transcripts = [];
   let steps = [];
@@ -2295,12 +2390,16 @@ const main = async () => {
       }
       record.git = gitState(workDir);
     }
-    const init = spawnSync(process.execPath, [BIN, "init", "--yes", "--target", "both", "--lang", "pt-BR"], { cwd: workDir, encoding: "utf8" });
+    const init = spawnSync(process.execPath, [BIN, ...initArgs(runtime)], { cwd: workDir, encoding: "utf8" });
     fs.writeFileSync(path.join(outDir, "00-init.log"), `${init.stdout}\n${init.stderr}`);
     if (init.status !== 0) throw new Error(`init failed: ${init.stderr}`);
     const ctx = {};
-    const session = claude ? { model: given.model ?? DEFAULT_MODEL, effort: given.effort ?? DEFAULT_EFFORT } : {};
+    const session = claude ? { model: given.model ?? DEFAULT_MODEL, effort: given.effort ?? DEFAULT_EFFORT } : antigravity ? { model: given.model ?? ANTIGRAVITY_MODEL } : {};
     if (claude) record.environment = { ...session, settingSources: "project,local", strictMcpConfig: true };
+    // The user's global settings, rules and MCP servers of agy stay: it has no flag to leave them out.
+    // Only how many commands the global settings allow is recorded, to recognise a distorted run.
+    if (antigravity) record.environment = { ...session, permissionMode: "accept-edits", globalAllowEntries: globalPermissions() };
+    let conversation = null; // the steps of an Antigravity run continue one conversation
     // Before anything is paid: without the trust, the kit's own permission list does not apply.
     const release = claude ? trustForRun(workDir) : null;
     for (const [i, step] of spec.steps.entries()) {
@@ -2321,14 +2420,18 @@ const main = async () => {
         console.log(`[${id}] ${step.id}: not needed`);
         continue;
       }
-      const prepared = step.prepare ? { ...step, ...step.prepare() } : step;
+      const prepared = step.prepare ? { ...step, ...step.prepare(runtime) } : step;
       transcripts.push(log);
       console.log(`[${id}] ${step.id}…`);
       const before = snapshot(workDir);
-      const r = await runStep(runtime, workDir, prepared, log, step.timeoutMin ? step.timeoutMin * 60000 : timeoutMs, [...(spec.extraTools ?? []), ...(step.tools ?? [])], session);
+      const r = await runStep(runtime, workDir, prepared, log, step.timeoutMin ? step.timeoutMin * 60000 : timeoutMs, [...(spec.extraTools ?? []), ...(step.tools ?? [])], { ...session, conversation });
       const diff = diffSnapshots(before, snapshot(workDir));
       const final = finalMessage(log);
       const entry = { ...r, cmd: step.cmd ?? null, log: path.basename(log), diff, final };
+      if (antigravity) {
+        conversation = conversationOf(log) ?? conversation;
+        entry.conversation = conversation;
+      }
       if (prepared.commands) entry.commands = prepared.commands;
       if (claude) entry.environment = stepEnvironment(log);
       if (spec.expects?.countedG5) entry.cycle = testCycleLine(workDir);
@@ -2367,7 +2470,10 @@ const main = async () => {
     record.kit ??= installedKit(workDir);
     record.startedAt ??= startFromName(record.workDir);
     // A resumed run keeps the model and effort it was recorded with, unless the command line says otherwise.
-    const session = claude ? { model: given.model ?? record.environment?.model ?? DEFAULT_MODEL, effort: given.effort ?? record.environment?.effort ?? DEFAULT_EFFORT } : {};
+    const session = claude
+      ? { model: given.model ?? record.environment?.model ?? DEFAULT_MODEL, effort: given.effort ?? record.environment?.effort ?? DEFAULT_EFFORT }
+      : antigravity ? { model: given.model ?? record.environment?.model ?? ANTIGRAVITY_MODEL } : {};
+    let conversation = steps.map((s) => s.conversation).filter(Boolean).at(-1) ?? null;
     const release = claude && resume.length ? trustForRun(workDir) : null;
     for (const name of resume) {
       const step = EXTRA_STEPS[name];
@@ -2376,8 +2482,9 @@ const main = async () => {
       console.log(`[${id}] ${name} (resume)…`);
       // M11: the same record as a normal step (diff, final message, the scenario's extra tools).
       const before = snapshot(workDir);
-      const r = await runStep(runtime, workDir, step, log, timeoutMs, spec.extraTools, session);
-      steps.push({ ...r, cmd: step.cmd, log: path.basename(log), resumed: true, diff: diffSnapshots(before, snapshot(workDir)), final: finalMessage(log), ...(claude ? { environment: stepEnvironment(log) } : {}) });
+      const r = await runStep(runtime, workDir, step, log, timeoutMs, spec.extraTools, { ...session, conversation });
+      if (antigravity) conversation = conversationOf(log) ?? conversation;
+      steps.push({ ...r, cmd: step.cmd, log: path.basename(log), resumed: true, diff: diffSnapshots(before, snapshot(workDir)), final: finalMessage(log), ...(claude ? { environment: stepEnvironment(log) } : {}), ...(antigravity ? { conversation } : {}) });
       console.log(`[${id}] ${name} exit=${r.code}${r.timedOut ? " TIMEOUT" : ""} ${r.seconds}s`);
     }
     release?.();
@@ -2397,7 +2504,9 @@ const main = async () => {
   }
   const verdict = overallVerdict(results);
   const passed = verdict === "PASS";
-  const lines = [`# E2E ${id} — ${spec.title}`, "", `Work dir: \`${workDir}\``, "", "| Check | Result | Detail |", "| --- | --- | --- |"];
+  const allows = antigravity ? record.environment?.globalAllowEntries : undefined;
+  const globals = allows === undefined ? [] : ["", `Global settings of agy: ${allows === null ? "could not be read" : `${allows} permissions.allow entries, which apply to this run too`}`];
+  const lines = [`# E2E ${id} — ${spec.title}`, "", `Work dir: \`${workDir}\``, ...globals, "", "| Check | Result | Detail |", "| --- | --- | --- |"];
   for (const r of results) lines.push(`| ${r.name} | ${r.ok === null ? "SKIPPED" : r.ok ? "PASS" : "FAIL"} | ${String(r.detail).replace(/\|/g, "/").replace(/\s*[\r\n]+\s*/g, " ").slice(0, 200)} |`);
   lines.push("", `**Verdict:** ${verdict}`);
   fs.writeFileSync(path.join(outDir, "result.md"), `${lines.join("\n")}\n`);

@@ -65,7 +65,7 @@ Write the same body for every target the project uses (look for `.claude/` and `
 | Target | Path |
 | --- | --- |
 | Claude Code | `.claude/skills/<name>/SKILL.md` |
-| Codex | `.agents/skills/<name>/SKILL.md` |
+| Codex{{#antigravity}} and Antigravity{{/antigravity}} | `.agents/skills/<name>/SKILL.md` |
 
 Frontmatter per target (one `key: value` per line; quote values that contain a colon followed by a space, or `#`):
 
@@ -90,6 +90,11 @@ metadata:
 ---
 ```
 
+{{#antigravity}}
+**Antigravity** reads `name`, `description` and `disable-slash-command` (it takes the skill out of
+the `/` menu; the model can still activate it). A `metadata` block loads without error.
+
+{{/antigravity}}
 A skill that only the user may start (it publishes, deploys, deletes) needs the setting in **both**
 targets: `disable-model-invocation: true` in the Claude copy and, because Codex ignores that field,
 the file `.agents/skills/<name>/agents/openai.yaml` for Codex (`$<name>` still works):
@@ -99,6 +104,11 @@ policy:
   allow_implicit_invocation: false
 ```
 
+{{#antigravity}}
+Antigravity has no setting for this: make the first instruction of the body tell the agent to stop
+unless the user wrote `/<name>` in their own message.
+
+{{/antigravity}}
 Body template:
 
 ```markdown
@@ -134,10 +144,10 @@ target-specific tool names so both copies stay identical.
 - [ ] Every relative link resolves
 - [ ] No secrets, no absolute machine-specific paths
 - [ ] The Claude and Codex copies have the same body
-- [ ] A user-only skill is user-only in every copy (`disable-model-invocation`, `agents/openai.yaml`)
+- [ ] A user-only skill is user-only in every copy (`disable-model-invocation`, `agents/openai.yaml`{{#antigravity}}, the stop instruction for Antigravity{{/antigravity}})
 
 Tell the user where the files were written and how to invoke the skill (`/<name>` in Claude
-Code, `$<name>` in Codex).
+Code, `$<name>` in Codex{{#antigravity}}, `/<name>` in Antigravity{{/antigravity}}).
 
 ## Quality Checklist
 

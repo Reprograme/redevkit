@@ -13,7 +13,7 @@ After the preconditions and before step 1. The first line that applies wins:
 2. **This session already has a limit:** keep it, ask nothing. A new conversation has none.
 3. **The user can answer**, also in `--auto`: ask the question below. No recommendation
    answers it for them.
-4. **Nobody can answer** (`claude -p`, `codex exec`): use 3.
+4. **Nobody can answer** ({{#claude}}`claude -p`, `codex exec`{{/claude}}{{#codex}}`claude -p`, `codex exec`{{/codex}}{{#both}}, {{/both}}{{#antigravity}}`agy -p`{{/antigravity}}): use 3.
 
 Only a whole number from 1 is valid; say so in one line when it is not. A wrong flag counts as no
 flag; a wrong answer is asked once more, and then it is 3. A lower limit in the constitution wins:
@@ -42,6 +42,9 @@ Then print, in the user's language: `🤖 Subagents: up to N at once in this ses
   go together.
 - Count each subagent that started and has not returned, in the background and continued ones too.
   Start another only while the count is below N; the rest waits.
+{{#antigravity}}
+- On Antigravity only this count caps them.
+{{/antigravity}}
 - It changes how many run together, never what is done: same tasks, personas, tests and gates, and
   no task moves inline because of it. Never start one to fill N.
 - With 1: no parallel batch, no tests of the next story ahead, one brief for the planner.

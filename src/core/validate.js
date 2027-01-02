@@ -6,7 +6,8 @@ import { parse as tomlParse } from "smol-toml";
 import { measureCatalog } from "./catalog-budget.js";
 import { asList, parseFrontmatter } from "./frontmatter.js";
 import { listFiles, readText } from "./fsutil.js";
-import { LANGS, loadRuntimeEntries, renderAgentsBlock, renderAll, renderClaudePointer, TARGET_IDS } from "./render.js";
+import { BLOCKS, LANGS, loadRuntimeEntries, packageVersion, renderAgentsBlock, renderAll, renderClaudePointer, renderTarget, TARGET_IDS } from "./render.js";
+import { TOOLS as ANTIGRAVITY_TOOLS } from "./targets/antigravity.js";
 
 export const NAMES = {
   command: ["redevkit-new", "redevkit-brainstorm", "redevkit-plan", "redevkit-create", "redevkit-enhance", "redevkit-test", "redevkit-debug", "redevkit-verify", "redevkit-preview", "redevkit-deploy", "redevkit-status", "redevkit-post-quantum"],
@@ -34,10 +35,11 @@ export const MAX_DESCRIPTION = 160;
 export const AGENTS_BLOCK_MAX_LINES = 150;
 export const AGENTS_BLOCK_MAX_BYTES = 8 * 1024;
 
+/** `antigravityOk`: allowed in a file that Antigravity reads, and so only in its blocks of the source. */
 export const FORBIDDEN = [
-  { id: "antigravity", re: /antigravity/i },
-  { id: "gemini", re: /gemini/i },
-  { id: "run_command", re: /run_command/ },
+  { id: "antigravity", re: /antigravity/i, antigravityOk: true },
+  { id: "gemini", re: /gemini/i, antigravityOk: true },
+  { id: "run_command", re: /run_command/, antigravityOk: true },
   { id: "ViewCodeItem", re: /ViewCodeItem/ },
   { id: "FindByName", re: /FindByName/ },
   { id: ".specify/", re: /\.specify\//, legacyOk: true },
@@ -95,12 +97,12 @@ export const unsafeYamlValues = (text) => {
 
 const issue = (level, file, message) => ({ level, file, message });
 
-const checkText = (rel, text, issues, { kitRules = true } = {}) => {
+const checkText = (rel, text, issues, { kitRules = true, antigravity = false } = {}) => {
   if (text.includes("�")) issues.push(issue("error", rel, "invalid UTF-8 (replacement character found)"));
   if (!kitRules) return;
   const legacy = LEGACY_OK.some((re) => re.test(rel));
   for (const f of FORBIDDEN) {
-    if (f.legacyOk && legacy) continue;
+    if ((f.legacyOk && legacy) || (f.antigravityOk && antigravity)) continue;
     const m = f.re.exec(text);
     if (m) {
       const line = text.slice(0, m.index).split("\n").length;
@@ -135,7 +137,7 @@ export const validateSource = (kit) => {
     }
     for (const m of text.matchAll(/\{\{\s*([A-Z#/][^}\n]*?)\s*\}\}/g)) {
       const inner = m[1];
-      if (/^[#/](claude|codex)$/.test(inner)) continue;
+      if (/^[#/]/.test(inner) && BLOCKS.includes(inner.slice(1))) continue;
       const pm = /^([A-Z]+)(?::([a-z0-9-]+))?$/.exec(inner);
       if (!pm) {
         issues.push(issue("error", rel, `unknown placeholder {{${inner}}}`));
@@ -149,9 +151,15 @@ export const validateSource = (kit) => {
         ((name === "PERSONA" || name === "DELEGATE") && personaNames.has(arg));
       if (!ok) issues.push(issue("error", rel, `invalid placeholder {{${inner}}}`));
     }
-    const opens = (text.match(/\{\{#(claude|codex)\}\}/g) ?? []).length;
-    const closes = (text.match(/\{\{\/(claude|codex)\}\}/g) ?? []).length;
-    if (opens !== closes) issues.push(issue("error", rel, "unbalanced {{#target}} blocks"));
+    // Each block closes before the next one opens: the render does not read nested blocks.
+    let open = null;
+    let balanced = true;
+    for (const [, mark, name] of text.matchAll(/\{\{([#/])([a-z]+)\}\}/g)) {
+      if (!BLOCKS.includes(name)) continue;
+      if (mark === "#" ? open !== null : open !== name) balanced = false;
+      open = mark === "#" ? name : null;
+    }
+    if (!balanced || open !== null) issues.push(issue("error", rel, "unbalanced {{#target}} blocks"));
   };
 
   for (const s of kit.skills) {
@@ -185,6 +193,7 @@ export const validateSource = (kit) => {
     const d = String(p.data.description ?? "");
     if (!d) issues.push(issue("error", rel, "missing description"));
     if (d.length > MAX_DESCRIPTION) issues.push(issue("error", rel, `description has ${d.length} chars (max ${MAX_DESCRIPTION})`));
+    for (const tool of asList(p.data.tools)) if (!Object.hasOwn(ANTIGRAVITY_TOOLS, tool)) issues.push(issue("error", rel, `tool "${tool}" has no Antigravity name (src/core/targets/antigravity.js)`));
     const skills = asList(p.data.skills);
     if (skills.length > 3) issues.push(issue("error", rel, `persona preloads ${skills.length} skills (max 3)`));
     for (const sk of skills) if (!skillNames.has(sk)) issues.push(issue("error", rel, `unknown skill "${sk}" in skills:`));
@@ -202,6 +211,10 @@ export const validateSource = (kit) => {
 
 const CLAUDE_SKILL_KEYS = new Set(["name", "description", "argument-hint", "user-invocable", "disable-model-invocation", "paths"]);
 const CODEX_SKILL_KEYS = new Set(["name", "description", "metadata"]);
+const ANTIGRAVITY_SKILL_KEYS = new Set(["name", "description", "disable-slash-command"]);
+const SKILL_KEYS = { claude: CLAUDE_SKILL_KEYS, codex: CODEX_SKILL_KEYS, antigravity: ANTIGRAVITY_SKILL_KEYS };
+const ANTIGRAVITY_AGENT_KEYS = new Set(["name", "description", "tools", "subagent", "mainAgent"]);
+const ANTIGRAVITY_TOOL_NAMES = new Set(Object.values(ANTIGRAVITY_TOOLS).flat());
 const CLAUDE_AGENT_KEYS = new Set(["name", "description", "tools", "model", "skills"]);
 
 /**
@@ -210,16 +223,18 @@ const CLAUDE_AGENT_KEYS = new Set(["name", "description", "tools", "model", "ski
  * the maintainers' rules for the kit's own text (vocabulary, placeholders, frontmatter keys, size
  * limits), and passes `onDisk(rel)`, so a link to a file of the user is not broken. What stops an
  * agent from loading a file (frontmatter, TOML, a link to nothing) is an error in both.
+ * `shared`: Codex and Antigravity are both installed, and .agents/skills has the form of the two.
  */
-export const validateRendered = (files, targetId, { kitRules = true, onDisk = () => false } = {}) => {
+export const validateRendered = (files, targetId, { kitRules = true, onDisk = () => false, shared = false } = {}) => {
   const issues = [];
+  const readers = shared ? ["codex", "antigravity"] : [targetId];
   const keys = new Set(files.keys());
   for (const [rel, raw] of files) {
     if (!/\.(md|toml|yaml|json)$/.test(rel) && rel !== ".redevkit/.gitignore") continue;
     const text = String(raw);
     const left = kitRules && text.match(LEFTOVER);
     if (left) issues.push(issue("error", rel, `leftover placeholder ${left[0]}`));
-    checkText(rel, text, issues, { kitRules });
+    checkText(rel, text, issues, { kitRules, antigravity: rel.startsWith(".agents/") && readers.includes("antigravity") });
     if (rel.endsWith(".md")) {
       for (const link of relativeLinks(text)) {
         const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(rel), link));
@@ -232,8 +247,7 @@ export const validateRendered = (files, targetId, { kitRules = true, onDisk = ()
       const { data, errors, hasFrontmatter } = parseFrontmatter(text);
       if (!hasFrontmatter) issues.push(issue("error", rel, "missing frontmatter"));
       for (const e of errors) issues.push(issue("error", rel, `frontmatter: ${e}`));
-      const allowed = targetId === "claude" ? CLAUDE_SKILL_KEYS : CODEX_SKILL_KEYS;
-      if (kitRules) for (const k of Object.keys(data)) if (!allowed.has(k)) issues.push(issue("error", rel, `frontmatter key "${k}" not allowed for ${targetId}`));
+      if (kitRules) for (const k of Object.keys(data)) if (!readers.some((t) => SKILL_KEYS[t].has(k))) issues.push(issue("error", rel, `frontmatter key "${k}" not allowed for ${targetId}`));
       if (!data.name || !data.description) issues.push(issue("error", rel, "name and description are required"));
       if (kitRules && String(data.description ?? "").length > MAX_DESCRIPTION) issues.push(issue("error", rel, "description over 160 chars"));
     }
@@ -246,6 +260,15 @@ export const validateRendered = (files, targetId, { kitRules = true, onDisk = ()
       if (kitRules) for (const k of Object.keys(data)) if (!CLAUDE_AGENT_KEYS.has(k)) issues.push(issue("error", rel, `agent key "${k}" not allowed`));
       if (kitRules && asList(data.skills).length > 3) issues.push(issue("error", rel, "more than 3 preloaded skills"));
     }
+    if (targetId === "antigravity" && /^\.agents\/agents\/[^/]+\.md$/.test(rel)) {
+      const { data, errors, hasFrontmatter } = parseFrontmatter(text);
+      if (!hasFrontmatter) issues.push(issue("error", rel, "missing frontmatter"));
+      for (const e of errors) issues.push(issue("error", rel, `frontmatter: ${e}`));
+      if (!data.name || !data.description) issues.push(issue("error", rel, "name and description are required"));
+      for (const k of ["subagent", "mainAgent"]) if (data[k] !== undefined && typeof data[k] !== "boolean") issues.push(issue("error", rel, `${k} must be true or false`));
+      if (kitRules) for (const k of Object.keys(data)) if (!ANTIGRAVITY_AGENT_KEYS.has(k)) issues.push(issue("error", rel, `agent key "${k}" not allowed`));
+      if (kitRules) for (const tool of asList(data.tools)) if (!ANTIGRAVITY_TOOL_NAMES.has(tool)) issues.push(issue("error", rel, `unknown tool "${tool}"`));
+    }
     if (targetId === "codex" && /^\.codex\/agents\/[^/]+\.toml$/.test(rel)) {
       try {
         const parsed = tomlParse(text);
@@ -256,13 +279,17 @@ export const validateRendered = (files, targetId, { kitRules = true, onDisk = ()
     }
   }
   const budget = measureCatalog(files, targetId);
-  if (!budget.withinLimit) issues.push(issue("error", `catalog:${targetId}`, `catalog descriptions total ${budget.total} chars (limit ${budget.limit})`));
+  if (budget.tokens !== undefined) {
+    const size = `the names, paths and descriptions of the skills and agents take about ${budget.tokens} tokens`;
+    if (!budget.withinLimit) issues.push(issue("error", `catalog:${targetId}`, `${size} (limit ${budget.limit})`));
+    else if (!budget.withinSoftLimit) issues.push(issue("warn", `catalog:${targetId}`, `${size}, over half of the ${budget.limit} that Antigravity shares with the MCP tools: past the limit, the largest entries are listed by name only`));
+  } else if (!budget.withinLimit) issues.push(issue("error", `catalog:${targetId}`, `catalog descriptions total ${budget.total} chars (limit ${budget.limit})`));
   else if (!budget.withinSoftLimit) issues.push(issue("warn", `catalog:${targetId}`, `catalog descriptions total ${budget.total} chars: above the ${budget.softLimit}-char fallback listing budget, so on small-context models the least-used descriptions may be dropped (names stay listed)`));
   return { issues, budget };
 };
 
-/** `kitRules` as in validateRendered: `doctor` turns the vocabulary rules off. */
-export const validateAgentsBlock = (block, { kitRules = true } = {}) => {
+/** `kitRules` as in validateRendered: `doctor` turns the vocabulary rules off. `targets`: the installed ones. */
+export const validateAgentsBlock = (block, { kitRules = true, targets = [] } = {}) => {
   const issues = [];
   // A final newline is not an extra line (M7): the same count as doctor, which passes the inner text.
   const lines = block.replace(/\n$/, "").split("\n").length;
@@ -271,11 +298,14 @@ export const validateAgentsBlock = (block, { kitRules = true } = {}) => {
   if (bytes > AGENTS_BLOCK_MAX_BYTES) issues.push(issue("error", "AGENTS.md block", `${bytes} bytes (max ${AGENTS_BLOCK_MAX_BYTES})`));
   const left = kitRules && block.match(LEFTOVER);
   if (left) issues.push(issue("error", "AGENTS.md block", `leftover placeholder ${left[0]}`));
-  checkText("AGENTS.md block", block, issues, { kitRules });
+  checkText("AGENTS.md block", block, issues, { kitRules, antigravity: targets.includes("antigravity") });
   return { issues, lines, bytes };
 };
 
-/** Full kit validation: source + both targets in both languages + audits text. */
+/** Every non-empty set of targets, in the order of TARGET_IDS. */
+export const TARGET_SETS = Array.from({ length: 2 ** TARGET_IDS.length - 1 }, (_, i) => TARGET_IDS.filter((_, bit) => (i + 1) & (1 << bit)));
+
+/** Full kit validation: source + every target, alone and together, in both languages + audits text. */
 export const validateKit = ({ kit, kitRoot, langs = ["pt-BR", "en"] }) => {
   const issues = [...validateSource(kit)];
   const budgets = {};
@@ -287,13 +317,14 @@ export const validateKit = ({ kit, kitRoot, langs = ["pt-BR", "en"] }) => {
   const largest = (a, b) => (!a || b.total > a.total ? b : a);
   for (const lang of langs) {
     const { perTarget, files } = renderAll({ targets: TARGET_IDS, lang, kitRoot, kit });
-    for (const t of TARGET_IDS) {
-      const merged = new Map([...files].filter(([rel]) => rel.startsWith(".redevkit/")));
-      for (const [k, v] of perTarget[t]) merged.set(k, v);
-      const r = validateRendered(merged, t);
+    const common = [...files].filter(([rel]) => rel.startsWith(".redevkit/"));
+    const check = (rendered, t, options) => {
+      const r = validateRendered(new Map([...common, ...rendered]), t, options);
       for (const i of r.issues) push(i);
       budgets[t] = largest(budgets[t], r.budget);
-    }
+    };
+    for (const t of TARGET_IDS) check(renderTarget(kit, t, { lang, version: packageVersion() }), t);
+    for (const t of ["codex", "antigravity"]) check(perTarget[t], t, { shared: true });
     for (const [rel, content] of files) {
       if (rel.startsWith(".redevkit/audits/") && rel.endsWith(".py")) {
         const found = [];
@@ -302,9 +333,9 @@ export const validateKit = ({ kit, kitRoot, langs = ["pt-BR", "en"] }) => {
       }
       if (rel.startsWith(".redevkit/templates/") && /\{\{\s*[A-Z#/]/.test(String(content))) issues.push(issue("error", rel, "templates must not contain {{...}}"));
     }
-    for (const targets of [["claude"], ["codex"], ["claude", "codex"]]) {
+    for (const targets of TARGET_SETS) {
       const block = renderAgentsBlock({ targets, lang, kitRoot });
-      const r = validateAgentsBlock(block);
+      const r = validateAgentsBlock(block, { targets });
       const k = `${targets.join("+")}`;
       blocks[k] = { lines: Math.max(r.lines, blocks[k]?.lines ?? 0), bytes: Math.max(r.bytes, blocks[k]?.bytes ?? 0) };
       for (const i of r.issues) push(i);

@@ -8,7 +8,7 @@
 
 - Python 3.10+ (`python3 --version`)
 - pip or pipx installed
-- An MCP-capable client (Claude Code or Codex)
+- An MCP-capable client (Claude Code or Codex{{#antigravity}}; Antigravity takes MCP servers too{{/antigravity}})
 - Git-tracked codebase (for incremental updates)
 
 ### Step 1: Install the Package
@@ -53,6 +53,11 @@ command = "code-review-graph"
 args = ["serve"]
 ```
 
+{{#antigravity}}
+Antigravity: register the same command, `code-review-graph serve`, the way its own documentation
+says for MCP servers. Do not guess a file, and show the user the entry before it is written.
+
+{{/antigravity}}
 Do not use `code-review-graph install` for this. For Codex it writes one entry in the user's
 `~/.codex/config.toml` with the path of the current project, and installing it in a second project
 replaces the first: the tools then answer about the wrong repository. For Claude Code it writes absolute
@@ -94,7 +99,7 @@ code-review-graph update
 
 Open a new session and check the MCP connection. In Claude Code, run `/mcp` and confirm
 `code-review-graph` appears. In Codex, confirm the server is configured and its tools are
-available in a new session.
+available in a new session.{{#antigravity}} In Antigravity, check the same in a new session.{{/antigravity}}
 
 ---
 

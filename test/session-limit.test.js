@@ -40,12 +40,17 @@ test("the seven commands that ask, and only they, take --max-subagents and settl
 
 test("session-limit.md: who decides, in order; the question; how the limit applies", () => {
   const text = raw(RULE);
-  assert.ok([...text].length <= 3000, `session-limit.md has ${[...text].length} characters: every session reads it (max 3000)`);
+  const rendered = (targets) => renderAll({ targets, lang: "en" }).perTarget[targets.at(-1)].get(`${targets[0] === "claude" ? ".claude" : ".agents"}/skills/redevkit-orchestrate/references/session-limit.md`);
+  for (const targets of [["claude"], ["codex"], ["antigravity"], ["codex", "antigravity"]]) {
+    const { length } = [...rendered(targets)];
+    assert.ok(length <= 3000, `${targets}: session-limit.md has ${length} characters: every session reads it (max 3000)`);
+  }
   const settle = text.split("## Settle it")[1].split("## The question")[0];
   const order = [...settle.matchAll(/^(\d)\. \*\*(.+?)\*\*/gm)].map((m) => `${m[1]} ${m[2]}`);
   assert.deepEqual(order, ["1 The input sets it", "2 This session already has a limit:", "3 The user can answer", "4 Nobody can answer"]);
   assert.match(settle, /The first line that applies wins/);
-  assert.match(settle, /4\. \*\*Nobody can answer\*\* \(`claude -p`, `codex exec`\): use 3\./);
+  assert.match(rendered(["claude"]), /4\. \*\*Nobody can answer\*\* \(`claude -p`, `codex exec`\): use 3\./);
+  assert.match(rendered(["antigravity"]), /4\. \*\*Nobody can answer\*\* \(`agy -p`\): use 3\./);
   const rules = flatten(settle);
   assert.match(rules, /as `--max-subagents <n>` or in words about subagents: use it, ask nothing\./);
   assert.match(rules, /\*\*This session already has a limit:\*\* keep it, ask nothing\./);

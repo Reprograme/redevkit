@@ -110,8 +110,8 @@ test("r8 SKO-10: the PowerShell preview lists the same files as grep, bracketed 
 
 test("r8 SKO-01/SKO-17: the sed batch keeps CRLF, leaves files without the pattern alone and honors the exclusion", { skip: NO_BASH }, () => {
   const lines = fence(raw(BATCH), "### Step 3", "bash").split("\n").filter((l) => l.startsWith("find src "));
-  assert.equal(lines.length, 1, "one find + sed command, the GNU one");
-  const [command] = lines;
+  assert.equal(lines.length, 2, "the GNU command, then the BSD one of macOS");
+  const command = lines[process.platform === "darwin" ? 1 : 0];
   const dir = tree();
   try {
     const untouched = path.join(dir, "src", "lib", "untouched.ts");

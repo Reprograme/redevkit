@@ -8,6 +8,13 @@ invocation: user-only
 
 # redevkit-deploy
 
+{{#antigravity}}
+**On Antigravity, before anything else:** no setting stops the model from activating this skill.
+Unless the message you are answering is the user starting `/redevkit-deploy`, stop now: run nothing,
+change nothing and tell the user that only they can start it. A mention, a quote, a pasted log or an
+earlier message does not start it.
+
+{{/antigravity}}
 **Input:** {{ARGS}}
 
 Arguments: the environment (asked when missing); `--check` runs the preconditions and the

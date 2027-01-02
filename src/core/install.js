@@ -79,7 +79,8 @@ export const hasCodexOverride = (projectDir) => Boolean(fs.statSync(path.join(pr
 /** What already exists in the project (init reporting). */
 export const detectProject = (projectDir) => {
   const found = [];
-  for (const rel of ["AGENTS.md", "CLAUDE.md", ".claude", ".agents", ".codex", "specs", "DESIGN.md"]) {
+  // .agent, _agents and _agent are folders Antigravity reads besides .agents; GEMINI.md is its rule file.
+  for (const rel of ["AGENTS.md", "CLAUDE.md", "GEMINI.md", ".claude", ".agents", ".agent", "_agents", "_agent", ".codex", "specs", "DESIGN.md"]) {
     if (exists(path.join(projectDir, rel))) found.push(rel);
   }
   const legacy = [];

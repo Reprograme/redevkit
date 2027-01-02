@@ -20,8 +20,9 @@ export const rm = (dir) => fs.rmSync(path.dirname(dir), { recursive: true, force
 
 /**
  * An environment that cannot reach the agents of this machine: an empty PATH (not even the folder of
- * node, where npm may have installed `claude` or `codex`) and a Codex home that does not exist. Tests
- * start node by its absolute path, so they need no PATH. `extra` may add a PATH of fakes.
+ * node, where npm may have installed `claude` or `codex`; `agy` has a folder of its own) and a Codex
+ * home that does not exist. Tests start node by its absolute path, so they need no PATH. `extra` may
+ * add a PATH of fakes.
  */
 export const agentFreeEnv = (extra = {}) => ({
   ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toUpperCase() !== "PATH")),

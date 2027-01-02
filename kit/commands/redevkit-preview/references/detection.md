@@ -41,11 +41,11 @@ Laravel, `app/assets/builds` in Rails), run that script once, then start. A buil
 | ASP.NET Core | `dotnet run --project <folder of the web .csproj>` | the one in `Properties/launchSettings.json` | `--urls http://localhost:<port>` |
 | Rails `bin/rails` | `bin/rails server` (Windows: `ruby bin/rails server`) | 3000 | `-p <port>` |
 | Phoenix `mix.exs` | `mix phx.server` | 4000 | env `PORT=<port>` |
-| Static `index.html` only | `npx serve@<version> .` (`<version>` from `npm view serve version`, stated in the report); no Node: `python -m http.server <port>` | 3000 (Python: 8000) | `-l <port>` (Python: the port argument) |
+| Static `index.html` only | `npx serve@<version> .` (`<version>` from `npm view serve version`, stated in the report); no Node: `python -m http.server <port>` (macOS and Linux: `python3`) | 3000 (Python: 8000) | `-l <port>` (Python: the port argument) |
 
 **Python with a `.venv` or `venv`** (of the project or of the repository): start the command with its
 interpreter, also one from `tech.md`: `.venv\Scripts\python manage.py runserver`, `.venv\Scripts\python -m
-flask run`, `-m uvicorn …` (Linux: `.venv/bin/python`). The Python of the system does not have the packages.
+flask run`, `-m uvicorn …` (macOS and Linux: `.venv/bin/python`). The Python of the system does not have the packages.
 
 **Port flag of a `<pm> run` script.** With `npm`, put `--` before the flag
 (`npm run dev -- --port 3001`): npm keeps the flags that come before it. With `pnpm`, `yarn` and

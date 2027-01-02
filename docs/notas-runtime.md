@@ -47,3 +47,52 @@ Lido na documentação de cada runtime em 2026-12-29, para o limite de subagente
 
 Fontes: `code.claude.com/docs/en/sub-agents`, `code.claude.com/docs/en/env-vars`,
 `learn.chatgpt.com/docs/config-file/config-reference`.
+
+## Antigravity (2027-01-02)
+
+Lido na documentação (fontes no fim da seção; o `.md` no fim do endereço devolve o texto da página) e sondado com o
+`agy` 1.6.6 no Windows 10, num projeto descartável, com o modelo `gemini-pro-orchestrator-neon` (Neon planeja, Helium executa).
+
+| Pergunta | Resultado da sondagem | No REDEVKIT |
+| --- | --- | --- |
+| `agy -p "/skill texto"` ativa a skill? | Sim. O agente lê o `SKILL.md` e recebe o texto do usuário na mensagem, sem substituição de argumentos. | `{{ARGS}}` é a mesma frase do Codex. |
+| Skill com `disable-slash-command: true` | Não abre por `/nome`, mas continua na lista que o modelo vê. | As fases usam o campo. Nenhum campo impede o modelo de ativar uma skill. |
+| `SKILL.md` com `metadata` | Carrega sem erro. | O arquivo de `.agents/skills/` que Codex e Antigravity dividem mantém o campo. |
+| `invoke_subagent` no modo `-p` | Funciona com um agente de `.agents/agents/`, pelo campo `TypeName`. O processo espera o subagente terminar. Além das ferramentas da lista `tools`, ele recebe `send_message`. | `{{DELEGATE}}` cita `TypeName`. |
+| Pergunta ao usuário | Existe `ask_question`: `questions[]` com `question`, `options[]` e `is_multi_select`. A documentação a cita só na página dos hooks. | `{{ASK}}` a usa quando disponível; senão, pergunta em texto. |
+| `--mode auto --sandbox` no Windows | O sandbox exige o Windows 11 24H2. Sem ele o `agy` avisa, segue no modo padrão e nega todo comando sem regra; a execução sai com código 0. | O E2E passa as regras da sessão com `--settings`, que não grava nada. |
+| Regra literal no Windows | `command(node a.js)` não cobre `node a.js x`: a linha inteira tem de ser igual. | No Windows as regras usam `regex:`. |
+| `regex:` que termina em `( .*)?` no Windows | Deixa passar `comando permitido; outro comando` **sem perguntar**. | A regra do kit exclui `;`, `&`, `\|`, `<`, `>`, crase, `$`, parênteses, chaves e quebra de linha dos argumentos. Com ela o mesmo comando foi negado. |
+| Regra em shell POSIX | Não sondado. A documentação diz que a regra casa o prefixo, palavra por palavra, e que redirecionamento simples para arquivo e comandos encadeados continuam valendo como prefixo. Não diz se cada parte da cadeia precisa de regra. | No Linux e no macOS a regra é o comando literal, sem `regex:`, e a CLI avisa desses dois casos. |
+| `--conversation <id>` | Continua a conversa. | O runner do E2E continua assim os passos. |
+| `result.response` | Junta o texto de todas as mensagens do agente, não só o da última. | O runner do E2E monta a última mensagem pelos `text_delta` depois da última ferramenta. |
+| `agy --version` | Imprime só o número (`1.6.6`). | O `doctor` mostra a saída. |
+
+Outros fatos da documentação:
+
+- Lê `AGENTS.md` e `GEMINI.md` da pasta de trabalho até a raiz do repositório. Cada arquivo de regra é cortado em
+  24.000 bytes.
+- A raiz de personalização do projeto é `.agents/`; também lê `.agent/`, `_agents/` e `_agent/`.
+- Skill: `.agents/skills/<nome>/SKILL.md`, um nível só. Campos `name` (igual à pasta), `description` (obrigatório) e
+  `disable-slash-command`. Invoca-se com `/<nome>` no App, na IDE e na CLI, sem substituição de argumentos
+  documentada.
+- Subagente: `.agents/agents/<nome>.md`, com `name`, `description`, `tools`, `subagent` e `mainAgent` (os dois com
+  padrão `true`) e `model` (`inherit`, `flash`, `pro`; padrão `inherit`). O corpo é o prompt de sistema.
+- Ferramentas: `read_file`, `edit_file`, `write_file`, `run_command`, `manage_task`, `search_web`, `send_message`.
+- Delegação: `invoke_subagent`. Os subagentes rodam em segundo plano, vários ao mesmo tempo, e não há chave de teto.
+  Nomes embutidos: `self`, `browser`, `research`, `image-generator`.
+- Permissões são só globais: `permissions.allow`, `ask` e `deny` de `~/.gemini/antigravity-cli/settings.json` na CLI,
+  e Settings no App. Regra: `command(git)` ou `command(regex:...)`.
+- Skills, subagentes e ferramentas MCP dividem 20.000 tokens para nome, caminho e descrição. Ao passar, as
+  maiores entradas viram só nome.
+- Um agente sem `tools` recebe só um conjunto pequeno de leitura: por isso o kit sempre grava a lista.
+- Sem interação: `agy -p`, com `--output-format stream-json`, `--conversation` ou `--continue`, `--mode`, `--sandbox`,
+  `--model` e `--dangerously-skip-permissions`. Um pedido sem permissão é negado, a execução segue e sai com código 0.
+- Eventos do `stream-json`: `init`, `step_update` (ferramenta, subagente e uso) e `result` (conversa, estado, resposta
+  e uso em tokens, sem custo em dinheiro).
+- A CLI tem `/compact`, `/clear` (ou `/new`), `/usage`, `/skills` e `/agents`.
+- Roda em macOS, Windows e Linux.
+
+Fontes: `antigravity.google/docs` (`skills.md`, `subagents.md`, `customization-discovery.md`, `permissions.md`,
+`cli/reference.md`, `cli/headless.md`) e a skill embutida `agy-customizations` do `agy` 1.6.7
+(`~/.gemini/antigravity/builtin/skills/`), lidos em 2027-01-02. O App e a IDE não foram sondados.

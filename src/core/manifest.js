@@ -5,12 +5,12 @@ import { LANGS } from "./render.js";
 
 export const SCHEMA_VERSION = 1;
 export const MANIFEST_REL = ".redevkit/manifest.json";
-export const KNOWN_TARGETS = ["claude", "codex"];
+export const KNOWN_TARGETS = ["claude", "codex", "antigravity"];
 
 export const manifestPath = (projectDir) => path.join(projectDir, ".redevkit", "manifest.json");
 
 /** A file of the kit, one that `update` may replace or delete (every version installs them only here). */
-export const isKitPath = (rel) => isSafeRelative(rel) && /^(?:\.claude\/(?:skills|agents)|\.agents\/skills|\.codex\/agents|\.redevkit\/(?:audits|templates))\/|^\.redevkit\/\.gitignore$/.test(rel);
+export const isKitPath = (rel) => isSafeRelative(rel) && /^(?:\.claude\/(?:skills|agents)|\.agents\/(?:skills|agents)|\.codex\/agents|\.redevkit\/(?:audits|templates))\/|^\.redevkit\/\.gitignore$/.test(rel);
 
 /** Any file the CLI writes: a kit file, the manifest, or a context or config file it edits in place. */
 export const isCliPath = (rel) => isKitPath(rel) || rel === MANIFEST_REL || USER_FILES.has(rel);
@@ -55,7 +55,7 @@ export const manifestFieldError = (data) => {
 };
 
 const FIELD_HINT = {
-  targets: " (expected a non-empty list of claude and/or codex, without duplicates)",
+  targets: " (expected a non-empty list of claude, codex and/or antigravity, without duplicates)",
   "config.codexKeys": " (expected a list of { table, key })",
   "config.claudeAllow": " (expected a list of strings)",
   "config.claudeOffered": " (expected a list of strings)",

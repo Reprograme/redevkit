@@ -76,6 +76,7 @@ import stat
 import subprocess
 import threading
 import time
+import unicodedata
 from pathlib import Path
 from typing import Callable, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple, Union
 from urllib.parse import unquote, urlsplit
@@ -410,6 +411,41 @@ def _tracked_files(root: Path) -> Optional[List[str]]:
     return None
 
 
+def ignores_case(folder: Path | str, names: Optional[Iterable[str]] = None) -> bool:
+    """True when the file system of ``folder`` ignores case (Windows and macOS by default).
+
+    Probed on the folder, not assumed from the OS (a Windows folder can be case-sensitive, a Linux
+    volume can ignore case): an entry whose name with the case swapped names the same file. Reads only.
+    ``names``: the entries of the folder, when the caller has listed it. False when it cannot tell (a
+    folder that cannot be listed, no name with a letter), which hides no file from an audit.
+    """
+    if names is None:
+        try:
+            names = os.listdir(str(folder))
+        except OSError:
+            return False
+    for name in names:
+        swapped = name.swapcase()
+        if swapped == name or swapped.swapcase() != name:
+            continue  # no letter to swap, or a swap that changes the length
+        # lstat, not samefile: a broken symlink cannot be followed, yet its name still answers.
+        try:
+            entry = os.lstat(os.path.join(str(folder), name))
+        except OSError:
+            continue  # gone since the listing: probe the next entry
+        try:
+            return os.path.samestat(entry, os.lstat(os.path.join(str(folder), swapped)))
+        except OSError:
+            return False  # the swapped name does not exist: case-sensitive
+    return False
+
+
+def _tracked_name(path: str) -> str:
+    """A path as ``_is_tracked`` compares it: in any case, and with the accents composed (git on macOS gives
+    composed names, while the file system may keep them decomposed)."""
+    return unicodedata.normalize("NFC", path).casefold()
+
+
 # --------------------------------------------------------------------------
 # PathFilter
 # --------------------------------------------------------------------------
@@ -447,7 +483,7 @@ class PathFilter:
         self._gitignore_rules: Dict[str, List[Rule]] = {}
         self._outer_rules = self._repository_rules() if gitignore else []
         self._dir_cache: Dict[str, bool] = {}
-        self._dir_entries_cache: Dict[Path, Tuple[Set[str], Set[str]]] = {}
+        self._dir_entries_cache: Dict[Path, Tuple[Set[str], Set[str], bool]] = {}
         self._opened_cache: Dict[str, bool] = {"": False}
         self._tracked: Optional[Tuple[Set[str], Set[str]]] = None
         self.tracked_unknown = False  # a repository whose tracked files git did not list
@@ -557,27 +593,29 @@ class PathFilter:
         with_ignore, without_ignore = self._match_both(rel, is_dir, gitignore=gitignore)
         return with_ignore if gitignore else without_ignore
 
-    def _dir_entries(self, folder: Path) -> Tuple[Set[str], Set[str]]:
-        """Cached ``(all_entry_names, file_names)`` for ``folder`` using a single ``os.scandir`` call."""
+    def _dir_entries(self, folder: Path) -> Tuple[Set[str], Set[str], bool]:
+        """Cached ``(all_entry_names, file_names, fold)`` for ``folder`` using a single ``os.scandir`` call.
+        ``fold``: the folder ignores case (``ignores_case``), and the names are in lower case."""
         cached = self._dir_entries_cache.get(folder)
         if cached is not None:
             return cached
         all_names: Set[str] = set()
         file_names: Set[str] = set()
-        fold = os.name == "nt"
         try:
             with os.scandir(str(folder)) as it:
                 for entry in it:
-                    name = entry.name.lower() if fold else entry.name
-                    all_names.add(name)
+                    all_names.add(entry.name)
                     try:
                         if entry.is_file():
-                            file_names.add(name)
+                            file_names.add(entry.name)
                     except OSError:
                         pass
         except OSError:
             pass
-        result = (all_names, file_names)
+        fold = ignores_case(folder, all_names)
+        if fold:
+            all_names, file_names = {name.lower() for name in all_names}, {name.lower() for name in file_names}
+        result = (all_names, file_names, fold)
         self._dir_entries_cache[folder] = result
         return result
 
@@ -592,9 +630,8 @@ class PathFilter:
             return False
         if ASSET_DIRS.intersection(parent.lower().split("/")):
             return False
-        fold = os.name == "nt"
         rel_dir = self.root / rel
-        rel_all, _ = self._dir_entries(rel_dir)
+        rel_all, _, fold = self._dir_entries(rel_dir)
         for index in OUTPUT_INDEXES:
             key = index.lower() if fold else index
             if "/" in index:
@@ -602,7 +639,7 @@ class PathFilter:
                     return False
             elif key in rel_all and (rel_dir / index).exists():
                 return False
-        _, parent_files = self._dir_entries(self.root / parent)
+        _, parent_files, fold = self._dir_entries(self.root / parent)
         return not any((manifest.lower() if fold else manifest) in parent_files for manifest in PACKAGE_MANIFESTS)
 
     def _is_tracked(self, rel: str, is_dir: bool) -> bool:
@@ -611,10 +648,10 @@ class PathFilter:
             listed = _tracked_files(self.root)
             if listed is None:
                 self.tracked_unknown = any((folder / ".git").exists() for folder in (self.root, *self.root.parents))
-            files = {path.casefold() for path in listed or ()}
+            files = {_tracked_name(path) for path in listed or ()}
             folders = {path[:end] for path in files for end, char in enumerate(path) if char == "/"}
             self._tracked = (files, folders)
-        return rel.casefold() in self._tracked[1 if is_dir else 0]
+        return _tracked_name(rel) in self._tracked[1 if is_dir else 0]
 
     def _opened(self, folder: str) -> bool:
         """True inside a folder that .gitignore excludes and that is entered only for the tracked files it holds."""

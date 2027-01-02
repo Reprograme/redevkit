@@ -24,13 +24,13 @@ after(() => fs.promises.rm(BASE, { recursive: true, force: true, maxRetries: 20,
 
 const FAKES = path.join(BASE, "fakes");
 fs.mkdirSync(FAKES);
-for (const agent of ["claude", "codex"]) {
+for (const agent of ["claude", "codex", "agy"]) {
   if (process.platform === "win32") fs.writeFileSync(path.join(FAKES, `${agent}.cmd`), "@echo 0.0.0 (fake)\r\n");
   else fs.writeFileSync(path.join(FAKES, agent), "#!/bin/sh\necho '0.0.0 (fake)'\n", { mode: 0o755 });
 }
 process.env.PATH = `${FAKES}${path.delimiter}${process.env.PATH}`;
 process.env.CODEX_HOME = path.join(BASE, "no codex home");
-for (const agent of ["claude", "codex"]) if (!which(agent)?.startsWith(FAKES)) throw new Error(`SAFETY ABORT: ${agent} resolves to ${which(agent)}`);
+for (const agent of ["claude", "codex", "agy"]) if (!which(agent)?.startsWith(FAKES)) throw new Error(`SAFETY ABORT: ${agent} resolves to ${which(agent)}`);
 
 const put = (dir, rel, text) => {
   const file = path.join(dir, ...rel.split("/"));

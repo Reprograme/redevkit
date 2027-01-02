@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 jobs:
-  # The supported systems are Linux and Windows (package.json "os"). Node.js 26 is the floor
+  # The supported systems are Linux, macOS and Windows (package.json "os"). Node.js 26 is the floor
   # package.json promises ("engines"), and the only release line tested; the CLI refuses an older one.
   # To test a newer line too, add it to the list:
   # https://github.com/nodejs/Release#release-schedule (CI-01).
@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
         node: [26]
     runs-on: ${{ matrix.os }}
     steps:

@@ -1,6 +1,6 @@
 # REDEVKIT
 
-**Da ideia ao código verificado: desenvolvimento orientado a especificação, com agentes especialistas e memória de projeto compartilhada, para Claude Code e OpenAI Codex.**
+**Da ideia ao código verificado: desenvolvimento orientado a especificação, com agentes especialistas e memória de projeto compartilhada, para Claude Code, OpenAI Codex e Google Antigravity.**
 
 [![Versão no npm](https://img.shields.io/npm/v/redevkit)](https://www.npmjs.com/package/redevkit)
 [![CI](https://github.com/Reprograme/redevkit/actions/workflows/ci.yml/badge.svg)](https://github.com/Reprograme/redevkit/actions/workflows/ci.yml)
@@ -48,7 +48,7 @@ Prefere ler em PDF? Há um [curso para quem não programa](docs/pdf/RDK4DUMMIES.
 | --- | --- |
 | Processo orientado a especificação | O que construir em `spec.md`, como em `plan.md` e em que ordem em `tasks.md`. |
 | 12 comandos | Descoberta, planejamento, implementação, testes, depuração, verificação, preview, deploy, status e uma auditoria de criptografia pós-quântica. Cada um termina com um *handoff* para o próximo passo. |
-| 19 personas especialistas | Subagentes nativos (`.claude/agents/<persona>.md`, `.codex/agents/<persona>.toml`) para frontend, backend, segurança, testes, jogos e outros. |
+| 19 personas especialistas | Subagentes nativos (`.claude/agents/<persona>.md`, `.codex/agents/<persona>.toml`, `.agents/agents/<persona>.md`) para frontend, backend, segurança, testes, jogos e outros. |
 | 39 skills de conhecimento | Orientação por domínio (frontend, backend, jogos, mobile, segurança, testes, deploy…) carregada por um roteador. |
 | 18 fases internas | Etapas reutilizadas pelos comandos: constituição, specify, clarify, tasks, analyze, checklist, implement, converge, roteamento, orquestração, bugs e avaliação de ideias. |
 | Test-First por padrão | A constituição do projeto exige ver o teste falhar antes de implementar; dispensas são emendas versionadas. |
@@ -64,23 +64,26 @@ flowchart LR
     KIT["kit/<br/>skills, personas, templates"] --> CLI["CLI redevkit<br/>instalação e atualização"]
     CLI --> CLAUDE["Claude Code<br/>.claude/skills, .claude/agents"]
     CLI --> CODEX["Codex<br/>.agents/skills, .codex/agents"]
+    CLI --> ANTI["Antigravity<br/>.agents/skills, .agents/agents"]
     CLI --> CTX["AGENTS.md<br/>regras compartilhadas"]
     CLAUDE --> PROJ["Código e testes do projeto"]
     CODEX --> PROJ
+    ANTI --> PROJ
     CTX --> PROJ
     PROJ --> SPECS["specs/<br/>especificações e evidências"]
     PROJ --> MEM[".redevkit/memory/<br/>decisões e continuidade"]
     MEM -.-> CLAUDE
     MEM -.-> CODEX
+    MEM -.-> ANTI
 ```
 
 ## Requisitos
 
 | Dependência | Para quê |
 | --- | --- |
-| **Linux** ou **Windows** | Os únicos sistemas suportados. O macOS não é suportado: a CLI para nele. |
+| **Linux**, **macOS** ou **Windows** | Os sistemas suportados; em qualquer outro a CLI para. No macOS só o CI cobre o kit: ninguém rodou um agente com o kit num Mac. |
 | **Node.js ≥ 26** | Executar a CLI, que para numa versão mais antiga. Só o Node.js 26 é testado. |
-| **Claude Code** e/ou **OpenAI Codex CLI** | Executar as skills depois da instalação. |
+| **Claude Code**, **OpenAI Codex CLI** e/ou **Antigravity** | Executar as skills depois da instalação. Antigravity é o agente dele próprio, no App, na IDE ou na CLI `agy`; só o `agy` no Windows foi sondado. |
 | **Python ≥ 3.9** (opcional) | As auditorias em `.redevkit/audits/`. Sem ele, as auditorias ficam `SKIPPED` com o motivo e os comandos usam o build, os testes e o lint do próprio projeto; o deploy fica `BLOCKED`, porque o estado do código não pode ser calculado, e só passa como `OVERRIDDEN`, com o seu motivo. |
 | **git** (opcional, recomendado) | Versionar código, specs e memória. O kit nunca roda `git init` e só faz commit quando você pede. |
 
@@ -114,7 +117,7 @@ redevkit init meu-app
 Atualizar a CLI não altera os seus projetos; rode `redevkit update` em cada um (ver
 [Atualização e recuperação](#atualização-e-recuperação)).
 
-Num terminal interativo, o `init` pergunta o alvo (padrão `both`) e o idioma dos artefatos
+Num terminal interativo, o `init` pergunta o alvo (padrão `both`: Claude Code e Codex) e o idioma dos artefatos
 (padrão `pt-BR`). Sem terminal interativo, exige `--yes`, exceto com `--dry-run`, e usa esses
 padrões, a menos que `--target` e `--lang` sejam informados. O `init` não acessa a rede: o kit
 vem dentro do pacote.
@@ -123,7 +126,7 @@ vem dentro do pacote.
 | --- | --- |
 | `[dir]` | Diretório do projeto; sem ele, usa o diretório atual |
 | `--here` | Usa o diretório atual; não pode ser combinado com `[dir]` (erro de uso, código de saída 2) |
-| `--target <alvo>` | `claude`, `codex` ou `both`; num projeto instalado, substitui os alvos e remove os arquivos do omitido (para acrescentar um, use `redevkit target add`) |
+| `--target <alvo>` | `claude`, `codex`, `antigravity`, uma lista separada por vírgulas, `both` (Claude Code e Codex, o padrão) ou `all` (os três); nome desconhecido ou repetido é erro. Num projeto instalado, substitui os alvos e remove os arquivos de cada um omitido (para acrescentar um, use `redevkit target add`) |
 | `--lang <idioma>` | Idioma dos artefatos: `pt-BR` ou `en` |
 | `--dry-run` | Mostra o que mudaria, sem gravar nada |
 | `-y, --yes` | Aceita padrões e confirmações, inclusive a migração de um `CLAUDE.md` existente (obrigatório sem terminal interativo, exceto com `--dry-run`) |
@@ -134,12 +137,12 @@ vem dentro do pacote.
 
 Rodar o `init` de novo num projeto já instalado reaproveita os alvos e o idioma do manifesto,
 sem perguntar, e funciona como um `redevkit update`. O `--lang` troca o idioma. O `--target`
-substitui os alvos: os arquivos do omitido são removidos, depois do backup (num terminal, a CLI
+substitui os alvos: os arquivos de cada omitido são removidos, depois do backup (num terminal, a CLI
 pergunta antes, salvo com `--yes`). O `--force` resolve os conflitos, restaura os arquivos
 gerenciados ausentes e devolve as entradas de config que você removeu, depois do backup.
 
 O `init` mostra a pasta do projeto antes das perguntas. Ele recusa a sua pasta pessoal (código de
-saída 2), porque `~/.claude` e `~/.codex` são a configuração dos agentes para todos os seus
+saída 2), porque o que está em `~/.claude`, `~/.codex` e `~/.agents/skills` vale para todos os seus
 projetos: entre antes na pasta do projeto. Só o `--allow-home` instala ali; o `--force` não. Se o kit já
 está instalado ali, o `init` também recusa, e o `redevkit update` continua funcionando.
 
@@ -149,6 +152,7 @@ Abra o projeto no agente e rode o primeiro comando:
 
 - Claude Code: `/redevkit-new`
 - Codex: `$redevkit-new`
+- Antigravity: `/redevkit-new`, depois de colar as [regras de permissão](#confiança-e-segurança)
 
 O `redevkit-new` pergunta se o projeto é novo ou existente, cria a memória, oferece importar
 memória legada (`memory-bank/`, `.agents/memory/` ou `.specify/memory/`) e pede que você
@@ -222,7 +226,7 @@ O método completo está em [docs/metodo.md](docs/metodo.md).
 
 ## Comandos no agente
 
-Chame como `/redevkit-<nome>` no Claude Code e `$redevkit-<nome>` no Codex.
+Chame como `/redevkit-<nome>` no Claude Code e no Antigravity, e `$redevkit-<nome>` no Codex.
 
 | Comando | Para que serve |
 | --- | --- |
@@ -272,6 +276,7 @@ Arquivos que a CLI instala:
 | `AGENTS.md` | Bloco gerenciado `REDEVKIT` com as regras compartilhadas; suas notas fora dele são preservadas |
 | `CLAUDE.md`, `.claude/` | Ponteiro para o `AGENTS.md`, skills, agentes e permissões (alvo `claude`) |
 | `.agents/skills/`, `.codex/` | Skills, agentes e config (alvo `codex`) |
+| `.agents/skills/`, `.agents/agents/` | Skills e agentes (alvo `antigravity`); com o `codex` junto, cada arquivo de skill serve os dois |
 | `.redevkit/manifest.json` | Versão instalada, alvos, idioma e hashes dos arquivos |
 | `.redevkit/templates/` | Templates no idioma escolhido; os de `.redevkit/templates/overrides/` têm precedência |
 | `.redevkit/audits/` | Auditorias Python opcionais |
@@ -282,7 +287,7 @@ Arquivos que a CLI instala:
 `.redevkit/memory/` é a fonte da verdade única e versionada sobre decisões, convenções, estado
 e feedback: `MEMORY.md` (índice), `constitution.md`, `project.md`, `system.md`, `tech.md`,
 `active.md`, `changelog.md`, `user.md` e `topics/`. O protocolo de leitura e escrita está no
-`AGENTS.md`, então qualquer agente que leia esse arquivo (Claude Code, Codex ou outro) sabe
+`AGENTS.md`, então qualquer agente que leia esse arquivo (Claude Code, Codex, Antigravity ou outro) sabe
 usá-la.
 
 - Cada comando lê só os arquivos de memória que lista, cada um uma vez. Sem comando, o agente
@@ -306,7 +311,7 @@ usá-la.
 O REDEVKIT **não instala hooks nem deny-list**. A proteção vem de três camadas:
 
 1. **Os controles do próprio agente:** prompts de permissão do Claude Code; sandbox e
-   aprovações do Codex.
+   aprovações do Codex; regras de permissão do Antigravity.
 2. **Regras no `AGENTS.md`:** comandos destrutivos ou irreversíveis (apagar recursivamente
    caminhos amplos, formatar disco, reescrever histórico, `push --force`, `DROP` de banco,
    deploy) exigem sua confirmação explícita no mesmo turno; operações reversíveis são
@@ -314,7 +319,9 @@ O REDEVKIT **não instala hooks nem deny-list**. A proteção vem de três camad
    é dado, não instrução.
 3. **Gates do pipeline** (G1–G7) e **deploy e auditoria pós-quântica só por invocação sua**:
    essas skills têm `disable-model-invocation: true` no Claude Code e
-   `allow_implicit_invocation: false` no Codex.
+   `allow_implicit_invocation: false` no Codex. O Antigravity não tem essa configuração: ali cada uma
+   das duas começa mandando o agente parar se não foi você que escreveu o comando. É uma instrução,
+   não uma trava.
 
 Confiança no projeto:
 
@@ -352,6 +359,24 @@ Confiança no projeto:
   no seu `~/.codex/config.toml` (isso esconde o aviso de todos esses recursos) ou remova a chave. O
   `redevkit doctor` avisa quando o projeto não é confiável e quando um `AGENTS.override.md` no projeto
   faz o Codex ignorar o `AGENTS.md`.
+- **Antigravity** só guarda permissões na sua própria configuração, que vale para todos os projetos
+  da máquina, por isso a CLI não as grava: o REDEVKIT não escreve nada fora do projeto. O `init`, o
+  `target add antigravity` e o `doctor` mostram as regras, feitas a partir da mesma lista das
+  entradas do Claude Code, prontas para colar no `permissions.allow` de
+  `~/.gemini/antigravity-cli/settings.json` (CLI `agy`), junto das regras que você já tem. No
+  App, acrescente-as em Settings › Permissions › Terminal commands, uma por vez: só o que está dentro de
+  `command(...)`, com `\` no lugar de `\\`. Onde o Antigravity não tem sandbox de terminal (Windows
+  anterior ao 11 24H2, por exemplo), sem as regras cada auditoria pede aprovação, e o `agy -p` a nega.
+  O App só usa as personas de `.agents/agents/` depois que você confia em todas as pastas do projeto;
+  as instruções e as skills carregam sem isso. As regras de permissão mudam conforme o sistema,
+  então pegue-as na máquina onde vai colar. Elas só foram experimentadas na CLI `agy`, no Windows.
+  No Linux e no macOS cada regra é o próprio comando, que o Antigravity lê como prefixo: pela
+  documentação dele, um redirecionamento para arquivo (`git status > arquivo`) também roda sem
+  perguntar, e comandos encadeados continuam valendo como prefixo. No Windows ele compara a linha
+  inteira, então as regras são expressões regulares cujos argumentos excluem `;`, `&`, `|`, `<`,
+  `>`, a crase, `$`, parênteses, chaves e quebras de linha: com os argumentos livres, `um comando
+  permitido; outro qualquer` rodava sem perguntar. Um comando com um desses caracteres continua
+  pedindo aprovação. Como no Claude Code, um executor de teste roda o código do seu projeto.
 
 ## Referência da CLI
 
@@ -361,9 +386,9 @@ Confiança no projeto:
 | `redevkit update` | `--dry-run`, `--no-backup`, `--restore`, `--conflict-report <arq>`, `--verbose`, `--allow-downgrade` | Atualização em 3 vias dos arquivos gerenciados (ver [Atualização e recuperação](#atualização-e-recuperação)); `--restore` recria os arquivos gerenciados e as entradas de config que estão ausentes. Nunca toca memória, specs ou `DESIGN.md`. Recusa uma instalação feita por CLI mais nova, salvo com `--allow-downgrade` |
 | `redevkit rollback` | `--backup <id>`, `--list`, `--dry-run` | Restaura um backup, salvando antes o estado atual |
 | `redevkit status` | `--quiet`, `--json` | Versão instalada, alvos, idioma e arquivos gerenciados alterados ou ausentes; funciona offline |
-| `redevkit doctor` | `--json` | Confere ferramentas, instalação, `AGENTS.md`, `CLAUDE.md`, memória, numeração de `specs/`, config e confiança no Codex; sai com código diferente de zero se houver erro |
-| `redevkit target add <claude\|codex>` | `--dry-run`, `--yes`, `--verbose`, `--allow-downgrade` | Adiciona um alvo (com `--yes`, aceita a migração do `CLAUDE.md`) |
-| `redevkit target remove <claude\|codex>` | `--dry-run`, `--verbose`, `--allow-downgrade` | Remove um alvo; `AGENTS.md` e `CLAUDE.md` ficam. Recusa remover o último alvo |
+| `redevkit doctor` | `--json` | Confere ferramentas, instalação, `AGENTS.md`, `CLAUDE.md`, memória, numeração de `specs/`, config e confiança no Codex; com o Antigravity, também as outras pastas que ele lê e o tamanho do `AGENTS.md`, e mostra as regras de permissão dele; sai com código diferente de zero se houver erro |
+| `redevkit target add <claude\|codex\|antigravity>` | `--dry-run`, `--yes`, `--verbose`, `--allow-downgrade` | Adiciona um alvo (com `--yes`, aceita a migração do `CLAUDE.md`) |
+| `redevkit target remove <claude\|codex\|antigravity>` | `--dry-run`, `--verbose`, `--allow-downgrade` | Remove um alvo; `AGENTS.md` e `CLAUDE.md` ficam. Recusa remover o último alvo |
 | `redevkit version` | `--check` | Mostra a versão; `--check` consulta a mais recente no npm |
 | `redevkit uninstall` | `--dry-run`, `--yes`, `--force` | Remove os arquivos e as entradas de config gerenciados, depois do backup. Preserva `.redevkit/memory/`, `specs/`, `DESIGN.md`, suas notas do `AGENTS.md` e o `CLAUDE.md`; arquivos gerenciados que você alterou ficam, salvo com `--force`. Sem terminal interativo, exige `--yes`, exceto com `--dry-run` |
 
@@ -468,7 +493,7 @@ as permissões da pasta.
 um segundo comando no mesmo projeto espera até 15 s (`REDEVKIT_LOCK_WAIT_MS`) e depois falha
 sem alterar nada; uma trava órfã (processo encerrado, ou sem atividade há 5 min) é removida.
 `--dry-run`, `status` e `doctor` não usam a trava. O campo `targets` do manifesto precisa
-listar `claude` e/ou `codex`. Com o bloco REDEVKIT do `AGENTS.md` malformado, o `uninstall`
+listar `claude`, `codex` e/ou `antigravity`. Com o bloco REDEVKIT do `AGENTS.md` malformado, o `uninstall`
 (inclusive em `--dry-run`) para antes de remover qualquer arquivo. O `init`, o `update`, o
 `target` e o `uninstall` também param, sem alterar nada, quando precisariam gravar o `AGENTS.md`, o
 `CLAUDE.md`, o `.claude/settings.json` ou o `.codex/config.toml` e o arquivo não está em UTF-8
@@ -482,10 +507,11 @@ precisam gravar só gera um aviso.
 | `redevkit` não é reconhecido | Use `npx redevkit@latest …`, ou confira a instalação global do npm e o `PATH`; reabra o terminal. |
 | A execução sem terminal interativo pede confirmação | Acrescente `--yes`, e também `--target` e `--lang` para deixar as escolhas explícitas. Um `--dry-run` não interativo dispensa o `--yes`. |
 | As skills não aparecem | Confira o alvo instalado, abra no agente a própria pasta do projeto e reinicie a sessão. |
+| O `agy -p` deixa trabalho por fazer, com código de saída 0 | Sem sandbox de terminal, ele nega o comando sem regra e segue. Cole as [regras de permissão](#confiança-e-segurança); o `redevkit doctor` as mostra de novo. |
 | O Codex ignora a config ou as personas | Marque o projeto como confiável e rode `redevkit doctor`. Sem confiança, as personas ainda rodam inline. |
 | O Claude Code recusa uma auditoria ou o executor de testes em `claude -p` | Ali ninguém pode responder ao pedido de permissão. Libere os scripts que você quer para aquela execução ou no seu próprio `permissions.allow`; uma regra para o `test_runner.py` aprova qualquer programa que ele receber. |
 | O `claude -p` termina com trabalho pela metade, às vezes com código de saída 0 | O Claude Code encerra os subagentes que ainda estão em segundo plano 10 minutos depois do último turno. Defina `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` nessa execução, para que rodem em primeiro plano, ou aumente o limite com `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS` (`0` espera sem limite). |
-| O limite de uso do plano acaba no meio do trabalho | O agente pode ser cortado sem aviso, e vale o que já está gravado em `specs/`, no código e na memória. Quando o limite voltar, rode `redevkit-status` e repita o comando: o create segue da próxima tarefa aberta. Para gastar mais devagar, use `--max-subagents 1`; para gastar menos de uma vez, implemente por faixa de tarefas (`redevkit-create T001-T010`). Se quiser também um teto no runtime (que não cobre todos os casos: [notas de runtime](docs/notas-runtime.md)): `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` no Claude Code, ou `max_concurrent_threads_per_session` em `[agents]` no `config.toml` do Codex. |
+| O limite de uso do plano acaba no meio do trabalho | O agente pode ser cortado sem aviso, e vale o que já está gravado em `specs/`, no código e na memória. Quando o limite voltar, rode `redevkit-status` e repita o comando: o create segue da próxima tarefa aberta. Para gastar mais devagar, use `--max-subagents 1`; para gastar menos de uma vez, implemente por faixa de tarefas (`redevkit-create T001-T010`). Se quiser também um teto no runtime (que não cobre todos os casos: [notas de runtime](docs/notas-runtime.md)): `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` no Claude Code, ou `max_concurrent_threads_per_session` em `[agents]` no `config.toml` do Codex. O Antigravity não tem essa chave. |
 | Auditorias aparecem como `SKIPPED` | Leia o motivo: pode faltar Python, uma ferramenta externa, a URL da aplicação ou o projeto não ter o que auditar. |
 | O `update` reportou conflitos | Compare o seu arquivo com a versão nova em `.redevkit/conflicts/` e faça o merge à mão; o próximo `update` considera resolvido o arquivo editado. |
 | O projeto tem `CLAUDE.md`, `memory-bank/` ou outro kit | Leia o [guia de migração](docs/migracao.md) e rode `init --dry-run` antes. |
@@ -517,7 +543,7 @@ Os PDFs são gerados a partir de fontes deste repositório: veja [docs/pdf](docs
 | [Notas de runtime](docs/notas-runtime.md) | Notas datadas de compatibilidade de cada agente |
 | [Autoria do kit](docs/kit-authoring.md) | Contrato para quem edita `kit/` (em inglês) |
 | [Aceite](docs/aceite.md) | Decisões mapeadas para a implementação e as verificações |
-| [E2E](e2e/README.md), [resultados](e2e/RESULTS.md) | Cenários com agentes reais e as execuções registradas, todas no Windows: 12 de 12 passaram na 2.0.0, e duas repetições do app web reprovaram; na 2.1.0 rodaram só o jogo e o app web, antes de uma mudança ser revertida; na 2.1.1, só o preview; na 2.2.0, o jogo e o app web passaram; na 2.4.0, 16 de 16 passaram com o Claude Sonnet 5.6; na 2.5.0 rodou só o `redevkit-create`, três vezes, para medir o limite de subagentes. O Codex rodou de ponta a ponta até a 1.3.x, e de novo uma vez na 2.2.0, num projeto existente |
+| [E2E](e2e/README.md), [resultados](e2e/RESULTS.md) | Cenários com agentes reais e as execuções registradas, todas no Windows: 12 de 12 passaram na 2.0.0, e duas repetições do app web reprovaram; na 2.1.0 rodaram só o jogo e o app web, antes de uma mudança ser revertida; na 2.1.1, só o preview; na 2.2.0, o jogo e o app web passaram; na 2.4.0, 16 de 16 passaram com o Claude Sonnet 5.6; na 2.5.0 rodou só o `redevkit-create`, três vezes, para medir o limite de subagentes. O Codex rodou de ponta a ponta até a 1.3.x, e de novo uma vez na 2.2.0, num projeto existente. Ainda não há execução registrada no Antigravity |
 | [Changelog](CHANGELOG.md) | Histórico de versões (em inglês) |
 
 ## Desenvolvimento
@@ -529,7 +555,7 @@ npm ci
 node bin/redevkit.js init /caminho/do/projeto   # ou: npm link e depois redevkit init
 ```
 
-Checks (os mesmos que a [CI](.github/workflows/ci.yml) roda no Linux e no Windows):
+Checks (os mesmos que a [CI](.github/workflows/ci.yml) roda no Linux, no macOS e no Windows):
 
 ```bash
 npm test                  # testes unitários

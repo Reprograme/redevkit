@@ -75,6 +75,9 @@ For text replacements:
 # Linux, Git Bash (GNU sed). The grep keeps sed off files without the pattern; -b keeps CRLF,
 # which sed in Git Bash otherwise turns into LF in every file it opens
 find src \( -name "*.ts" -o -name "*.tsx" \) -exec grep -qw "oldPattern" {} \; -exec sed -i -b 's/\boldPattern\b/newPattern/g' {} +
+
+# macOS (BSD sed: other -i syntax and other word boundaries)
+find src \( -name "*.ts" -o -name "*.tsx" \) -exec grep -qw "oldPattern" {} \; -exec sed -i '' 's/[[:<:]]oldPattern[[:>:]]/newPattern/g' {} +
 ```
 
 ```powershell
@@ -103,8 +106,9 @@ Do not shorten the PowerShell script:
 - `Set-Content -Encoding utf8` would add a BOM on Windows PowerShell 5.1 to every file it
   writes, including files with no match. The script keeps the BOM of a file that has one.
 
-Both keep CRLF, so in a CRLF file a pattern anchored at the end of the line must allow for the
-CR: `foo\(\r\?\)$` → `bar\1` in GNU sed, `(?m)foo(?=\r?$)` in PowerShell.
+All three keep CRLF, so in a CRLF file a pattern anchored at the end of the line must allow for the
+CR: `foo\(\r\?\)$` → `bar\1` in GNU sed, `(?m)foo(?=\r?$)` in PowerShell. The sed of macOS does not read
+`\r` or `\?`: there, let the shell write the CR, `sed -i '' -E $'s/foo(\r?)$/bar\\1/'`.
 
 Prefer the file-editing tool when the file count allows it. Encoding rules for shell writes:
 `{{SKILL:powershell-windows}}` (section 2, "Encoding").
@@ -151,11 +155,23 @@ Each group goes to a subagent through the Agent tool, one call per group, sent i
 message so they run concurrently. Pick the persona that owns the domain, for example:
 {{DELEGATE:frontend-specialist}}.
 {{/claude}}
+{{#both}}
+On Codex:
+{{/both}}
 {{#codex}}
 Each group goes to a subagent with `spawn_agent`, one per group, then wait for all of them
 before verifying. Pick the persona that owns the domain, for example:
 {{DELEGATE:frontend-specialist}}.
 {{/codex}}
+{{#both}}
+
+On Antigravity:
+{{/both}}
+{{#antigravity}}
+Each group goes to a subagent with `invoke_subagent`, one call per group, all in one message so
+they run in parallel; then wait for all of them before verifying. Pass the persona that owns the
+domain as `TypeName`, for example `frontend-specialist` (`.agents/agents/frontend-specialist.md`).
+{{/antigravity}}
 
 Subagents never ask the user: they return open questions to you, and you decide or ask.
 

@@ -152,9 +152,9 @@ export const pipeline = () => {
   return svg(304, o, "Fluxo do método: new, plan, create ou enhance, test, verify e deploy, com os laços de correção e os pontos de decisão");
 };
 export const render = () => {
-  const [d, a] = defs(); let o = d + node(0, 52, 112, 66, "kit/", ["comandos, fases, personas,", "skills, modelos", "e auditorias"]) + node(160, 52, 112, 66, "CLI redevkit", ["adapta ao agente, faz", "backup e guarda o", "manifesto"], "#1b5bd7", "#fff", "#e6eefb") + a("M112 85H158");
-  [["Claude Code", [".claude/skills · .claude/agents", ".claude/settings.json · CLAUDE.md"]], ["OpenAI Codex", [".agents/skills · .codex/agents", ".codex/config.toml"]], ["Para os dois", ["AGENTS.md (bloco gerenciado)", ".redevkit/ (memória, modelos, auditorias)"]]].forEach(([t, l], i) => { const y = i * 60; o += `<rect x="322" y="${y}" width="189" height="50" rx="3" fill="#f3f6fa" stroke="#b7c3d4" stroke-width=".6"/>` + T(332, y + 15, t, { b: 1, c: "#16305a" }) + lines(332, y + 28, l, { z: 8, c: "#3a4556" }, 11) + a(`M272 85C296 85 296 ${y + 25} 320 ${y + 25}`); });
-  return svg(172, o, "A CLI lê a pasta kit e grava os arquivos no formato do Claude Code, do Codex e dos dois");
+  const [d, a] = defs(); let o = d + node(0, 72, 112, 66, "kit/", ["comandos, fases, personas,", "skills, modelos", "e auditorias"]) + node(160, 72, 112, 66, "CLI redevkit", ["adapta ao agente, faz", "backup e guarda o", "manifesto"], "#1b5bd7", "#fff", "#e6eefb") + a("M112 105H158");
+  [["Claude Code", [".claude/skills · .claude/agents", ".claude/settings.json · CLAUDE.md"]], ["OpenAI Codex", [".agents/skills · .codex/agents", ".codex/config.toml"]], ["Antigravity", [".agents/skills · .agents/agents", "sem arquivo de configuração"]], ["Para todos", ["AGENTS.md (bloco gerenciado)", ".redevkit/ (memória, modelos, auditorias)"]]].forEach(([t, l], i) => { const y = i * 54; o += `<rect x="322" y="${y}" width="189" height="48" rx="3" fill="#f3f6fa" stroke="#b7c3d4" stroke-width=".6"/>` + T(332, y + 15, t, { b: 1, c: "#16305a" }) + lines(332, y + 28, l, { z: 8, c: "#3a4556" }, 11) + a(`M272 105C296 105 296 ${y + 24} 320 ${y + 24}`); });
+  return svg(212, o, "A CLI lê a pasta kit e grava os arquivos no formato do Claude Code, do Codex, do Antigravity e os comuns a todos");
 };
 export const ritmo = () => { // mesmas 6 tarefas, três ritmos
   const H = 166; let o = stage(H, 120, 60, 320);

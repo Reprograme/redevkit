@@ -8,17 +8,25 @@ import { withWriteLock } from "../core/lock.js";
 import { createRunId } from "../core/managed-tree.js";
 import { loadManifest } from "../core/manifest.js";
 import { ask, isInteractive } from "../core/prompt.js";
-import { LANGS, packageVersion } from "../core/render.js";
-import { printConfigPreview, printMessages, printMissing, printOutcome, printPlan } from "./sync-report.js";
+import { LANGS, packageVersion, TARGET_IDS } from "../core/render.js";
+import { printAntigravityRules, printConfigPreview, printMessages, printMissing, printOutcome, printPlan } from "./sync-report.js";
 import { assertNoDowngrade } from "./update.js";
 
+/**
+ * The targets named by --target or by the answer to init: one name, a comma-separated list, `both`
+ * (Claude Code and Codex) or `all`. In the order of TARGET_IDS, or null when nothing was given. An
+ * unknown or repeated name is a usage error.
+ */
 export const parseTargets = (value) => {
   if (!value) return null;
-  const v = String(value).toLowerCase();
-  if (v === "both" || v === "all") return ["claude", "codex"];
+  const v = String(value).trim().toLowerCase();
+  if (v === "both") return ["claude", "codex"];
+  if (v === "all") return [...TARGET_IDS];
   const list = v.split(",").map((s) => s.trim());
-  if (list.every((x) => x === "claude" || x === "codex")) return [...new Set(list)].sort();
-  return undefined;
+  if (!list.every((x) => TARGET_IDS.includes(x))) throw new CliError(t("invalidTarget", { v: value }), 2);
+  const repeated = list.find((x, i) => list.indexOf(x) !== i);
+  if (repeated) throw new CliError(t("duplicateTarget", { v: repeated }), 2);
+  return TARGET_IDS.filter((x) => list.includes(x));
 };
 
 /** The kit's name of a language typed in any case (`pt-br`); any other value comes back as it was given. */
@@ -106,7 +114,6 @@ const initProject = async (projectDir, opts, log, locked) => {
   if (!interactive && !opts.yes && !opts.dryRun) throw new CliError(t("noTtyNeedsYes"), 2);
 
   let targets = parseTargets(opts.target);
-  if (targets === undefined) throw new CliError(t("invalidTarget", { v: opts.target }), 2);
   if (opts.lang && !LANGS.includes(opts.lang)) throw new CliError(t("invalidLang", { v: opts.lang }), 2);
   let lang = opts.lang ?? null;
 
@@ -116,7 +123,6 @@ const initProject = async (projectDir, opts, log, locked) => {
     else if (interactive && !opts.yes) {
       const answer = await ask(t("askTarget"));
       targets = parseTargets(answer || "both");
-      if (!targets) throw new CliError(t("invalidTarget", { v: answer }), 2);
     } else targets = ["claude", "codex"];
   }
   if (!lang) {
@@ -193,7 +199,10 @@ const installProject = async (projectDir, opts, log, { previous, targets, lang }
   printOutcome(sync, { key: result.noop ? "upToDate" : previous ? "updated" : "done", vars: { version: packageVersion(), targets: targets.join("+"), lang }, out: log });
   if (targets.includes("claude")) log(t("nextStepClaude"));
   if (targets.includes("codex")) log(t("nextStepCodex"));
+  if (targets.includes("antigravity")) log(t("nextStepAntigravity"));
   if (targets.includes("claude")) log(t("claudeTrust"));
   if (targets.includes("codex")) log(t("codexTrust"));
+  if (targets.includes("antigravity")) log(t("antigravityTrust"));
+  if (targets.includes("antigravity")) printAntigravityRules({ out: log });
   return { dryRun: false, sync, result, projectDir };
 };

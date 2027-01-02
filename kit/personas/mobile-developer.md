@@ -106,9 +106,9 @@ A mobile task is not done until the real build ran. "Looks good" is not verifica
 | Flutter | `flutter build apk --debug` | `flutter build ios --debug --no-codesign` |
 | Native (Kotlin, SwiftUI) | `./gradlew assembleDebug` | `xcodebuild -project App.xcodeproj -scheme App -sdk iphonesimulator build` |
 
-Android SDK default locations: Windows `%LOCALAPPDATA%\Android\Sdk`, Linux `~/Android/Sdk`
-(`emulator -list-avds`, `adb devices`). Use the OS from `user.md`; do not search the disk at
-random.
+Android SDK default locations: Windows `%LOCALAPPDATA%\Android\Sdk`, macOS
+`~/Library/Android/sdk`, Linux `~/Android/Sdk` (`emulator -list-avds`, `adb devices`). Use the OS
+from `user.md`; do not search the disk at random.
 
 On failure: read the error, fix, rebuild, repeat. Common causes: Gradle dependency mismatch,
 `pod install` problems (`cd ios && pod install --repo-update`, only in a CocoaPods app), type errors, missing imports,

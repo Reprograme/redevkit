@@ -33,15 +33,18 @@ export const placeholders = {
     ].join("\n"),
 };
 
-export const skillFrontmatter = (kind, data) => {
+/** The frontmatter as pairs: the file shared with Antigravity adds to them (agents-shared.js). */
+export const skillPairs = (kind, data) => {
   const description = kind === "phase" ? `${INTERNAL_PREFIX}${data.description}` : data.description;
   const pairs = [
     ["name", data.name],
     ["description", description],
   ];
   if (data["short-description"]) pairs.push(["metadata", { "short-description": data["short-description"] }]);
-  return stringifyFrontmatter(pairs);
+  return pairs;
 };
+
+export const skillFrontmatter = (kind, data) => stringifyFrontmatter(skillPairs(kind, data));
 
 /** Custom agent TOML generated with a TOML library (H6). */
 export const personaFile = (data, body) =>

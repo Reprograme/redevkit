@@ -1,7 +1,7 @@
 # Kit authoring guide
 
 This guide is the contract for everything under `kit/`. The CLI renders `kit/` once per
-target (Claude Code and Codex). Nobody edits rendered files by hand. `node bin/redevkit.js
+target (Claude Code, Codex and Antigravity). Nobody edits rendered files by hand. `node bin/redevkit.js
 validate-kit` enforces most of the rules below. IDs in parentheses (D29, K12, T10) are the
 decisions and findings listed with their evidence in [aceite.md](aceite.md).
 
@@ -18,18 +18,22 @@ decisions and findings listed with their evidence in [aceite.md](aceite.md).
 
 ## 2. Directory layout
 
-| Path | Content | Rendered to (Claude / Codex) |
+| Path | Content | Rendered to (Claude / Codex / Antigravity) |
 | --- | --- | --- |
-| `kit/commands/redevkit-<cmd>/SKILL.md` | 12 commands | `.claude/skills/…` / `.agents/skills/…` |
-| `kit/phases/redevkit-<phase>/SKILL.md` | 18 internal phases | same, hidden in Claude, `[internal]` in Codex |
+| `kit/commands/redevkit-<cmd>/SKILL.md` | 12 commands | `.claude/skills/…` / `.agents/skills/…` / `.agents/skills/…` |
+| `kit/phases/redevkit-<phase>/SKILL.md` | 18 internal phases | same, hidden in Claude, `[internal]` in Codex, `disable-slash-command` in Antigravity |
 | `kit/memory/redevkit-memanager/SKILL.md` | memory skill: the daily recall and save, at most 8,000 characters; cold operations in `references/` | same |
 | `kit/memory/PROTOCOL.md` | memory read/write protocol | included in the `AGENTS.md` managed block |
 | `kit/skills/<name>/SKILL.md` | 39 knowledge skills | same |
-| `kit/personas/<name>.md` | 19 personas | `.claude/agents/<name>.md` + thin skill / `.codex/agents/<name>.toml` |
+| `kit/personas/<name>.md` | 19 personas | `.claude/agents/<name>.md` + thin skill / `.codex/agents/<name>.toml` / `.agents/agents/<name>.md` |
 | `kit/context/` | `AGENTS.block.md`, `CLAUDE.<lang>.md` | `AGENTS.md` managed block, `CLAUDE.md` |
 | `kit/templates/<lang>/` | artifact templates | `.redevkit/templates/` (chosen language only) |
 | `kit/audits/` | Python audits + `README.md` and `interpreter.md` | `.redevkit/audits/` |
-| `kit/runtime/` | managed runtime config entries | merged into `.claude/settings.json`, `.codex/config.toml` |
+| `kit/runtime/` | managed runtime config entries | merged into `.claude/settings.json`, `.codex/config.toml`; Antigravity: rules derived from `claude-allow.json`, only shown |
+
+Codex and Antigravity read the same `.agents/skills/` folder. With both installed, each file there is
+rendered once and holds the two forms (`src/core/targets/agents-shared.js`, §4); the personas stay
+apart.
 
 A skill directory holds `SKILL.md` and, optionally, `references/*.md` (one level, Markdown
 only). Former sub-skills become `references/<name>.md` and the parent `SKILL.md` keeps a
@@ -40,8 +44,8 @@ script lives in `kit/audits/`.
 In `kit/context/AGENTS.block.md` only, a line `<!-- include: <path> -->` is replaced by the
 content of that file when the block is rendered. The path is relative to `kit/context/` and must
 stay inside `kit/`. The block uses it for `../memory/PROTOCOL.md`: change the protocol there. The
-rendered block, with the included text, must stay within 8192 bytes and 150 lines
-(`test/kit.test.js`); `validate-kit` prints its size.
+rendered block, with the included text, must stay within 8192 bytes and 150 lines for every set of
+targets (`test/kit.test.js`); `validate-kit` prints the size of each one.
 
 ## 3. Frontmatter
 
@@ -82,7 +86,11 @@ at most 160 characters, no Markdown. The "when" may be the subject itself (`Tail
 few words as it takes (`Four-phase debugging for any bug or failure - ...`). Budget targets (soft):
 commands <= 130, phases <= 100 (Codex prepends `[internal]`), knowledge <= 120, personas <= 110. The
 sum per target must stay under 12,000 characters, and descriptions plus names under 7,900 (Claude
-Code falls back to 8,000 characters for the whole listing, RC1 in `notas-runtime.md`).
+Code falls back to 8,000 characters for the whole listing, RC1 in `notas-runtime.md`). Antigravity
+counts tokens instead: names, paths and descriptions of skills and agents, as characters divided by 4.
+Above 20,000 is an error, above 10,000 a warning, because the user's MCP tools share that budget.
+`invocation: user-only` has no field there: the skill opens with an `{{#antigravity}}` block that
+tells the agent to stop unless the user wrote the command.
 
 ### Personas
 
@@ -101,24 +109,71 @@ skills: clean-code, game-development
 `Agent`, `claude --agent orchestrator` could not delegate. The renderer adds `PowerShell` after `Bash` and `model: inherit`. The Codex TOML gets `name`, `description`
 and `developer_instructions` (the body); Codex agents inherit the session sandbox.
 
+Antigravity gets `name`, `description`, `tools`, `subagent: true` (`false` for `orchestrator`, which is
+the role of the main session), `mainAgent: false` and the body; no `model`. The tool names are
+translated, without repeats:
+
+| Kit name | Antigravity |
+| --- | --- |
+| `Read`, `Glob`, `Grep` | `read_file` |
+| `Edit` | `edit_file` |
+| `Write` | `write_file` |
+| `Bash` | `run_command`, `manage_task` |
+| `WebSearch`, `WebFetch` | `search_web` |
+| `Agent` | `invoke_subagent` |
+
+A persona without `tools` gets all of them but `invoke_subagent`, because an Antigravity agent without
+the list can only read. `validate-kit` fails on a tool name with no translation.
+
 ## 4. Placeholders
 
 Only these placeholders exist. Any other `{{...}}` that starts with a capital letter, `#` or `/`, or has the
 form `{{name:value}}`, fails validation; the braces of a code sample (`{{ user.name }}`) do not.
 
-| Placeholder | Claude | Codex |
-| --- | --- | --- |
-| `{{CMD:x}}` | `/x` | `$x` |
-| `{{SKILL:x}}` | `.claude/skills/x/SKILL.md` | `.agents/skills/x/SKILL.md` |
-| `{{SKILLDIR:x}}` | `.claude/skills/x` | `.agents/skills/x` |
-| `{{PERSONA:x}}` | `.claude/agents/x.md` | `.codex/agents/x.toml` |
-| `{{DELEGATE:x}}` | sentence: delegate with the Agent tool, `subagent_type: "x"` | sentence: `spawn_agent` with `agent_type: "x"`, inline fallback from the TOML |
-| `{{ASK}}` | paragraph: the AskUserQuestion protocol | paragraph: `request_user_input` or one plain-text question |
-| `{{ARGS}}` | `$ARGUMENTS` | "the request the user wrote alongside this skill invocation" |
-| `{{LANG}}` | project language (`pt-BR` or `en`) | same |
-| `{{VERSION}}` | package version | same |
-| `{{#claude}}…{{/claude}}` | kept | removed |
-| `{{#codex}}…{{/codex}}` | removed | kept |
+| Placeholder | Claude | Codex | Antigravity |
+| --- | --- | --- | --- |
+| `{{CMD:x}}` | `/x` | `$x` | `/x` |
+| `{{SKILL:x}}` | `.claude/skills/x/SKILL.md` | `.agents/skills/x/SKILL.md` | `.agents/skills/x/SKILL.md` |
+| `{{SKILLDIR:x}}` | `.claude/skills/x` | `.agents/skills/x` | `.agents/skills/x` |
+| `{{PERSONA:x}}` | `.claude/agents/x.md` | `.codex/agents/x.toml` | `.agents/agents/x.md` |
+| `{{DELEGATE:x}}` | sentence: delegate with the Agent tool, `subagent_type: "x"` | sentence: `spawn_agent` with `agent_type: "x"`, inline fallback from the TOML | sentence: `invoke_subagent` with `TypeName: "x"`, inline fallback from the agent file |
+| `{{ASK}}` | paragraph: the AskUserQuestion protocol | paragraph: `request_user_input` or one plain-text question | paragraph: `ask_question` or one plain-text question |
+| `{{ARGS}}` | `$ARGUMENTS` | "the request the user wrote alongside this skill invocation" | same as Codex |
+| `{{LANG}}` | project language (`pt-BR` or `en`) | same | same |
+| `{{VERSION}}` | package version | same | same |
+| `{{#claude}}…{{/claude}}` | kept | removed | removed |
+| `{{#codex}}…{{/codex}}` | removed | kept | removed |
+| `{{#antigravity}}…{{/antigravity}}` | removed | removed | kept |
+| `{{#agents}}…{{/agents}}` | removed | kept | kept |
+| `{{#both}}…{{/both}}` | removed | removed | removed |
+
+`agents` is text that serves Codex and Antigravity alike: write it once instead of twice. `both` is
+kept only when the two are installed, for the words that tell their forms apart. Blocks do not nest:
+close one before opening the next (`validate-kit` rejects the rest).
+
+### The file shared by Codex and Antigravity
+
+A skill file in `.agents/skills/` is rendered for both when both are installed, so it keeps the
+`codex`, `antigravity`, `agents` and `both` blocks. Two neighbouring blocks are both kept there:
+`{{#codex}}A{{/codex}}{{#antigravity}}B{{/antigravity}}` reads as "AB". Label the two forms with
+`both`, which disappears when only one of the two is installed:
+
+```text
+{{#both}}On Codex, {{/both}}{{#codex}}use spawn_agent.{{/codex}}
+{{#both}}On Antigravity, {{/both}}{{#antigravity}}use invoke_subagent.{{/antigravity}}
+```
+
+Inside a `codex` or `antigravity` block a placeholder takes the form of that target alone. Anywhere else
+in that file the placeholders give both forms:
+
+- `{{CMD:x}}` and `{{PERSONA:x}}`: the two values joined with "or". A code span that holds one of
+  them is repeated whole, arguments included: `` `{{CMD:x}} --auto` `` becomes
+  `` `$x --auto` or `/x --auto` ``.
+- `{{SKILL:x}}`, `{{SKILLDIR:x}}` and `{{ARGS}}`: the same in both, so written once.
+- `{{DELEGATE:x}}`: "on Codex, …; on Antigravity, …".
+- `{{ASK}}`: two paragraphs, headed "On Codex:" and "On Antigravity:".
+
+The frontmatter there is the Codex one plus `disable-slash-command` on phases.
 
 Usage rules:
 
@@ -135,18 +190,23 @@ Usage rules:
 - To point at a reference of the same skill: a relative Markdown link
   `[name](references/name.md)`.
 - `kit/context/AGENTS.block.md` is one file for every installed target: only `{{CMD:x}}`,
-  `{{SKILL:x}}`, `{{SKILLDIR:x}}` and `{{PERSONA:x}}` (rendered for each target and joined
-  with "or"), `{{LANG}}`, `{{VERSION}}` and the target blocks resolve there. A `{{DELEGATE}}`,
+  `{{SKILL:x}}`, `{{SKILLDIR:x}}` and `{{PERSONA:x}}` (rendered for each target, equal values once,
+  joined with "or"), `{{LANG}}`, `{{VERSION}}` and the target blocks resolve there. A `{{DELEGATE}}`,
   `{{ASK}}` or `{{ARGS}}` stays as written and fails validation.
 
 ## 5. Forbidden content
 
-The validator fails on: `antigravity` and `gemini` (case-insensitive), `run_command`,
-`ViewCodeItem`, `FindByName`, `.specify/`, any `/memory/` path not preceded by `.redevkit`
+`antigravity`, `gemini` (both case-insensitive) and `run_command` may appear only in what
+Antigravity reads: in the sources, inside `{{#antigravity}}` and `{{#both}}` blocks. Anywhere else
+they reach Claude Code or Codex, and the validator fails. It always fails on: `ViewCodeItem`, `FindByName`, `.specify/`, any `/memory/` path not preceded by `.redevkit`
 (write `.redevkit/memory/...`), `CODEBASE.md`, leftover `{{...}}` after render, and broken
 relative links. Also avoid: `.agents/memory`, `/agents`, `/tasks` slash commands,
 `behavioral-modes`, `product-manager` (merged into `product-owner`), `allowed-tools`, any
-"Gemini Mode", any tool names that do not exist in Claude Code or Codex.
+"Gemini Mode", any tool name that does not exist in the runtime that reads the text (Claude Code, Codex or
+Antigravity).
+
+`validate-kit` renders each target alone and the shared Codex and Antigravity form, and checks the
+`AGENTS.md` block for the seven sets of targets, in both languages.
 
 Exception: legacy memory paths (`memory-bank/`, `.agents/memory/`, `.specify/memory/`) may
 appear only in `kit/commands/redevkit-new/SKILL.md` and

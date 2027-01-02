@@ -11,6 +11,8 @@ Como invocar:
   `/redevkit-plan --auto login com e-mail e senha`.
 - **Codex:** `$redevkit-<nome>`, seguido do texto livre. Exemplo:
   `$redevkit-plan --auto login com e-mail e senha`.
+- **Antigravity:** `/redevkit-<nome>`, como no Claude Code. Quais agentes estão instalados vem dos
+  [alvos](#alvos-e-permissões-na-cli).
 
 Regras comuns a todos os comandos:
 
@@ -31,7 +33,7 @@ Regras comuns a todos os comandos:
   a partir de 1 vale; `0` não. A pergunta vem depois das pré-condições e antes do passo 1, também no
   `--auto`, não conta nas 5 do comando e não se repete na sessão. `--max-subagents <n>`, ou o número dito
   em palavras, responde sem perguntar e troca o limite no meio da sessão. Sem ninguém para responder
-  (`claude -p`, `codex exec`) e sem número, vale 3. Um limite menor na constituição prevalece, e o
+  (`claude -p`, `codex exec`, `agy -p`) e sem número, vale 3. Um limite menor na constituição prevalece, e o
   número vale acima de todo "em paralelo" deste documento. O
   `redevkit-brainstorm` e o `redevkit-post-quantum` não perguntam, mas obedecem a um limite que a sessão já
   tenha. O número muda o ritmo, não o trabalho ([o que muda com cada limite](metodo.md#subagentes-ao-mesmo-tempo)).
@@ -424,7 +426,7 @@ Os gates G1–G7 estão descritos em [metodo.md](metodo.md#gates).
 - **Pré-condições:** o projeto tem algo executável (script de dev, ponto de entrada de
   framework ou um `index.html` estático).
 - **Passos principais:** detecção pelo `tech.md`, pelos scripts do `package.json`, pelas
-  convenções do framework ou perguntando; nos dois agentes, o servidor sobe destacado da sessão,
+  convenções do framework ou perguntando; em qualquer agente, o servidor sobe destacado da sessão,
   pelo comando de segundo plano do sistema operacional, com o PID em `.redevkit/tmp/preview.pid`
   (no Claude Code, nunca uma tarefa em segundo plano da sessão, que termina com ela);
   saudável é qualquer status HTTP abaixo de 500. `status` só checa porta, processo e HTTP;
@@ -441,7 +443,9 @@ Os gates G1–G7 estão descritos em [metodo.md](metodo.md#gates).
   rollback, confirmação explícita e smoke test. Só você inicia este comando: ele nunca é
   invocado pelo modelo, nunca entra no `--auto` e nunca é disparado pelo handoff de outro
   comando. No Claude Code, a skill tem `disable-model-invocation: true`; no Codex,
-  `allow_implicit_invocation: false`.
+  `allow_implicit_invocation: false`. O Antigravity não tem campo para isso: lá a primeira instrução
+  da skill é parar se não foi você que escreveu o comando na sua mensagem. O mesmo vale para o
+  `redevkit-post-quantum`.
 - **Entrada:** `[staging|production|<ambiente>] [--check | --rollback]`. `--check` roda só as
   pré-condições e o pre-flight; `--rollback` executa o plano de rollback do último relatório
   daquele ambiente que o alterou (`succeeded`, ou `failed` depois que a publicação concluiu),
@@ -561,7 +565,7 @@ Os gates G1–G7 estão descritos em [metodo.md](metodo.md#gates).
 ## redevkit-memanager
 
 Skill de memória: chamada pelos comandos no início e no fim, e invocável por você
-(`/redevkit-memanager` ou `$redevkit-memanager`) ou por frases como "lembre disso".
+(`/redevkit-memanager`, ou `$redevkit-memanager` no Codex) ou por frases como "lembre disso".
 
 O `SKILL.md` traz só o que um recall e um save normais precisam. As operações raras ficam em
 `references/`: `bootstrap.md` (criação e entrevista pendente), `maintenance.md` (sync, search,
@@ -607,4 +611,25 @@ uma skill **sua**, instalada ao lado das skills do kit e fora da árvore gerenci
 `redevkit update` nunca a altera). Não faz parte do pipeline nem é chamada pelos comandos; o
 agente a carrega quando você pede algo como "transforme isso em uma skill" ou "make it a
 skill". Ela escreve a skill para cada alvo instalado (`.claude/skills/` e/ou
-`.agents/skills/`) e a verifica antes de concluir.
+`.agents/skills/`, que o Codex e o Antigravity dividem) e a verifica antes de concluir.
+
+## Alvos e permissões na CLI
+
+Quais agentes recebem o kit é escolha do `redevkit init --target`, ou de `redevkit target add` e
+`redevkit target remove`, que aceitam um alvo por vez.
+
+| `--target` | Alvos |
+| --- | --- |
+| `claude`, `codex` ou `antigravity` | Só o alvo citado |
+| Uma lista separada por vírgulas, como `claude,antigravity` | Os citados |
+| `both` (padrão) | Claude Code e Codex |
+| `all` | Claude Code, Codex e Antigravity |
+
+Um nome desconhecido ou repetido é erro de uso. Com o Codex e o Antigravity juntos, cada arquivo de
+`.agents/skills/` traz as duas formas, e cada um tem os seus agentes (`.codex/agents/` e
+`.agents/agents/`).
+
+As permissões do Antigravity são globais, e a CLI não grava nada fora do projeto: o `init`, o
+`target add antigravity` e o `doctor` só mostram as regras do sistema em que rodam, para você colar.
+Onde colar, o que elas liberam e por que no Windows os argumentos não aceitam `;`, `&`, `|` e
+parecidos estão em [Confiança e segurança](../README.pt-BR.md#confiança-e-segurança).
