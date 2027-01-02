@@ -35,15 +35,20 @@ jobs:
       - run: npm ci
       - name: Unit tests (node --test)
         run: npm test
+      # Each check runs even when one before it failed: one run shows every problem of a system.
       - name: Kit validation (placeholders, forbidden terms, links, catalog budget)
+        if: ${{ !cancelled() }}
         run: npm run validate
       - name: Package allowlist
+        if: ${{ !cancelled() }}
         run: npm run pack-check
       # These two do not depend on the Node.js version, so once per system is enough: with a second
       # version in the matrix, keep them to one of them.
       - name: Audit tests (python unittest)
+        if: ${{ !cancelled() }}
         run: npm run test:audits
       - name: Markdown lint
+        if: ${{ !cancelled() }}
         run: npm run lint:md
 
   # The audits promise Python 3.9+ (doctor.js PYTHON_MIN, kit/audits/README.md): run their tests on

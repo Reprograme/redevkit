@@ -329,8 +329,10 @@ test("CLI-04: the home directory is found by any name that leads to it", inProje
 
 test("CLI-04: init shows the project directory before the questions, and in every other form", inProject((dir) => {
   const asked = inTerminal(["init"], dir, "claude\nen\n").stdout;
-  assert.ok(asked.indexOf(`Pasta do projeto: ${dir}`) >= 0 && asked.indexOf(`Pasta do projeto: ${dir}`) < asked.indexOf("Alvo da instalação"), asked);
-  for (const args of [["init", "--dry-run", "--lang", "en"], ["init", "--yes", "--lang", "en"], ["init", "--yes"]]) assert.ok(ok(args, dir).startsWith(`Project directory: ${dir}\n`), args.join(" "));
+  // The folder as a process names it: the temp folder of macOS is a link, and there the link is followed.
+  const shown = spawnSync(process.execPath, ["-p", "process.cwd()"], { cwd: dir, encoding: "utf8" }).stdout.trim();
+  assert.ok(asked.indexOf(`Pasta do projeto: ${shown}`) >= 0 && asked.indexOf(`Pasta do projeto: ${shown}`) < asked.indexOf("Alvo da instalação"), asked);
+  for (const args of [["init", "--dry-run", "--lang", "en"], ["init", "--yes", "--lang", "en"], ["init", "--yes"]]) assert.ok(ok(args, dir).startsWith(`Project directory: ${shown}\n`), args.join(" "));
 }));
 
 // ---------------------------------------------------------------- CLI-05, CLI-06: doctor
