@@ -4,6 +4,11 @@ How to register an MCP server for a project in both targets. REDEVKIT does not s
 MCP configuration: each runtime keeps its own, and you add servers explicitly with the commands
 below. Adding a server that runs code or reaches the network is a security decision; show the
 user the exact entry before writing it.
+{{#antigravity}}
+
+Antigravity has no section here: follow its own documentation for the file and the fields, apply
+the rules below, and show the user the exact entry before writing it.
+{{/antigravity}}
 
 ## Rules for Both Targets
 

@@ -1,6 +1,6 @@
 // The 2.2.0 E2E harness without agents: the session of a Claude run (trust, environment, flags), scenario
 // Z's defects, and the bench of the create alone (freeze, run, compare).
-// SAFETY: nothing here starts a real runtime. Fake claude and codex come first on every PATH, guard()
+// SAFETY: nothing here starts a real runtime. Fake claude, codex and agy come first on every PATH, guard()
 // checks that they are the ones found, and every Claude configuration file is a temporary one.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -100,7 +100,7 @@ if (mode === "bench") {
 result("Feature implementada.", { total_cost_usd: calls });
 `;
 fs.writeFileSync(path.join(FAKE_BIN, "agent.js"), AGENT);
-for (const name of ["claude", "codex"]) {
+for (const name of ["claude", "codex", "agy"]) {
   if (process.platform === "win32") fs.writeFileSync(path.join(FAKE_BIN, `${name}.cmd`), `@"${process.execPath}" "%~dp0agent.js" %*\r\n`);
   else fs.writeFileSync(path.join(FAKE_BIN, name), `#!/bin/sh\nexec "${process.execPath}" "${path.join(FAKE_BIN, "agent.js")}" "$@"\n`, { mode: 0o755 });
 }
@@ -129,7 +129,7 @@ const fakeEnv = (cfg, mode = "ok", record = path.join(BASE, "record.jsonl"), ext
 
 /** SAFETY lock: the runtimes a harness would start with `env` must be the fakes. */
 const guard = (env) => {
-  for (const name of ["claude", "codex"]) {
+  for (const name of ["claude", "codex", "agy"]) {
     const exe = which(name, env);
     if (!exe || !fs.realpathSync.native(exe).toLowerCase().startsWith(FAKE_BIN.toLowerCase() + path.sep)) throw new Error(`SAFETY ABORT: ${name} resolves to ${exe}, not the fake`);
   }

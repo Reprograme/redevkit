@@ -24,6 +24,7 @@ import shutil
 import tempfile
 import threading
 import time
+import unicodedata
 from pathlib import Path
 from typing import Any, Dict, Iterable, Iterator, List, NamedTuple, Optional, Sequence, Tuple
 
@@ -58,7 +59,17 @@ def _real(path: Any) -> str:
 def inside(path: Any, folder: Any) -> bool:
     """True when ``path`` is ``folder`` or lies in it, links followed."""
     real, root = _real(path), _real(folder)
-    return real == root or real.startswith(root.rstrip(os.sep) + os.sep)
+    if real == root or real.startswith(root.rstrip(os.sep) + os.sep):
+        return True
+    # A volume that ignores case (macOS): realpath keeps the spelling it was given, so ask the file system.
+    parts, wanted = Path(real).parts, Path(root).parts
+    head = parts[:len(wanted)]
+    if [unicodedata.normalize("NFC", part).casefold() for part in head] != [unicodedata.normalize("NFC", part).casefold() for part in wanted]:
+        return False
+    try:
+        return os.path.samefile(Path(*head), root)
+    except OSError:
+        return False
 
 
 def project_root(folder: Path) -> Path:

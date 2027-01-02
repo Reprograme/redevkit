@@ -10,7 +10,7 @@ Otherwise read `MEMORY.md`, `constitution.md` and `active.md` in `.redevkit/memo
 running a kit persona follows that persona and its brief instead). No such folder: suggest `redevkit-new`.
 {{#claude}}
 
-The import below shows `MEMORY.md` without its frontmatter: Read its first 5 lines before
+Claude Code imports `MEMORY.md` below without its frontmatter: Read its first 5 lines before
 changing it, edit it in place, never write it whole.
 
 @.redevkit/memory/MEMORY.md
@@ -20,7 +20,7 @@ changing it, edit it in place, never write it whole.
 
 ## Language
 
-Kit files are in English. Write artifacts (spec, plan, tasks, memory, reports) in the project
+Write artifacts (spec, plan, tasks, memory, reports) in the project
 language `{{LANG}}` (recorded in `.redevkit/manifest.json`). Answer the user, fixed lines (`📖 …`) included, in their
 language.
 
@@ -32,6 +32,9 @@ In Claude Code invoke them as `/redevkit-<name>`.
 {{#codex}}
 In Codex invoke them as `$redevkit-<name>`.
 {{/codex}}
+{{#antigravity}}
+In Antigravity: `/redevkit-<name>`.
+{{/antigravity}}
 
 | Command | Use it to |
 | --- | --- |

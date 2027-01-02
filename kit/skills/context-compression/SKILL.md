@@ -27,9 +27,9 @@ session). As a subagent, say it in your return.
 `/compact` accepts a focus: propose the whole line, for example
 `/compact keep the decisions and the open middleware failure`. For unrelated work, `/clear`.
 {{/claude}}
-{{#codex}}
+{{#agents}}
 `/compact` summarizes the conversation so far. For unrelated work, `/new`.
-{{/codex}}
+{{/agents}}
 
 ---
 

@@ -8,15 +8,22 @@ import { measureCatalog } from "../core/catalog-budget.js";
 import { blockInner, findBlock, hasContentBesidesPointer, importsAgents, isLinkText } from "../core/context-files.js";
 import { exists, isSafeRelative, listFiles, readText, readUtf8, resolveInside } from "../core/fsutil.js";
 import { parseFrontmatter } from "../core/frontmatter.js";
-import { getLang, setLang } from "../core/i18n.js";
+import { getLang, setLang, t } from "../core/i18n.js";
 import { claudeLinksToAgents, CONFIG_FILES, hasCodexOverride, isPipelineCore } from "../core/install.js";
 import { loadManifest } from "../core/manifest.js";
 import { LANGS, loadRuntimeEntries, packageVersion, renderAgentsBlock, renderClaudePointer } from "../core/render.js";
 import { codexEntriesPresent, denyMissesPowerShell, heldByDeny, offeredEntries, removedByUser } from "../core/runtime-config.js";
 import { validateAgentsBlock, validateRendered } from "../core/validate.js";
 import { managedDrift } from "./status.js";
+import { antigravityPermissions, printAntigravityRules } from "./sync-report.js";
 
 const AGENTS_MAX = 32 * 1024;
+/** Antigravity cuts each rule file (AGENTS.md, GEMINI.md) here. */
+const ANTIGRAVITY_RULE_MAX = 24000;
+/** Folders Antigravity reads as it reads .agents/: a skill of the kit there shows up twice. */
+const ANTIGRAVITY_OTHER_ROOTS = [".agent", "_agents", "_agent"];
+/** The folders of the managed files each target reads (.redevkit/ is read by all). */
+const TARGET_FILES = { claude: /^\.claude\//, codex: /^(?:\.agents\/skills|\.codex)\//, antigravity: /^\.agents\// };
 
 /**
  * Locate an executable on PATH without a shell (Y1). On Windows a name that already ends in a PATHEXT
@@ -434,6 +441,20 @@ export const duplicateFeatureNumbers = (projectDir) => {
   return [...seen.entries()].filter(([, v]) => v.length > 1).map(([n, v]) => ({ number: n, dirs: v }));
 };
 
+/** What only Antigravity reads or cuts: other customization roots, the size of AGENTS.md, GEMINI.md. */
+const checkAntigravity = (projectDir, add) => {
+  const isFile = (...parts) => Boolean(fs.statSync(path.join(projectDir, ...parts), { throwIfNoEntry: false })?.isFile());
+  for (const root of ANTIGRAVITY_OTHER_ROOTS) {
+    const dir = path.join(projectDir, root, "skills");
+    if (!fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) continue;
+    const names = fs.readdirSync(dir).filter((n) => n.startsWith("redevkit-") && isFile(root, "skills", n, "SKILL.md")).sort();
+    if (names.length) add("warn", `${root}/skills/`, t("antigravityOtherRoot", { v: names.join(", ") }));
+  }
+  const size = isFile("AGENTS.md") ? fs.statSync(path.join(projectDir, "AGENTS.md")).size : 0;
+  if (size > ANTIGRAVITY_RULE_MAX) add("warn", "AGENTS.md", t("antigravityAgentsCut", { size, max: ANTIGRAVITY_RULE_MAX }));
+  if (isFile("GEMINI.md")) add("info", "GEMINI.md", t("antigravityGemini"));
+};
+
 export const runDoctor = async (opts, { log = console.log, projectDir = process.cwd() } = {}) => {
   const issues = [];
   const add = (level, file, message) => issues.push({ level, file, message });
@@ -443,6 +464,7 @@ export const runDoctor = async (opts, { log = console.log, projectDir = process.
     python: null,
     claude: probe("claude"),
     codex: probe("codex"),
+    agy: probe("agy"), // the CLI of Antigravity; its version is just a number
   };
   const py = detectPython();
   tools.python = py.python;
@@ -474,12 +496,13 @@ export const runDoctor = async (opts, { log = console.log, projectDir = process.
       if (!onDiskCache.has(rel)) onDiskCache.set(rel, fs.existsSync(resolveInside(projectDir, rel)));
       return onDiskCache.get(rel);
     };
+    // With Codex and Antigravity, .agents/skills holds the form of the two.
+    const sharedSkills = manifest.targets.includes("codex") && manifest.targets.includes("antigravity");
     for (const target of manifest.targets) {
       const files = new Map();
       for (const rel of Object.keys(manifest.files)) {
         const isShared = rel.startsWith(".redevkit/");
-        const inTarget = target === "claude" ? /^\.claude\//.test(rel) : /^(\.agents|\.codex)\//.test(rel);
-        if (!inTarget && !isShared) continue;
+        if (!TARGET_FILES[target].test(rel) && !isShared) continue;
         if (isShared && sharedText.has(rel)) {
           files.set(rel, sharedText.get(rel));
           continue;
@@ -497,7 +520,7 @@ export const runDoctor = async (opts, { log = console.log, projectDir = process.
         files.set(rel, text);
       }
       // CLI-06: these files are the project's now; the maintainers' rules for the kit text do not apply.
-      const r = validateRendered(files, target, { kitRules: false, onDisk });
+      const r = validateRendered(files, target, { kitRules: false, onDisk, shared: sharedSkills && target !== "claude" });
       for (const i of r.issues) {
         const key = `${i.level}|${i.file}|${i.message}`;
         if (seen.has(key)) continue;
@@ -531,7 +554,7 @@ export const runDoctor = async (opts, { log = console.log, projectDir = process.
         if (!findBlock(text)) add("error", "AGENTS.md", "REDEVKIT block missing (run redevkit update)");
         else {
           const inner = blockInner(text);
-          const found = validateAgentsBlock(inner, { kitRules: false }).issues;
+          const found = validateAgentsBlock(inner, { kitRules: false, targets: manifest.targets }).issues;
           issues.push(...found);
           // Only the CLI version that installed the block can render it again: another one does not compare.
           if (!found.length && manifest.version === packageVersion()) {
@@ -604,6 +627,8 @@ export const runDoctor = async (opts, { log = console.log, projectDir = process.
       else if (!trust.trusted) add("warn", "codex", "project is not trusted in Codex: .codex/agents and .codex/config.toml are ignored (personas run inline)");
     }
 
+    if (manifest.targets.includes("antigravity")) checkAntigravity(projectDir, add);
+
     for (const i of checkMemory(projectDir, manifest.lang)) issues.push(i);
   }
   rightKind(add, "specs", path.join(projectDir, "specs"), "directory");
@@ -611,12 +636,15 @@ export const runDoctor = async (opts, { log = console.log, projectDir = process.
 
   const errors = issues.filter((i) => i.level === "error");
   const report = { ok: errors.length === 0, tools, budgets, issues };
+  if (manifest?.targets.includes("antigravity")) report.antigravityRules = antigravityPermissions();
   if (opts.json) log(JSON.stringify(report, null, 2));
   else {
     const pt = getLang() === "pt-BR";
-    log(`node ${tools.node} · git ${tools.git ? "ok" : "-"} · python ${tools.python ? tools.python.command : "-"} · claude ${tools.claude ? "ok" : "-"} · codex ${tools.codex ? "ok" : "-"}`);
-    for (const [t, b] of Object.entries(budgets)) log(`${pt ? "catálogo" : "catalog"} ${t}: ${b.count} skills, ${b.total}/${b.limit} ${pt ? "caracteres" : "chars"}`);
+    log(`node ${tools.node} · git ${tools.git ? "ok" : "-"} · python ${tools.python ? tools.python.command : "-"} · claude ${tools.claude ? "ok" : "-"} · codex ${tools.codex ? "ok" : "-"} · agy ${tools.agy ?? "-"}`);
+    // The budget of Antigravity is in tokens and counts the agents too.
+    for (const [target, b] of Object.entries(budgets)) log(b.tokens !== undefined ? t("antigravityBudget", b) : `${pt ? "catálogo" : "catalog"} ${target}: ${b.count} skills, ${b.total}/${b.limit} ${pt ? "caracteres" : "chars"}`);
     for (const i of issues) log(`${i.level.toUpperCase().padEnd(5)} ${i.file}: ${i.message}`);
+    if (report.antigravityRules) printAntigravityRules({ out: log });
     log(errors.length ? `${errors.length} ${pt ? "erro(s)" : "error(s)"}` : pt ? "Nenhum erro." : "No errors.");
   }
   return report;

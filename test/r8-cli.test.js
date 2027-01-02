@@ -578,7 +578,7 @@ test("CLI-06: init --target over both targets says that the other one leaves, an
 
 test("CLI-06, CLI-16: init --help says what --target and --force change", () => {
   const help = ok(["init", "--help"], ROOT).stdout.replace(/\s+/g, " ");
-  assert.match(help, /--target <target> .*replaces the targets and removes the files of the one left out/);
+  assert.match(help, /--target <target> .*replaces the targets and removes the files of each one left out/);
   assert.match(help, /--force .*re-add removed config entries/);
 });
 

@@ -2,7 +2,10 @@
 
 Como trazer para o REDEVKIT um projeto que já usa o AG Kit, o Spec Kit, um `memory-bank/` ou
 um `CLAUDE.md` com conteúdo. Os caminhos legados aparecem aqui só para você saber o que
-procurar; o kit instalado não os usa.
+procurar; o kit instalado não os usa. Quem já usa o REDEVKIT 2.x vá para
+[Da 2.x para a 3.0.0](#da-2x-para-a-300).
+
+Os exemplos usam `/redevkit-<nome>` (Claude Code e Antigravity); no Codex, troque `/` por `$`.
 
 ## Antes de começar
 
@@ -58,12 +61,12 @@ manual do que sobrou do kit anterior.
 | Config de MCP | Documentação: [mcp.md](mcp.md) |
 
 Comandos: o que era `/plan`, `/create`, `/debug` etc. passa a ser `/redevkit-plan`,
-`/redevkit-create`, `/redevkit-debug` no Claude Code e `$redevkit-plan`, `$redevkit-create`,
-`$redevkit-debug` no Codex. O prefixo evita colisão com comandos nativos dos agentes.
+`/redevkit-create`, `/redevkit-debug` no Claude Code e no Antigravity, e `$redevkit-plan`,
+`$redevkit-create`, `$redevkit-debug` no Codex. O prefixo evita colisão com comandos nativos dos agentes.
 
 ### Passo a passo
 
-1. **Skills no mesmo diretório.** O alvo codex instala skills em `.agents/skills/`, o mesmo
+1. **Skills no mesmo diretório.** Os alvos codex e antigravity instalam skills em `.agents/skills/`, o mesmo
    diretório onde o AG Kit guarda as dele. Skills com o mesmo nome e conteúdo diferente
    aparecem como conflito no `--dry-run`. Escolha um caminho:
    - mover `.agents/skills/` do AG Kit para fora de `.agents/` antes do `init`; ou
@@ -82,8 +85,9 @@ Comandos: o que era `/plan`, `/create`, `/debug` etc. passa a ser `/redevkit-pla
      novo.
 4. **Limpe o que sobrou.** A CLI não apaga nada do AG Kit. Depois da importação, remova à mão
    o que não é mais usado em `.agents/` (`rules/`, `workflows/`, `agent/`, hooks, schemas,
-   scripts, manifestos e as skills do AG Kit que o REDEVKIT não instala). Skills antigas que
-   ficarem em `.agents/skills/` continuam visíveis para o Codex.
+   scripts, manifestos e as skills do AG Kit que o REDEVKIT não instala). Com o alvo
+   antigravity, `.agents/agents/` é do kit: não apague. Skills antigas que ficarem em
+   `.agents/skills/` continuam visíveis para o Codex e o Antigravity.
 
 Mapa da memória do AG Kit:
 
@@ -95,6 +99,17 @@ Mapa da memória do AG Kit:
 | `project-conventions.md` | `system.md` › Convenções de código (hábitos de fluxo, como branches, vão para `active.md` › Preferências de fluxo) |
 | `tech-decisions.md` | `system.md` › Decisões de design; o raciocínio longo vai para `changelog.md` › Decisões de arquitetura |
 | Outros tópicos | `topics/<tema>.md`, mantendo o `type` |
+
+### AG Kit antigo em `.agent/`
+
+Alguns projetos têm o AG Kit em `.agent/`, sem o "s". O Antigravity lê essa pasta além de
+`.agents/`, então o que ficou lá continua visível para ele ao lado do kit:
+
+- O `init` só informa que a pasta existe, e o `doctor`, com o alvo antigravity, avisa apenas de
+  skills `redevkit-*` repetidas ali (e em `_agents/` ou `_agent/`). Conferir o resto é com você.
+- A importação de memória procura `.agents/memory/`, não `.agent/memory/`: mova a memória para
+  `.agents/memory/` antes do `redevkit-new`.
+- Depois da importação, remova à mão o que não usa mais em `.agent/`.
 
 ## Vindo do Spec Kit (`.specify/`)
 
@@ -213,5 +228,18 @@ indica `redevkit init --yes`. O `redevkit doctor` dá erro quando o `CLAUDE.md` 
 tocado.
 
 Daí em diante, escreva as instruções do projeto no `AGENTS.md`, fora do bloco `REDEVKIT`
-(a CLI reescreve o bloco a cada `update`). Assim elas valem para o Claude Code, para o Codex
-e para qualquer outro agente que leia o `AGENTS.md`.
+(a CLI reescreve o bloco a cada `update`). Assim elas valem para o Claude Code, para o Codex,
+para o Antigravity e para qualquer outro agente que leia o `AGENTS.md`.
+
+## Da 2.x para a 3.0.0
+
+- O `redevkit update` não acrescenta alvo nenhum. Para usar o Antigravity, rode
+  `redevkit target add antigravity` e cole as regras de permissão que o comando mostra.
+- Com o Codex já instalado, acrescentar o Antigravity regrava `.agents/skills/` na forma dos dois.
+  Um arquivo que você alterou fica como está, e a versão nova vai para `.redevkit/conflicts/`.
+- Uma CLI 2.x recusa um manifesto com `antigravity`. Num projeto de equipe, todos atualizam a CLI
+  antes de acrescentar o alvo.
+- No `--target`, `all` agora são os três alvos (antes, Claude Code e Codex). `both` continua
+  sendo Claude Code e Codex, e um nome repetido passou a ser erro.
+- O macOS voltou a ser suportado.
+- O kit não escreve no `GEMINI.md`.

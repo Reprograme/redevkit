@@ -217,21 +217,22 @@ test("TST-02, TST-09: the doctor of the tests reaches no agent, even with one ne
   try {
     init(dir);
     fs.mkdirSync(bin);
-    for (const agent of ["claude", "codex"]) {
+    for (const agent of ["claude", "codex", "agy"]) {
       // %~dp0, not the path: cmd reads the file in the console code page and would break an accent in it.
       if (process.platform === "win32") fs.writeFileSync(path.join(bin, `${agent}.cmd`), `@echo ${agent}>>"%~dp0..\\calls.log"\r\n@echo 1.0.0\r\n`);
       else fs.writeFileSync(path.join(bin, agent), `#!/bin/sh\necho ${agent} >> "${calls}"\necho 1.0.0\n`, { mode: 0o755 });
     }
     process.env.PATH = `${bin}${path.delimiter}${saved}`;
-    assert.ok(which("claude").startsWith(bin) && which("codex").startsWith(bin), "the fakes are the agents of this machine");
+    assert.ok(["claude", "codex", "agy"].every((agent) => which(agent).startsWith(bin)), "the fakes are the agents of this machine");
     const tools = () => JSON.parse(cli(["doctor", "--json"], dir).stdout).tools;
-    assert.deepEqual([tools().claude, tools().codex], [null, null]);
+    assert.deepEqual([tools().claude, tools().codex, tools().agy], [null, null, null]);
     assert.equal(fs.existsSync(calls), false, "no agent was started");
-    for (const agent of ["claude", "codex"]) assert.equal(which(agent, agentFreeEnv()), null);
+    for (const agent of ["claude", "codex", "agy"]) assert.equal(which(agent, agentFreeEnv()), null);
     // The proof is worth something: with that PATH the doctor does start them.
     const r = spawnSync(process.execPath, [BIN, "doctor", "--json"], { cwd: dir, encoding: "utf8", env: agentFreeEnv({ PATH: bin }) });
     assert.equal(JSON.parse(r.stdout).tools.codex, "1.0.0");
-    assert.match(fs.readFileSync(calls, "utf8"), /claude\s+codex/);
+    assert.equal(JSON.parse(r.stdout).tools.agy, "1.0.0");
+    assert.match(fs.readFileSync(calls, "utf8"), /claude\s+codex\s+agy/);
   } finally {
     process.env.PATH = saved;
     rm(dir);

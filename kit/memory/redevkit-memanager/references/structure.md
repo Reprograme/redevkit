@@ -57,11 +57,11 @@ updated: 2026-11-06
 ## Native memory
 
 - The kit never disables or edits native memory (Claude auto memory; Codex memories when the
-  user turns them on). It stays a personal recall layer.
+  user turns them on{{#antigravity}}; whatever Antigravity keeps{{/antigravity}}). It stays a personal recall layer.
 - Facts about this project (decisions, conventions, state, feedback on the project) MUST be
   written to `.redevkit/memory`, even when native memory also captured them.
 - On conflict, `.redevkit/memory` wins: it is the only memory every agent can read (Claude,
-  Codex, DeepSeek or another).
+  Codex, DeepSeek{{#antigravity}}, Antigravity{{/antigravity}} or another).
 
 ## Git
 

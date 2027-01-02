@@ -40,10 +40,10 @@ test("r7 SK3-15: every step of the batch uses word boundaries and the same globs
     assert.match(l, /--include="\*\.ts" --include="\*\.tsx"/, l);
   }
   const seds = lines.filter((l) => l.startsWith("find src "));
-  assert.equal(seds.length, 1); // GNU sed only (Linux, Git Bash): the BSD form went with macOS
+  assert.equal(seds.length, 2); // GNU sed (Linux, Git Bash), then the BSD sed of macOS
   for (const l of seds) assert.match(l, /-name "\*\.ts" -o -name "\*\.tsx"/, l);
   assert.match(seds[0], /sed -i -b 's\/\\boldPattern\\b\/newPattern\/g'/);
-  assert.doesNotMatch(md, /sed -i ''|\[\[:[<>]:\]\]/);
+  assert.match(seds[1], /sed -i '' 's\/\[\[:<:\]\]oldPattern\[\[:>:\]\]\/newPattern\/g'/);
   assert.equal(md.match(/\$_\.Extension -in '\.ts', '\.tsx'/g).length, 2);
 });
 

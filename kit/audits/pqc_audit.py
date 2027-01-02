@@ -45,6 +45,7 @@ import json
 import os
 import re
 import sys
+import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, FrozenSet, Iterable, List, NamedTuple, Optional, Sequence, Tuple
@@ -758,8 +759,9 @@ def normalize_scope(project: Path, value: str) -> str:
 
 
 def _names_on_disk(project: Path, parts: List[str]) -> List[str]:
-    """``parts`` as the file system spells them: ``SRC`` opens ``src`` on Windows, and the walk
-    reports ``src``. A path that does not exist stays as written."""
+    """``parts`` as the file system spells them: ``SRC`` opens ``src`` on Windows and macOS, and the walk
+    reports ``src``. macOS also opens a name whose accents are decomposed by the composed one. A path that
+    does not exist stays as written."""
     if not project.joinpath(*parts).exists():
         return parts
     folder, names = project, []
@@ -769,7 +771,8 @@ def _names_on_disk(project: Path, parts: List[str]) -> List[str]:
         except OSError:
             entries = []
         if part not in entries:
-            part = next((entry for entry in entries if entry.casefold() == part.casefold()), part)
+            wanted = unicodedata.normalize("NFC", part).casefold()
+            part = next((entry for entry in entries if unicodedata.normalize("NFC", entry).casefold() == wanted), part)
         names.append(part)
         folder = folder / part
     return names

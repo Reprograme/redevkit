@@ -581,3 +581,40 @@ export const withCutCodex = (existing, managed, cut) => {
   const ids = new Set(written.map(keyId));
   return [...managed.filter((m) => !ids.has(keyId(m))), ...written];
 };
+
+/** An argument list in a Windows rule: no character that starts another command, a substitution or a redirection. */
+const PLAIN_ARGS = "( [^;&|<>`$(){}\\r\\n]*)?";
+const AUDIT_RULE = /^(python3?|py -3) \.redevkit\/audits\/(\w+)\.py \*$/;
+const escapeRegex = (s) => s.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&").replace(/\\\//g, "/");
+
+/**
+ * The same permissions as rules of Antigravity, `command(...)` of `permissions.allow`. The CLI only
+ * shows them: they are global settings of the user (D51). The single source is `claudeAllow`
+ * (kit/runtime/claude-allow.json); an entry with no form here throws, so a test sees it.
+ *
+ * The form depends on the system (docs/notas-runtime.md, "Antigravity"). In a POSIX shell a rule is a
+ * prefix: by its documentation a simple redirection to a file and a chain of commands still match one,
+ * so the CLI says it there (antigravityRulesPosix). In PowerShell and cmd it compares the whole line, and a `regex:` that ends in `( .*)?` also lets `<allowed command>; <any other>` run: the
+ * arguments there leave out what could start another command.
+ */
+export const antigravityRules = (claudeAllow, { platform = process.platform } = {}) => {
+  const entries = new Set();
+  for (const entry of claudeAllow) {
+    const m = /^(Bash|PowerShell)\(([^()*;&|<>`$\r\n]+?)( \*)?\)$/.exec(entry);
+    if (!m) throw new Error(`no Antigravity rule for ${entry}`);
+    // Each Bash entry has a PowerShell twin; Antigravity has one tool for every shell.
+    entries.add(`${m[2]}${m[3] ?? ""}`);
+  }
+  if (platform !== "win32") return [...entries].filter((e) => !e.startsWith("py -3 ")).map((e) => `command(${e.replace(/ \*$/, "")})`);
+  const rules = [];
+  const audits = { launchers: new Set(), scripts: new Set() };
+  for (const e of entries) {
+    const audit = AUDIT_RULE.exec(e);
+    if (audit) {
+      audits.launchers.add(audit[1]);
+      audits.scripts.add(audit[2]);
+    } else rules.push(e.endsWith(" *") ? `command(regex:${escapeRegex(e.slice(0, -2))}${PLAIN_ARGS})` : `command(${e})`);
+  }
+  if (audits.scripts.size) rules.push(`command(regex:(${[...audits.launchers].join("|")}) \\.redevkit/audits/(${[...audits.scripts].join("|")})\\.py${PLAIN_ARGS})`);
+  return rules;
+};

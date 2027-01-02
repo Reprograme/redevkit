@@ -4,8 +4,8 @@
 // where the rest of the CLI cannot.
 
 export const NODE_MIN = 26;
-/** As process.platform spells them: Linux and Windows. */
-export const SYSTEMS = ["linux", "win32"];
+/** As process.platform spells them: macOS, Linux and Windows. */
+export const SYSTEMS = ["darwin", "linux", "win32"];
 
 /**
  * Why the CLI cannot run on `platform` (process.platform) with Node.js `version`
@@ -15,9 +15,8 @@ export const SYSTEMS = ["linux", "win32"];
 export function unsupportedReason(platform, version) {
   const lines = [];
   if (SYSTEMS.indexOf(platform) === -1) {
-    const name = platform === "darwin" ? "macOS" : platform;
-    lines.push(`redevkit: ${name} is not supported, only Linux and Windows. Nothing was changed.`);
-    lines.push(`redevkit: o ${name} não é suportado, só Linux e Windows. Nada foi alterado.`);
+    lines.push(`redevkit: ${platform} is not supported, only Linux, macOS and Windows. Nothing was changed.`);
+    lines.push(`redevkit: o ${platform} não é suportado, só Linux, macOS e Windows. Nada foi alterado.`);
   }
   if (Number.parseInt(version, 10) < NODE_MIN) {
     lines.push(`redevkit: Node.js ${NODE_MIN} or later is required, this is Node.js ${version}. Nothing was changed.`);

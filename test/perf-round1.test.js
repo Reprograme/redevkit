@@ -36,7 +36,7 @@ test("AGENTS.md block fits in every rendering, says why a handoff names its comm
   const kit = loadKit(KIT_ROOT);
   const { blocks, budgets, issues } = validateKit({ kit, kitRoot: KIT_ROOT });
   assert.deepEqual(issues.filter((i) => i.level === "error"), []);
-  assert.deepEqual(Object.keys(blocks).sort(), ["claude", "claude+codex", "codex"]);
+  assert.equal(Object.keys(blocks).length, 7, "every set of the three targets");
   for (const [k, b] of Object.entries(blocks)) {
     assert.ok(b.bytes <= 8192, `${k} is ${b.bytes}B (expected <= 8192B)`);
   }
@@ -74,7 +74,8 @@ test("R5-F1: a skill whose name does not say when to use it says so in its descr
   const { budgets } = validateKit({ kit, kitRoot: KIT_ROOT });
   for (const [target, b] of Object.entries(budgets)) {
     assert.equal(b.combined, b.total + b.names, target);
-    assert.ok(b.combined <= 7900, `${target}: descriptions + names = ${b.combined} (expected <= 7900)`);
+    // Antigravity has a budget in tokens, much larger (test/r17-render.test.js).
+    if (target !== "antigravity") assert.ok(b.combined <= 7900, `${target}: descriptions + names = ${b.combined} (expected <= 7900)`);
   }
 });
 

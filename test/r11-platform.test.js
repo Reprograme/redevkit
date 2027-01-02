@@ -1,5 +1,5 @@
-// Release 2.0.0: Linux and Windows only, Node.js 26 or later. The package says it, the CLI stops
-// anywhere else, and no document or kit text claims macOS support.
+// Linux, macOS (back in 3.0.0) and Windows, Node.js 26 or later. The package says it, the CLI stops
+// anywhere else, and the kit gives its shell instructions for macOS too.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -13,8 +13,8 @@ const json = (rel) => JSON.parse(read(rel));
 
 // ---------------------------------------------------------------- the check
 
-test("r11: Linux and Windows with Node.js 26 or later run the CLI", () => {
-  for (const platform of ["linux", "win32"]) {
+test("r11: Linux, macOS and Windows with Node.js 26 or later run the CLI", () => {
+  for (const platform of ["darwin", "linux", "win32"]) {
     for (const version of ["26.0.0", "26.15.1", "27.0.0", "100.0.0"]) assert.equal(unsupportedReason(platform, version), null, `${platform} ${version}`);
   }
 });
@@ -25,29 +25,28 @@ test("r11: an older Node.js is refused, by number and not by text", () => {
     const reason = unsupportedReason("linux", version);
     assert.match(reason, new RegExp(`Node\\.js 26 or later is required, this is Node\\.js ${version.replaceAll(".", "\\.")}\\.`), version);
     assert.match(reason, /é preciso o Node\.js 26 ou mais novo/, version);
-    assert.doesNotMatch(reason, /macOS/, version);
+    assert.doesNotMatch(reason, /not supported|não é suportado/, version);
   }
 });
 
-test("r11: macOS is refused, and both reasons are given when both apply", () => {
-  const mac = unsupportedReason("darwin", "26.15.1");
-  assert.match(mac, /macOS is not supported, only Linux and Windows/);
-  assert.match(mac, /o macOS não é suportado, só Linux e Windows/);
-  assert.doesNotMatch(mac, /Node\.js/);
-  const both = unsupportedReason("darwin", "24.1.0");
-  assert.match(both, /macOS is not supported/);
-  assert.match(both, /Node\.js 26 or later is required/);
-  // Whatever package.json "os" leaves out is refused too, under its own name.
+test("r11: any other system is refused, and both reasons are given when both apply", () => {
+  // Whatever package.json "os" leaves out is refused, under its own name.
   for (const platform of ["freebsd", "android", "sunos"]) {
-    assert.match(unsupportedReason(platform, "26.0.0"), new RegExp(`${platform} is not supported, only Linux and Windows`), platform);
+    const reason = unsupportedReason(platform, "26.0.0");
+    assert.match(reason, new RegExp(`redevkit: ${platform} is not supported, only Linux, macOS and Windows\\. Nothing was changed\\.`), platform);
+    assert.match(reason, new RegExp(`redevkit: o ${platform} não é suportado, só Linux, macOS e Windows\\. Nada foi alterado\\.`), platform);
+    assert.doesNotMatch(reason, /Node\.js/, platform);
   }
+  const both = unsupportedReason("freebsd", "24.1.0");
+  assert.match(both, /freebsd is not supported/);
+  assert.match(both, /Node\.js 26 or later is required/);
 });
 
 test("r11: package.json, the lock file and the check agree", () => {
   const pkg = json("package.json");
   assert.equal(pkg.engines.node, `>=${NODE_MIN}`);
   assert.equal(NODE_MIN, 26);
-  assert.deepEqual(pkg.os, ["linux", "win32"]);
+  assert.deepEqual(pkg.os, ["darwin", "linux", "win32"]);
   assert.deepEqual(SYSTEMS, pkg.os);
   const root = json("package-lock.json").packages[""];
   assert.deepEqual(root.engines, pkg.engines);
@@ -75,7 +74,7 @@ test("r11: the CLI stops before it does anything, with exit code 1", () => {
   const dir = tmpProject();
   try {
     for (const [system, expected] of [
-      [{ platform: "darwin" }, /macOS is not supported/],
+      [{ platform: "freebsd" }, /freebsd is not supported/],
       [{ node: "24.1.0" }, /Node\.js 26 or later is required, this is Node\.js 24\.1\.0\./],
     ]) {
       for (const args of [["init", "--yes"], ["--version"], ["--help"]]) {
@@ -92,9 +91,11 @@ test("r11: the CLI stops before it does anything, with exit code 1", () => {
 });
 
 test("r11: on a supported system the same entry point runs the command", () => {
-  const r = as(["--version"], ROOT, { platform: "linux", node: "26.0.0" });
-  assert.equal(r.status, 0, r.stderr);
-  assert.equal(r.stdout.trim(), json("package.json").version);
+  for (const platform of SYSTEMS) {
+    const r = as(["--version"], ROOT, { platform, node: "26.0.0" });
+    assert.equal(r.status, 0, `${platform}: ${r.stderr}`);
+    assert.equal(r.stdout.trim(), json("package.json").version, platform);
+  }
 });
 
 test("r11: nothing loads before the check that an old Node.js could not load", () => {
@@ -106,65 +107,52 @@ test("r11: nothing loads before the check that an old Node.js could not load", (
   for (const rel of ["bin/redevkit.js", "src/platform.js"]) assert.doesNotMatch(code(rel), /\bawait\b|\?\.|\?\?/, rel);
 });
 
-// ---------------------------------------------------------------- no macOS support claim
+// ---------------------------------------------------------------- macOS instructions
 
-const textFiles = (rel) => {
-  const abs = path.join(ROOT, ...rel.split("/"));
-  if (!fs.statSync(abs).isDirectory()) return [rel];
-  return fs.readdirSync(abs).filter((name) => name !== "__pycache__").flatMap((name) => textFiles(`${rel}/${name}`));
-};
+// "macOS and Linux" or the same two in the other order, as a label before a command.
+const UNIX = "(?:macOS and Linux|Linux and macOS|macOS/Linux|Linux/macOS)";
 
-/** macOS, its BSD tools and its own paths. "MAC" in capitals is the cryptographic one. */
-const MACOS = /mac ?os|\bos ?x\b|darwin|\bBSD\b|\.dmg\b|\bDMG\b|stat -f\b|sed -i ''|~\/Library\b|\/Applications\/|\bHomebrew\b|\bbrew install\b/i;
-const MAC = /\bMacs?\b/;
-
-/** Facts about a target platform or a domain, not about the machine the kit runs on: [file, text]. */
-const FACTS = [
-  ["README.md", "macOS is not supported: the CLI stops there."],
-  ["README.pt-BR.md", "O macOS não é suportado: a CLI para nele."],
-  ["kit/skills/app-builder/references/template-electron-desktop.md", "| macOS | DMG, ZIP |"],
-  ["kit/personas/mobile-developer.md", "iOS (needs macOS)"],
-  ["kit/personas/mobile-developer.md", "`SKIPPED (requires macOS)`"],
-  ["kit/skills/frontend-architecture/references/native-overlays.md", "// macOS, Linux and touch fire contextmenu before the release"],
-  ["kit/skills/frontend-design/references/style-minimalist.md", "replicating macOS window controls"],
-  ["kit/skills/frontend-design/references/vocabulary-blocks.md", "**Mac OS Dock Magnification**"],
+/** Each file that tells a machine what to run, and what it must say for macOS: [file, patterns]. */
+const MACOS_INSTRUCTIONS = [
+  ["kit/commands/redevkit-preview/SKILL.md", [
+    new RegExp(`${UNIX}: compare \`ps -o lstart= -p <pid>\``),
+    /`stat -f %Sm \.redevkit\/tmp\/preview\.pid`\s+on macOS/,
+    new RegExp(`${UNIX}: \`lsof -nP -iTCP:<port> -sTCP:LISTEN\``),
+    new RegExp(`${UNIX}: \`pkill -TERM -P <pid>; kill <pid>\``),
+  ]],
+  // The folder that ignores case.
+  ["kit/commands/redevkit-test/references/code-state.md", [/ignores case\s*\([^)]*\bmacOS\b/]],
+  ["kit/personas/mobile-developer.md", [/macOS\s+`~\/Library\/Android\/sdk`/, /`SKIPPED \(requires macOS\)`/]],
+  ["kit/skills/bash-linux/SKILL.md", [/macOS: `sed -i '' 's\/old\/new\/g' file\.txt`/]],
+  ["kit/skills/batch-operations/SKILL.md", [/# macOS \(BSD sed/, /sed -i '' 's\/\[\[:<:\]\]oldPattern\[\[:>:\]\]\/newPattern\/g'/, /sed -i '' -E \$'s\/foo\(\\r\?\)\$\/bar\\\\1\/'/]],
+  ["kit/commands/redevkit-preview/references/detection.md", [new RegExp(`http\\.server <port>\` \\(${UNIX}: \`python3\``)]],
+  ["kit/skills/app-builder/references/template-python-fastapi.md", [new RegExp(`${UNIX}: \`python3 -m venv venv\``)]],
+  ["kit/skills/code-review-graph/SKILL.md", [new RegExp(`\`command -v code-review-graph\` \\(${UNIX}\\)`)]],
+  ["e2e/run.mjs", [/"\/Applications\/Google Chrome\.app\/Contents\/MacOS\/Google Chrome",/]],
 ];
 
-test("r11: no macOS support claim is left in the READMEs, the CI and the kit", () => {
-  const files = ["README.md", "README.pt-BR.md", ".github", "kit"].flatMap(textFiles);
-  assert.ok(files.includes(".github/workflows/ci.yml"));
-  const found = [];
-  const used = new Set();
-  for (const rel of files) {
-    read(rel).split("\n").forEach((line, i) => {
-      let rest = line;
-      FACTS.forEach(([file, text], fact) => {
-        if (file !== rel || !rest.includes(text)) return;
-        used.add(fact);
-        rest = rest.replace(text, "");
-      });
-      if (MACOS.test(rest) || MAC.test(rest)) found.push(`${rel}:${i + 1}: ${line.trim()}`);
-    });
-  }
-  assert.deepEqual(found, []);
-  // A fact that is gone leaves the list with it, so that the list cannot excuse a new claim.
-  assert.deepEqual(FACTS.filter((_, i) => !used.has(i)), []);
+test("r11: the kit and the E2E runner give a macOS instruction wherever the system matters", () => {
+  const missing = MACOS_INSTRUCTIONS.flatMap(([rel, patterns]) => {
+    const text = read(rel).replace(/\s+/g, " "); // a rewrapped line says the same
+    return patterns.filter((pattern) => !pattern.test(text)).map((pattern) => `${rel}: ${pattern.source}`);
+  });
+  assert.deepEqual(missing, []);
 });
 
-test("r11: the CI runs Linux and Windows with the Node.js floor, and no other", () => {
+test("r11: the CI runs Linux, Windows and macOS with the Node.js floor, and no other", () => {
   const ci = read(".github/workflows/ci.yml");
-  assert.match(ci, /^\s+os: \[ubuntu-latest, windows-latest\]$/m);
+  assert.match(ci, /^\s+os: \[ubuntu-latest, windows-latest, macos-latest\]$/m);
   assert.match(ci, new RegExp(`^\\s+node: \\[${NODE_MIN}\\]$`, "m"));
   for (const [, version] of ci.matchAll(/node-version: (\S+)/g)) assert.ok(version === String(NODE_MIN) || version === "${{", version);
   for (const script of ["test", "run validate", "run pack-check", "run test:audits", "run lint:md"]) assert.ok(ci.includes(`npm ${script}`), script);
 });
 
 test("r11: the READMEs ask for the same Node.js and name the same systems", () => {
-  for (const [rel, systems] of [["README.md", /\*\*Linux\*\* or \*\*Windows\*\*/], ["README.pt-BR.md", /\*\*Linux\*\* ou \*\*Windows\*\*/]]) {
+  for (const rel of ["README.md", "README.pt-BR.md"]) {
     const text = read(rel);
     assert.ok(text.includes(`[![Node.js >= ${NODE_MIN}](https://img.shields.io/badge/node-%3E%3D${NODE_MIN}-339933)](package.json)`), `${rel}: badge`);
     assert.ok(text.includes(`| **Node.js ≥ ${NODE_MIN}** |`), `${rel}: requirements`);
-    assert.match(text, systems, rel);
+    for (const system of ["**Linux**", "**macOS**", "**Windows**"]) assert.ok(text.includes(system), `${rel}: ${system}`);
   }
 });
 

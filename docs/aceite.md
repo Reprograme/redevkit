@@ -22,7 +22,7 @@ Comandos de verificação usados abaixo:
 | D03 | Comandos, fases, conhecimento e personas são skills: `kit/{commands,phases,memory,skills}`; personas também viram skill fina no Claude. `test/kit.test.js` (89/70 entradas). |
 | D04 | Caminhos de artefatos fixos em `docs/kit-authoring.md` §6 e no bloco do `AGENTS.md` (`kit/context/AGENTS.block.md`, seção Artifacts). |
 | D05 | Regra "evidence before claims" no bloco do `AGENTS.md`; seção Evidence rule em cada comando (`kit/commands/*/SKILL.md`). |
-| D06 | Nenhum arquivo do Antigravity/Gemini; validador falha em `antigravity`/`gemini` (`src/core/validate.js` `FORBIDDEN`); `test/render.test.js` "validator flags…". |
+| D06 | Nenhum arquivo do Antigravity/Gemini; validador falha em `antigravity`/`gemini` (`src/core/validate.js` `FORBIDDEN`); `test/render.test.js` "validator flags…". **Revogada na 3.0.0** (seção 25). |
 | D07 | `kit/context/CLAUDE.{pt-BR,en}.md` (só `@AGENTS.md` + instrução); `src/core/context-files.js`. |
 | D08 | Sub-skills como `references/` acionáveis pela tabela de roteamento da mãe (ex.: `kit/skills/game-development/SKILL.md` → 10 referências). |
 | D09 | Seção 2 deste documento. |
@@ -2067,3 +2067,85 @@ Os dois últimos são texto para o agente: a redação nova não passou por outr
 - Duas lacunas que já existiam na 2.4.0, confirmadas só pela leitura e não corrigidas aqui:
   - num `create` retomado com parte do código já escrita, os testes da história podem passar na execução que deveria falhar, e o `redevkit-implement` (§ 5) manda então corrigir o teste. O `redevkit-bug-fix` já trata esse caso;
   - a linha `- Bug <slug>: open` só é gravada no fim do `debug`. Se o corte vem antes, o comando não reconhece a pasta como bug aberto; só o `redevkit-status` a lista.
+
+## 25. Antigravity e macOS (3.0.0, 2027-01-02)
+
+O Antigravity vira o terceiro alvo, e o macOS volta a ser sistema suportado. Os fatos do runtime e a sondagem estão em
+[notas de runtime](notas-runtime.md#antigravity-2027-01-02). Os testes novos são os `test/r17-*.test.js` e o
+`test-audits/test_r17_macos.py`.
+
+### Decisões
+
+A **D06** (nenhum arquivo do Antigravity) está revogada. As palavras `antigravity`, `gemini` e `run_command` continuam
+proibidas no que o Claude Code e o Codex leem.
+
+| Tema | O que o dono decidiu |
+| --- | --- |
+| Codex e Antigravity no mesmo projeto | Um arquivo só por skill em `.agents/skills/`, com as duas formas lado a lado. Com um alvo só, o texto sai só para ele |
+| Permissões do Antigravity | A CLI só mostra as regras para o usuário colar. Nada é gravado fora do projeto (a D51 continua) |
+| macOS | Validado só pelo CI (`macos-latest`). Nenhum E2E com agente num Mac |
+| E2E antes da release | Cenários A, G e R no Antigravity e A, G e R no Claude Code |
+| Modelo das execuções no Antigravity (escolha de 2027-01-02) | Modo Orchestrator, com o Neon planejando e o Helium executando (`gemini-pro-orchestrator-neon`) |
+
+### A regra de permissão mudou em relação ao plano
+
+O plano previa `command(regex:python3? \.redevkit/audits/<script>\.py( .*)?)`. Na sondagem com o `agy` no Windows, uma
+`regex:` terminada em `( .*)?` deixou passar `comando permitido; outro comando` sem perguntar. Por isso, no Windows os
+argumentos excluem `;`, `&`, `|`, `<`, `>`, crase, `$`, parênteses, chaves e quebra de linha; com essa forma o mesmo
+comando foi negado. Uma regra literal não serve ali, porque só casa a linha inteira. No Linux e no macOS a regra é o
+comando literal, que a documentação descreve como prefixo. Ela diz também que um redirecionamento simples para arquivo e
+comandos encadeados continuam valendo como prefixo, então `git status > arquivo` roda sem perguntar. Sem um Mac ou um
+Linux com o `agy` não dá para provar outra forma; a CLI avisa disso ao mostrar as regras, e os READMEs também.
+
+O runner do E2E não usa `--dangerously-skip-permissions`. O `--sandbox` não serve no Windows 10, então o runner passa as
+regras da sessão com `--settings`, que não grava nada, no modo `accept-edits`.
+
+### Bloco do `AGENTS.md`
+
+Para caber o terceiro alvo, saiu uma frase, "Kit files are in English.". Tamanhos medidos pelo `validate-kit`, com o
+teto de 8.192 bytes e 150 linhas:
+
+| Alvos | Bytes | Linhas |
+| --- | --- | --- |
+| claude | 8.060 | 140 |
+| codex | 7.878 | 135 |
+| antigravity | 7.870 | 135 |
+| claude e codex | 8.152 | 141 |
+| claude e antigravity | 8.144 | 141 |
+| codex e antigravity | 7.914 | 136 |
+| os três | 8.188 | 142 |
+
+Com os três sobram 4 bytes: o próximo texto novo no bloco pede outro corte.
+
+### Revisão independente e testes
+
+Dois revisores que não escreveram o código (Claude Sonnet 5.6) leram a mudança, sem bloqueador nem perda de dados. Cada
+achado foi conferido antes de virar correção. Os que mais importaram:
+
+- **A instrução para colar as regras no App estava errada.** O App recebe só o que está dentro de `command(...)`.
+- **No Linux e no macOS, uma regra de prefixo deixa passar `git status > arquivo`.** A CLI e os READMEs agora avisam.
+- **A trava do `redevkit-deploy` e do `redevkit-post-quantum` aceitava uma simples menção ao comando.** Agora a própria
+  mensagem do usuário tem de iniciá-lo.
+- O App só usa as personas do projeto depois que o usuário confia nas pastas: o `init` e os READMEs dizem isso.
+
+| Verificação (Windows 10, Node 26.15.1, Python 3.14.4) | 3.0.0 |
+| --- | --- |
+| `npm test` | 1.077 testes, 1.076 aprovados, 1 pulado, 0 falhas |
+| `npm run test:audits` | 1.635 testes, 0 falhas, 3 pulados |
+| `validate`, `lint:md`, `pack-check` | Sem erros |
+
+### E2E com agentes reais
+
+**Pendente.** Planejados: A, G e R no Antigravity e A, G e R no Claude Code.
+
+### O que ainda não está provado
+
+- Nenhum E2E no Antigravity. A sondagem foi só com o `agy` 1.6.6 no Windows 10; o App e a IDE não foram testados.
+- macOS com um agente: só o CI cobre, e ele ainda não rodou sobre esta árvore.
+- Codex com Antigravity num Codex real: o arquivo compartilhado muda o que o Codex lê, e só há testes de render.
+- A forma POSIX das regras de permissão não foi sondada: falta saber se cada parte de uma cadeia precisa de regra.
+- O `product-owner` não tem ferramenta de busca no Antigravity (`Grep` e `Glob` viram `read_file`): `grep_search` e
+  `find_by_name` aparecem no `agy`, mas não na documentação, que avisa que um nome errado trava o subagente.
+- As regras coladas no Settings do App não foram testadas.
+- Nada no Antigravity impede o modelo de ativar o `redevkit-deploy` ou o `redevkit-post-quantum`: a proteção é o texto
+  da skill e os gates.

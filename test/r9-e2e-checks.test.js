@@ -12,7 +12,7 @@ import { agentFreeEnv } from "./helpers.js";
 // check() runs `redevkit doctor`, which asks the agents on the PATH for their version: an empty PATH.
 for (const k of Object.keys(process.env)) if (k.toUpperCase() === "PATH") delete process.env[k];
 Object.assign(process.env, agentFreeEnv());
-for (const agent of ["claude", "codex"]) if (which(agent)) throw new Error(`SAFETY ABORT: ${agent} resolves to ${which(agent)}`);
+for (const agent of ["claude", "codex", "agy"]) if (which(agent)) throw new Error(`SAFETY ABORT: ${agent} resolves to ${which(agent)}`);
 
 const PLACE = { roots: ["C:\\Users\\Ana\\AppData\\Local\\Temp\\redevkit e2e\\B-claude-1\\projeto"], home: "C:\\Users\\Ana", temp: "C:\\Users\\ANA~1\\AppData\\Local\\Temp" };
 const judgedAs = (expected, shell, commands) => {

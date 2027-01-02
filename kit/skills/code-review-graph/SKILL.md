@@ -33,7 +33,7 @@ When planning or reviewing on a mid-to-large project, check whether graph analys
 available before relying on it:
 
 1. Check if the tool is installed: `Get-Command code-review-graph` (Windows) or
-   `command -v code-review-graph` (Linux).
+   `command -v code-review-graph` (macOS/Linux).
 2. Check if a `.code-review-graph/` directory exists in the workspace.
 3. If installed but the index is missing, get the user's confirmation before running
    `code-review-graph build` (it scans the whole project).
@@ -42,7 +42,7 @@ available before relying on it:
    [installation](references/installation.md) Step 1 says) and building a local map.
    Installing packages is the user's call: never install or build without confirmation. Say in the
    request that the MCP registration changes a configuration: the user's own for this project in
-   Claude Code, or the project's `.codex/config.toml` in Codex.
+   Claude Code, or the project's `.codex/config.toml` in Codex{{#antigravity}}; in Antigravity, name the configuration you are about to write{{/antigravity}}.
 5. If the user declines, or Python/pip is unavailable, continue without the graph and say so.
 
 For steps 3–4 follow the shared question protocol; as a subagent, return the question to the

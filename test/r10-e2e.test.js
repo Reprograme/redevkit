@@ -14,7 +14,7 @@ import { agentFreeEnv, ROOT } from "./helpers.js";
 const ORIGINAL_PATH = process.env.PATH ?? process.env.Path ?? "";
 for (const k of Object.keys(process.env)) if (k.toUpperCase() === "PATH") delete process.env[k];
 Object.assign(process.env, agentFreeEnv());
-for (const agent of ["claude", "codex"]) if (which(agent)) throw new Error(`SAFETY ABORT: ${agent} resolves to ${which(agent)}`);
+for (const agent of ["claude", "codex", "agy"]) if (which(agent)) throw new Error(`SAFETY ABORT: ${agent} resolves to ${which(agent)}`);
 
 const BASE = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "redevkit-r10-e2e-")));
 after(() => fs.promises.rm(BASE, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));

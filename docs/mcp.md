@@ -4,7 +4,8 @@ O REDEVKIT não instala nem sincroniza configuração de MCP. Cada agente manté
 registra os servidores explicitamente. A referência completa, em inglês, está na skill
 `mcp-builder`: [configure-mcp.md](../kit/skills/mcp-builder/references/configure-mcp.md). No
 projeto instalado, ela fica em `.claude/skills/mcp-builder/references/configure-mcp.md`
-(Claude Code) e em `.agents/skills/mcp-builder/references/configure-mcp.md` (Codex).
+(Claude Code) e em `.agents/skills/mcp-builder/references/configure-mcp.md` (Codex e Antigravity).
+Este guia não cobre o Antigravity: para ele, siga a documentação dele.
 
 ## Regras para os dois agentes
 

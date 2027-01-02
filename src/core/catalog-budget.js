@@ -8,8 +8,41 @@ export const BUDGET_LIMIT = 12000; // plan §4.3 initial limit, per target
 // skills.max_context_tokens is raised (the CLI raises it, D51).
 export const SOFT_LIMIT = 8000;
 
+// Antigravity gives 20,000 tokens to the name, path and description of every skill and subagent and to
+// the MCP tools of the user, together; past it, the largest entries are listed by name only.
+export const ANTIGRAVITY_LIMIT = 20000;
+export const ANTIGRAVITY_SOFT_LIMIT = 10000;
+
+const measureAntigravity = (files) => {
+  const entries = [];
+  for (const [rel, content] of files) {
+    if (!/^\.agents\/(?:skills\/[^/]+\/SKILL|agents\/[^/]+)\.md$/.test(rel)) continue;
+    const { data } = parseFrontmatter(String(content));
+    const description = String(data.description ?? "");
+    entries.push({ name: String(data.name ?? rel), description, length: description.length, path: rel.length });
+  }
+  const sum = (size) => entries.reduce((s, e) => s + size(e), 0);
+  const total = sum((e) => e.length);
+  const names = sum((e) => e.name.length);
+  const tokens = Math.ceil((total + names + sum((e) => e.path)) / 4);
+  return {
+    target: "antigravity",
+    count: entries.length,
+    total,
+    names,
+    combined: total + names,
+    tokens,
+    limit: ANTIGRAVITY_LIMIT,
+    softLimit: ANTIGRAVITY_SOFT_LIMIT,
+    withinLimit: tokens <= ANTIGRAVITY_LIMIT,
+    withinSoftLimit: tokens <= ANTIGRAVITY_SOFT_LIMIT,
+    longest: [...entries].sort((a, b) => b.length - a.length).slice(0, 5),
+  };
+};
+
 /** files: Map<rel, content> rendered for ONE target. */
 export const measureCatalog = (files, targetId) => {
+  if (targetId === "antigravity") return measureAntigravity(files);
   const entries = [];
   const isSkill = targetId === "claude" ? /^\.claude\/skills\/[^/]+\/SKILL\.md$/ : /^\.agents\/skills\/[^/]+\/SKILL\.md$/;
   for (const [rel, content] of files) {

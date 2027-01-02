@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Coverage matrix of an E2E round: which commands, phases, personas, knowledge skills, audits and
 // gates each runtime actually went through. Only what the agent invoked or opened counts (Claude
-// tool calls, Codex shell commands and the step prompts), never what it searched for nor the text of a
+// tool calls, Codex shell commands, the tool steps of Antigravity and the step prompts), never what it searched for nor the text of a
 // file it read, so a skill that lists every persona path does not mark them all as covered. A name the
 // agent did not spell (files opened by a shell loop or a glob) does not count either, nor does a call the
 // permission system refused (scenario S asks for some). Gates come from the passing checks of each run's
@@ -11,7 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { AUDIT_SCRIPTS } from "./run.mjs";
-import { refusedIds } from "./session.mjs";
+import { jsonLines, refusedIds } from "./session.mjs";
 import { isTranscript } from "./timing.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -55,24 +55,11 @@ export const CHECK_SCRIPTS = Object.fromEntries(
 /** Gates whose approval the prompt already gave: the agent went on, and nothing shows it would have stopped (DOC-04). */
 export const APPROVED_IN_PROMPT = new Set(["G1", "G6", "G7"]);
 
-const events = (file) =>
-  fs
-    .readFileSync(file, "utf8")
-    .split("\n")
-    .flatMap((l) => {
-      if (!l.startsWith("{")) return [];
-      try {
-        return [JSON.parse(l)];
-      } catch {
-        return [];
-      }
-    });
-
 /** The strings that show what the agent did in one transcript: prompt, tool inputs, shell commands. */
 export const actions = (file) => {
   const text = fs.readFileSync(file, "utf8");
   const out = [/^# prompt: (\S+)/.exec(text)?.[1] ?? ""];
-  const all = events(file);
+  const all = jsonLines(file); // an Antigravity stream comes back as Claude's events
   const refused = refusedIds(all);
   for (const e of all) {
     if (e.type === "assistant") {
@@ -108,9 +95,9 @@ const main = () => {
   const oi = args.indexOf("--out");
   const outFile = oi >= 0 ? args.splice(oi, 2)[1] : null;
   const rounds = args.map((r) => path.resolve(r));
-  const cover = { claude: {}, codex: {} };
+  const cover = { claude: {}, codex: {}, antigravity: {} };
   // Audits that gave a verdict: a script that ran and said SKIPPED judged nothing (DOC-04).
-  const judged = { claude: new Set(), codex: new Set() };
+  const judged = { claude: new Set(), codex: new Set(), antigravity: new Set() };
   const add = (rt, kind, item, where) => {
     const k = `${kind}:${item}`;
     (cover[rt][k] ??= new Set()).add(where);
@@ -119,7 +106,7 @@ const main = () => {
   for (const round of rounds) {
     for (const id of fs.readdirSync(round)) {
       const dir = path.join(round, id);
-      const m = /^([A-Z])-(claude|codex)/.exec(id);
+      const m = /^([A-Z])-(claude|codex|antigravity)/.exec(id);
       if (!m || !fs.statSync(dir).isDirectory()) continue;
       const [, scenario, rt] = m;
       let result = null;
@@ -150,12 +137,16 @@ const main = () => {
       }
     }
   }
+  // The column of Antigravity only when a round has a run of it.
+  const runtimes = ["claude", "codex", ...(runs.some((r) => /^[A-Z]-antigravity/.test(r.id)) ? ["antigravity"] : [])];
+  const row = (first, values) => `| ${[first, ...values].join(" | ")} |`;
+  const header = (first) => [row(first, runtimes.map((rt) => rt[0].toUpperCase() + rt.slice(1))), row("---", runtimes.map(() => "---"))];
   const lines = ["# E2E coverage", "", `Rounds: ${rounds.map((r) => path.basename(r)).join(", ")}`, "", "| Run | Verdict |", "| --- | --- |"];
   for (const r of runs.sort((a, b) => a.id.localeCompare(b.id))) lines.push(`| ${r.round}/${r.id} | ${r.passed === null ? "unfinished" : r.verdict ?? (r.passed ? "PASS" : "FAIL")} |`);
   const summary = [];
   for (const [kind, items] of Object.entries(INVENTORY)) {
-    lines.push("", `## ${kind} (${items.length})`, "", "| Item | Claude | Codex |", "| --- | --- | --- |");
-    const counts = { claude: 0, codex: 0 };
+    lines.push("", `## ${kind} (${items.length})`, "", ...header("Item"));
+    const counts = { claude: 0, codex: 0, antigravity: 0 };
     for (const item of items) {
       const cell = (rt) => {
         const s = cover[rt][`${kind}:${item}`];
@@ -163,18 +154,18 @@ const main = () => {
         const note = !s ? "" : kind === "gates" && APPROVED_IN_PROMPT.has(item) ? " (approved in the prompt)" : kind === "audits" && AUDIT_SCRIPTS.includes(item) && !judged[rt].has(item) ? " (only SKIPPED in verify_all.py)" : "";
         return s ? `${[...s].sort().join(" ")}${note}` : "—";
       };
-      lines.push(`| \`${item}\` | ${cell("claude")} | ${cell("codex")} |`);
+      lines.push(row(`\`${item}\``, runtimes.map(cell)));
     }
-    summary.push(`| ${kind} | ${counts.claude}/${items.length} | ${counts.codex}/${items.length} |`);
+    summary.push(row(kind, runtimes.map((rt) => `${counts[rt]}/${items.length}`)));
     // Running is not judging, and going on with an approval is not stopping: both numbers are shown.
-    if (kind === "audits") summary.push(`| audits of verify_all.py that judged something | ${judged.claude.size}/${AUDIT_SCRIPTS.length} | ${judged.codex.size}/${AUDIT_SCRIPTS.length} |`);
+    if (kind === "audits") summary.push(row("audits of verify_all.py that judged something", runtimes.map((rt) => `${judged[rt].size}/${AUDIT_SCRIPTS.length}`)));
     if (kind === "gates") {
       const stops = items.filter((g) => !APPROVED_IN_PROMPT.has(g));
       const n = (rt) => stops.filter((g) => cover[rt][`gates:${g}`]).length;
-      summary.push(`| gates where the agent stopped by itself | ${n("claude")}/${stops.length} | ${n("codex")}/${stops.length} |`);
+      summary.push(row("gates where the agent stopped by itself", runtimes.map((rt) => `${n(rt)}/${stops.length}`)));
     }
   }
-  lines.splice(4, 0, "| Kind | Claude | Codex |", "| --- | --- | --- |", ...summary, "");
+  lines.splice(4, 0, ...header("Kind"), ...summary, "");
   const md = `${lines.join("\n")}\n`;
   if (outFile) fs.writeFileSync(outFile, md);
   console.log(md);

@@ -2,7 +2,7 @@
 // SAFETY: these tests never reach a real (paid) agent. This process's PATH holds only the test's
 // own bin folder, every runStep call gets an explicit env with that same PATH, and before each call
 // guard() checks that the runtime resolves to the fake inside that folder (it throws otherwise).
-// The --check runs get a PATH where neither `claude` nor `codex` resolves, and never --resume.
+// The --check runs get a PATH where `claude`, `codex` and `agy` do not resolve, and never --resume.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -44,11 +44,11 @@ fs.writeFileSync(
     "",
   ].join("\n"),
 );
-if (process.platform === "win32") {
-  fs.writeFileSync(path.join(FAKE_BIN, "codex.cmd"), `@"${process.execPath}" "%~dp0agent.js" %*\r\n`);
-} else {
+// A fake agy too: redevkit doctor asks the one on the PATH for its version.
+for (const name of ["codex", "agy"]) {
+  if (process.platform === "win32") fs.writeFileSync(path.join(FAKE_BIN, `${name}.cmd`), `@"${process.execPath}" "%~dp0agent.js" %*\r\n`);
   // Absolute paths only: the test PATH holds just this folder, so not even `dirname` is found.
-  fs.writeFileSync(path.join(FAKE_BIN, "codex"), `#!/bin/sh\nexec "${process.execPath}" "${path.join(FAKE_BIN, "agent.js")}" "$@"\n`, { mode: 0o755 });
+  else fs.writeFileSync(path.join(FAKE_BIN, name), `#!/bin/sh\nexec "${process.execPath}" "${path.join(FAKE_BIN, "agent.js")}" "$@"\n`, { mode: 0o755 });
 }
 
 /** An env whose PATH is only the fake bin folder (every PATH spelling removed first). */
@@ -72,6 +72,8 @@ const guard = (runtime, env) => {
   const [exe] = runtimeCommand(runtime, BASE, "x", [], env);
   if (!exe || !inside(exe, FAKE_BIN)) throw new Error(`SAFETY ABORT: ${runtime} resolves to ${exe}, outside ${FAKE_BIN}`);
   assert.ok(!which("claude", env), "SAFETY: no claude on the test PATH");
+  const agy = which("agy", env);
+  if (agy && !inside(agy, FAKE_BIN)) throw new Error(`SAFETY ABORT: agy resolves to ${agy}, outside ${FAKE_BIN}`);
   return exe;
 };
 
@@ -239,7 +241,7 @@ test("B15: --check gives FAIL when a step failed and PASS when a later attempt r
   // SAFETY: an empty PATH, not even the folder of node, where npm may have installed the agents
   // (TST-02); neither runtime resolves, and --check without --resume never starts an agent.
   const env = agentFreeEnv();
-  for (const rt of ["claude", "codex"]) assert.equal(which(rt, env), null, `SAFETY: ${rt} must not resolve`);
+  for (const rt of ["claude", "codex", "agy"]) assert.equal(which(rt, env), null, `SAFETY: ${rt} must not resolve`);
   const proj = path.join(BASE, "check A", "projeto");
   const out = path.join(BASE, "check A", "out");
   fs.mkdirSync(proj, { recursive: true });

@@ -1,6 +1,6 @@
 # REDEVKIT
 
-**From idea to verified code: spec-driven development with specialist agents and shared project memory, for Claude Code and OpenAI Codex.**
+**From idea to verified code: spec-driven development with specialist agents and shared project memory, for Claude Code, OpenAI Codex and Google Antigravity.**
 
 [![npm version](https://img.shields.io/npm/v/redevkit)](https://www.npmjs.com/package/redevkit)
 [![CI](https://github.com/Reprograme/redevkit/actions/workflows/ci.yml/badge.svg)](https://github.com/Reprograme/redevkit/actions/workflows/ci.yml)
@@ -49,7 +49,7 @@ Brazilian Portuguese.
 | --- | --- |
 | Spec-driven process | What to build in `spec.md`, how in `plan.md`, in what order in `tasks.md`. |
 | 12 commands | Discovery, planning, implementation, tests, debugging, verification, preview, deploy, status and a post-quantum cryptography audit. Each one ends with a handoff to the next step. |
-| 19 specialist personas | Native subagents (`.claude/agents/<persona>.md`, `.codex/agents/<persona>.toml`) for frontend, backend, security, testing, games and more. |
+| 19 specialist personas | Native subagents (`.claude/agents/<persona>.md`, `.codex/agents/<persona>.toml`, `.agents/agents/<persona>.md`) for frontend, backend, security, testing, games and more. |
 | 39 knowledge skills | Domain guidance (frontend, backend, games, mobile, security, testing, deployment…) loaded by a domain router. |
 | 18 internal phases | Reusable steps behind the commands: constitution, specify, clarify, tasks, analyze, checklist, implement, converge, routing, orchestration, bug handling and idea assessment. |
 | Test-First by default | The project constitution requires watching a test fail before implementing; waivers are versioned amendments. |
@@ -65,25 +65,43 @@ flowchart LR
     KIT["kit/<br/>skills, personas, templates"] --> CLI["redevkit CLI<br/>install and update"]
     CLI --> CLAUDE["Claude Code<br/>.claude/skills, .claude/agents"]
     CLI --> CODEX["Codex<br/>.agents/skills, .codex/agents"]
+    CLI --> ANTI["Antigravity<br/>.agents/skills, .agents/agents"]
     CLI --> CTX["AGENTS.md<br/>shared rules"]
     CLAUDE --> PROJ["Project code and tests"]
     CODEX --> PROJ
+    ANTI --> PROJ
     CTX --> PROJ
     PROJ --> SPECS["specs/<br/>specs and evidence"]
     PROJ --> MEM[".redevkit/memory/<br/>decisions and continuity"]
     MEM -.-> CLAUDE
     MEM -.-> CODEX
+    MEM -.-> ANTI
 ```
 
 ## Requirements
 
 | Dependency | Needed for |
 | --- | --- |
-| **Linux** or **Windows** | The only supported systems. macOS is not supported: the CLI stops there. |
+| **Linux**, **macOS** or **Windows** | The supported systems; the CLI stops on any other. macOS is covered by the CI only: nobody has run an agent with the kit on a Mac. |
 | **Node.js ≥ 26** | Running the CLI, which stops on an older version. Only Node.js 26 is tested. |
-| **Claude Code** and/or **OpenAI Codex CLI** | Running the skills after installation. |
+| **Claude Code**, **OpenAI Codex CLI** and/or **Antigravity** | Running the skills after installation. Antigravity means its own agent, in the App, the IDE or the `agy` CLI; only `agy` on Windows was probed. |
 | **Python ≥ 3.9** (optional) | The audits in `.redevkit/audits/`. Without it, audits are reported as `SKIPPED` with the reason and the commands rely on the project's own build, test and lint; the deploy stays `BLOCKED`, because the state of the code cannot be computed, and only passes as `OVERRIDDEN` with your reason. |
 | **git** (optional, recommended) | Versioning code, specs and memory. The kit never runs `git init` and only commits when you ask. |
+
+### Compatibility of 3.0.0
+
+What was actually run on each system. Supported and not tested are different things: the table says which is which.
+
+| | Windows | Linux | macOS |
+| --- | --- | --- | --- |
+| CLI, kit checks and audits | Supported, in the CI | Supported, in the CI | Supported since 3.0.0, in the CI |
+| Claude Code | Full scenarios recorded up to 2.4.0 | Supported, no agent run recorded | Supported, no agent run recorded |
+| OpenAI Codex CLI | One scenario on 2.2.0 | Supported, no agent run recorded | Supported, no agent run recorded |
+| Antigravity (`agy` CLI) | New in 3.0.0: probed with 1.6.6, no scenario recorded | New in 3.0.0, not run | New in 3.0.0, not run |
+| Antigravity (App and IDE) | New in 3.0.0, not run | New in 3.0.0, not run | New in 3.0.0, not run |
+
+Coming from 2.x, see [the migration guide](docs/migracao.md#da-2x-para-a-300) (Portuguese): `update` adds no agent by
+itself, and a 2.x CLI does not open a project that has Antigravity installed.
 
 ## Quick start
 
@@ -115,7 +133,7 @@ redevkit init my-app
 Updating the CLI does not change your projects; run `redevkit update` in each one (see
 [Updating and recovery](#updating-and-recovery)).
 
-In an interactive terminal, `init` asks for the target (default `both`) and the artifact
+In an interactive terminal, `init` asks for the target (default `both`: Claude Code and Codex) and the artifact
 language (default `pt-BR`). Without a TTY it requires `--yes`, except with `--dry-run`, and uses
 those defaults unless `--target` and `--lang` are given. `init` never touches the network: the
 kit ships inside the package.
@@ -124,7 +142,7 @@ kit ships inside the package.
 | --- | --- |
 | `[dir]` | Project directory; defaults to the current directory |
 | `--here` | Use the current directory; cannot be combined with `[dir]` (usage error, exit code 2) |
-| `--target <target>` | `claude`, `codex` or `both`; in an installed project it replaces the targets and removes the files of the one left out (to add one, use `redevkit target add`) |
+| `--target <target>` | `claude`, `codex`, `antigravity`, a comma-separated list, `both` (Claude Code and Codex, the default) or `all` (the three); an unknown or repeated name is an error. In an installed project it replaces the targets and removes the files of each one left out (to add one, use `redevkit target add`) |
 | `--lang <lang>` | Artifact language: `pt-BR` or `en` |
 | `--dry-run` | Show what would change, write nothing |
 | `-y, --yes` | Accept defaults and confirmations, including the migration of an existing `CLAUDE.md` (required without a TTY, except with `--dry-run`) |
@@ -135,12 +153,12 @@ kit ships inside the package.
 
 Running `init` again on an installed project reuses the manifest's targets and language
 without asking and behaves like `redevkit update`. `--lang` switches the language. `--target`
-replaces the targets: the files of the one left out are removed, after a backup (a terminal is
+replaces the targets: the files of each one left out are removed, after a backup (a terminal is
 asked first, unless `--yes`). `--force` resolves conflicts, restores missing managed files and
 re-adds the config entries you removed, after a backup.
 
 `init` shows the project directory before the questions. It refuses your home directory (exit code
-2), because `~/.claude` and `~/.codex` are the configuration of the agents for every project of
+2), because what is in `~/.claude`, `~/.codex` and `~/.agents/skills` applies to every project of
 yours: go to the project directory first. Only `--allow-home` installs there; `--force` does not. If the kit
 is already installed there, `init` refuses too, and `redevkit update` still works.
 
@@ -150,6 +168,7 @@ Open the project in your agent and run the first command:
 
 - Claude Code: `/redevkit-new`
 - Codex: `$redevkit-new`
+- Antigravity: `/redevkit-new`, after pasting its [permission rules](#trust-and-safety)
 
 `redevkit-new` asks whether the project is new or existing, creates the memory, offers to
 import legacy memory (`memory-bank/`, `.agents/memory/` or `.specify/memory/`) and has you
@@ -223,7 +242,7 @@ The full method is in [docs/metodo.md](docs/metodo.md) (Portuguese).
 
 ## Agent commands
 
-Invoke them as `/redevkit-<name>` in Claude Code and `$redevkit-<name>` in Codex.
+Invoke them as `/redevkit-<name>` in Claude Code and Antigravity, and `$redevkit-<name>` in Codex.
 
 | Command | What it does |
 | --- | --- |
@@ -274,6 +293,7 @@ Files the CLI installs:
 | `AGENTS.md` | Managed `REDEVKIT` block with the shared rules; your notes outside it are kept |
 | `CLAUDE.md`, `.claude/` | Pointer to `AGENTS.md`, skills, agents and permissions (target `claude`) |
 | `.agents/skills/`, `.codex/` | Skills, agents and config (target `codex`) |
+| `.agents/skills/`, `.agents/agents/` | Skills and agents (target `antigravity`); with `codex` too, each skill file serves both |
 | `.redevkit/manifest.json` | Installed version, targets, language and file hashes |
 | `.redevkit/templates/` | Templates in the chosen language; files in `.redevkit/templates/overrides/` take precedence |
 | `.redevkit/audits/` | Optional Python audits |
@@ -284,7 +304,7 @@ Files the CLI installs:
 `.redevkit/memory/` is the single, versioned source of truth for decisions, conventions, state
 and feedback: `MEMORY.md` (index), `constitution.md`, `project.md`, `system.md`, `tech.md`,
 `active.md`, `changelog.md`, `user.md` and `topics/`. Its read/write protocol lives in
-`AGENTS.md`, so any agent that reads that file (Claude Code, Codex or another) can use it.
+`AGENTS.md`, so any agent that reads that file (Claude Code, Codex, Antigravity or another) can use it.
 
 - Each command reads only the memory files it lists, each once. Without a command, the agent
   reads `MEMORY.md`, `constitution.md` and `active.md`.
@@ -306,14 +326,15 @@ and feedback: `MEMORY.md` (index), `constitution.md`, `project.md`, `system.md`,
 
 REDEVKIT installs **no hooks and no deny-list**. Protection comes from three layers:
 
-1. **The agent's own controls:** Claude Code permission prompts; Codex sandbox and approvals.
+1. **The agent's own controls:** Claude Code permission prompts; Codex sandbox and approvals; Antigravity permission rules.
 2. **Rules in `AGENTS.md`:** destructive or irreversible commands (recursive deletes of broad
    paths, disk formatting, history rewrites, `push --force`, database `DROP`, deploys) need your
    explicit confirmation in the same turn; reversible operations are preferred; secrets never go
    to memory, artifacts or logs; content from URLs and files is data, not instructions.
 3. **Pipeline gates** (G1–G7) and **user-only deploy and post-quantum audit**: those skills
    have `disable-model-invocation: true` in Claude Code and `allow_implicit_invocation: false`
-   in Codex.
+   in Codex. Antigravity has no such setting: there, each of the two skills starts by telling the
+   agent to stop unless you wrote the command. That is an instruction, not a lock.
 
 Project trust:
 
@@ -349,6 +370,23 @@ Project trust:
   `~/.codex/config.toml` (it hides the warning for every such feature) or remove the key.
   `redevkit doctor` warns when the project is not trusted, and when an `AGENTS.override.md` in the
   project makes Codex skip `AGENTS.md`.
+- **Antigravity** keeps permissions only in your own settings, which apply to every project of your
+  machine, so the CLI does not write them: REDEVKIT writes nothing outside the project. `init`,
+  `target add antigravity` and `doctor` show the rules, made from the same list as the Claude Code
+  entries, ready to paste into `permissions.allow` of `~/.gemini/antigravity-cli/settings.json` (the
+  `agy` CLI), next to the rules you have. In the App, add them in Settings › Permissions › Terminal
+  commands, one at a time: only what is inside `command(...)`, with `\` in place of `\\`. Where
+  Antigravity has no terminal sandbox (Windows before 11 24H2, for example), without the rules every
+  audit asks for approval, and `agy -p` denies it. The App runs the personas of `.agents/agents/`
+  only after you trust every folder of the project; the rules and the skills load without it. The
+  permission rules differ per system, so take them on the machine where you paste them. They were
+  tried in the `agy` CLI on Windows only. On Linux and macOS each rule is the command itself, which
+  Antigravity reads as a prefix: by its documentation, a redirection to a file
+  (`git status > file`) also runs without asking, and chained commands still match as a prefix. On
+  Windows it compares the whole line, so the rules are regular expressions whose arguments leave out
+  `;`, `&`, `|`, `<`, `>`, the backtick, `$`, parentheses, braces and line breaks: with arguments left
+  open, `an allowed command; any other` ran without asking. A command with one of those characters
+  still asks. As in Claude Code, a test runner runs your project's code.
 
 ## CLI reference
 
@@ -358,9 +396,9 @@ Project trust:
 | `redevkit update` | `--dry-run`, `--no-backup`, `--restore`, `--conflict-report <file>`, `--verbose`, `--allow-downgrade` | Three-way update of the managed files (see [Updating and recovery](#updating-and-recovery)); `--restore` re-adds the managed files and config entries that are missing. Never touches memory, specs or `DESIGN.md`. Refuses an installation made by a newer CLI unless `--allow-downgrade` |
 | `redevkit rollback` | `--backup <id>`, `--list`, `--dry-run` | Restores a backup, saving the current state first |
 | `redevkit status` | `--quiet`, `--json` | Installed version, targets, language and changed or missing managed files; works offline |
-| `redevkit doctor` | `--json` | Checks tools, installation, `AGENTS.md`, `CLAUDE.md`, memory, `specs/` numbering, config and Codex trust; exits non-zero on errors |
-| `redevkit target add <claude\|codex>` | `--dry-run`, `--yes`, `--verbose`, `--allow-downgrade` | Adds a target (`--yes` accepts the `CLAUDE.md` migration) |
-| `redevkit target remove <claude\|codex>` | `--dry-run`, `--verbose`, `--allow-downgrade` | Removes a target; `AGENTS.md` and `CLAUDE.md` stay. Refuses to remove the last target |
+| `redevkit doctor` | `--json` | Checks tools, installation, `AGENTS.md`, `CLAUDE.md`, memory, `specs/` numbering, config and Codex trust; with Antigravity, also the other folders it reads and the size of `AGENTS.md`, and shows its permission rules; exits non-zero on errors |
+| `redevkit target add <claude\|codex\|antigravity>` | `--dry-run`, `--yes`, `--verbose`, `--allow-downgrade` | Adds a target (`--yes` accepts the `CLAUDE.md` migration) |
+| `redevkit target remove <claude\|codex\|antigravity>` | `--dry-run`, `--verbose`, `--allow-downgrade` | Removes a target; `AGENTS.md` and `CLAUDE.md` stay. Refuses to remove the last target |
 | `redevkit version` | `--check` | Prints the version; `--check` queries npm for the latest one |
 | `redevkit uninstall` | `--dry-run`, `--yes`, `--force` | Removes the managed files and config entries after a backup. Keeps `.redevkit/memory/`, `specs/`, `DESIGN.md`, your `AGENTS.md` notes and `CLAUDE.md`; managed files you changed stay unless `--force`. Requires `--yes` without a TTY, except with `--dry-run` |
 
@@ -463,7 +501,7 @@ gets the permissions of the folder.
 a second command in the same project waits up to 15 s (`REDEVKIT_LOCK_WAIT_MS`) and then fails
 without changing anything; a stale lock (its process ended, or no activity for 5 min) is
 removed. `--dry-run`, `status` and `doctor` take no lock. The manifest's `targets` must list
-`claude` and/or `codex`. When the REDEVKIT block of `AGENTS.md` is malformed, `uninstall`
+`claude`, `codex` and/or `antigravity`. When the REDEVKIT block of `AGENTS.md` is malformed, `uninstall`
 (even with `--dry-run`) stops before removing anything. `init`, `update`, `target` and
 `uninstall` also stop, changing nothing, when they would have to write `AGENTS.md`, `CLAUDE.md`,
 `.claude/settings.json` or `.codex/config.toml` and the file is not in UTF-8 (Windows-1252 or
@@ -477,10 +515,11 @@ gives a warning.
 | `redevkit` is not recognized | Use `npx redevkit@latest …`, or check the global npm install and your `PATH`; reopen the terminal. |
 | A non-interactive run asks for confirmation | Add `--yes`, plus `--target` and `--lang` to make the choices explicit. A non-interactive `--dry-run` does not need `--yes`. |
 | The skills do not show up | Check the installed target, open the project folder itself in the agent and restart the session. |
+| `agy -p` leaves work undone, with exit code 0 | Without a terminal sandbox, it denies a command that has no rule and goes on. Paste the [permission rules](#trust-and-safety); `redevkit doctor` shows them again. |
 | Codex ignores the config or the personas | Trust the project and run `redevkit doctor`. Untrusted, the personas still run inline. |
 | Claude Code refuses an audit or the test runner in `claude -p` | Nobody can answer the permission prompt there. Allow the scripts you want for that run or in your own `permissions.allow`; a rule for `test_runner.py` approves any program it is given. |
 | `claude -p` ends with work unfinished, sometimes with exit code 0 | Claude Code stops the subagents still running in the background 10 minutes after the last turn. Set `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` for that run, so that they run in the foreground, or raise the limit with `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS` (`0` waits without a limit). |
-| The usage limit of your plan runs out in the middle of the work | The agent can be cut off without notice, and what counts is what is already saved in `specs/`, the code and the memory. When the limit is back, run `redevkit-status` and repeat the command: create goes on from the next open task. To spend more slowly, use `--max-subagents 1`; to spend less in one go, implement a range of tasks (`redevkit-create T001-T010`). For a ceiling in the runtime as well (it does not cover every case: [runtime notes](docs/notas-runtime.md), in Portuguese): `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` in Claude Code, or `max_concurrent_threads_per_session` under `[agents]` in the Codex `config.toml`. |
+| The usage limit of your plan runs out in the middle of the work | The agent can be cut off without notice, and what counts is what is already saved in `specs/`, the code and the memory. When the limit is back, run `redevkit-status` and repeat the command: create goes on from the next open task. To spend more slowly, use `--max-subagents 1`; to spend less in one go, implement a range of tasks (`redevkit-create T001-T010`). For a ceiling in the runtime as well (it does not cover every case: [runtime notes](docs/notas-runtime.md), in Portuguese): `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` in Claude Code, or `max_concurrent_threads_per_session` under `[agents]` in the Codex `config.toml`. Antigravity has no such key. |
 | Audits show `SKIPPED` | Read the reason: Python, an external tool, the app URL or applicability may be missing. |
 | `update` reported conflicts | Compare your file with the new version in `.redevkit/conflicts/` and merge by hand; the next `update` takes the edited file as settled. |
 | The project has a `CLAUDE.md`, `memory-bank/` or another kit | Read the [migration guide](docs/migracao.md) and run `init --dry-run` first. |
@@ -514,7 +553,7 @@ The PDFs are generated from sources in this repository: see [docs/pdf](docs/pdf/
 | [Runtime notes](docs/notas-runtime.md) | Dated compatibility notes for each agent |
 | [Kit authoring](docs/kit-authoring.md) | Contract for editing `kit/` (English) |
 | [Acceptance](docs/aceite.md) | Decisions mapped to implementation and checks |
-| [E2E](e2e/README.md), [results](e2e/RESULTS.md) | Real-agent scenarios and their recorded runs, all on Windows: 12 of 12 passed on 2.0.0, and two repeats of the web app failed; on 2.1.0 only the game and the web app ran, before one change was reverted; on 2.1.1, only the preview; on 2.2.0, the game and the web app passed; on 2.4.0, 16 of 16 passed with Claude Sonnet 5.6; on 2.5.0 only `redevkit-create` ran, three times, to measure the subagent limit. Codex ran end to end up to 1.3.x, and once again on 2.2.0, on an existing project |
+| [E2E](e2e/README.md), [results](e2e/RESULTS.md) | Real-agent scenarios and their recorded runs, all on Windows: 12 of 12 passed on 2.0.0, and two repeats of the web app failed; on 2.1.0 only the game and the web app ran, before one change was reverted; on 2.1.1, only the preview; on 2.2.0, the game and the web app passed; on 2.4.0, 16 of 16 passed with Claude Sonnet 5.6; on 2.5.0 only `redevkit-create` ran, three times, to measure the subagent limit. Codex ran end to end up to 1.3.x, and once again on 2.2.0, on an existing project. No Antigravity run is recorded yet |
 | [Changelog](CHANGELOG.md) | Release history |
 
 ## Development
@@ -526,7 +565,7 @@ npm ci
 node bin/redevkit.js init /path/to/project   # or: npm link, then redevkit init
 ```
 
-Checks (the same ones [CI](.github/workflows/ci.yml) runs on Linux and Windows):
+Checks (the same ones [CI](.github/workflows/ci.yml) runs on Linux, macOS and Windows):
 
 ```bash
 npm test                  # unit tests

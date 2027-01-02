@@ -661,7 +661,7 @@ test("CLI-12: target add/remove both is refused without recommending both", () =
     for (const action of ["add", "remove"]) {
       const r = cli(["target", action, "both"], dir);
       assert.equal(r.status, 2);
-      assert.match(r.stderr, /Invalid target: both\. Use claude or codex\./);
+      assert.match(r.stderr, /Invalid target: both\. Use claude, codex or antigravity\./);
     }
   } finally {
     rm(dir);

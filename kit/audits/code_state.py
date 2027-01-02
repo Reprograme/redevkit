@@ -53,8 +53,8 @@ compared.
 Never part of the fingerprint: ``.redevkit/``, ``specs/`` and the agent folders
 (``.claude/``, ``.agents/``, ``.codex/``) at the project root, because reports
 and memory are written after a run and must not make the code look changed.
-When the file system of the project folder ignores case (Windows by default;
-probed by ``ignores_case``) these names match in any case: ``SPECs/``
+When the file system of the project folder ignores case (Windows, macOS by
+default; probed by ``ignores_case``) these names match in any case: ``SPECs/``
 there is the ``specs/`` folder the kit writes to. On a case-sensitive file
 system ``Specs/`` is another folder, and it is code.
 
@@ -84,7 +84,7 @@ from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from audit_common import PathFilter, git_env, which  # noqa: E402
+from audit_common import PathFilter, git_env, ignores_case, which  # noqa: E402
 
 EXIT_SAME, EXIT_DIFFERENT, EXIT_USAGE = 0, 1, 2
 GIT_TIMEOUT = 60
@@ -191,33 +191,6 @@ def _probe_git(project: Path, git_exe: Optional[str]) -> Tuple[bool, bool, bool]
 
 def _text(value: Optional[bytes]) -> str:
     return (value or b"").decode("utf-8", errors="replace").strip()
-
-
-def ignores_case(project: Path) -> bool:
-    """True when the file system of the project folder ignores case (Windows by default).
-
-    Probed on the project itself, not assumed from the OS (a Windows folder can be
-    case-sensitive, a Linux volume can ignore case): a root entry whose name with the case
-    swapped names the same file. A root without a cased entry holds no reserved folder.
-    """
-    try:
-        names = os.listdir(str(project))
-    except OSError:
-        return False
-    for name in names:
-        swapped = name.swapcase()
-        if swapped == name or swapped.swapcase() != name:
-            continue  # no letter to swap, or a swap that changes the length
-        # lstat, not samefile: a broken symlink cannot be followed, yet its name still answers.
-        try:
-            entry = os.lstat(str(project / name))
-        except OSError:
-            continue  # gone since the listing: probe the next entry
-        try:
-            return os.path.samestat(entry, os.lstat(str(project / swapped)))
-        except OSError:
-            return False  # the swapped name does not exist: case-sensitive
-    return False
 
 
 def _reserved(rel: str, ignore_case: bool = False) -> bool:

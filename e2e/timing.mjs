@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Time and token breakdown of E2E runs. The stream of `claude -p` and `codex exec --json` is only
-// useful for this while it arrives, so run.mjs records each stdout line in NN-<step>.timing.jsonl beside
+// Time and token breakdown of E2E runs. The stream of `claude -p`, `codex exec --json` and `agy -p
+// --output-format stream-json` is only useful for this while it arrives, so run.mjs records each stdout line in NN-<step>.timing.jsonl beside
 // the transcript. Those files hold arrival times, event types, tool names, ids, numbers, model names and
 // the fixed labels of commandShapes, never a prompt, a command, a path, the text of a file or the output
 // of a tool.
@@ -9,6 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { copiedSubagents, PERMISSION_DENIED, WINDOWS_PATH } from "./antigravity.mjs";
 
 export const NOT_MEASURED = "not measured";
 
@@ -28,6 +29,7 @@ const numbers = (from, keys) => {
 };
 const CLAUDE_USAGE = ["input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "output_tokens"];
 const CODEX_USAGE = ["input_tokens", "cached_input_tokens", "cache_write_input_tokens", "output_tokens", "reasoning_output_tokens"];
+const AGY_USAGE = ["input_tokens", "output_tokens", "thinking_tokens", "cache_read_tokens", "total_tokens"];
 
 /**
  * The totals of a Claude session, subagents included, from `modelUsage` of its result event. The
@@ -101,6 +103,36 @@ const modelUsageOf = (modelUsage) => {
   return models.length && models.every((m) => Object.values(m).slice(1).every(Number.isFinite)) ? models : undefined;
 };
 
+/** What one event of `agy` leaves in the timing file: like compactEvent, only listed fields. */
+const agyEvent = (e, t, state) => {
+  if (e.event === "init") {
+    if (typeof e.init?.cwd === "string") state.cwd = e.init.cwd;
+    return { t, type: "agy.init" };
+  }
+  if (e.event === "result") {
+    return { t, type: "agy.result", status: word(e.result?.status), usage: numbers(e.result?.usage, AGY_USAGE), permission_denials: Array.isArray(e.result?.denied_actions) ? e.result.denied_actions.length : 0 };
+  }
+  const s = e.event === "step_update" ? e.step_update : null;
+  if (!s) return { t, type: word(`agy.${e.event}`) ?? "text" };
+  const id = Number.isInteger(s.step_index) ? `agy-${s.step_index}` : undefined;
+  const tool = word(s.tool_name ?? s.tool_info?.name);
+  const denied = s.state === "ERROR" && PERMISSION_DENIED.test(s.tool_info?.error?.message ?? "");
+  // The shapes are of a Bash command: on Windows agy runs PowerShell.
+  const shapes = denied && tool === "run_command" && !WINDOWS_PATH.test(state.cwd ?? "") ? commandShapes(s.tool_info?.parameters?.CommandLine, state.cwd) : [];
+  return {
+    t,
+    type: "agy.step",
+    index: Number.isInteger(s.step_index) ? s.step_index : undefined,
+    state: word(s.state),
+    step: word(s.step_type),
+    tool,
+    ...numbers(s, ["duration_seconds"]),
+    usage: numbers(s.usage, AGY_USAGE),
+    subagents: s.subagent_info?.subagents?.map((a) => word(a?.type_name) ?? "subagent"),
+    ...(denied ? { subtype: "permission_denied", tool_use_id: id, tool_use: [{ id, name: tool, shapes: shapes.length ? shapes : undefined }] } : {}),
+  };
+};
+
 /**
  * What one stdout line leaves in the timing file, `t` ms after the step started. Only listed fields.
  * `state` carries the project folder of the session from its init event to the commands that follow.
@@ -113,7 +145,7 @@ export const compactEvent = (line, t, state = {}) => {
     // not JSON: only its arrival counts
   }
   const type = word(e?.type);
-  if (!type) return { t, type: "text" };
+  if (!type) return typeof e?.event === "string" ? agyEvent(e, t, state) : { t, type: "text" };
   if (type === "system" && e.subtype === "init" && typeof e.cwd === "string") state.cwd = e.cwd;
   const shapes = (c) => {
     const found = c.name === "Bash" ? commandShapes(c.input?.command, state.cwd) : [];
@@ -309,6 +341,59 @@ const codexStep = (events, wall) => {
   };
 };
 
+/**
+ * Antigravity: a subagent runs on its own (its step ends at once), so neither the waiting nor the
+ * model's own time can be told apart. The tokens here are those of the main session, summed from the
+ * steps (a subagent's are not in the stream: see subagentTokens), and there is no price: the tokens
+ * stand where Claude shows US$.
+ */
+const antigravityStep = (events, wall) => {
+  const calls = new Map(); // step index -> span of a tool step
+  const usage = new Map();
+  const subagents = new Map();
+  for (const e of events) {
+    if (e.type !== "agy.step") continue;
+    if (e.usage) usage.set(e.index, e.usage);
+    if (e.subagents) subagents.set(e.index, e.subagents.length);
+    if (e.step !== "tool") continue;
+    if (!calls.has(e.index)) calls.set(e.index, { tool: e.tool, start: e.t, end: wall });
+    if (e.state !== "ACTIVE") calls.get(e.index).end = e.t;
+  }
+  const tokens = (k) => (usage.size ? [...usage.values()].reduce((total, u) => total + (u[k] ?? 0), 0) : NOT_MEASURED);
+  const all = [...calls.values()];
+  return {
+    tool_s: union(all.map((c) => [c.start, c.end])) / 1000,
+    delegations: [...subagents.values()].reduce((a, b) => a + b, 0),
+    send_messages: all.filter((c) => c.tool === "send_message").length,
+    input_tokens: tokens("input_tokens"),
+    cache_read_tokens: tokens("cache_read_tokens"),
+    output_tokens: tokens("output_tokens"),
+    total_tokens: tokens("total_tokens"),
+  };
+};
+
+/**
+ * The tokens (input plus output) of the subagents of a step, from the copy of their transcripts: 0 for a
+ * step that started none, and not measured when one of them was not read to its end.
+ */
+const subagentTokens = (log, delegations) => {
+  const records = copiedSubagents(log)?.subagents;
+  if (!records) return delegations === 0 ? 0 : NOT_MEASURED;
+  if (records.filter((r) => r.step !== undefined).length !== delegations || !records.every((r) => r.read && r.complete)) return NOT_MEASURED;
+  return records.reduce((total, r) => total + r.usage.input_tokens + r.usage.output_tokens, 0);
+};
+
+/** The refused commands of the subagents of a step, in the shape the counter of refusals reads. */
+const subagentRefusals = (log, cwd) =>
+  (copiedSubagents(log)?.subagents ?? []).flatMap((r, i) =>
+    (r.calls ?? []).flatMap((c, k) => {
+      if (!c.refused) return [];
+      const id = `sub-${i}-${k}`;
+      const shapes = c.name === "run_command" && !WINDOWS_PATH.test(c.cwd ?? cwd ?? "") ? commandShapes(c.command, cwd) : [];
+      return [{ t: 0, type: "agy.step", subtype: "permission_denied", tool_use_id: id, tool_use: [{ id, name: c.name, shapes }] }];
+    }),
+  );
+
 const METRICS = [
   ["wall_s", "wall s"], ["waiting_s", "waiting s"], ["tool_s", "own tools s"], ["model_s", "own model s"],
   ["delegations", "delegations"], ["send_messages", "SendMessage"], ["max_parallel", "max parallel"], ["turns", "turns"],
@@ -327,9 +412,10 @@ export const stepTiming = (events, seconds) => {
   const unknown = Object.fromEntries(METRICS.map(([key]) => [key, NOT_MEASURED]));
   const codex = events.some((e) => /^(thread|turn|item)\./.test(e.type));
   const claude = events.some((e) => ["system", "assistant", "user", "result"].includes(e.type));
+  const antigravity = events.some((e) => String(e.type).startsWith("agy."));
   return {
     ...unknown,
-    ...(codex ? codexStep(events, wall) : claude ? claudeStep(events, wall) : {}),
+    ...(antigravity ? antigravityStep(events, wall) : codex ? codexStep(events, wall) : claude ? claudeStep(events, wall) : {}),
     wall_s: wall === undefined ? NOT_MEASURED : wall / 1000,
   };
 };
@@ -384,7 +470,7 @@ const rewrites = (events) => {
  * it shows one or the count of the result (those of older runs do not: zero would be a guess).
  */
 const refusals = (events, transcript) => {
-  if (!events.some((e) => e.type === "assistant")) return {};
+  if (!events.some((e) => e.type === "assistant" || e.type === "agy.step")) return {};
   const denied = events.filter((e) => e.subtype === "permission_denied");
   if (!transcript && !denied.length && !events.some((e) => Number.isInteger(e.permission_denials))) return {};
   const shapes = new Map(events.flatMap((e) => e.tool_use ?? []).map((c) => [c.id, c.shapes ?? []]));
@@ -441,18 +527,26 @@ const transcriptEvents = (file) => {
 
 /** The counters of one step: from its timing file, and what that one lacks from the transcript beside it. */
 const countersOfStep = (dir, step) => {
-  const timing = measure(readEvents(path.join(dir, `${step}.timing.jsonl`)), false);
+  const log = path.join(dir, `${step}.jsonl`);
+  const events = readEvents(path.join(dir, `${step}.timing.jsonl`));
+  // Antigravity: the folder of the session is not in a timing file, so a refusal of a subagent carries none of the shapes.
+  const more = events.some((e) => String(e.type).startsWith("agy.")) ? subagentRefusals(log) : [];
+  const timing = measure([...events, ...more], false);
   const complete = timing.usd && COUNTERS.every(([key]) => key.startsWith("share_") || key in timing);
-  return complete ? timing : { ...measure(transcriptEvents(path.join(dir, `${step}.jsonl`)), true), ...timing };
+  return complete ? timing : { ...measure([...transcriptEvents(log), ...more], true), ...timing };
 };
 
 // ---------------------------------------------------------------- the report
 
+/** The columns of a scenario: one of Antigravity shows tokens, of the session and of its subagents, instead of US$. */
+const columnsOf = ({ steps }) =>
+  steps.some((s) => "total_tokens" in s) ? METRICS.flatMap((m) => (m[0] === "cost_usd" ? [["total_tokens", "tokens (main)"], ["subagent_tokens", "tokens (sub)"]] : [m])) : METRICS;
+
 /** The total of the steps: a metric missing in any of them is not measured, never a partial sum. */
 const totalOf = (steps) =>
   Object.fromEntries(
-    METRICS.map(([key]) => {
-      const values = steps.map((s) => s[key]);
+    [...METRICS.map(([key]) => key), ...(steps.some((s) => "total_tokens" in s) ? ["total_tokens", "subagent_tokens"] : [])].map((key) => {
+      const values = steps.map((s) => s[key] ?? NOT_MEASURED);
       const known = values.length > 0 && values.every((v) => v !== NOT_MEASURED);
       return [key, !known ? NOT_MEASURED : key === "max_parallel" ? Math.max(...values) : values.reduce((a, b) => a + b, 0)];
     }),
@@ -490,7 +584,11 @@ const agentSteps = (dir) => {
 /** The times of the agent steps of one scenario folder and their total. */
 export const scenarioTiming = (dir) => {
   const seconds = agentSteps(dir);
-  const steps = [...seconds].map(([step, s]) => ({ step, ...stepTiming(readEvents(path.join(dir, `${step}.timing.jsonl`)), s) }));
+  const steps = [...seconds].map(([step, s]) => {
+    const timing = stepTiming(readEvents(path.join(dir, `${step}.timing.jsonl`)), s);
+    const agy = "total_tokens" in timing ? { subagent_tokens: subagentTokens(path.join(dir, `${step}.jsonl`), timing.delegations) } : {};
+    return { step, ...timing, ...agy };
+  });
   return { name: path.basename(path.resolve(dir)), steps, total: totalOf(steps) };
 };
 
@@ -520,7 +618,7 @@ const table = (scenario, columns) => {
     v === NOT_MEASURED ? v : key.endsWith("_s") ? v.toFixed(1) : key === "cost_usd" ? v.toFixed(2) : key.startsWith("share_") ? `${(v * 100).toFixed(1)}%` : String(v);
   const rows = [
     ["step", ...columns.map(([, title]) => title)],
-    ...[...scenario.steps, { ...scenario.total, step: "total" }].map((s) => [s.step, ...columns.map(([key]) => cell(key, s[key]))]),
+    ...[...scenario.steps, { ...scenario.total, step: "total" }].map((s) => [s.step, ...columns.map(([key]) => cell(key, s[key] ?? NOT_MEASURED))]),
   ];
   const widths = rows[0].map((_, i) => Math.max(...rows.map((r) => r[i].length)));
   const line = (r) => `| ${r.map((c, i) => (i ? c.padStart(widths[i]) : c.padEnd(widths[i]))).join(" | ")} |`;
@@ -544,7 +642,7 @@ const main = () => {
   const folders = runFolders(dir);
   const scenarios = folders.map(scenarioTiming);
   const counters = folders.map(scenarioCounters);
-  const sections = scenarios.map((s, i) => [`## ${s.name}`, table(s, METRICS), table(counters[i], COUNTERS)].join("\n\n"));
+  const sections = scenarios.map((s, i) => [`## ${s.name}`, table(s, columnsOf(s)), table(counters[i], COUNTERS)].join("\n\n"));
   if (given.values.json) console.log(JSON.stringify({ scenarios, counters }, null, 2));
   else console.log(sections.length ? sections.join("\n\n") : `${dir}: ${NOT_MEASURED} (no steps.json and no timing file)`);
 };

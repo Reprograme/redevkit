@@ -71,7 +71,7 @@ project-name/
 
 ## Setup Steps
 
-1. `python -m venv venv`
+1. `python -m venv venv` (macOS and Linux: `python3 -m venv venv`)
 2. `source venv/bin/activate` (Windows: `venv\Scripts\activate`)
 3. Write `requirements/base.txt`, one package per line with its version: `fastapi`, `uvicorn`,
    `sqlalchemy[asyncio]`, `alembic`, `pydantic`, `pydantic-settings`, `pyjwt`, `pwdlib[argon2]` and

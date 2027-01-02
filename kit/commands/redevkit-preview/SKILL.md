@@ -59,8 +59,9 @@ was written:
 
 - Windows (PowerShell), `True` when it is:
   `$p = Get-Process -Id <pid> -ErrorAction SilentlyContinue; [bool]($p.StartTime -and $p.StartTime -le (Get-Item .redevkit/tmp/preview.pid).LastWriteTime)`
-- Linux: compare `ps -o lstart= -p <pid>` with the time of the file
-  (`stat -c %y .redevkit/tmp/preview.pid`).
+- macOS and Linux: compare `ps -o lstart= -p <pid>` with the time of the file
+  (`stat -f %Sm .redevkit/tmp/preview.pid` on macOS, `stat -c %y .redevkit/tmp/preview.pid` on
+  Linux).
 
 No such process, a later start or a start time that cannot be read: the record is stale. The
 preview is stopped, and whatever holds the port is a process this command did not start. `start`
@@ -100,7 +101,7 @@ $p.Id | Set-Content .redevkit/tmp/preview.pid
 `cmd.exe` does not read a variable before the command (`PORT=4000 npm start`): set it first, in the
 same call (`$env:PORT = '4000'`).
 
-Linux:
+macOS and Linux:
 
 ```bash
 mkdir -p .redevkit/tmp
@@ -128,7 +129,7 @@ Unhealthy: show the last 30 lines of the log and stop the process you started.
 Check, without starting or stopping anything:
 
 - Port listening — Windows: `Get-NetTCPConnection -LocalPort <port> -State Listen`;
-  Linux: `lsof -nP -iTCP:<port> -sTCP:LISTEN`.
+  macOS and Linux: `lsof -nP -iTCP:<port> -sTCP:LISTEN`.
 - The process in `.redevkit/tmp/preview.pid` alive and still the preview (step 1).
 - HTTP health as in start.
 
@@ -141,7 +142,7 @@ these checks.
 First check that the process in `.redevkit/tmp/preview.pid` is still the preview (step 1): with a
 stale record, kill nothing. Then stop its process tree — Windows (PowerShell):
 `taskkill /PID <pid> /T /F`; Windows (Git Bash, which rewrites `/PID` into a path):
-`taskkill //PID <pid> //T //F`; Linux: `pkill -TERM -P <pid>; kill <pid>`. Then
+`taskkill //PID <pid> //T //F`; macOS and Linux: `pkill -TERM -P <pid>; kill <pid>`. Then
 confirm the recorded port is free and delete `preview.pid` and `preview.json`. `pkill -P` reaches direct children only:
 when the port is still in use, stop the process listening on it
 (`lsof -t -iTCP:<port> -sTCP:LISTEN`) when its command line is the dev command this command

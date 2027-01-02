@@ -267,7 +267,8 @@ mesmo motor:
   uma tarefa bloqueada (a pulada continua `[ ]`).
 - Cada tarefa é delegada à persona do campo `@persona`: no Claude Code pela ferramenta Agent
   com o subagente da persona; no Codex por `spawn_agent` ou, se o projeto não for confiável,
-  aplicando a persona inline a partir do TOML.
+  aplicando a persona inline a partir do TOML; no Antigravity por `invoke_subagent` ou, sem o
+  subagente, inline a partir de `.agents/agents/<persona>.md`.
 - Tarefas seguidas da mesma persona vão num só brief, cada uma com seu VERIFY, sua evidência e sua
   marca. Quando o runtime permite, o mesmo subagente continua com o próximo grupo dela, se o grupo
   roda sozinho; o que roda em paralelo usa subagentes novos. No Claude Code, só continua se o
@@ -326,8 +327,8 @@ tarefa com `@persona` nunca passa para a sessão principal por causa do limite.
 O limite controla o **ritmo** do consumo. Não é um modo de economia: o total também pode mudar com o número,
 e o kit não promete quanto nem para que lado. Se o trabalho não cabe na janela de uso do seu
 plano, o que ajuda é dividir a entrega: um plano menor, ou o `redevkit-create` por faixa de tarefas. O kit não
-lê quanto resta da janela. E o limite é uma instrução ao agente, não uma trava: cada runtime tem um teto
-próprio, opcional ([notas de runtime](notas-runtime.md)).
+lê quanto resta da janela. E o limite é uma instrução ao agente, não uma trava: o Claude Code e o Codex têm
+um teto próprio, opcional, e o Antigravity não tem ([notas de runtime](notas-runtime.md)).
 
 O número não é gravado na memória nem nos relatórios, que são versionados: ele é de quem está na sessão.
 Se uma compactação o perder, o comando pergunta de novo; no `--auto` ou sem usuário, usa `1`.
