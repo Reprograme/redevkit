@@ -88,6 +88,21 @@ flowchart LR
 | **Python ≥ 3.9** (optional) | The audits in `.redevkit/audits/`. Without it, audits are reported as `SKIPPED` with the reason and the commands rely on the project's own build, test and lint; the deploy stays `BLOCKED`, because the state of the code cannot be computed, and only passes as `OVERRIDDEN` with your reason. |
 | **git** (optional, recommended) | Versioning code, specs and memory. The kit never runs `git init` and only commits when you ask. |
 
+### Compatibility of 3.0.0
+
+What was actually run on each system. Supported and not tested are different things: the table says which is which.
+
+| | Windows | Linux | macOS |
+| --- | --- | --- | --- |
+| CLI, kit checks and audits | Supported, in the CI | Supported, in the CI | Supported since 3.0.0, in the CI |
+| Claude Code | Full scenarios recorded up to 2.4.0 | Supported, no agent run recorded | Supported, no agent run recorded |
+| OpenAI Codex CLI | One scenario on 2.2.0 | Supported, no agent run recorded | Supported, no agent run recorded |
+| Antigravity (`agy` CLI) | New in 3.0.0: probed with 1.6.6, no scenario recorded | New in 3.0.0, not run | New in 3.0.0, not run |
+| Antigravity (App and IDE) | New in 3.0.0, not run | New in 3.0.0, not run | New in 3.0.0, not run |
+
+Coming from 2.x, see [the migration guide](docs/migracao.md#da-2x-para-a-300) (Portuguese): `update` adds no agent by
+itself, and a 2.x CLI does not open a project that has Antigravity installed.
+
 ## Quick start
 
 ### 1. Install the kit in your project

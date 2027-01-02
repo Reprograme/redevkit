@@ -65,6 +65,7 @@ export default {
       ["Publicar", "`deploy`", "`devops-engineer`"]], [18, 30, 52]),
     h3("O que cada acesso permite"),
     table(["Acesso", "Significa"], [["Escrita", "Muda arquivos do projeto dentro da tarefa recebida"], ["Somente leitura", "Entrega mapa ou achados e não edita: `explorer-agent` e `security-auditor`"], ["Escreve só relatórios", "`penetration-tester` registra o que achou e não corrige"], ["Coordenação", "`orchestrator`, o papel da sessão principal"]], [30, 70]),
+    p("As fichas usam os nomes de ferramentas do Claude Code. Para o Antigravity, a CLI os converte."),
     next("Consulte as fichas no [capítulo 2](#c2)."),
 
     opener(2, "As fichas", "Uma por agente. As demais skills são carregadas conforme a stack do projeto."),
@@ -87,7 +88,6 @@ export default {
     opener(4, "Onde ficam e como mudar", "Para quem quer ajustar um agente sem perder a mudança na próxima atualização."),
     h2("Arquivos"),
     table(["O quê", "Onde"], [["Agente no Claude Code", "`.claude/agents/<agente>.md`"], ["Agente no Codex", "`.codex/agents/<agente>.toml`"], ["Agente no Antigravity", "`.agents/agents/<agente>.md`"], ["Fonte, no repositório do kit", "`kit/personas/<agente>.md`"], ["Skills de conhecimento", "`kit/skills/<skill>/SKILL.md`"], ["Roteador", "`kit/phases/redevkit-route/SKILL.md`"], ["Coordenação", "`kit/phases/redevkit-orchestrate/SKILL.md`"]], [36, 64]),
-    p("As fichas usam os nomes de ferramentas do Claude Code. Para o Antigravity, a CLI os converte."),
     h2("Duas formas de mudar"),
     cols("c2",
       box("", h3("Só neste projeto"), p("Edite o arquivo instalado. O próximo `redevkit update` mantém a sua versão e põe a do kit em `.redevkit/conflicts/`.")),

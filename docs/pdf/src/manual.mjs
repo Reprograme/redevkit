@@ -80,10 +80,21 @@ export default {
     `<div style="height:9pt"></div>`,
     p("Specs, memória, `DESIGN.md` e relatórios surgem depois, conforme você usa os comandos. O [capítulo 6](#c6) mostra onde fica cada um."),
     note("info", "Suas instruções", "Escreva no `AGENTS.md`, fora do bloco `REDEVKIT`. Assim elas valem para todos os agentes."),
-    h2("Com o Antigravity"),
+    h2("Com o Antigravity").replace("<h2", "<h2 data-break"),
     p("Vale o agente do próprio Antigravity, no App, na IDE ou na CLI `agy`; só o `agy` no Windows foi sondado. Instale com `--target antigravity` ou acrescente depois com `redevkit target add antigravity`. As skills vão para `.agents/skills/` e os especialistas para `.agents/agents/`. Com o Codex junto, cada skill traz as duas formas."),
     note("act", "Cole as permissões", "As permissões do Antigravity são globais, da sua máquina, e o kit não grava nada fora do projeto. O `init`, o `target add antigravity` e o `doctor` mostram as regras para o seu sistema. Cole-as em `permissions.allow` de `~/.gemini/antigravity-cli/settings.json`, ou, no App, em Settings › Permissions › Terminal commands, só com o que está dentro de `command(...)`. Sem elas e sem sandbox de terminal (Windows 10, por exemplo), o `agy -p` nega as auditorias."),
     p("No Windows as regras não aceitam `;`, `&`, `|` e parecidos nos argumentos: sem isso, um segundo comando passaria junto com o permitido."),
+    p("No App, os especialistas do projeto só valem depois que você confia em todas as pastas dele. As instruções e as skills carregam sem isso."),
+    h2(`Compatibilidade da ${V}`),
+    p("Suportado e testado são coisas diferentes. A tabela diz o que de fato rodou em cada sistema."),
+    table(["", "Windows", "Linux", "macOS"], [
+      ["CLI e auditorias", "Suportado, no CI", "Suportado, no CI", "Suportado desde a 3.0.0, no CI"],
+      ["Claude Code", "Cenários completos até a 2.4.0", "Suportado, sem execução registrada", "Suportado, sem execução registrada"],
+      ["OpenAI Codex", "Um cenário na 2.2.0", "Suportado, sem execução registrada", "Suportado, sem execução registrada"],
+      ["Antigravity, CLI `agy`", "Sondado com a 1.6.6, sem cenário", "Novo, não executado", "Novo, não executado"],
+      ["Antigravity, App e IDE", "Novo, não executado", "Novo, não executado", "Novo, não executado"]], [22, 26, 26, 26]),
+    h3("Quem vem da 2.x"),
+    ul(["O `redevkit update` não acrescenta agente nenhum: use `redevkit target add antigravity`.", "Uma CLI 2.x não abre um projeto que tem o Antigravity. Numa equipe, todos atualizam a CLI antes.", "No `--target`, `all` agora são os três agentes; `both` continua sendo Claude Code e Codex."]),
     next("Entenda o caminho de um pedido no [capítulo 3](#c3), ou vá direto à prática no [capítulo 7](#c7)."),
 
     // ---------------------------------------------------------------- 3
